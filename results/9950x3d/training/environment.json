@@ -1,0 +1,71 @@
+{
+  "avx512": true,
+  "binaries": {
+    "normal/libkernels.dll": {
+      "bytes": 585872,
+      "sha256": "64354bf7e43cc7d1a91054e6adf3591c60e8e071d418d86b4ab7ad243d77330e"
+    }
+  },
+  "cpu": "AMD Ryzen 9 9950X3D 16-Core Processor",
+  "cycles": "QueryThreadCycleTime",
+  "elapsed_s": 2.379,
+  "l3": [
+    {
+      "bytes": 100663296,
+      "cpus": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ]
+    },
+    {
+      "bytes": 33554432,
+      "cpus": [
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23,
+        24,
+        25,
+        26,
+        27,
+        28,
+        29,
+        30,
+        31
+      ]
+    }
+  ],
+  "manifest_sha256": "0682fedd1eff1048277d76d7cec67007927b46de14f052b5e6612eb60c136c56",
+  "measured_calls": 0,
+  "numpy": "2.3.4",
+  "peak_process_bytes": 147353600,
+  "pin": 4,
+  "platform": "Windows-11-10.0.26320-SP0",
+  "python": "3.13.17",
+  "rounds": 9,
+  "scipy": "1.16.3",
+  "seed": 72461,
+  "suite": "all",
+  "synthetic": false,
+  "train_only": true,
+  "utc": "2026-12-25T15:11:27.768401+00:00",
+  "warmups": 2
+}

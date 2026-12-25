@@ -1,0 +1,87 @@
+{
+  "NY.gr.gz": {
+    "url": "https://raw.githubusercontent.com/Nigamkumarsingh/DAA_LAB09_ASSIGNMENT/eb9c12c8101d89857cbc84868fc6ffb2622bd8ec/data/USA-road-d.NY.gr.gz",
+    "sha256": "7b2446c7ffe6179efbc42af6812448e8cb782f12968ca2bb1d50d979343056d4",
+    "bytes": 3667907
+  },
+  "N46E007.hgt.gz": {
+    "url": "https://s3.amazonaws.com/elevation-tiles-prod/skadi/N46/N46E007.hgt.gz",
+    "sha256": "cf790a87057dfdf126f9b314d9ec71d407afdedbe71c79e2b14c903d024ce0b9",
+    "bytes": 15958095
+  },
+  "N47E011.hgt.gz": {
+    "url": "https://s3.amazonaws.com/elevation-tiles-prod/skadi/N47/N47E011.hgt.gz",
+    "sha256": "8607d04d340b5b7bc853aa3511701460dcaf9dfe056f05bc4d70ce7bdeaccde4",
+    "bytes": 14063455
+  },
+  "COL_E.csv": {
+    "url": "https://raw.githubusercontent.com/sengorajkumar/gpu_graph_algorithms/8840345b327dfb27ca672f9d6491a861316c4f2a/input/USA-road-d.COL.gr_E.csv",
+    "sha256": "eac156a8652974ee4696c27701f4ec3dc2e22ae687d24302ee64e6608c39e2c1",
+    "bytes": 8174018
+  },
+  "COL_I.csv": {
+    "url": "https://raw.githubusercontent.com/sengorajkumar/gpu_graph_algorithms/8840345b327dfb27ca672f9d6491a861316c4f2a/input/USA-road-d.COL.gr_I.csv",
+    "sha256": "a4f05396f1a3a47ccdef8b81224199e1a86f24bd96c3aa44e5159f337c789350",
+    "bytes": 3466522
+  },
+  "COL_W.csv": {
+    "url": "https://raw.githubusercontent.com/sengorajkumar/gpu_graph_algorithms/8840345b327dfb27ca672f9d6491a861316c4f2a/input/USA-road-d.COL.gr_W.csv",
+    "sha256": "35e64a3b768cf57a2f7aeb4a15588f15eb2b202fdba14799d4d5f4c3f6ef1893",
+    "bytes": 6053457
+  },
+  "NY_E.csv": {
+    "url": "https://raw.githubusercontent.com/sengorajkumar/gpu_graph_algorithms/8840345b327dfb27ca672f9d6491a861316c4f2a/input/USA-road-d.NY.gr_E.csv",
+    "sha256": "2bb8418130f10708d49b6807dd6e7b4d8f0e4e5bcd1e6b56c6038e6c5c892d6c",
+    "bytes": 5576003
+  },
+  "NY_I.csv": {
+    "url": "https://raw.githubusercontent.com/sengorajkumar/gpu_graph_algorithms/8840345b327dfb27ca672f9d6491a861316c4f2a/input/USA-road-d.NY.gr_I.csv",
+    "sha256": "39ac2da60ff2a77e854e1b974a0957056076e9908c30d3e5a98900dc44a58a64",
+    "bytes": 2072566
+  },
+  "NY_W.csv": {
+    "url": "https://raw.githubusercontent.com/sengorajkumar/gpu_graph_algorithms/8840345b327dfb27ca672f9d6491a861316c4f2a/input/USA-road-d.NY.gr_W.csv",
+    "sha256": "11b9148c1fd4d8309bdc5ab5650c3178fc488084166304a20ba73fd0355b8081",
+    "bytes": 4019099
+  },
+  "bcsstk18.tar.gz": {
+    "url": "https://sparse.tamu.edu/MM/HB/bcsstk18.tar.gz",
+    "sha256": "ebd14190b838f623f7a3ab9c73ff88badc9f9c084b8f12862891929a7bbb8fc8",
+    "bytes": 709409
+  },
+  "thermal1.tar.gz": {
+    "url": "https://sparse.tamu.edu/MM/Schmid/thermal1.tar.gz",
+    "sha256": "4ebbb19456524192a32195108954a4442db45833088e1c016a5ebc05b7d0a444",
+    "bytes": 4207812
+  },
+  "fe_4elt2.tar.gz": {
+    "url": "https://sparse.tamu.edu/MM/DIMACS10/fe_4elt2.tar.gz",
+    "sha256": "2f7dbcc24ba509690591cad6f38a5e5308a33e98878c42c4a2dfd7fa069fcc91",
+    "bytes": 96328
+  },
+  "dw8192.tar.gz": {
+    "url": "https://sparse.tamu.edu/MM/Bai/dw8192.tar.gz",
+    "sha256": "3eda5dd057f11d4f61a982425d91d2407b731bf3a68893a235e6ebbb7dea184a",
+    "bytes": 207515
+  },
+  "3elt.tar.gz": {
+    "url": "https://sparse.tamu.edu/MM/AG-Monien/3elt.tar.gz",
+    "sha256": "86f80a8679f9d1ec7386c4f117e3158fbe5322345057cafe2d83e7aa4494afdd",
+    "bytes": 71512
+  },
+  "cti.tar.gz": {
+    "url": "https://sparse.tamu.edu/MM/DIMACS10/cti.tar.gz",
+    "sha256": "21255a88e8cb3196b4dfc1ffefb885fbb3f7129d16e78d14aceae5bab676d14c",
+    "bytes": 152017
+  },
+  "alice.txt": {
+    "url": "https://www.gutenberg.org/cache/epub/11/pg11.txt",
+    "sha256": "01b38ea4c710a84bc18d0bd41271a5a1a92b94e97b2812f4dece97d4a694725e",
+    "bytes": 174311
+  },
+  "dw2048.tar.gz": {
+    "url": "https://sparse.tamu.edu/MM/Bai/dw2048.tar.gz",
+    "sha256": "9341322579cdcfcd06576d8caf9da348830a7cbbd23f917a5580a086fea0a307",
+    "bytes": 55648
+  }
+}

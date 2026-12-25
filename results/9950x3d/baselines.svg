@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="950" viewBox="0 0 1160 950" role="img" aria-labelledby="title desc">
+<title id="title">Speedup depends on the baseline</title>
+<desc id="desc">Paired speedups and interquartile ranges for two CPUs. Values above one favor the first named method.</desc>
+<rect width="1160" height="950" fill="#ffffff"/>
+<g font-family="Segoe UI, DejaVu Sans, sans-serif">
+<text x="32" y="48" text-anchor="start" font-size="32" font-weight="700" fill="#192d3c">Speedup depends on the baseline</text>
+<text x="33" y="79" text-anchor="start" font-size="17" font-weight="400" fill="#476174">A ratio above 1× favors the first method. Each line spans the middle 50% of paired observations.</text>
+<text x="32" y="125" text-anchor="start" font-size="13" font-weight="700" fill="#192d3c">WORKLOAD</text>
+<text x="192" y="125" text-anchor="start" font-size="13" font-weight="700" fill="#192d3c">COMPARISON</text>
+<circle cx="946.00" cy="119" r="4.6" fill="#006a67"/>
+<text x="957" y="124" text-anchor="start" font-size="13" font-weight="700" fill="#006a67">96 MiB L3</text>
+<path d="M1050.00 114 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1061" y="124" text-anchor="start" font-size="13" font-weight="700" fill="#b45120">32 MiB L3</text>
+<text x="454.0" y="125" text-anchor="middle" font-size="14" font-weight="700" fill="#192d3c">0.25×</text>
+<path d="M454.00 139 L454.00 888" stroke="#dce5eb" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="567.0" y="125" text-anchor="middle" font-size="14" font-weight="700" fill="#192d3c">0.5×</text>
+<path d="M567.00 139 L567.00 888" stroke="#dce5eb" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="680.0" y="125" text-anchor="middle" font-size="14" font-weight="700" fill="#192d3c">1×</text>
+<path d="M680.00 139 L680.00 888" stroke="#8199a7" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+<text x="793.0" y="125" text-anchor="middle" font-size="14" font-weight="700" fill="#192d3c">2×</text>
+<path d="M793.00 139 L793.00 888" stroke="#dce5eb" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="906.0" y="125" text-anchor="middle" font-size="14" font-weight="700" fill="#192d3c">4×</text>
+<path d="M906.00 139 L906.00 888" stroke="#dce5eb" stroke-width="1" fill="none" stroke-linecap="round"/>
+<rect x="22" y="140" width="1116" height="34" fill="#eef3f6"/>
+<text x="32" y="163" text-anchor="start" font-size="14" font-weight="700" fill="#385466">01   SPARSE SORTING</text>
+<text x="32" y="202" text-anchor="start" font-size="16" font-weight="600" fill="#192d3c">Grid 320²</text>
+<text x="192" y="202" text-anchor="start" font-size="15" font-weight="400" fill="#375262">AVX-512 vs SciPy source</text>
+<path d="M861.01 191 L872.34 191" stroke="#006a67" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="869.88" cy="191" r="4.6" fill="#006a67"/>
+<text x="993" y="203" text-anchor="middle" font-size="17" font-weight="700" fill="#006a67">3.21×</text>
+<path d="M829.43 203 L860.37 203" stroke="#b45120" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M845.58 198 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1098" y="203" text-anchor="middle" font-size="17" font-weight="700" fill="#b45120">2.76×</text>
+<path d="M30.00 220 L1130.00 220" stroke="#e5ebef" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="32" y="248" text-anchor="start" font-size="16" font-weight="600" fill="#192d3c">Grid 320²</text>
+<text x="192" y="248" text-anchor="start" font-size="15" font-weight="400" fill="#375262">AVX-512 vs stencil</text>
+<path d="M673.61 237 L683.02 237" stroke="#006a67" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="679.24" cy="237" r="4.6" fill="#006a67"/>
+<text x="993" y="249" text-anchor="middle" font-size="17" font-weight="700" fill="#006a67">1.00×</text>
+<path d="M669.82 249 L701.62 249" stroke="#b45120" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M693.44 244 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1098" y="249" text-anchor="middle" font-size="17" font-weight="700" fill="#b45120">1.09×</text>
+<path d="M30.00 266 L1130.00 266" stroke="#e5ebef" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="32" y="294" text-anchor="start" font-size="16" font-weight="600" fill="#192d3c">Waveguide</text>
+<text x="192" y="294" text-anchor="start" font-size="15" font-weight="400" fill="#375262">AVX-512 vs SciPy source</text>
+<path d="M808.39 283 L819.65 283" stroke="#006a67" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="814.35" cy="283" r="4.6" fill="#006a67"/>
+<text x="993" y="295" text-anchor="middle" font-size="17" font-weight="700" fill="#006a67">2.28×</text>
+<path d="M786.87 295 L829.58 295" stroke="#b45120" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M815.79 290 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1098" y="295" text-anchor="middle" font-size="17" font-weight="700" fill="#b45120">2.30×</text>
+<path d="M30.00 312 L1130.00 312" stroke="#e5ebef" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="32" y="340" text-anchor="start" font-size="16" font-weight="600" fill="#192d3c">Waveguide</text>
+<text x="192" y="340" text-anchor="start" font-size="15" font-weight="400" fill="#375262">AVX-512 vs stencil</text>
+<path d="M681.70 329 L696.37 329" stroke="#006a67" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="688.88" cy="329" r="4.6" fill="#006a67"/>
+<text x="993" y="341" text-anchor="middle" font-size="17" font-weight="700" fill="#006a67">1.06×</text>
+<path d="M680.21 341 L704.67 341" stroke="#b45120" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M690.33 336 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1098" y="341" text-anchor="middle" font-size="17" font-weight="700" fill="#b45120">1.07×</text>
+<path d="M30.00 358 L1130.00 358" stroke="#e5ebef" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="32" y="386" text-anchor="start" font-size="16" font-weight="600" fill="#192d3c">Nine-point grid</text>
+<text x="192" y="386" text-anchor="start" font-size="15" font-weight="400" fill="#375262">Online vs SciPy source</text>
+<path d="M855.60 375 L867.68 375" stroke="#006a67" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="861.39" cy="375" r="4.6" fill="#006a67"/>
+<text x="993" y="387" text-anchor="middle" font-size="17" font-weight="700" fill="#006a67">3.04×</text>
+<path d="M857.92 387 L877.47 387" stroke="#b45120" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M865.68 382 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1098" y="387" text-anchor="middle" font-size="17" font-weight="700" fill="#b45120">3.12×</text>
+<path d="M30.00 404 L1130.00 404" stroke="#e5ebef" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="32" y="432" text-anchor="start" font-size="16" font-weight="600" fill="#192d3c">Renumbered</text>
+<text x="192" y="432" text-anchor="start" font-size="15" font-weight="400" fill="#375262">Online vs SciPy source</text>
+<path d="M623.39 421 L627.81 421" stroke="#006a67" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="624.56" cy="421" r="4.6" fill="#006a67"/>
+<text x="993" y="433" text-anchor="middle" font-size="17" font-weight="700" fill="#006a67">0.71×</text>
+<path d="M622.19 433 L629.69 433" stroke="#b45120" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M624.96 428 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1098" y="433" text-anchor="middle" font-size="17" font-weight="700" fill="#b45120">0.71×</text>
+<path d="M30.00 450 L1130.00 450" stroke="#e5ebef" stroke-width="1" fill="none" stroke-linecap="round"/>
+<rect x="22" y="450" width="1116" height="34" fill="#eef3f6"/>
+<text x="32" y="473" text-anchor="start" font-size="14" font-weight="700" fill="#385466">02   DIJKSTRA</text>
+<text x="32" y="512" text-anchor="start" font-size="16" font-weight="600" fill="#192d3c">Terrain</text>
+<text x="192" y="512" text-anchor="start" font-size="15" font-weight="400" fill="#375262">Profile vs binary heap</text>
+<path d="M843.48 501 L847.81 501" stroke="#006a67" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="846.03" cy="501" r="4.6" fill="#006a67"/>
+<text x="993" y="513" text-anchor="middle" font-size="17" font-weight="700" fill="#006a67">2.77×</text>
+<path d="M806.69 513 L826.95 513" stroke="#b45120" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M815.71 508 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1098" y="513" text-anchor="middle" font-size="17" font-weight="700" fill="#b45120">2.30×</text>
+<path d="M30.00 530 L1130.00 530" stroke="#e5ebef" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="32" y="558" text-anchor="start" font-size="16" font-weight="600" fill="#192d3c">Terrain</text>
+<text x="192" y="558" text-anchor="start" font-size="15" font-weight="400" fill="#375262">Profile vs max weight</text>
+<path d="M674.86 547 L683.77 547" stroke="#006a67" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="678.05" cy="547" r="4.6" fill="#006a67"/>
+<text x="993" y="559" text-anchor="middle" font-size="17" font-weight="700" fill="#006a67">0.99×</text>
+<path d="M654.64 559 L686.34 559" stroke="#b45120" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M671.39 554 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1098" y="559" text-anchor="middle" font-size="17" font-weight="700" fill="#b45120">0.95×</text>
+<path d="M30.00 576 L1130.00 576" stroke="#e5ebef" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="32" y="604" text-anchor="start" font-size="16" font-weight="600" fill="#192d3c">Rare outliers</text>
+<text x="192" y="604" text-anchor="start" font-size="15" font-weight="400" fill="#375262">Profile vs edge p99</text>
+<path d="M674.09 593 L683.22 593" stroke="#006a67" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="677.86" cy="593" r="4.6" fill="#006a67"/>
+<text x="993" y="605" text-anchor="middle" font-size="17" font-weight="700" fill="#006a67">0.99×</text>
+<path d="M666.01 605 L702.58 605" stroke="#b45120" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M684.03 600 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1098" y="605" text-anchor="middle" font-size="17" font-weight="700" fill="#b45120">1.03×</text>
+<path d="M30.00 622 L1130.00 622" stroke="#e5ebef" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="32" y="650" text-anchor="start" font-size="16" font-weight="600" fill="#192d3c">Scaled ×256</text>
+<text x="192" y="650" text-anchor="start" font-size="15" font-weight="400" fill="#375262">Profile vs max weight</text>
+<path d="M493.28 639 L507.34 639" stroke="#006a67" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="498.81" cy="639" r="4.6" fill="#006a67"/>
+<text x="993" y="651" text-anchor="middle" font-size="17" font-weight="700" fill="#006a67">0.33×</text>
+<path d="M509.23 651 L522.38 651" stroke="#b45120" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M516.14 646 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1098" y="651" text-anchor="middle" font-size="17" font-weight="700" fill="#b45120">0.37×</text>
+<path d="M30.00 668 L1130.00 668" stroke="#e5ebef" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="32" y="696" text-anchor="start" font-size="16" font-weight="600" fill="#192d3c">New York</text>
+<text x="192" y="696" text-anchor="start" font-size="15" font-weight="400" fill="#375262">Profile vs edge p99</text>
+<path d="M680.01 685 L682.75 685" stroke="#006a67" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="681.04" cy="685" r="4.6" fill="#006a67"/>
+<text x="993" y="697" text-anchor="middle" font-size="17" font-weight="700" fill="#006a67">1.01×</text>
+<path d="M669.83 697 L685.48 697" stroke="#b45120" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M677.09 692 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1098" y="697" text-anchor="middle" font-size="17" font-weight="700" fill="#b45120">0.98×</text>
+<path d="M30.00 714 L1130.00 714" stroke="#e5ebef" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="32" y="742" text-anchor="start" font-size="16" font-weight="600" fill="#192d3c">Colorado</text>
+<text x="192" y="742" text-anchor="start" font-size="15" font-weight="400" fill="#375262">Profile vs edge p99</text>
+<path d="M648.47 731 L654.59 731" stroke="#006a67" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="651.04" cy="731" r="4.6" fill="#006a67"/>
+<text x="993" y="743" text-anchor="middle" font-size="17" font-weight="700" fill="#006a67">0.84×</text>
+<path d="M653.62 743 L665.30 743" stroke="#b45120" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M659.54 738 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1098" y="743" text-anchor="middle" font-size="17" font-weight="700" fill="#b45120">0.88×</text>
+<path d="M30.00 760 L1130.00 760" stroke="#e5ebef" stroke-width="1" fill="none" stroke-linecap="round"/>
+<rect x="22" y="760" width="1116" height="34" fill="#eef3f6"/>
+<text x="32" y="783" text-anchor="start" font-size="14" font-weight="700" fill="#385466">03   ZOPFLI</text>
+<text x="32" y="822" text-anchor="start" font-size="16" font-weight="600" fill="#192d3c">English text</text>
+<text x="192" y="822" text-anchor="start" font-size="15" font-weight="400" fill="#375262">4 slots vs 8</text>
+<path d="M677.10 811 L682.27 811" stroke="#006a67" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="679.60" cy="811" r="4.6" fill="#006a67"/>
+<text x="993" y="823" text-anchor="middle" font-size="17" font-weight="700" fill="#006a67">1.00×</text>
+<path d="M679.10 823 L683.59 823" stroke="#b45120" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M681.93 818 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1098" y="823" text-anchor="middle" font-size="17" font-weight="700" fill="#b45120">1.01×</text>
+<path d="M30.00 840 L1130.00 840" stroke="#e5ebef" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="32" y="868" text-anchor="start" font-size="16" font-weight="600" fill="#192d3c">C source</text>
+<text x="192" y="868" text-anchor="start" font-size="15" font-weight="400" fill="#375262">4 slots vs 8</text>
+<path d="M675.02 857 L680.38 857" stroke="#006a67" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<circle cx="676.78" cy="857" r="4.6" fill="#006a67"/>
+<text x="993" y="869" text-anchor="middle" font-size="17" font-weight="700" fill="#006a67">0.98×</text>
+<path d="M675.66 869 L681.43 869" stroke="#b45120" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+<path d="M679.90 864 l5 5 -5 5 -5 -5 Z" fill="#b45120"/>
+<text x="1098" y="869" text-anchor="middle" font-size="17" font-weight="700" fill="#b45120">1.00×</text>
+<path d="M30.00 886 L1130.00 886" stroke="#e5ebef" stroke-width="1" fill="none" stroke-linecap="round"/>
+<text x="32" y="923" text-anchor="start" font-size="15" font-weight="400" fill="#476174">Median of within-round ratios   /   Logarithmic scale   /   L3 capacity identifies the pinned CPU’s cache domain.</text>
+</g></svg>
