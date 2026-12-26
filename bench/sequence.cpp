@@ -195,6 +195,45 @@ void scans(const std::string& type, bool offset_sums) {
 #undef ADD
 }
 
+// Reuse a single allocation across all repetitions. Rebuilding the largest
+// input for every sample would touch more memory than the sum itself.
+void sum_sweep(std::vector<std::uint32_t>& input) {
+    using T = std::uint32_t;
+    constexpr int per_kib = 1024 / sizeof(T);
+    constexpr int largest_kib = 256 * 1024;
+    input.resize(largest_kib * per_kib + alignment / sizeof(T));
+    const auto start = buffer_start(input, false);
+    std::iota(start, input.end(), T{0});
+    const std::vector<T>::const_iterator first = start;
+    auto add_sum = [first](const char* name, auto sum) {
+        auto* test = benchmark::RegisterBenchmark(name, [first, sum](benchmark::State& state) {
+            const auto n = state.range(0);
+            const auto last = first + n;
+            if (reinterpret_cast<std::uintptr_t>(std::to_address(first)) % alignment != 0) {
+                state.SkipWithError("Wrong sum alignment");
+                return;
+            }
+            // Warm this prefix and validate the modular result before timing.
+            if (sum(first, last) != static_cast<T>(n * (n - 1) / 2)) {
+                state.SkipWithError("Wrong sum");
+                return;
+            }
+            for (auto _ : state) {
+                benchmark::ClobberMemory();
+                auto result = sum(first, last);
+                benchmark::DoNotOptimize(result);
+            }
+            state.SetBytesProcessed(state.iterations() * n * sizeof(T));
+        });
+        for (int kib : {16, 32, 64, 256, 512, 1024, 2048, 4096, 16384, 49152, 65536, 131072, largest_kib})
+            test->Arg(kib * per_kib);
+        test->UseRealTime();
+    };
+    add_sum("accumulate/u32/std", [](auto a, auto b) { return std::accumulate(a, b, T{0}); });
+    add_sum("accumulate/u32/loop", [](auto a, auto b) { return loop::accumulate(a, b, T{0}); });
+    add_sum("accumulate/u32/vibes", [](auto a, auto b) { return vibes::accumulate(a, b, T{0}); });
+}
+
 template<class Vector>
 void append(benchmark::State& state, bool reserve) {
     const auto n = static_cast<std::size_t>(state.range(0));
@@ -235,7 +274,11 @@ int main(int argc, char** argv) {
     benchmark::AddCustomContext("vibes_avx512", VIBES_AVX512 ? "enabled" : "disabled");
     const char* selected = std::getenv("VIBES_BENCH_SUITE");
     const std::string suite = selected ? selected : "aligned";
-    if (suite == "append") {
+    std::vector<std::uint32_t> sweep_input;
+    if (suite == "sum-sweep") {
+        benchmark::AddCustomContext("alignment", "64B");
+        sum_sweep(sweep_input);
+    } else if (suite == "append") {
         benchmark::AddCustomContext("alignment", "allocator");
         append_cases();
     } else if (suite == "aligned" || suite == "offset-sums") {

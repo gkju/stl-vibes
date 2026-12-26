@@ -96,7 +96,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true", help="show CPU groups and exit")
     parser.add_argument("--cpus", nargs="+", type=int, help="override automatic CPU selection")
-    parser.add_argument("--suite", choices=["aligned", "offset-sums", "append"], default="aligned")
+    parser.add_argument("--suite", choices=["aligned", "sum-sweep", "offset-sums", "append"],
+                        default="aligned")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--build-dir", type=Path, default=Path("build-bench"))
     parser.add_argument("--filter", default=".", help="Google Benchmark name regex")

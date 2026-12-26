@@ -32,6 +32,7 @@ cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 python3 bench/run.py --list
 python3 bench/run.py --filter '^(accumulate|count_half|mismatch_same)/u32/.*/4096/'
+python3 bench/run.py --suite sum-sweep
 ```
 
 Google Benchmark is optional. Omit `-DVIBES_BUILD_BENCHMARKS=ON` for just the library and tests. Link the CMake interface target `vibes::vibes`, or include headers from `include/` and set the target flags yourself.
@@ -43,6 +44,8 @@ The default GCC/Clang build uses `-march=native` with `-mprefer-vector-width=512
 Run `python3 bench/run.py` on Linux for GCC and Clang, or `python bench/run.py` from an x64 Visual Studio developer shell for MSVC and clang-cl. The [benchmark report](bench/README.md) gives separate speedups per compiler and CPU. Every input and output starts on a verified 64-byte boundary in the default suite. For sums, scans and filters the baseline is the faster of the standard library and a plain C++ loop. Both can auto-vectorise. Fast-math is private to the integer benchmark executable.
 
 The runner pins one CPU per visible NUMA node and L3 group. This 9950X3D exposes two L3 groups in one Windows NUMA node. WSL2 hides that distinction, so its Linux results carry no physical CCD assignment.
+
+The [throughput and speedup tables](bench/throughput.md) compare all measured 32-bit algorithms at 4,096 and 1,048,576 elements. The [filtering experiment](bench/README.md#why-filtering-speedups-vary) isolates the effect of match order. The [sum size sweep](bench/README.md#how-the-sum-scales) shows where additional accumulators help on aligned inputs from 16 KiB to 256 MiB.
 
 ### Coverage
 

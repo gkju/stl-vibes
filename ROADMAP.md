@@ -12,7 +12,7 @@ The first target is single-threaded work on contiguous vectors on the Ryzen 9 99
 
 The first pass covers stages 1–5. See the [measurements and limitations](bench/README.md) and [build instructions](README.md#build-and-test).
 
-The [hand-written integer sum](include/vibes/detail/accumulate.hpp) is the first arithmetic kernel. It supports signed and unsigned inputs, widening accumulators, masked tails and an aligned main loop on long ranges. The benchmark compares the public iterator API with both `std::accumulate` and an optimised raw-pointer loop.
+The [hand-written integer sum](include/vibes/detail/accumulate.hpp) is the first arithmetic kernel. It supports signed and unsigned inputs, widening accumulators, masked tails and an aligned main loop on long ranges. The benchmark compares the public iterator API with both `std::accumulate` and an optimised raw-pointer loop. The [sum size sweep](bench/9950x3d-sums.csv) covers 16 KiB through 256 MiB on both CCDs.
 
 For each new kernel, add the standard library benchmark and a plain C++ loop where it offers a different compiler optimisation opportunity. Keep loop and SLP vectorisation enabled. Report regressions alongside wins. Check floating-point semantics separately under strict flags.
 
@@ -26,7 +26,7 @@ For each new kernel, add the standard library benchmark and a plain C++ loop whe
 ## Next experiments
 
 - Evaluate hand-written integer kernels for `fill`, `inner_product`, binary `transform` and `iota`. Keep the optimised pointer loop in the benchmark and recheck aliasing, accumulation order and generic iterators.
-- Use larger working sets to compare the two CCDs. The current three 1,048,576-element buffers fit even in the 32 MiB L3 for every measured type.
+- Extend the working-set sweep to widening sums and multi-input kernels. Separate arithmetic limits from the cost of reading and writing more streams.
 - Use the first measurements to choose cutoffs by type and size. Vary match position, selectivity and working set on held-out inputs before using a profile for dispatch.
 - Consider a separate floating-point backend, wider predicate support, reverse, partition and sorted searches. Preserve NaN, signed-zero, ordering and comparison-count rules. Add each benchmark before specialising the operation.
 - Expand allocator and ranges support where a workload needs it. Compare narrower vectors on the same host and measure any Intel target independently.

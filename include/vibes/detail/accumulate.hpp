@@ -108,6 +108,11 @@ T accumulate_integer(const V* p, std::size_t n, T init) {
         p += prefix;
         n -= prefix;
     }
+    // Four independent chains already hide the add dependency. Clang's
+    // default 32 loads per branch slowed L2-sized inputs on the 9950X3D.
+#if defined(__clang__)
+#pragma clang loop unroll_count(2)
+#endif
     while (n >= 4 * w) {
         a = add(a, block(p));
         b = add(b, block(p + w));

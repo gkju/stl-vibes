@@ -1,6 +1,6 @@
 # Single-threaded sequence benchmarks
 
-[Roadmap](../ROADMAP.md) · [Benchmark source](sequence.cpp) · [Plain C++ loops](loops.hpp) · [All measured cases](9950x3d.csv)
+[Throughput and speedup tables](throughput.md) · [Aligned results](9950x3d.csv) · [Sum size sweep](9950x3d-sums.csv) · [Benchmark source](sequence.cpp) · [Plain C++ loops](loops.hpp) · [Roadmap](../ROADMAP.md)
 
 ## What counts as a speedup
 
@@ -18,6 +18,8 @@ Clang 21 recommended `-O3 -ffast-math` when invoked with `-Ofast`. Both spelling
 For sums, scans and filters, **speedup = min(median std time, median loop time) / median vibes time**. The plain loops use ordinary C++ without intrinsics or vectorisation directives. For example, the extrema loops reduce values and then recover the required first or last index.
 
 Copy, fill, replace, transform, inner product and iota use the optimised standard library as their sole baseline. The [CSV](9950x3d.csv) names the winning baseline and gives the individual `vs_std` and `vs_loop` ratios. A value below 1 means the baseline was faster. Choosing the faster of two medians can favour the baseline when timings are very close.
+
+The [tables](throughput.md) report logical throughput in decimal GB/s. The CSV gives the work per call in `logical_bytes` and divides it by each median time in nanoseconds to get `baseline_GB_s` and `vibes_GB_s`. The counters count one position per element or pair. A search through the middle counts `n / 2 + 1` positions, a first hit counts one and the two replacements count `2 * n`. For fill and iota we count the destination. Other outputs, extra streams and internal rereads add no credit. This convention compares useful work across implementations even when their memory traffic differs.
 
 ## What the sum measures
 
@@ -39,7 +41,7 @@ The [runner](run.py) enumerates **NUMA nodes and L3 sharing groups separately**.
 | --- | ---: | --- | ---: | ---: | --- |
 | Windows x64 | 0 | 0–15 | 96 MiB | 4 | 3D V-Cache CCD |
 | Windows x64 | 0 | 16–31 | 32 MiB | 20 | Standard CCD |
-| Linux under WSL2 | 0 | 0–31 | 96 MiB | 4 | Guest CPU only, physical CCD unknown |
+| Linux under WSL2 | 0 | 0–31 | 96 MiB | 8 | Guest CPU only, physical CCD unknown |
 
 Use the Windows rows for comparisons across CCDs. WSL2 exposes only one virtual cache group. Matching CPU numbers across host and guest give no guarantee of matching physical cores. The CPU lists in this table describe the reference machine. Always inspect the topology on a new host.
 
@@ -52,16 +54,22 @@ Use Python 3.9+, CMake, Ninja, Google Benchmark and the two primary compilers fo
 ```sh
 python bench/run.py --list
 python bench/run.py --report --out runs/autovec
+python bench/table.py runs/autovec/summary.csv
+
+# Regenerate the reference tables, or inspect a different width and size
+python bench/table.py bench/9950x3d.csv > bench/throughput.md
+python bench/table.py bench/9950x3d.csv --type u8 --n 4099
 
 # Aligned sums on a selected logical CPU
 python bench/run.py --cpus 4 --out runs/quick --filter '^accumulate.*/u32/.*/4096/'
 
 # Optional experiments in separate output directories
+python bench/run.py --suite sum-sweep
 python bench/run.py --suite offset-sums
 python bench/run.py --suite append
 ```
 
-The runner builds and tests both Release configurations before timing the binaries serially. Use `--cpus 4 20` to choose specific CPUs if both are available. For a Windows build with sources on a WSL share, use a local Windows directory for `--build-dir`. Set `CMAKE_PREFIX_PATH` to the Google Benchmark install prefix if CMake needs help finding it.
+The runner builds and tests both Release configurations before timing the binaries serially. We used `--cpus 4 20` on Windows and `--cpus 8` on WSL2. Another workload occupied guest CPU 4 during early trials, so we repeated both Linux suites on an idle CPU. For a Windows build with sources on a WSL share, use a local Windows directory for `--build-dir`. Set `CMAKE_PREFIX_PATH` to the Google Benchmark install prefix if CMake needs help finding it.
 
 Each case uses seven randomly interleaved repetitions with a 0.01 s minimum wall time per repetition. We use `UseRealTime()` throughout. The native Windows thread CPU clock returned zero for some short samples in a trial run. Keep every implementation in a filter. The [comparison script](compare.py) reads raw JSON samples and writes `summary.csv` in the output directory. It reports median wall-clock nanoseconds per call and median absolute deviation as a percentage of each median. Local raw runs are ignored by Git.
 
@@ -70,43 +78,100 @@ The build directories contain `compile_commands.json`. Enable `--report` for GCC
 ## What is timed
 
 - The default suite aligns **both inputs and the output to 64 bytes**. Each vector gets extra storage. The harness independently selects and checks each starting address before timing. The original element count is unchanged, so odd lengths still exercise masked tails. Allocations, initialisation and alignment checks occur outside the timed loop.
+- The separate `sum-sweep` suite reads progressively larger prefixes of a single 64-byte-aligned `uint32_t` vector, from 16 KiB through 256 MiB. The input contains consecutive integers starting at zero. Each implementation warms the prefix and checks its sum against `n * (n - 1) / 2` modulo 2³² before timing. The [sweep CSV](9950x3d-sums.csv) counts elements in `n`. Divide `4 * n` by median nanoseconds for input throughput in decimal GB/s.
 - The optional `offset-sums` suite shifts the sum input by exactly one element from a 64-byte boundary. The separate `append` suite times container construction, optional reservation, sequential pushes and destruction with each container's own allocator. The CSV records the placement of the data in the `alignment` column.
 - Input lengths count elements. The standard sizes are 8, 64, 4,096, 4,099 and 1,048,576. The odd size exercises tails. Append tests use 64, 4,096 and 1,048,576.
 - The default generator uses `minstd_rand` with seed 1979 and values 1–127. Searches target zero, absent or injected at the first or middle index. Equality and mismatch compare identical, separate buffers. Adjacent search sees distinct consecutive integers.
 - The default extrema cases have frequent ties. The `wide` cases draw directly from the generator so recovering the first minimum or last maximum typically scans farther. The combined routine can visit the input up to three times.
 - Count, remove-copy and unique-copy cases inject zeros with the indicated frequency, 50% for unique-copy. Threshold predicates test values below 64. `replace_pair` measures two passes, changing zero to 200 and back to restore the next iteration’s input.
-- Repeating a fixed input permits cache and branch-predictor learning. These measurements describe warm, repeated calls. A 4 MiB vector can fit in the exposed last-level cache. Use separate experiments for streaming DRAM, mixed query distributions or end-to-end workloads.
+- Repeating a fixed input permits cache and branch-predictor learning. These measurements describe repeated calls. Input throughput includes cache hits. It does not measure traffic on the DRAM bus.
 
 ## Results
 
-The reference run used Google Benchmark 1.9.1 built in Release mode on both systems. There are 221 cases per compiler and placement, 1,326 rows in total. The counts below use the three-decimal speedups in the CSV.
+The aligned suite has 235 cases per compiler and placement, 1,410 rows in all. Both systems used Google Benchmark 1.9.1 in Release mode. The counts use the three-decimal speedups in the CSV.
 
 | Compiler | Placement | Above 1.10× | Below 0.90× |
 | --- | --- | ---: | ---: |
-| GCC 15.2.0 | WSL2 CPU 4 | 103 | 32 |
-| Clang 21.1.8 | WSL2 CPU 4 | 101 | 47 |
-| MSVC 19.51.36248 | Windows 96 MiB CCD | 101 | 70 |
-| clang-cl 22.1.3 | Windows 96 MiB CCD | 105 | 52 |
-| MSVC 19.51.36248 | Windows 32 MiB CCD | 101 | 71 |
-| clang-cl 22.1.3 | Windows 32 MiB CCD | 103 | 54 |
+| GCC 15.2.0 | WSL2 CPU 8 | 116 | 25 |
+| Clang 21.1.8 | WSL2 CPU 8 | 115 | 41 |
+| MSVC 19.51.36248.0 | Windows 96 MiB CCD | 109 | 75 |
+| clang-cl 22.1.3 | Windows 96 MiB CCD | 114 | 49 |
+| MSVC 19.51.36248.0 | Windows 32 MiB CCD | 108 | 73 |
+| clang-cl 22.1.3 | Windows 32 MiB CCD | 112 | 48 |
 
-### Selected cases with 4,096 unsigned 32-bit integers
+### Summing 4,096 integers
 
-Each cell is a speedup over the faster available baseline on that CPU. The first two columns are Linux guest measurements. The four Windows columns identify the physical CCD by L3 size.
+Each cell compares `vibes::accumulate` with the faster of `std::accumulate` and the pointer loop. The first two columns are Linux guest measurements. Windows columns identify the physical CCD by L3 size.
 
-| Operation | GCC | Clang | MSVC 96 MiB | clang-cl 96 MiB | MSVC 32 MiB | clang-cl 32 MiB |
+| Input → accumulator | GCC | Clang | MSVC 96 MiB | clang-cl 96 MiB | MSVC 32 MiB | clang-cl 32 MiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `find`, absent | 1.49× | 10.89× | 1.40× | 1.68× | 1.50× | 1.67× |
-| `count`, 50% matches | 2.89× | 1.78× | 1.41× | 1.82× | 1.45× | 1.83× |
-| `copy_if`, about half retained | 4.40× | 4.38× | 4.03× | 4.86× | 4.04× | 4.79× |
-| `mismatch`, identical | 8.26× | 7.99× | 1.16× | 1.25× | 1.14× | 1.61× |
-| `minmax_element`, wide values | 3.83× | 6.89× | 1.31× | 1.39× | 1.32× | 1.40× |
-| `equal`, identical | 1.20× | 0.76× | 1.15× | 1.01× | 1.10× | 0.96× |
-| `fill` | 1.00× | 1.00× | 0.07× | 0.99× | 0.07× | 1.00× |
-| `inner_product` | 1.01× | 1.02× | 0.07× | 1.02× | 0.07× | 1.00× |
-| `accumulate` | 1.02× | 0.99× | 0.06× | 1.00× | 0.06× | 1.00× |
-| `transform`, addition | 1.25× | 1.04× | 0.11× | 1.01× | 0.10× | 0.74× |
+| u8 → u32 | 6.66× | 3.92× | 4.23× | 3.19× | 5.51× | 3.89× |
+| u16 → u32 | 1.61× | 1.18× | 1.62× | 1.22× | 1.69× | 1.20× |
+| u32 → u32 | 2.43× | 0.99× | 1.46× | 1.04× | 1.48× | 1.01× |
+| u32 → u64 | 1.83× | 1.31× | 1.86× | 1.28× | 1.92× | 1.23× |
+| u64 → u64 | 2.91× | 1.01× | 1.68× | 1.01× | 1.70× | 1.01× |
 
-- **A plain loop can change the conclusion.** On the 96 MiB CCD, MSVC took 5,888 ns for `std::copy_if`, 866 ns for the plain loop and 215 ns for `vibes::copy_if`. The 4.03× speedup uses the loop. The direct comparison with `std` gives 27.43×.
-- **MSVC arithmetic needs attention.** On the same CCD, `std::accumulate` took 47 ns and `vibes::accumulate` took 771 ns. MSVC reported vectorisation in the standard numeric header. The generic `vibes` arithmetic loops received no such report. This regression appears on both CCDs.
-- **Cache size needs a separate experiment.** Even three 8 MiB buffers fit in the smaller L3. Clock frequency, OS scheduling and run-to-run variation were uncontrolled. These timings do not establish the advantage of extra cache capacity.
+On MSVC with the 96 MiB CCD, the 32-bit sum took 24.8 ns versus 36.7 ns for the standard library and 36.2 ns for the pointer loop. The earlier 0.06× result measured a generic iterator loop with uncontrolled alignment. The new comparison changes both the implementation and the benchmark conditions.
+
+### How the sum scales
+
+The [working-set sweep](9950x3d-sums.csv) isolates 32-bit unsigned addition. Each entry is a speedup over the faster auto-vectorised baseline. These are separate runs with a shared allocation and a warm-up pass. The default suite uses fresh inputs per sample, so overlapping sizes can differ.
+
+| Input size | GCC | Clang | MSVC 96 MiB | clang-cl 96 MiB | MSVC 32 MiB | clang-cl 32 MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 KiB | 2.54× | 1.00× | 1.39× | 1.00× | 1.39× | 0.99× |
+| 32 KiB | 2.49× | 1.01× | 1.65× | 1.00× | 1.65× | 1.00× |
+| 64 KiB | 1.34× | 0.85× | 1.01× | 0.99× | 1.00× | 0.99× |
+| 256 KiB | 1.44× | 0.98× | 1.02× | 1.00× | 1.01× | 1.00× |
+| 512 KiB | 1.71× | 0.90× | 0.86× | 0.98× | 0.87× | 0.91× |
+| 4 MiB | 1.00× | 1.00× | 1.00× | 1.00× | 1.00× | 0.99× |
+| 16 MiB | 1.09× | 1.00× | 0.98× | 1.01× | 1.04× | 1.00× |
+| 64 MiB | 1.11× | 0.90× | 1.00× | 1.00× | 1.00× | 0.95× |
+| 256 MiB | 0.99× | 0.94× | 0.97× | 0.96× | 0.97× | 0.98× |
+
+For small, hot inputs, **independent sums matter**. In both 32-bit baseline loops GCC used one 512-bit accumulator, MSVC used two, and both Clang builds used four. Each dependent add has to wait for the preceding value of its accumulator. Our four independent accumulators let the CPU work on other cache lines during that wait. Clang already exploits that opportunity in the baseline.
+
+For larger inputs, **the cost of reading the same bytes dominates**. At 4 MiB both loops are within about 1% on every configuration. That input fits in either L3. At 64 MiB the MSVC kernel reads 159 GB/s on the 96 MiB CCD and 81 GB/s on the 32 MiB CCD. The corresponding baselines read 160 and 82 GB/s. The working set fits in just the larger L3. The pattern is consistent with a limit on data delivery. Clock speeds, scheduling, physical page placement and other traffic can also affect the timings.
+
+The type matters too. At 1,048,576 elements the byte-to-32-bit sum still wins by 3.02× on GCC and 1.77× on Clang. It reads only 1 MiB and uses `vpsadbw` to sum byte groups, avoiding much of the widening work in the baselines.
+
+### What changed during tuning
+
+The following experiments used the 9950X3D. They explain choices in the [integer kernel](../include/vibes/detail/accumulate.hpp). They are separate from the published baseline comparisons.
+
+**Dependency chains.** We varied the number of independent AVX-512 sums over whole aligned blocks with GCC on WSL2 CPU 8. Each of seven repetitions read 512 MiB by repeating the selected range. The table gives median user-mode cycles per 64-byte line for these experimental loops. Changing the number of accumulators also changes the amount of loop bookkeeping per line.
+
+| Input | 1 accumulator | 2 accumulators | 4 accumulators | 8 accumulators |
+| --- | ---: | ---: | ---: | ---: |
+| 16 KiB | 1.44 | 0.76 | 0.58 | 0.57 |
+| 256 KiB | 1.98 | 1.36 | 1.36 | 1.37 |
+| 4 MiB | 2.57 | 2.59 | 2.36 | 2.56 |
+| 256 MiB | 6.85 | 6.73 | 6.59 | 6.25 |
+
+Four chains captured most of the benefit. In a separate comparison within that run, at 4 MiB the public kernel retired 2.75 instructions per line versus 4.00 for `std::accumulate`, yet took 2.43 cycles per line versus 2.51. Prefetching every line 2 or 4 KiB ahead helped some 4 MiB trials but hurt smaller and 256 MiB cases, so the kernel leaves prefetching to the CPU.
+
+- **Excess unrolling.** Clang generated 32 full-width loads per branch over just four independent sums. We tried unroll factors of 1, 2, 4 and 8. Limiting the four-load loop to two copies improved the 256 KiB clang-cl sum from 1,557 ns to 1,059 ns on the 96 MiB CCD and from 1,515 ns to 1,016 ns on the 32 MiB CCD. The speedup went from 0.68× to about 1.00× on both. The timings isolate the effect of this code change. They do not identify a specific internal CPU mechanism.
+- **Short sums.** Initialising four chains and reducing them cost too much for a few blocks. A direct path through four blocks reduced the 64-element GCC kernel from 1.68 ns to 0.66 ns in the aligned trial.
+- **Split loads.** Starting one element past a 64-byte boundary made every 512-bit load cross a cache line. At 4,096 elements the GCC trial fell from 47.6 ns to 26.0 ns after using one masked prefix to align the long loop. The aligned timings were 25.1 and 25.3 ns. The default comparisons always use aligned addresses.
+- **Remaining losses.** In the sweep, Clang reaches 0.85× at 64 KiB, and MSVC reaches 0.86× and 0.87× at 512 KiB. At 256 MiB the tuned sum trails the fastest baseline on every configuration. Small differences can fall within the variation reported in the CSV.
+
+### Other algorithms
+
+The [full tables](throughput.md) give throughput and speedup for all 26 measured 32-bit cases at 4,096 and 1,048,576 elements. Filtering shows the largest gains. On the million-element inputs, `remove_copy` with 50% removed reached 42.75–43.59× on Linux and 2.02–2.54× on Windows. The Microsoft STL baseline processed about 28–29 GB/s versus 1.6–1.7 GB/s for the faster Linux baselines. Both platforms used the same AVX-512 compaction algorithm in `vibes`.
+
+More work per element does not guarantee a win. At the same length, `minmax_element` on wide values reached 3.30× on GCC and 4.09× on Clang, but 0.92× on MSVC on the 96 MiB CCD. The extrema routines combine a compiler-vectorisable reduction with hand-written scans to recover the required indices. MSVC's generic `fill`, `inner_product` and binary `transform` still have large regressions.
+
+### Why filtering speedups vary
+
+In the aligned run, `copy_if` retained about half of 1,048,576 integers. The [AVX-512 kernel](../include/vibes/detail/simd.hpp) compares 16 values at once, compresses the selected lanes into the output and advances by the population count of the mask. Its 36–44× gain depends heavily on the order of the matches.
+
+We checked this separately on WSL2 CPU 8 using the same compiler flags, seed, predicate and 64-byte alignment. We placed all retained values first, preserving their order, and all rejected values last. Both arrangements produce exactly the same output. We checked the output and returned iterator, warmed each input and timed seven repetitions with the implementations shuffled. These measurements used separate non-inlined functions and Linux user-mode performance counters, so their times differ from the main Google Benchmark run.
+
+| Compiler | Match order | Faster baseline GB/s | vibes GB/s | Speedup | Baseline branch misses per 1,000 inputs |
+| --- | --- | ---: | ---: | ---: | ---: |
+| GCC | Random | 1.63 | 66.69 | 40.84× | 498.79 |
+| GCC | Grouped | 18.84 | 69.05 | 3.66× | 0.01 |
+| Clang | Random | 1.61 | 67.92 | 42.16× | 497.38 |
+| Clang | Grouped | 20.71 | 70.95 | 3.43× | 0.03 |
+
+Grouping primarily helped the baselines. We also tested a branchless loop that writes every candidate and only increments the output pointer for matches. On random input `vibes` was 4.65× faster than this loop on GCC and 4.40× on Clang. That control needs a scratch buffer with room for rejected stores and can modify a position beyond the returned range. We excluded it from the standard algorithm comparison.
