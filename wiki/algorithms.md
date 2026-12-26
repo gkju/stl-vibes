@@ -63,7 +63,7 @@ This is the baseline we have to beat. It is what came out for `vector<int>` with
 
 </details>
 
-**Ours:** Written by Codex with AVX-512. It loads 64 bytes, compares them all at once and gets one bit per element.
+**Ours:** Written with AVX-512. It loads 64 bytes, compares them all at once and gets one bit per element.
 
 ![Finding and filtering sixteen ints at a time](diagrams/simd.svg)
 
@@ -90,9 +90,9 @@ All of these must be true. Otherwise it runs a plain loop or the `std::` version
 </details>
 
 <details>
-<summary>What Codex measured so far</summary>
+<summary>What was measured so far</summary>
 
-Times faster than GCC's `std::` version for `uint32_t` on the Ryzen 9 9950X3D. These are Codex's recorded results, and this wiki did not repeat them. A newer run was in progress.
+Times faster than GCC's `std::` version for `uint32_t` on the Ryzen 9 9950X3D. These were recorded during development and were not repeated for this wiki. A newer run was in progress.
 
 | | 4,096 elements | 1,048,576 elements |
 |---|---|---|

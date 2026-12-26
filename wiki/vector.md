@@ -20,7 +20,7 @@ Simple types such as `int` are moved with a single memory copy.
 
 </details>
 
-**Ours:** Written by Codex as `vibes::vector`, and the same basic design. It holds a pointer, a size and a capacity in 24 bytes, doubles when full, and follows the same move-or-copy rule. It has no SIMD of its own.
+**Ours:** Written as `vibes::vector`, with the same basic design. It holds a pointer, a size and a capacity in 24 bytes, doubles when full, and follows the same move-or-copy rule. It has no SIMD of its own.
 
 <details>
 <summary>Where ours differs from the standard one</summary>
