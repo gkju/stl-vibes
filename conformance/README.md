@@ -49,6 +49,16 @@ Names in the headers we build, counted in the standard that introduced them.
 
 Overloads share one entry, so a name counts as finished only when every overload up to the supported standard works. Names removed by C++20 are listed on the pages but not counted, because C++20 is the oldest mode we support (`FLOOR` in `render.py`).
 
+### Types outside the standard
+
+These trade conformance for speed on purpose, so they have no entries in `api.csv` and do not count above. The names listed for `<map>` and `<set>` track only the conforming B-tree experiment. The [roadmap](../ROADMAP.md#ordered-sets-and-maps) has the reasoning.
+
+| Type | Stands in for | Gives up | Status |
+|---|---|---|---|
+| `fastset` | `std::set`, by default | Pointer stability, standard iterators (they are lazy instead), node handles | `todo` |
+| `fastfastset` | `std::set`, when no iterators are needed | All of the above, and iterators altogether | `todo` |
+| Map versions, names open | `std::map` | Assumed to be the same | `todo` |
+
 ## Updating it
 
 Edit [status.csv](status.csv), then run `python conformance/render.py`. It needs Python 3.9 or later and no packages. `--check` reports stale pages and invalid rows without writing anything.

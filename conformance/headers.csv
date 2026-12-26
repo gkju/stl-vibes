@@ -6,8 +6,8 @@ string,build,98,,
 bitset,build,98,,
 deque,build,98,,
 list,build,98,,
-map,build,98,,
-set,build,98,,
+map,build,98,,Conforming B-tree is an experiment; the default is a separate non-standard type
+set,build,98,,Conforming B-tree is an experiment; the default is fastset
 queue,build,98,,
 stack,build,98,,
 forward_list,build,11,,
