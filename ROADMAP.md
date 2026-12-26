@@ -9,7 +9,7 @@ C++20 as the oldest version is settled, and iterators are decided per component.
 - **Language modes.** C++20 is the oldest supported mode. Later features are switched on by `__cplusplus`. C++26 and C++29 names come last because neither standard is published.
 - **Shared types stay standard.** `std::allocator`, `std::initializer_list`, `std::pair`, execution policies and algorithm result types come from the host library. Our own copies would not work with other people's code.
 - **Iterators are decided per component.** A container we optimise may have its own iterator type, with extra operations where the optimisation needs them. See [Iterators](#iterators).
-- **SIMD never changes the answer.** The same call gives the same result whether or not a SIMD version exists for it. The compiler picks the version from the types in the call:
+- **SIMD never changes the answer.** The same call gives the same result whether or not a SIMD version exists for it, except where the standard leaves the result open, such as the order in which `std::reduce` adds floats. The compiler picks the version from the types in the call:
 
   | Call | What runs |
   |---|---|
