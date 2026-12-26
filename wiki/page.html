@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STL internals wiki</title>
+<meta name="claude:search" content="A wiki that explains in plain words how C++ standard library types and algorithms work inside, and how the stl-vibes versions differ. Memory-layout diagrams for string, vector, deque, list, map, unordered_map, sort and more, with collapsible detail. White page, blue header, side navigation with a filter.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111,#f1f3f5);--soft:light-dark(#4a4f57,#b0b7c0);
+--rule:light-dark(#d9dde2,#2c333d);--meta:light-dark(#dfe3e8,#39414d);--ptr:light-dark(#0a5cff,#2f74ff);--link:light-dark(#0a4fe0,#7fabff);
+--data:#ffb400;--hot:light-dark(#e6261f,#e8362f);--ours:light-dark(#fff0c7,#3b2d05);--code:light-dark(#eef0f3,#1f252e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Figtree,system-ui,sans-serif;overflow-x:clip}
+a{color:var(--link)}
+:focus-visible{outline:3px solid var(--data);outline-offset:2px}
+header{background:#0a5cff;color:#fff;padding:18px max(4vw,16px);display:flex;flex-wrap:wrap;gap:12px 32px;align-items:center;justify-content:space-between}
+header a{color:#fff;font-size:24px;font-weight:800;text-decoration:none}
+input{font:16px Figtree,system-ui,sans-serif;height:44px;width:min(320px,100%);padding:0 14px;border:0;border-radius:6px;background:#fff;color:#111}
+input::placeholder{color:#555}
+.wrap{display:grid;grid-template-columns:250px minmax(0,1fr);max-width:1240px;margin:auto}
+nav{padding:32px 16px 48px max(16px,min(4vw,32px));font-size:15px;position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto}
+nav a{display:block;padding:5px 10px;border-radius:5px;color:var(--soft);text-decoration:none;overflow-wrap:anywhere}
+nav a:hover{background:var(--code)}
+nav .top{color:var(--ink);font-weight:700;margin-top:10px}
+nav [aria-current]{background:var(--ink);color:var(--bg)}
+nav ul{list-style:none;margin:0;padding:0 0 0 12px}
+nav [hidden]{display:none}
+main{padding:36px max(4vw,16px) 96px}
+article{max-width:780px}
+.js article:not(.on){display:none}
+h1{font-size:clamp(32px,5vw,46px);line-height:1.05;font-weight:800;margin:0 0 20px;text-wrap:balance}
+h2{font-size:28px;line-height:1.15;font-weight:800;margin:72px 0 12px}
+h1+h2{margin-top:36px}
+h2 code{background:none;padding:0;font:inherit}
+p,ul{max-width:68ch}
+li{margin:6px 0}
+.short{font-size:21px;line-height:1.45}
+.ours{background:var(--ours);border-radius:8px;padding:16px 20px;margin:28px 0 16px;max-width:none}
+.ours>strong:first-child{display:block;font-size:18px;font-weight:800}
+code{font:.88em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:4px;padding:2px 5px;overflow-wrap:anywhere}
+pre{background:var(--code);border-radius:8px;padding:14px 16px;overflow-x:auto}pre code{padding:0;background:none}
+details{border-bottom:1px solid var(--rule)}
+details:first-of-type,:not(details)+details{border-top:1px solid var(--rule)}
+summary{cursor:pointer;font-weight:700;padding:12px 0}
+details[open]{padding-bottom:12px}
+.scroll,figure{overflow-x:auto}
+figure{margin:28px 0}
+table{border-collapse:collapse;width:100%;font-size:16px;line-height:1.4}
+th{text-align:left;border-bottom:2px solid var(--ink)}
+td{border-bottom:1px solid var(--rule);vertical-align:top}
+th,td{padding:9px 16px 9px 0}
+figure svg{display:block;width:100%;min-width:620px;height:auto}
+svg text{font:600 13px Figtree,system-ui,sans-serif;fill:var(--ink)}
+svg .title{font-size:15px;font-weight:700}
+svg .note{font-weight:400;fill:var(--soft)}
+svg .data{fill:var(--data)}svg .ptr{fill:var(--ptr)}svg .meta{fill:var(--meta)}svg .hot{fill:var(--hot)}
+svg .ink{fill:light-dark(#111,#000);stroke:var(--ink)}
+svg .free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+svg .on-data{fill:#111}svg .on-ptr,svg .on-hot,svg .on-ink{fill:#fff}svg .on-meta{fill:var(--ink)}
+svg .line{fill:none;stroke:var(--ink);stroke-width:2}svg .link{fill:none;stroke:var(--ptr);stroke-width:2}svg .warn{fill:none;stroke:var(--hot);stroke-width:2}
+svg .head-line{fill:var(--ink)}svg .head-link{fill:var(--ptr)}svg .head-warn{fill:var(--hot)}
+@media(max-width:860px){.wrap{display:block}nav{position:static;max-height:none;padding:12px 16px;display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--rule)}
+nav a{flex:none;white-space:nowrap;padding:11px 12px}nav .top{margin:0}nav ul{display:none}nav.found{flex-wrap:wrap}nav.found ul{display:contents}main{padding-top:28px}}
+@media(max-width:600px){thead{display:none}tr{display:block;padding:10px 0;border-bottom:1px solid var(--rule)}td{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:8px;border:0;padding:3px 0}td::before{content:attr(data-l);color:var(--soft)}
+td:first-child{display:block;font-weight:700}td:first-child::before{content:none}}
+</style>
+</head>
+<body>
+<header><a href="#home">STL internals</a><input id="filter" type="search" placeholder="Filter, for example memchr" aria-label="Filter the pages"></header>
+<div class="wrap">
+<nav aria-label="Pages">
+<!-- nav -->
+</nav>
+<main>
+<!-- pages -->
+</main>
+</div>
+<script>
+{
+  const pages = [...document.querySelectorAll('article')];
+  const nav = document.querySelector('nav');
+  const links = [...nav.querySelectorAll('a')];
+  document.documentElement.classList.add('js');
+
+  function show() {
+    const target = document.getElementById(location.hash.slice(1)) || pages[0];
+    const page = target.closest('article') || pages[0];
+    pages.forEach(p => p.classList.toggle('on', p === page));
+    links.forEach(a => a.removeAttribute('aria-current'));
+    const here = links.find(a => a.hash === '#' + target.id) || links[0];
+    here.setAttribute('aria-current', 'true');
+    here.scrollIntoView({block: 'nearest', inline: 'center'});
+    if (target === page) scrollTo(0, 0); else target.scrollIntoView();
+  }
+
+  // The text a nav link stands for: a whole page, or one heading and what follows it.
+  function textOf(link) {
+    const start = document.getElementById(link.hash.slice(1));
+    if (start.matches('article')) return start.textContent.toLowerCase();
+    let text = start.textContent;
+    for (let e = start.nextElementSibling; e && e.tagName !== 'H2'; e = e.nextElementSibling) text += ' ' + e.textContent;
+    return text.toLowerCase();
+  }
+  const texts = new Map(links.map(a => [a, textOf(a)]));
+
+  document.getElementById('filter').addEventListener('input', e => {
+    const words = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+    nav.classList.toggle('found', words.length > 0);
+    links.forEach(a => { a.hidden = !words.every(w => texts.get(a).includes(w)); });
+  });
+  addEventListener('hashchange', show);
+  show();
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,1031 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STL internals wiki</title>
+<meta name="claude:search" content="A wiki that explains in plain words how C++ standard library types and algorithms work inside, and how the stl-vibes versions differ. Memory-layout diagrams for string, vector, deque, list, map, unordered_map, sort and more, with collapsible detail. White page, blue header, side navigation with a filter.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#111,#f1f3f5);--soft:light-dark(#4a4f57,#b0b7c0);
+--rule:light-dark(#d9dde2,#2c333d);--meta:light-dark(#dfe3e8,#39414d);--ptr:light-dark(#0a5cff,#2f74ff);--link:light-dark(#0a4fe0,#7fabff);
+--data:#ffb400;--hot:light-dark(#e6261f,#e8362f);--ours:light-dark(#fff0c7,#3b2d05);--code:light-dark(#eef0f3,#1f252e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Figtree,system-ui,sans-serif;overflow-x:clip}
+a{color:var(--link)}
+:focus-visible{outline:3px solid var(--data);outline-offset:2px}
+header{background:#0a5cff;color:#fff;padding:18px max(4vw,16px);display:flex;flex-wrap:wrap;gap:12px 32px;align-items:center;justify-content:space-between}
+header a{color:#fff;font-size:24px;font-weight:800;text-decoration:none}
+input{font:16px Figtree,system-ui,sans-serif;height:44px;width:min(320px,100%);padding:0 14px;border:0;border-radius:6px;background:#fff;color:#111}
+input::placeholder{color:#555}
+.wrap{display:grid;grid-template-columns:250px minmax(0,1fr);max-width:1240px;margin:auto}
+nav{padding:32px 16px 48px max(16px,min(4vw,32px));font-size:15px;position:sticky;top:0;align-self:start;max-height:100vh;overflow-y:auto}
+nav a{display:block;padding:5px 10px;border-radius:5px;color:var(--soft);text-decoration:none;overflow-wrap:anywhere}
+nav a:hover{background:var(--code)}
+nav .top{color:var(--ink);font-weight:700;margin-top:10px}
+nav [aria-current]{background:var(--ink);color:var(--bg)}
+nav ul{list-style:none;margin:0;padding:0 0 0 12px}
+nav [hidden]{display:none}
+main{padding:36px max(4vw,16px) 96px}
+article{max-width:780px}
+.js article:not(.on){display:none}
+h1{font-size:clamp(32px,5vw,46px);line-height:1.05;font-weight:800;margin:0 0 20px;text-wrap:balance}
+h2{font-size:28px;line-height:1.15;font-weight:800;margin:72px 0 12px}
+h1+h2{margin-top:36px}
+h2 code{background:none;padding:0;font:inherit}
+p,ul{max-width:68ch}
+li{margin:6px 0}
+.short{font-size:21px;line-height:1.45}
+.ours{background:var(--ours);border-radius:8px;padding:16px 20px;margin:28px 0 16px;max-width:none}
+.ours>strong:first-child{display:block;font-size:18px;font-weight:800}
+code{font:.88em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--code);border-radius:4px;padding:2px 5px;overflow-wrap:anywhere}
+pre{background:var(--code);border-radius:8px;padding:14px 16px;overflow-x:auto}pre code{padding:0;background:none}
+details{border-bottom:1px solid var(--rule)}
+details:first-of-type,:not(details)+details{border-top:1px solid var(--rule)}
+summary{cursor:pointer;font-weight:700;padding:12px 0}
+details[open]{padding-bottom:12px}
+.scroll,figure{overflow-x:auto}
+figure{margin:28px 0}
+table{border-collapse:collapse;width:100%;font-size:16px;line-height:1.4}
+th{text-align:left;border-bottom:2px solid var(--ink)}
+td{border-bottom:1px solid var(--rule);vertical-align:top}
+th,td{padding:9px 16px 9px 0}
+figure svg{display:block;width:100%;min-width:620px;height:auto}
+svg text{font:600 13px Figtree,system-ui,sans-serif;fill:var(--ink)}
+svg .title{font-size:15px;font-weight:700}
+svg .note{font-weight:400;fill:var(--soft)}
+svg .data{fill:var(--data)}svg .ptr{fill:var(--ptr)}svg .meta{fill:var(--meta)}svg .hot{fill:var(--hot)}
+svg .ink{fill:light-dark(#111,#000);stroke:var(--ink)}
+svg .free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+svg .on-data{fill:#111}svg .on-ptr,svg .on-hot,svg .on-ink{fill:#fff}svg .on-meta{fill:var(--ink)}
+svg .line{fill:none;stroke:var(--ink);stroke-width:2}svg .link{fill:none;stroke:var(--ptr);stroke-width:2}svg .warn{fill:none;stroke:var(--hot);stroke-width:2}
+svg .head-line{fill:var(--ink)}svg .head-link{fill:var(--ptr)}svg .head-warn{fill:var(--hot)}
+@media(max-width:860px){.wrap{display:block}nav{position:static;max-height:none;padding:12px 16px;display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--rule)}
+nav a{flex:none;white-space:nowrap;padding:11px 12px}nav .top{margin:0}nav ul{display:none}nav.found{flex-wrap:wrap}nav.found ul{display:contents}main{padding-top:28px}}
+@media(max-width:600px){thead{display:none}tr{display:block;padding:10px 0;border-bottom:1px solid var(--rule)}td{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:8px;border:0;padding:3px 0}td::before{content:attr(data-l);color:var(--soft)}
+td:first-child{display:block;font-weight:700}td:first-child::before{content:none}}
+</style>
+</head>
+<body>
+<header><a href="#home">STL internals</a><input id="filter" type="search" placeholder="Filter, for example memchr" aria-label="Filter the pages"></header>
+<div class="wrap">
+<nav aria-label="Pages">
+<a class="top" href="#home">Overview</a>
+<a class="top" href="#string">Strings</a><ul><li><a href="#stdstring">string</a></li></ul>
+<a class="top" href="#vector">Vectors</a><ul><li><a href="#stdvector">vector</a></li><li><a href="#stdvectorbool">vector&lt;bool&gt;</a></li><li><a href="#stdinplace_vector">inplace_vector</a></li></ul>
+<a class="top" href="#sequences">Lists, queues and blocks</a><ul><li><a href="#stddeque">deque</a></li><li><a href="#stdlist-and-stdforward_list">list and forward_list</a></li><li><a href="#stdhive">hive</a></li><li><a href="#stdstack-and-stdqueue">stack and queue</a></li><li><a href="#stdpriority_queue">priority_queue</a></li></ul>
+<a class="top" href="#ordered">Sorted containers</a><ul><li><a href="#stdmap-and-stdset">map and set</a></li><li><a href="#stdflat_map-and-stdflat_set">flat_map and flat_set</a></li></ul>
+<a class="top" href="#unordered">Hash tables</a><ul><li><a href="#stdunordered_map-and-stdunordered_set">unordered_map and unordered_set</a></li></ul>
+<a class="top" href="#algorithms">Algorithms</a><ul><li><a href="#sorting">Sorting</a></li><li><a href="#searching-counting-and-filtering">Searching, counting and filtering</a></li><li><a href="#adding-things-up">Adding things up</a></li></ul>
+<a class="top" href="#text-and-bits">Numbers and bits</a><ul><li><a href="#stdbitset">bitset</a></li><li><a href="#stdto_chars-and-stdfrom_chars">to_chars and from_chars</a></li></ul>
+<a class="top" href="#vocabulary">Pointers and wrappers</a><ul><li><a href="#stdshared_ptr">shared_ptr</a></li><li><a href="#stdfunction">function</a></li><li><a href="#stdany">any</a></li><li><a href="#stdoptional-and-stdvariant">optional and variant</a></li></ul>
+</nav>
+<main>
+<article id="home">
+<h1>How the standard library works inside</h1>
+<p>What <code>std::string</code>, <code>std::set</code>, <code>std::sort</code> and the rest actually do, in plain words. Then what our own version does.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 306" role="img" aria-label="Bytes used to store one int in each container with GCC, drawn to scale"><text x="0" y="14" class="title" text-anchor="start">Heap bytes for each int you store (GCC, drawn to scale)</text><text x="196" y="57" class="" text-anchor="end">vector, flat_set</text><rect x="211" y="36" width="42" height="32" rx="4" class="data"/><text x="232.0" y="57.0" class="on-data" text-anchor="middle">4</text><text x="264" y="57" class="note" text-anchor="start">nothing extra, values touch</text><text x="196" y="102" class="" text-anchor="end">deque</text><rect x="211" y="81" width="42" height="32" rx="4" class="data"/><text x="232.0" y="102.0" class="on-data" text-anchor="middle">4</text><text x="264" y="102" class="note" text-anchor="start">in blocks of 128 ints</text><text x="196" y="147" class="" text-anchor="end">forward_list</text><rect x="211" y="126" width="86" height="32" rx="4" class="ptr"/><text x="254.0" y="147.0" class="on-ptr" text-anchor="middle">next</text><rect x="299" y="126" width="42" height="32" rx="4" class="data"/><text x="320.0" y="147.0" class="on-data" text-anchor="middle">4</text><rect x="343" y="126" width="42" height="32" rx="4" class="free"/><text x="396" y="147" class="note" text-anchor="start">16 bytes</text><text x="196" y="192" class="" text-anchor="end">unordered_set</text><rect x="211" y="171" width="86" height="32" rx="4" class="ptr"/><text x="254.0" y="192.0" class="on-ptr" text-anchor="middle">next</text><rect x="299" y="171" width="42" height="32" rx="4" class="data"/><text x="320.0" y="192.0" class="on-data" text-anchor="middle">4</text><rect x="343" y="171" width="42" height="32" rx="4" class="free"/><text x="396" y="192" class="note" text-anchor="start">16 bytes, plus an 8-byte bucket</text><text x="196" y="237" class="" text-anchor="end">list</text><rect x="211" y="216" width="86" height="32" rx="4" class="ptr"/><text x="254.0" y="237.0" class="on-ptr" text-anchor="middle">next</text><rect x="299" y="216" width="86" height="32" rx="4" class="ptr"/><text x="342.0" y="237.0" class="on-ptr" text-anchor="middle">prev</text><rect x="387" y="216" width="42" height="32" rx="4" class="data"/><text x="408.0" y="237.0" class="on-data" text-anchor="middle">4</text><rect x="431" y="216" width="42" height="32" rx="4" class="free"/><text x="484" y="237" class="note" text-anchor="start">24 bytes</text><text x="196" y="282" class="" text-anchor="end">set</text><rect x="211" y="261" width="42" height="32" rx="4" class="meta"/><text x="232.0" y="282.0" class="on-meta" text-anchor="middle">flag</text><rect x="255" y="261" width="42" height="32" rx="4" class="free"/><rect x="299" y="261" width="86" height="32" rx="4" class="ptr"/><text x="342.0" y="282.0" class="on-ptr" text-anchor="middle">parent</text><rect x="387" y="261" width="86" height="32" rx="4" class="ptr"/><text x="430.0" y="282.0" class="on-ptr" text-anchor="middle">left</text><rect x="475" y="261" width="86" height="32" rx="4" class="ptr"/><text x="518.0" y="282.0" class="on-ptr" text-anchor="middle">right</text><rect x="563" y="261" width="42" height="32" rx="4" class="data"/><text x="584.0" y="282.0" class="on-data" text-anchor="middle">4</text><rect x="607" y="261" width="42" height="32" rx="4" class="free"/><text x="660" y="282" class="note" text-anchor="start">40</text></svg></figure>
+<p>In every diagram, amber is your data, blue is a pointer, grey is bookkeeping and dashed is unused space.</p>
+<h2 id="everything-in-one-line-each">Everything in one line each</h2>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Type</th>
+<th>How it usually works</th>
+<th>Ours</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+Type"><a href="#string"><code>string</code></a></td>
+<td data-l="How it usually works">Short text lives inside the object, longer text on the heap</td>
+<td data-l="Ours">Not started</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#vector"><code>vector</code></a></td>
+<td data-l="How it usually works">One heap array that doubles when it is full</td>
+<td data-l="Ours">Written, same design</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#stdvectorbool"><code>vector&lt;bool&gt;</code></a></td>
+<td data-l="How it usually works">Packed, one bit per value</td>
+<td data-l="Ours">Written, plain bools instead</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#stdinplace_vector"><code>inplace_vector</code></a></td>
+<td data-l="How it usually works">A fixed-size array inside the object, no heap</td>
+<td data-l="Ours">Not started</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#stddeque"><code>deque</code></a></td>
+<td data-l="How it usually works">Fixed-size blocks and a table that points to them</td>
+<td data-l="Ours">Not started</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#stdlist-and-stdforward_list"><code>list</code>, <code>forward_list</code></a></td>
+<td data-l="How it usually works">One heap node per element, linked together</td>
+<td data-l="Ours">Not started</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#stdhive"><code>hive</code></a></td>
+<td data-l="How it usually works">Growing blocks with a map of erased slots to jump over</td>
+<td data-l="Ours">Not started</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#stdstack-and-stdqueue"><code>stack</code>, <code>queue</code></a></td>
+<td data-l="How it usually works">A thin wrapper around a <code>deque</code></td>
+<td data-l="Ours">Not started</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#stdpriority_queue"><code>priority_queue</code></a></td>
+<td data-l="How it usually works">A binary heap inside a <code>vector</code></td>
+<td data-l="Ours">Research only</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#ordered"><code>map</code>, <code>set</code></a></td>
+<td data-l="How it usually works">A red-black tree, one heap node per element</td>
+<td data-l="Ours">Not started</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#stdflat_map-and-stdflat_set"><code>flat_map</code>, <code>flat_set</code></a></td>
+<td data-l="How it usually works">Sorted arrays</td>
+<td data-l="Ours">Not started</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#unordered"><code>unordered_map</code>, <code>unordered_set</code></a></td>
+<td data-l="How it usually works">Buckets pointing into one linked list of heap nodes</td>
+<td data-l="Ours">Not started</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#sorting"><code>sort</code></a></td>
+<td data-l="How it usually works">Quicksort, with insertion sort and heap sort as helpers</td>
+<td data-l="Ours">Not started</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#searching-counting-and-filtering"><code>find</code>, <code>count</code>, <code>remove</code></a> and friends</td>
+<td data-l="How it usually works">Plain loops, sometimes a C library call</td>
+<td data-l="Ours">Written with AVX-512</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#stdbitset"><code>bitset</code></a></td>
+<td data-l="How it usually works">An array of 64-bit words</td>
+<td data-l="Ours">Not started</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#stdto_chars-and-stdfrom_chars"><code>to_chars</code>, <code>from_chars</code></a></td>
+<td data-l="How it usually works">Digit tables and exact float algorithms</td>
+<td data-l="Ours">Not started</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><a href="#vocabulary"><code>shared_ptr</code>, <code>function</code>, <code>any</code>, <code>variant</code></a></td>
+<td data-l="How it usually works">Small tricks to avoid heap allocations</td>
+<td data-l="Ours">We use the standard ones</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="where-this-comes-from">Where this comes from</h2>
+<ul>
+<li><strong>GCC</strong> means libstdc++ from GCC 15.2. <strong>Clang</strong> means libc++ from LLVM 21.1.8. Sizes and allocations were measured by compiling and running a small program on 64-bit Linux.</li>
+<li><strong>MSVC</strong> means Microsoft's STL, read from its source in December 2026. It was not run.</li>
+<li><strong>Ours</strong> describes the <code>vibes</code> headers as they were on 26 December 2026. Codex is still changing them and they are not on GitHub yet.</li>
+<li>The order we plan to build things in is in the <a href="https://github.com/gkju/stl-vibes/blob/claude/project-thread-enwqsr/ROADMAP.md">roadmap</a>, and progress by C++ version is in the <a href="https://github.com/gkju/stl-vibes/blob/claude/project-thread-enwqsr/conformance/README.md">conformance tracker</a>.</li>
+</ul>
+<details>
+<summary>How to edit this wiki</summary>
+<p>The Markdown pages are the source. <code>index.html</code> is the same content as one page, made for reading. After an edit, run:</p>
+<pre><code class="language-sh">pip install markdown-it-py
+python wiki/build.py
+</code></pre>
+<p>This redraws the diagrams from <code>diagrams.py</code> and rebuilds <code>index.html</code>. When one of our components changes, update its <strong>Ours</strong> paragraph and the table above.</p>
+</details>
+</article>
+<article id="string">
+<h1>Strings</h1>
+<h2 id="stdstring"><code>std::string</code></h2>
+<p class="short"> Short text is stored inside the string object itself, so it needs no heap memory. Longer text goes to the heap.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 408" role="img" aria-label="A short string sits inside the object. A long string sits on the heap and the object points to it."><text x="0" y="14" class="title" text-anchor="start">GCC: &quot;hi&quot; fits inside the 32-byte object</text><rect x="0" y="28" width="88" height="40" rx="4" class="ptr"/><text x="44.0" y="45.0" class="on-ptr" text-anchor="middle">pointer</text><text x="44.0" y="62.0" class="on-ptr note" text-anchor="middle">8 bytes</text><rect x="92" y="28" width="88" height="40" rx="4" class="meta"/><text x="136.0" y="45.0" class="on-meta" text-anchor="middle">size</text><text x="136.0" y="62.0" class="on-meta note" text-anchor="middle">8 bytes</text><rect x="184" y="28" width="24" height="40" rx="4" class="data"/><text x="196.0" y="53.0" class="on-data" text-anchor="middle">h</text><rect x="210" y="28" width="24" height="40" rx="4" class="data"/><text x="222.0" y="53.0" class="on-data" text-anchor="middle">i</text><rect x="236" y="28" width="24" height="40" rx="4" class="hot"/><text x="248.0" y="53.0" class="on-hot" text-anchor="middle">0</text><rect x="262" y="28" width="24" height="40" rx="4" class="free"/><rect x="288" y="28" width="24" height="40" rx="4" class="free"/><rect x="314" y="28" width="24" height="40" rx="4" class="free"/><rect x="340" y="28" width="24" height="40" rx="4" class="free"/><rect x="366" y="28" width="24" height="40" rx="4" class="free"/><text x="402" y="53" class="note" text-anchor="start">16-byte buffer: 15 chars and a zero</text><path d="M44 68 L44 86 L196 86 L196 71" class="link"/><polygon points="196.0,71.0 201.0,80.0 191.0,80.0" class="head-link"/><text x="208" y="92" class="note" text-anchor="start">the pointer aims at the string&#x27;s own buffer</text><text x="0" y="134" class="title" text-anchor="start">GCC: 16 or more characters go to the heap</text><rect x="0" y="148" width="88" height="40" rx="4" class="ptr"/><text x="44.0" y="165.0" class="on-ptr" text-anchor="middle">pointer</text><text x="44.0" y="182.0" class="on-ptr note" text-anchor="middle">8 bytes</text><rect x="92" y="148" width="88" height="40" rx="4" class="meta"/><text x="136.0" y="165.0" class="on-meta" text-anchor="middle">size</text><text x="136.0" y="182.0" class="on-meta note" text-anchor="middle">8 bytes</text><rect x="184" y="148" width="104" height="40" rx="4" class="meta"/><text x="236.0" y="165.0" class="on-meta" text-anchor="middle">capacity</text><text x="236.0" y="182.0" class="on-meta note" text-anchor="middle">8 bytes</text><rect x="292" y="148" width="98" height="40" rx="4" class="free"/><text x="341.0" y="173.0" class="on-free" text-anchor="middle">unused</text><path d="M44 188 L44 216 L76 216" class="link"/><polygon points="76.0,216.0 67.0,221.0 67.0,211.0" class="head-link"/><rect x="80" y="200" width="24" height="32" rx="4" class="data"/><text x="92.0" y="221.0" class="on-data" text-anchor="middle">a</text><rect x="106" y="200" width="24" height="32" rx="4" class="data"/><text x="118.0" y="221.0" class="on-data" text-anchor="middle"> </text><rect x="132" y="200" width="24" height="32" rx="4" class="data"/><text x="144.0" y="221.0" class="on-data" text-anchor="middle">l</text><rect x="158" y="200" width="24" height="32" rx="4" class="data"/><text x="170.0" y="221.0" class="on-data" text-anchor="middle">o</text><rect x="184" y="200" width="24" height="32" rx="4" class="data"/><text x="196.0" y="221.0" class="on-data" text-anchor="middle">n</text><rect x="210" y="200" width="24" height="32" rx="4" class="data"/><text x="222.0" y="221.0" class="on-data" text-anchor="middle">g</text><rect x="236" y="200" width="24" height="32" rx="4" class="data"/><text x="248.0" y="221.0" class="on-data" text-anchor="middle">e</text><rect x="262" y="200" width="24" height="32" rx="4" class="data"/><text x="274.0" y="221.0" class="on-data" text-anchor="middle">r</text><rect x="288" y="200" width="24" height="32" rx="4" class="data"/><text x="300.0" y="221.0" class="on-data" text-anchor="middle"> </text><rect x="314" y="200" width="24" height="32" rx="4" class="data"/><text x="326.0" y="221.0" class="on-data" text-anchor="middle">p</text><rect x="340" y="200" width="24" height="32" rx="4" class="data"/><text x="352.0" y="221.0" class="on-data" text-anchor="middle">i</text><rect x="366" y="200" width="24" height="32" rx="4" class="data"/><text x="378.0" y="221.0" class="on-data" text-anchor="middle">e</text><rect x="392" y="200" width="24" height="32" rx="4" class="data"/><text x="404.0" y="221.0" class="on-data" text-anchor="middle">c</text><rect x="418" y="200" width="24" height="32" rx="4" class="data"/><text x="430.0" y="221.0" class="on-data" text-anchor="middle">e</text><rect x="444" y="200" width="24" height="32" rx="4" class="data"/><text x="456.0" y="221.0" class="on-data" text-anchor="middle"> </text><rect x="470" y="200" width="24" height="32" rx="4" class="data"/><text x="482.0" y="221.0" class="on-data" text-anchor="middle">o</text><rect x="496" y="200" width="24" height="32" rx="4" class="data"/><text x="508.0" y="221.0" class="on-data" text-anchor="middle">f</text><rect x="522" y="200" width="24" height="32" rx="4" class="data"/><text x="534.0" y="221.0" class="on-data" text-anchor="middle"> </text><rect x="548" y="200" width="24" height="32" rx="4" class="data"/><text x="560.0" y="221.0" class="on-data" text-anchor="middle">t</text><rect x="574" y="200" width="24" height="32" rx="4" class="data"/><text x="586.0" y="221.0" class="on-data" text-anchor="middle">e</text><rect x="600" y="200" width="24" height="32" rx="4" class="data"/><text x="612.0" y="221.0" class="on-data" text-anchor="middle">x</text><rect x="626" y="200" width="24" height="32" rx="4" class="data"/><text x="638.0" y="221.0" class="on-data" text-anchor="middle">t</text><rect x="652" y="200" width="24" height="32" rx="4" class="hot"/><text x="664.0" y="221.0" class="on-hot" text-anchor="middle">0</text><text x="0" y="274" class="title" text-anchor="start">Clang: the whole 24-byte object becomes the buffer</text><rect x="0" y="288" width="56" height="40" rx="4" class="meta"/><text x="28.0" y="313.0" class="on-meta" text-anchor="middle">size</text><rect x="60" y="288" width="24" height="40" rx="4" class="data"/><text x="72.0" y="313.0" class="on-data" text-anchor="middle">h</text><rect x="86" y="288" width="24" height="40" rx="4" class="data"/><text x="98.0" y="313.0" class="on-data" text-anchor="middle">i</text><rect x="112" y="288" width="24" height="40" rx="4" class="hot"/><text x="124.0" y="313.0" class="on-hot" text-anchor="middle">0</text><rect x="138" y="288" width="24" height="40" rx="4" class="free"/><rect x="164" y="288" width="24" height="40" rx="4" class="free"/><rect x="190" y="288" width="24" height="40" rx="4" class="free"/><rect x="216" y="288" width="24" height="40" rx="4" class="free"/><rect x="242" y="288" width="24" height="40" rx="4" class="free"/><rect x="268" y="288" width="24" height="40" rx="4" class="free"/><rect x="294" y="288" width="24" height="40" rx="4" class="free"/><rect x="320" y="288" width="24" height="40" rx="4" class="free"/><rect x="346" y="288" width="24" height="40" rx="4" class="free"/><rect x="372" y="288" width="24" height="40" rx="4" class="free"/><rect x="398" y="288" width="24" height="40" rx="4" class="free"/><rect x="424" y="288" width="24" height="40" rx="4" class="free"/><rect x="450" y="288" width="24" height="40" rx="4" class="free"/><rect x="476" y="288" width="24" height="40" rx="4" class="free"/><rect x="502" y="288" width="24" height="40" rx="4" class="free"/><rect x="528" y="288" width="24" height="40" rx="4" class="free"/><rect x="554" y="288" width="24" height="40" rx="4" class="free"/><rect x="580" y="288" width="24" height="40" rx="4" class="free"/><rect x="606" y="288" width="24" height="40" rx="4" class="free"/><rect x="632" y="288" width="24" height="40" rx="4" class="free"/><text x="0" y="352" class="note" text-anchor="start">1 byte</text><text x="60" y="352" class="note" text-anchor="start">23 bytes: 22 chars and a zero</text><text x="0" y="392" class="note" text-anchor="start">Red is the zero byte that ends every string. It is always stored, and is never counted in size().</text></svg></figure>
+<ul>
+<li><strong>Short means</strong> up to 15 characters with GCC and MSVC, and up to 22 with Clang.</li>
+<li><strong>There is always a zero byte at the end</strong>, so <code>c_str()</code> just returns the pointer it already has. An empty string is a lone zero byte inside the object, with no allocation.</li>
+<li><strong>When it runs out of room</strong> it moves to a bigger heap block, about twice the size (1.5 times with MSVC).</li>
+</ul>
+<details>
+<summary>Exact sizes in each library</summary>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>GCC</th>
+<th>Clang</th>
+<th>MSVC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+">Size of the object</td>
+<td data-l="GCC">32 bytes</td>
+<td data-l="Clang">24 bytes</td>
+<td data-l="MSVC">32 bytes</td>
+</tr>
+<tr>
+<td data-l="
+
+">Longest short <code>string</code></td>
+<td data-l="GCC">15</td>
+<td data-l="Clang">22</td>
+<td data-l="MSVC">15</td>
+</tr>
+<tr>
+<td data-l="
+
+">Longest short <code>u16string</code></td>
+<td data-l="GCC">7</td>
+<td data-l="Clang">10</td>
+<td data-l="MSVC">7</td>
+</tr>
+<tr>
+<td data-l="
+
+">Longest short <code>u32string</code></td>
+<td data-l="GCC">3</td>
+<td data-l="Clang">4</td>
+<td data-l="MSVC">3</td>
+</tr>
+<tr>
+<td data-l="
+
+">Capacity while appending</td>
+<td data-l="GCC">15, 30, 60, 120</td>
+<td data-l="Clang">22, 47, 95, 191</td>
+<td data-l="MSVC">grows by half</td>
+</tr>
+</tbody>
+</table></div>
+</details>
+<details>
+<summary>How the string knows whether it is short</summary>
+<ul>
+<li><strong>GCC</strong> compares its pointer with the address of its own buffer. Reading is simple because the pointer is always right. The cost is that a short string points at itself, so it can't be moved by copying its bytes.</li>
+<li><strong>Clang</strong> uses one bit in the first byte. It fits more characters into a smaller object, but each access has to check that bit first.</li>
+<li><strong>MSVC</strong> looks at the capacity: more than 15 means the text is on the heap.</li>
+</ul>
+</details>
+<details>
+<summary>How searching works</summary>
+<p><code>s.find(&quot;needle&quot;)</code> looks for the first letter with <code>memchr</code>, which the C library has already vectorised. At each hit it compares the whole word. This is fast for ordinary text and slow when the first letter is very common.</p>
+</details>
+<details>
+<summary>The old GCC string</summary>
+<p>Before GCC 5, copies of a string shared one heap buffer until somebody changed one of them (copy-on-write). All empty strings pointed to one shared static zero. C++11 ruled this design out, but the code is still there for old binaries.</p>
+</details>
+<p class="ours"><strong>Ours</strong> Not started. It is phase 3 of the roadmap, where the interest is in faster searching and number parsing.</p>
+</article>
+<article id="vector">
+<h1>Vectors</h1>
+<h2 id="stdvector"><code>std::vector</code></h2>
+<p class="short"> One block of heap memory with the elements side by side. When it is full, it gets a bigger block and moves everything over.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 262" role="img" aria-label="A full vector allocates a block twice as big, moves its elements over and frees the old block"><text x="0" y="14" class="title" text-anchor="start">Room to spare: write into the next slot</text><rect x="0" y="28" width="60" height="34" rx="4" class="ptr"/><text x="30.0" y="50.0" class="on-ptr" text-anchor="middle">begin</text><rect x="62" y="28" width="60" height="34" rx="4" class="ptr"/><text x="92.0" y="50.0" class="on-ptr" text-anchor="middle">end</text><rect x="124" y="28" width="60" height="34" rx="4" class="ptr"/><text x="154.0" y="50.0" class="on-ptr" text-anchor="middle">limit</text><path d="M30 62 L30 92 L246 92" class="link"/><polygon points="246.0,92.0 237.0,97.0 237.0,87.0" class="head-link"/><rect x="250" y="76" width="44" height="34" rx="4" class="data"/><text x="272.0" y="98.0" class="on-data" text-anchor="middle">1</text><rect x="296" y="76" width="44" height="34" rx="4" class="data"/><text x="318.0" y="98.0" class="on-data" text-anchor="middle">2</text><rect x="342" y="76" width="44" height="34" rx="4" class="data"/><text x="364.0" y="98.0" class="on-data" text-anchor="middle">3</text><rect x="388" y="76" width="44" height="34" rx="4" class="free"/><path d="M91 62 L91 126 L388 126 L388 114" class="link"/><polygon points="388.0,114.0 393.0,123.0 383.0,123.0" class="head-link"/><path d="M186 45 L430 45 L430 72" class="link"/><polygon points="430.0,72.0 425.0,63.0 435.0,63.0" class="head-link"/><text x="0" y="164" class="title" text-anchor="start">Full: get a block twice the size, move everything, free the old one</text><rect x="0" y="180" width="44" height="34" rx="4" class="data"/><text x="22.0" y="202.0" class="on-data" text-anchor="middle">1</text><rect x="46" y="180" width="44" height="34" rx="4" class="data"/><text x="68.0" y="202.0" class="on-data" text-anchor="middle">2</text><rect x="92" y="180" width="44" height="34" rx="4" class="data"/><text x="114.0" y="202.0" class="on-data" text-anchor="middle">3</text><rect x="138" y="180" width="44" height="34" rx="4" class="data"/><text x="160.0" y="202.0" class="on-data" text-anchor="middle">4</text><text x="0" y="236" class="note" text-anchor="start">old block, freed</text><path d="M190 197 L246 197" class="warn"/><polygon points="246.0,197.0 237.0,202.0 237.0,192.0" class="head-warn"/><rect x="250" y="180" width="44" height="34" rx="4" class="data"/><text x="272.0" y="202.0" class="on-data" text-anchor="middle">1</text><rect x="296" y="180" width="44" height="34" rx="4" class="data"/><text x="318.0" y="202.0" class="on-data" text-anchor="middle">2</text><rect x="342" y="180" width="44" height="34" rx="4" class="data"/><text x="364.0" y="202.0" class="on-data" text-anchor="middle">3</text><rect x="388" y="180" width="44" height="34" rx="4" class="data"/><text x="410.0" y="202.0" class="on-data" text-anchor="middle">4</text><rect x="434" y="180" width="44" height="34" rx="4" class="data"/><text x="456.0" y="202.0" class="on-data" text-anchor="middle">5</text><rect x="480" y="180" width="44" height="34" rx="4" class="free"/><rect x="526" y="180" width="44" height="34" rx="4" class="free"/><rect x="572" y="180" width="44" height="34" rx="4" class="free"/><text x="250" y="236" class="note" text-anchor="start">new block, with room for the next three</text></svg></figure>
+<ul>
+<li><strong>The object is just three pointers</strong>, 24 bytes: where the data begins, where it ends, and where the block ends.</li>
+<li><strong>It doubles when full</strong> with GCC and Clang, so pushing one at a time gives room for 1, 2, 4, 8 and so on. MSVC grows by half.</li>
+<li><strong>Growing invalidates pointers</strong> and iterators into the vector, because the elements now live somewhere else.</li>
+<li><strong>An empty vector</strong> allocates nothing.</li>
+</ul>
+<details>
+<summary>Move or copy when growing?</summary>
+<p>Elements are moved if their move constructor promises not to throw. If it might throw, they are copied, so that a failure halfway leaves the old vector intact. Forgetting <code>noexcept</code> on a move constructor therefore makes growth slower without any warning.</p>
+<p>Simple types such as <code>int</code> are moved with a single memory copy.</p>
+</details>
+<p class="ours"><strong>Ours</strong> Written by Codex as <code>vibes::vector</code>, and the same basic design. It holds a pointer, a size and a capacity in 24 bytes, doubles when full, and follows the same move-or-copy rule. It has no SIMD of its own.</p>
+<details>
+<summary>Where ours differs from the standard one</summary>
+<ul>
+<li>Only <code>std::allocator</code> works. Custom allocators are not supported.</li>
+<li>It is not usable in <code>constexpr</code> code.</li>
+<li>Copy-assignment always allocates a new block, where the standard versions reuse the old one if it is big enough.</li>
+<li><code>erase</code> and <code>erase_if</code> use our own <code>remove</code>, which can use AVX-512.</li>
+<li>It is tested with 10,000 random operations checked step by step against <code>std::vector</code>.</li>
+</ul>
+</details>
+<h2 id="stdvectorbool"><code>std::vector&lt;bool&gt;</code></h2>
+<p class="short"> A special case that packs eight values into each byte. It saves memory, but it isn't really a container of <code>bool</code>.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 124" role="img" aria-label="vector of bool packs eight values into a byte, while an ordinary array uses a byte for each"><text x="0" y="27" class="" text-anchor="start">std::vector&lt;bool&gt;</text><rect x="190" y="6" width="14" height="32" rx="4" class="data"/><text x="197.0" y="27.0" class="on-data" text-anchor="middle">1</text><rect x="205" y="6" width="14" height="32" rx="4" class="meta"/><text x="212.0" y="27.0" class="on-meta" text-anchor="middle">0</text><rect x="220" y="6" width="14" height="32" rx="4" class="data"/><text x="227.0" y="27.0" class="on-data" text-anchor="middle">1</text><rect x="235" y="6" width="14" height="32" rx="4" class="data"/><text x="242.0" y="27.0" class="on-data" text-anchor="middle">1</text><rect x="250" y="6" width="14" height="32" rx="4" class="meta"/><text x="257.0" y="27.0" class="on-meta" text-anchor="middle">0</text><rect x="265" y="6" width="14" height="32" rx="4" class="meta"/><text x="272.0" y="27.0" class="on-meta" text-anchor="middle">0</text><rect x="280" y="6" width="14" height="32" rx="4" class="data"/><text x="287.0" y="27.0" class="on-data" text-anchor="middle">1</text><rect x="295" y="6" width="14" height="32" rx="4" class="meta"/><text x="302.0" y="27.0" class="on-meta" text-anchor="middle">0</text><text x="326" y="27" class="note" text-anchor="start">8 values in 1 byte</text><text x="0" y="85" class="" text-anchor="start">ours (vibes::vector)</text><rect x="190" y="64" width="44" height="32" rx="4" class="data"/><text x="212.0" y="85.0" class="on-data" text-anchor="middle">1</text><rect x="236" y="64" width="44" height="32" rx="4" class="meta"/><text x="258.0" y="85.0" class="on-meta" text-anchor="middle">0</text><rect x="282" y="64" width="44" height="32" rx="4" class="data"/><text x="304.0" y="85.0" class="on-data" text-anchor="middle">1</text><rect x="328" y="64" width="44" height="32" rx="4" class="data"/><text x="350.0" y="85.0" class="on-data" text-anchor="middle">1</text><rect x="374" y="64" width="44" height="32" rx="4" class="meta"/><text x="396.0" y="85.0" class="on-meta" text-anchor="middle">0</text><rect x="420" y="64" width="44" height="32" rx="4" class="meta"/><text x="442.0" y="85.0" class="on-meta" text-anchor="middle">0</text><rect x="466" y="64" width="44" height="32" rx="4" class="data"/><text x="488.0" y="85.0" class="on-data" text-anchor="middle">1</text><rect x="512" y="64" width="44" height="32" rx="4" class="meta"/><text x="534.0" y="85.0" class="on-meta" text-anchor="middle">0</text><text x="190" y="118" class="note" text-anchor="start">8 values in 8 bytes, each with its own address</text></svg></figure>
+<ul>
+<li><strong>You can't take the address of an element</strong>, because a single bit has no address. <code>v[0]</code> returns a small helper object instead of a <code>bool&amp;</code>.</li>
+<li><strong>Counting is fast</strong>, because Clang's library counts 64 bits at a time.</li>
+</ul>
+<p class="ours"><strong>Ours</strong> <code>vibes::vector&lt;bool&gt;</code> stores ordinary bools, like any other vector. It uses eight times the memory, and <code>v[0]</code> is a real <code>bool&amp;</code>. The standard requires the reference to be a helper object, so this is a deliberate difference.</p>
+<h2 id="stdinplace_vector"><code>std::inplace_vector</code></h2>
+<p class="short"> A vector with a fixed maximum size, stored inside the object. It never touches the heap.</p>
+<ul>
+<li><code>inplace_vector&lt;int, 4&gt;</code> is room for four ints plus a count.</li>
+<li>Adding a fifth element throws <code>std::bad_alloc</code>.</li>
+<li>It is part of the C++26 draft. GCC 16 has it. GCC 15.2 and Clang 21 don't.</li>
+</ul>
+<p class="ours"><strong>Ours</strong> Not started.</p>
+</article>
+<article id="sequences">
+<h1>Lists, queues and blocks</h1>
+<h2 id="stddeque"><code>std::deque</code></h2>
+<p class="short"> Many small blocks of the same size, plus a table that points to them. That makes it cheap to add at both ends.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 232" role="img" aria-label="A deque keeps a table of pointers to fixed-size blocks, and grows at either end by adding a block"><text x="0" y="14" class="" text-anchor="start">Table of block pointers</text><rect x="0" y="26" width="86" height="32" rx="4" class="free"/><rect x="90" y="26" width="86" height="32" rx="4" class="free"/><rect x="180" y="26" width="86" height="32" rx="4" class="ptr"/><text x="223.0" y="47.0" class="on-ptr" text-anchor="middle">block</text><rect x="270" y="26" width="86" height="32" rx="4" class="ptr"/><text x="313.0" y="47.0" class="on-ptr" text-anchor="middle">block</text><rect x="360" y="26" width="86" height="32" rx="4" class="ptr"/><text x="403.0" y="47.0" class="on-ptr" text-anchor="middle">block</text><rect x="450" y="26" width="86" height="32" rx="4" class="free"/><rect x="540" y="26" width="86" height="32" rx="4" class="free"/><rect x="630" y="26" width="86" height="32" rx="4" class="free"/><rect x="0" y="124" width="50" height="36" rx="4" class="free"/><rect x="52" y="124" width="50" height="36" rx="4" class="free"/><rect x="104" y="124" width="50" height="36" rx="4" class="data"/><text x="129.0" y="147.0" class="on-data" text-anchor="middle">1</text><rect x="156" y="124" width="50" height="36" rx="4" class="data"/><text x="181.0" y="147.0" class="on-data" text-anchor="middle">2</text><path d="M223 58 L223 84 L100 84 L100 120" class="link"/><polygon points="100.0,120.0 95.0,111.0 105.0,111.0" class="head-link"/><rect x="250" y="124" width="50" height="36" rx="4" class="data"/><text x="275.0" y="147.0" class="on-data" text-anchor="middle">3</text><rect x="302" y="124" width="50" height="36" rx="4" class="data"/><text x="327.0" y="147.0" class="on-data" text-anchor="middle">4</text><rect x="354" y="124" width="50" height="36" rx="4" class="data"/><text x="379.0" y="147.0" class="on-data" text-anchor="middle">5</text><rect x="406" y="124" width="50" height="36" rx="4" class="data"/><text x="431.0" y="147.0" class="on-data" text-anchor="middle">6</text><path d="M313 58 L313 84 L350 84 L350 120" class="link"/><polygon points="350.0,120.0 345.0,111.0 355.0,111.0" class="head-link"/><rect x="500" y="124" width="50" height="36" rx="4" class="data"/><text x="525.0" y="147.0" class="on-data" text-anchor="middle">7</text><rect x="552" y="124" width="50" height="36" rx="4" class="free"/><rect x="604" y="124" width="50" height="36" rx="4" class="free"/><rect x="656" y="124" width="50" height="36" rx="4" class="free"/><path d="M403 58 L403 84 L600 84 L600 120" class="link"/><polygon points="600.0,120.0 595.0,111.0 605.0,111.0" class="head-link"/><text x="0" y="184" class="note" text-anchor="start">push_front fills leftwards</text><text x="500" y="184" class="note" text-anchor="start">push_back fills rightwards</text><text x="0" y="220" class="note" text-anchor="start">When an end block fills up, a new block is added. Elements that are already stored never move.</text></svg></figure>
+<ul>
+<li><strong>Adding at either end never moves existing elements.</strong> Only the table is ever reallocated.</li>
+<li><strong><code>d[i]</code> takes two steps:</strong> find the block, then the slot inside it. That is slower than a vector.</li>
+<li><strong>The block size varies a lot</strong> between libraries, which makes the same code behave differently.</li>
+</ul>
+<details>
+<summary>Block sizes and empty deques</summary>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>GCC</th>
+<th>Clang</th>
+<th>MSVC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+">Block size</td>
+<td data-l="GCC">512 bytes</td>
+<td data-l="Clang">4096 bytes</td>
+<td data-l="MSVC">16 bytes</td>
+</tr>
+<tr>
+<td data-l="
+
+">Ints in a block</td>
+<td data-l="GCC">128</td>
+<td data-l="Clang">1024</td>
+<td data-l="MSVC">4</td>
+</tr>
+<tr>
+<td data-l="
+
+">Size of the object</td>
+<td data-l="GCC">80 bytes</td>
+<td data-l="Clang">48 bytes</td>
+<td data-l="MSVC">not measured</td>
+</tr>
+<tr>
+<td data-l="
+
+">Heap memory when empty</td>
+<td data-l="GCC">576 bytes</td>
+<td data-l="Clang">none</td>
+<td data-l="MSVC">not measured</td>
+</tr>
+</tbody>
+</table></div>
+<p>With MSVC, any element larger than 8 bytes gets a block of its own, so a <code>deque</code> of strings allocates once per string.</p>
+<p>Used as a queue, GCC frees a block each time one empties and allocates another at the far end. Clang keeps a spare block and reuses it.</p>
+</details>
+<p class="ours"><strong>Ours</strong> Not started.</p>
+<h2 id="stdlist-and-stdforward_list"><code>std::list</code> and <code>std::forward_list</code></h2>
+<p class="short"> Every element is its own heap allocation, linked to its neighbours.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 250" role="img" aria-label="A list is a ring of separately allocated nodes linked both ways. A forward_list links one way only."><text x="0" y="14" class="" text-anchor="start">std::list</text><rect x="0" y="34" width="110" height="44" rx="4" class="meta"/><text x="55.0" y="53.0" class="on-meta" text-anchor="middle">list object</text><text x="55.0" y="70.0" class="on-meta note" text-anchor="middle">and end()</text><rect x="210" y="34" width="34" height="44" rx="4" class="ptr"/><text x="227.0" y="61.0" class="on-ptr" text-anchor="middle">◂</text><rect x="246" y="34" width="36" height="44" rx="4" class="data"/><text x="264.0" y="61.0" class="on-data" text-anchor="middle">1</text><rect x="284" y="34" width="34" height="44" rx="4" class="ptr"/><text x="301.0" y="61.0" class="on-ptr" text-anchor="middle">▸</text><rect x="400" y="34" width="34" height="44" rx="4" class="ptr"/><text x="417.0" y="61.0" class="on-ptr" text-anchor="middle">◂</text><rect x="436" y="34" width="36" height="44" rx="4" class="data"/><text x="454.0" y="61.0" class="on-data" text-anchor="middle">2</text><rect x="474" y="34" width="34" height="44" rx="4" class="ptr"/><text x="491.0" y="61.0" class="on-ptr" text-anchor="middle">▸</text><rect x="590" y="34" width="34" height="44" rx="4" class="ptr"/><text x="607.0" y="61.0" class="on-ptr" text-anchor="middle">◂</text><rect x="626" y="34" width="36" height="44" rx="4" class="data"/><text x="644.0" y="61.0" class="on-data" text-anchor="middle">3</text><rect x="664" y="34" width="34" height="44" rx="4" class="ptr"/><text x="681.0" y="61.0" class="on-ptr" text-anchor="middle">▸</text><path d="M113 48 L207 48" class="link"/><polygon points="207.0,48.0 198.0,53.0 198.0,43.0" class="head-link"/><path d="M207 64 L113 64" class="link"/><polygon points="113.0,64.0 122.0,59.0 122.0,69.0" class="head-link"/><path d="M321 48 L397 48" class="link"/><polygon points="397.0,48.0 388.0,53.0 388.0,43.0" class="head-link"/><path d="M397 64 L321 64" class="link"/><polygon points="321.0,64.0 330.0,59.0 330.0,69.0" class="head-link"/><path d="M511 48 L587 48" class="link"/><polygon points="587.0,48.0 578.0,53.0 578.0,43.0" class="head-link"/><path d="M587 64 L511 64" class="link"/><polygon points="511.0,64.0 520.0,59.0 520.0,69.0" class="head-link"/><path d="M681 80 L681 104 L40 104 L40 81" class="link"/><polygon points="40.0,81.0 45.0,90.0 35.0,90.0" class="head-link"/><path d="M70 80 L70 116 L607 116 L607 81" class="link"/><polygon points="607.0,81.0 612.0,90.0 602.0,90.0" class="head-link"/><text x="140" y="138" class="note" text-anchor="start">the last node links back to the list object, which closes the ring</text><text x="0" y="180" class="" text-anchor="start">std::forward_list</text><rect x="0" y="194" width="110" height="44" rx="4" class="ptr"/><text x="55.0" y="221.0" class="on-ptr" text-anchor="middle">first node</text><rect x="210" y="194" width="36" height="44" rx="4" class="data"/><text x="228.0" y="221.0" class="on-data" text-anchor="middle">1</text><rect x="248" y="194" width="34" height="44" rx="4" class="ptr"/><text x="265.0" y="221.0" class="on-ptr" text-anchor="middle">▸</text><rect x="400" y="194" width="36" height="44" rx="4" class="data"/><text x="418.0" y="221.0" class="on-data" text-anchor="middle">2</text><rect x="438" y="194" width="34" height="44" rx="4" class="ptr"/><text x="455.0" y="221.0" class="on-ptr" text-anchor="middle">▸</text><rect x="590" y="194" width="36" height="44" rx="4" class="data"/><text x="608.0" y="221.0" class="on-data" text-anchor="middle">3</text><rect x="628" y="194" width="34" height="44" rx="4" class="ptr"/><text x="645.0" y="221.0" class="on-ptr" text-anchor="middle">∅</text><path d="M113 216 L207 216" class="link"/><polygon points="207.0,216.0 198.0,221.0 198.0,211.0" class="head-link"/><path d="M285 216 L397 216" class="link"/><polygon points="397.0,216.0 388.0,221.0 388.0,211.0" class="head-link"/><path d="M475 216 L587 216" class="link"/><polygon points="587.0,216.0 578.0,221.0 578.0,211.0" class="head-link"/></svg></figure>
+<ul>
+<li><strong>Inserting and removing never moves anything</strong>, so pointers to other elements stay valid.</li>
+<li><strong>Walking through a list is slow.</strong> Each step follows a pointer to somewhere else in memory.</li>
+<li><strong>The links cost more than the data.</strong> An <code>int</code> in a <code>list</code> takes a 24-byte node, and <code>forward_list</code> takes 16.</li>
+<li><code>forward_list</code> is a single pointer and has no <code>size()</code>, because it would have to count.</li>
+</ul>
+<details>
+<summary>How a list is sorted</summary>
+<p><code>list::sort</code> is a merge sort that relinks the nodes and never moves the values. GCC builds up sorted runs of 1, 2, 4, 8 and so on. Clang splits the list in half and works down.</p>
+</details>
+<p class="ours"><strong>Ours</strong> Not started. There is little for SIMD to do here, so it comes late in the roadmap.</p>
+<h2 id="stdhive"><code>std::hive</code></h2>
+<p class="short"> Blocks of elements with holes. Erasing leaves a hole, and a second row of numbers says how far to jump over it.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 176" role="img" aria-label="A hive stores elements in blocks, with a second row that says how many erased slots to jump over"><text x="0" y="14" class="" text-anchor="start">Elements</text><text x="0" y="90" class="" text-anchor="start">Jump counts</text><rect x="110" y="0" width="38" height="36" rx="4" class="data"/><text x="129.0" y="23.0" class="on-data" text-anchor="middle">A</text><rect x="110" y="68" width="38" height="32" rx="4" class="meta"/><text x="129.0" y="89.0" class="on-meta" text-anchor="middle">0</text><rect x="150" y="0" width="38" height="36" rx="4" class="data"/><text x="169.0" y="23.0" class="on-data" text-anchor="middle">B</text><rect x="150" y="68" width="38" height="32" rx="4" class="meta"/><text x="169.0" y="89.0" class="on-meta" text-anchor="middle">0</text><rect x="190" y="0" width="38" height="36" rx="4" class="free"/><text x="209.0" y="23.0" class="on-free" text-anchor="middle">×</text><rect x="190" y="68" width="38" height="32" rx="4" class="hot"/><text x="209.0" y="89.0" class="on-hot" text-anchor="middle">3</text><rect x="230" y="0" width="38" height="36" rx="4" class="free"/><text x="249.0" y="23.0" class="on-free" text-anchor="middle">×</text><rect x="230" y="68" width="38" height="32" rx="4" class="meta"/><text x="249.0" y="89.0" class="on-meta" text-anchor="middle">–</text><rect x="270" y="0" width="38" height="36" rx="4" class="free"/><text x="289.0" y="23.0" class="on-free" text-anchor="middle">×</text><rect x="270" y="68" width="38" height="32" rx="4" class="meta"/><text x="289.0" y="89.0" class="on-meta" text-anchor="middle">3</text><rect x="310" y="0" width="38" height="36" rx="4" class="data"/><text x="329.0" y="23.0" class="on-data" text-anchor="middle">F</text><rect x="310" y="68" width="38" height="32" rx="4" class="meta"/><text x="329.0" y="89.0" class="on-meta" text-anchor="middle">0</text><rect x="350" y="0" width="38" height="36" rx="4" class="data"/><text x="369.0" y="23.0" class="on-data" text-anchor="middle">G</text><rect x="350" y="68" width="38" height="32" rx="4" class="meta"/><text x="369.0" y="89.0" class="on-meta" text-anchor="middle">0</text><rect x="390" y="0" width="38" height="36" rx="4" class="data"/><text x="409.0" y="23.0" class="on-data" text-anchor="middle">H</text><rect x="390" y="68" width="38" height="32" rx="4" class="meta"/><text x="409.0" y="89.0" class="on-meta" text-anchor="middle">0</text><rect x="450" y="0" width="38" height="36" rx="4" class="data"/><text x="469.0" y="23.0" class="on-data" text-anchor="middle">J</text><rect x="450" y="68" width="38" height="32" rx="4" class="meta"/><text x="469.0" y="89.0" class="on-meta" text-anchor="middle">0</text><rect x="490" y="0" width="38" height="36" rx="4" class="data"/><text x="509.0" y="23.0" class="on-data" text-anchor="middle">K</text><rect x="490" y="68" width="38" height="32" rx="4" class="meta"/><text x="509.0" y="89.0" class="on-meta" text-anchor="middle">0</text><rect x="530" y="0" width="38" height="36" rx="4" class="free"/><rect x="530" y="68" width="38" height="32" rx="4" class="meta"/><text x="549.0" y="89.0" class="on-meta" text-anchor="middle">0</text><rect x="570" y="0" width="38" height="36" rx="4" class="free"/><rect x="570" y="68" width="38" height="32" rx="4" class="meta"/><text x="589.0" y="89.0" class="on-meta" text-anchor="middle">0</text><rect x="610" y="0" width="38" height="36" rx="4" class="free"/><rect x="610" y="68" width="38" height="32" rx="4" class="meta"/><text x="629.0" y="89.0" class="on-meta" text-anchor="middle">0</text><path d="M209 66 L209 50 L329 50 L329 39" class="warn"/><polygon points="329.0,39.0 334.0,48.0 324.0,48.0" class="head-warn"/><text x="110" y="126" class="note" text-anchor="start">block 1: three slots erased</text><text x="450" y="126" class="note" text-anchor="start">block 2: still filling</text><text x="0" y="166" class="note" text-anchor="start">Iteration reads the 3 and jumps straight to F. Erased slots are reused by later inserts.</text></svg></figure>
+<ul>
+<li><strong>Elements never move</strong>, so pointers stay valid until that element is erased.</li>
+<li><strong>Iterating skips a whole run of holes in one jump</strong>, however long the run is.</li>
+<li><strong>Order is not kept.</strong> A new element goes into any free hole.</li>
+<li>It suits things that come and go a lot, such as objects in a game.</li>
+</ul>
+<p>It is part of the C++26 draft, and no major standard library had it in December 2026. This describes <a href="https://github.com/mattreecebentley/plf_hive">plf::hive</a>, written by the author of the proposal.</p>
+<p class="ours"><strong>Ours</strong> Not started.</p>
+<h2 id="stdstack-and-stdqueue"><code>std::stack</code> and <code>std::queue</code></h2>
+<p class="short"> Not containers of their own. Each wraps a <code>deque</code> and hides everything except the ends.</p>
+<p>With GCC even an empty <code>stack</code> allocates 576 bytes, because an empty <code>deque</code> does. <code>std::stack&lt;int, std::vector&lt;int&gt;&gt;</code> avoids that.</p>
+<p class="ours"><strong>Ours</strong> Not started.</p>
+<h2 id="stdpriority_queue"><code>std::priority_queue</code></h2>
+<p class="short"> A vector arranged so that the largest element is always first. This arrangement is called a binary heap.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 214" role="img" aria-label="A priority queue is a binary tree stored in an array: the children of slot i are slots 2i+1 and 2i+2"><path d="M180 26 L90 92" class="line"/><path d="M180 26 L270 92" class="line"/><path d="M90 92 L45 158" class="line"/><path d="M90 92 L135 158" class="line"/><path d="M270 92 L225 158" class="line"/><circle cx="180" cy="26" r="22" class="hot"/><text x="180" y="31" class="on-hot" text-anchor="middle">9</text><circle cx="90" cy="92" r="22" class="data"/><text x="90" y="97" class="on-data" text-anchor="middle">7</text><circle cx="270" cy="92" r="22" class="data"/><text x="270" y="97" class="on-data" text-anchor="middle">8</text><circle cx="45" cy="158" r="22" class="data"/><text x="45" y="163" class="on-data" text-anchor="middle">3</text><circle cx="135" cy="158" r="22" class="data"/><text x="135" y="163" class="on-data" text-anchor="middle">5</text><circle cx="225" cy="158" r="22" class="data"/><text x="225" y="163" class="on-data" text-anchor="middle">1</text><text x="400" y="42" class="" text-anchor="start">How you picture it: a tree</text><text x="400" y="62" class="note" text-anchor="start">Every parent is at least as large</text><text x="400" y="80" class="note" text-anchor="start">as its children, so 9 is on top.</text><text x="400" y="122" class="" text-anchor="start">How it is stored: one vector</text><rect x="400" y="134" width="46" height="36" rx="4" class="hot"/><text x="423.0" y="157.0" class="on-hot" text-anchor="middle">9</text><rect x="448" y="134" width="46" height="36" rx="4" class="data"/><text x="471.0" y="157.0" class="on-data" text-anchor="middle">7</text><rect x="496" y="134" width="46" height="36" rx="4" class="data"/><text x="519.0" y="157.0" class="on-data" text-anchor="middle">8</text><rect x="544" y="134" width="46" height="36" rx="4" class="data"/><text x="567.0" y="157.0" class="on-data" text-anchor="middle">3</text><rect x="592" y="134" width="46" height="36" rx="4" class="data"/><text x="615.0" y="157.0" class="on-data" text-anchor="middle">5</text><rect x="640" y="134" width="46" height="36" rx="4" class="data"/><text x="663.0" y="157.0" class="on-data" text-anchor="middle">1</text><text x="423" y="190" class="note" text-anchor="middle">0</text><text x="471" y="190" class="note" text-anchor="middle">1</text><text x="519" y="190" class="note" text-anchor="middle">2</text><text x="567" y="190" class="note" text-anchor="middle">3</text><text x="615" y="190" class="note" text-anchor="middle">4</text><text x="663" y="190" class="note" text-anchor="middle">5</text><text x="400" y="212" class="note" text-anchor="start">children of slot 1 are slots 3 and 4</text></svg></figure>
+<ul>
+<li><strong>Push</strong> puts the new value at the end and swaps it upwards until its parent is larger.</li>
+<li><strong>Pop</strong> takes the top, moves the hole down to the bottom, and fills it with the last element.</li>
+<li>Both take about log n steps. With a million elements, a pop makes about 20 comparisons.</li>
+</ul>
+<p class="ours"><strong>Ours</strong> No replacement yet. The separate <code>codex-eda</code> research branch has experimental queues for shortest-path search, where keys only ever go up. They do not follow the standard interface.</p>
+<details>
+<summary>The experimental queues</summary>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Queue</th>
+<th>Idea</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+Queue">Four-way heap</td>
+<td data-l="Idea">Four children per node, so the tree is half as tall</td>
+</tr>
+<tr>
+<td data-l="
+
+Queue">Radix heap</td>
+<td data-l="Idea">Groups keys by the highest bit in which they differ from the last one removed</td>
+</tr>
+<tr>
+<td data-l="
+
+Queue">Window</td>
+<td data-l="Idea">One bucket per upcoming key, a bitmap to skip empty buckets, and a normal heap for keys too far away</td>
+</tr>
+<tr>
+<td data-l="
+
+Queue">Adaptive window</td>
+<td data-l="Idea">Watches the first 1,024 keys, then picks the window size</td>
+</tr>
+</tbody>
+</table></div>
+<p>On the terrain graph the window queue made Dijkstra's algorithm 2.3 to 2.8 times faster than a binary heap. With a window trained on the wrong scale it was slower than the heap. Details are in the <a href="https://github.com/gkju/stl-vibes/blob/codex-eda/REPORT.md">report</a>.</p>
+</details>
+</article>
+<article id="ordered">
+<h1>Sorted containers</h1>
+<h2 id="stdmap-and-stdset"><code>std::map</code> and <code>std::set</code></h2>
+<p class="short"> A red-black tree in which every element is its own heap allocation. <code>multimap</code> and <code>multiset</code> work the same way.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 262" role="img" aria-label="A set is a red-black tree in which every element is its own heap allocation"><path d="M230 30 L110 106" class="line"/><path d="M230 30 L350 106" class="line"/><path d="M110 106 L50 182" class="line"/><path d="M110 106 L170 182" class="line"/><path d="M350 106 L290 182" class="line"/><path d="M350 106 L410 182" class="line"/><circle cx="230" cy="30" r="24" class="ink"/><text x="230" y="35" class="on-ink" text-anchor="middle">5</text><circle cx="110" cy="106" r="24" class="hot"/><text x="110" y="111" class="on-hot" text-anchor="middle">2</text><circle cx="350" cy="106" r="24" class="hot"/><text x="350" y="111" class="on-hot" text-anchor="middle">8</text><circle cx="50" cy="182" r="24" class="ink"/><text x="50" y="187" class="on-ink" text-anchor="middle">1</text><circle cx="170" cy="182" r="24" class="ink"/><text x="170" y="187" class="on-ink" text-anchor="middle">3</text><circle cx="290" cy="182" r="24" class="ink"/><text x="290" y="187" class="on-ink" text-anchor="middle">7</text><circle cx="410" cy="182" r="24" class="ink"/><text x="410" y="187" class="on-ink" text-anchor="middle">9</text><text x="490" y="20" class="" text-anchor="start">One node, one malloc</text><rect x="490" y="32" width="170" height="30" rx="4" class="meta"/><text x="575.0" y="52.0" class="on-meta" text-anchor="middle">red or black</text><rect x="490" y="66" width="170" height="30" rx="4" class="ptr"/><text x="575.0" y="86.0" class="on-ptr" text-anchor="middle">parent</text><rect x="490" y="100" width="170" height="30" rx="4" class="ptr"/><text x="575.0" y="120.0" class="on-ptr" text-anchor="middle">left</text><rect x="490" y="134" width="170" height="30" rx="4" class="ptr"/><text x="575.0" y="154.0" class="on-ptr" text-anchor="middle">right</text><rect x="490" y="168" width="170" height="30" rx="4" class="data"/><text x="575.0" y="188.0" class="on-data" text-anchor="middle">your value</text><text x="490" y="222" class="note" text-anchor="start">40 bytes for an int with GCC</text><text x="490" y="240" class="note" text-anchor="start">32 bytes with Clang</text><text x="0" y="246" class="note" text-anchor="start">Finding 7 goes 5, 8, 7. Each step can be a cache miss.</text></svg></figure>
+<ul>
+<li><strong>Red-black</strong> is a colouring rule that keeps the tree from getting lopsided. The longest path is at most about twice the shortest.</li>
+<li><strong>Finding something takes about log n steps</strong>, roughly 20 for a million elements. Each step can be a cache miss, because nodes are scattered around the heap.</li>
+<li><strong>Pointers to elements stay valid</strong> when others are added or removed.</li>
+<li><strong>An <code>int</code> costs 40 bytes</strong> with GCC and 32 with Clang, before the heap's own overhead.</li>
+</ul>
+<details>
+<summary>What the map object itself holds</summary>
+<ul>
+<li><strong>GCC</strong>, 48 bytes: a dummy node that points to the root, the smallest and the largest element, plus the size and the comparison.</li>
+<li><strong>Clang</strong>, 24 bytes: the smallest element, the root and the size.</li>
+<li><strong>MSVC</strong> allocates its dummy node on the heap, so even an empty map allocates.</li>
+</ul>
+</details>
+<details>
+<summary>Why not a B-tree?</summary>
+<p>A B-tree keeps many elements in each node, which causes far fewer cache misses. But inserting shifts neighbours around, and the standard promises that pointers to map elements stay valid. No conforming <code>std::map</code> can store elements that way.</p>
+</details>
+<p class="ours"><strong>Ours</strong> Not started. Because of that promise, a faster layout would have to be a separate type or <code>flat_map</code>.</p>
+<h2 id="stdflat_map-and-stdflat_set"><code>std::flat_map</code> and <code>std::flat_set</code></h2>
+<p class="short"> Sorted arrays. <code>flat_map</code> keeps keys in one vector and values in another, and finds things by binary search.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 218" role="img" aria-label="A flat map keeps sorted keys in one array and values in another, and an insert shifts everything after it"><text x="0" y="27" class="" text-anchor="start">keys</text><text x="0" y="73" class="" text-anchor="start">values</text><rect x="80" y="6" width="56" height="34" rx="4" class="data"/><text x="108.0" y="28.0" class="on-data" text-anchor="middle">1</text><rect x="138" y="6" width="56" height="34" rx="4" class="data"/><text x="166.0" y="28.0" class="on-data" text-anchor="middle">3</text><rect x="196" y="6" width="56" height="34" rx="4" class="data"/><text x="224.0" y="28.0" class="on-data" text-anchor="middle">5</text><rect x="254" y="6" width="56" height="34" rx="4" class="data"/><text x="282.0" y="28.0" class="on-data" text-anchor="middle">8</text><rect x="312" y="6" width="56" height="34" rx="4" class="data"/><text x="340.0" y="28.0" class="on-data" text-anchor="middle">9</text><rect x="80" y="52" width="56" height="34" rx="4" class="data"/><text x="108.0" y="74.0" class="on-data" text-anchor="middle">a</text><rect x="138" y="52" width="56" height="34" rx="4" class="data"/><text x="166.0" y="74.0" class="on-data" text-anchor="middle">c</text><rect x="196" y="52" width="56" height="34" rx="4" class="data"/><text x="224.0" y="74.0" class="on-data" text-anchor="middle">e</text><rect x="254" y="52" width="56" height="34" rx="4" class="data"/><text x="282.0" y="74.0" class="on-data" text-anchor="middle">h</text><rect x="312" y="52" width="56" height="34" rx="4" class="data"/><text x="340.0" y="74.0" class="on-data" text-anchor="middle">i</text><text x="390" y="27" class="note" text-anchor="start">a search reads only this row</text><text x="0" y="145" class="" text-anchor="start">after adding 4</text><rect x="150" y="124" width="56" height="34" rx="4" class="data"/><text x="178.0" y="146.0" class="on-data" text-anchor="middle">1</text><rect x="208" y="124" width="56" height="34" rx="4" class="data"/><text x="236.0" y="146.0" class="on-data" text-anchor="middle">3</text><rect x="266" y="124" width="56" height="34" rx="4" class="hot"/><text x="294.0" y="146.0" class="on-hot" text-anchor="middle">4</text><rect x="324" y="124" width="56" height="34" rx="4" class="data"/><text x="352.0" y="146.0" class="on-data" text-anchor="middle">5</text><rect x="382" y="124" width="56" height="34" rx="4" class="data"/><text x="410.0" y="146.0" class="on-data" text-anchor="middle">8</text><rect x="440" y="124" width="56" height="34" rx="4" class="data"/><text x="468.0" y="146.0" class="on-data" text-anchor="middle">9</text><rect x="150" y="164" width="56" height="34" rx="4" class="data"/><text x="178.0" y="186.0" class="on-data" text-anchor="middle">a</text><rect x="208" y="164" width="56" height="34" rx="4" class="data"/><text x="236.0" y="186.0" class="on-data" text-anchor="middle">c</text><rect x="266" y="164" width="56" height="34" rx="4" class="hot"/><text x="294.0" y="186.0" class="on-hot" text-anchor="middle">d</text><rect x="324" y="164" width="56" height="34" rx="4" class="data"/><text x="352.0" y="186.0" class="on-data" text-anchor="middle">e</text><rect x="382" y="164" width="56" height="34" rx="4" class="data"/><text x="410.0" y="186.0" class="on-data" text-anchor="middle">h</text><rect x="440" y="164" width="56" height="34" rx="4" class="data"/><text x="468.0" y="186.0" class="on-data" text-anchor="middle">i</text><path d="M224 90 L352 120" class="warn"/><polygon points="352.0,120.0 342.1,122.8 344.4,113.1" class="head-warn"/><path d="M282 90 L410 120" class="warn"/><polygon points="410.0,120.0 400.1,122.8 402.4,113.1" class="head-warn"/><path d="M340 90 L468 120" class="warn"/><polygon points="468.0,120.0 458.1,122.8 460.4,113.1" class="head-warn"/><text x="510" y="145" class="note" text-anchor="start">5, 8 and 9 each moved</text><text x="510" y="163" class="note" text-anchor="start">along by one, twice</text></svg></figure>
+<ul>
+<li><strong>Lookups are kind to the cache</strong>, because keys sit side by side with no pointers between them.</li>
+<li><strong>Inserting in the middle is slow.</strong> Everything after it moves along by one.</li>
+<li><strong>Best when</strong> you fill it once and read it often.</li>
+</ul>
+<details>
+<summary>Adding many elements at once</summary>
+<p>Adding a whole range appends it, sorts the new part, merges it with the old part and drops duplicates. That is far cheaper than inserting one at a time.</p>
+<p>These types are new in C++23. GCC 15, Clang 21 and MSVC all have them.</p>
+</details>
+<p class="ours"><strong>Ours</strong> Not started. The roadmap picks lookups as the best fit for tuning to real data, and a search here reads one plain array of keys.</p>
+</article>
+<article id="unordered">
+<h1>Hash tables</h1>
+<h2 id="stdunordered_map-and-stdunordered_set"><code>std::unordered_map</code> and <code>std::unordered_set</code></h2>
+<p class="short"> The hash picks a bucket, and the bucket points into a linked list. Every element is its own heap node.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 246" role="img" aria-label="Buckets point into one linked list that runs through every element"><text x="0" y="14" class="" text-anchor="start">Buckets (13 of them after the first insert with GCC)</text><rect x="0" y="26" width="50" height="34" rx="4" class="meta"/><text x="25.0" y="48.0" class="on-meta" text-anchor="middle">0</text><rect x="53" y="26" width="50" height="34" rx="4" class="ptr"/><text x="78.0" y="48.0" class="on-ptr" text-anchor="middle">1</text><rect x="106" y="26" width="50" height="34" rx="4" class="meta"/><text x="131.0" y="48.0" class="on-meta" text-anchor="middle">2</text><rect x="159" y="26" width="50" height="34" rx="4" class="meta"/><text x="184.0" y="48.0" class="on-meta" text-anchor="middle">3</text><rect x="212" y="26" width="50" height="34" rx="4" class="ptr"/><text x="237.0" y="48.0" class="on-ptr" text-anchor="middle">4</text><rect x="265" y="26" width="50" height="34" rx="4" class="meta"/><text x="290.0" y="48.0" class="on-meta" text-anchor="middle">5</text><rect x="318" y="26" width="50" height="34" rx="4" class="meta"/><text x="343.0" y="48.0" class="on-meta" text-anchor="middle">6</text><rect x="371" y="26" width="50" height="34" rx="4" class="ptr"/><text x="396.0" y="48.0" class="on-ptr" text-anchor="middle">7</text><rect x="424" y="26" width="50" height="34" rx="4" class="meta"/><text x="449.0" y="48.0" class="on-meta" text-anchor="middle">8</text><rect x="477" y="26" width="50" height="34" rx="4" class="meta"/><text x="502.0" y="48.0" class="on-meta" text-anchor="middle">9</text><rect x="530" y="26" width="50" height="34" rx="4" class="meta"/><text x="555.0" y="48.0" class="on-meta" text-anchor="middle">10</text><rect x="583" y="26" width="50" height="34" rx="4" class="meta"/><text x="608.0" y="48.0" class="on-meta" text-anchor="middle">11</text><rect x="636" y="26" width="50" height="34" rx="4" class="meta"/><text x="661.0" y="48.0" class="on-meta" text-anchor="middle">12</text><rect x="60" y="140" width="40" height="40" rx="4" class="data"/><text x="80.0" y="165.0" class="on-data" text-anchor="middle">14</text><rect x="102" y="140" width="40" height="40" rx="4" class="ptr"/><text x="122.0" y="165.0" class="on-ptr" text-anchor="middle">▸</text><rect x="190" y="140" width="40" height="40" rx="4" class="data"/><text x="210.0" y="165.0" class="on-data" text-anchor="middle">1</text><rect x="232" y="140" width="40" height="40" rx="4" class="ptr"/><text x="252.0" y="165.0" class="on-ptr" text-anchor="middle">▸</text><rect x="380" y="140" width="40" height="40" rx="4" class="data"/><text x="400.0" y="165.0" class="on-data" text-anchor="middle">30</text><rect x="422" y="140" width="40" height="40" rx="4" class="ptr"/><text x="442.0" y="165.0" class="on-ptr" text-anchor="middle">▸</text><rect x="560" y="140" width="40" height="40" rx="4" class="data"/><text x="580.0" y="165.0" class="on-data" text-anchor="middle">7</text><rect x="602" y="140" width="40" height="40" rx="4" class="ptr"/><text x="622.0" y="165.0" class="on-ptr" text-anchor="middle">∅</text><path d="M145 160 L187 160" class="link"/><polygon points="187.0,160.0 178.0,165.0 178.0,155.0" class="head-link"/><path d="M275 160 L377 160" class="link"/><polygon points="377.0,160.0 368.0,165.0 368.0,155.0" class="head-link"/><path d="M465 160 L557 160" class="link"/><polygon points="557.0,160.0 548.0,165.0 548.0,155.0" class="head-link"/><path d="M78 60 L78 136" class="link"/><polygon points="78.0,136.0 73.0,127.0 83.0,127.0" class="head-link"/><path d="M237 60 L237 96 L400 96 L400 136" class="link"/><polygon points="400.0,136.0 395.0,127.0 405.0,127.0" class="head-link"/><path d="M396 60 L396 80 L580 80 L580 136" class="link"/><polygon points="580.0,136.0 575.0,127.0 585.0,127.0" class="head-link"/><text x="60" y="204" class="note" text-anchor="start">14 and 1 both leave remainder 1</text><text x="380" y="204" class="note" text-anchor="start">30 ÷ 13 leaves 4</text><text x="560" y="204" class="note" text-anchor="start">7 ÷ 13 leaves 7</text><text x="0" y="238" class="note" text-anchor="start">Every element is its own heap node. Iterating follows the list and never looks at empty buckets.</text></svg></figure>
+<ul>
+<li><strong>All elements are on one list</strong>, grouped by bucket. A bucket only marks where its group starts.</li>
+<li><strong>Finding something</strong> means hashing it, dividing by the number of buckets, and walking that bucket's few nodes.</li>
+<li><strong>When there are more elements than buckets</strong>, the table gets at least twice as many buckets and relinks the nodes. The elements themselves never move, so pointers stay valid.</li>
+<li><strong>An integer is its own hash</strong> with GCC and Clang: <code>hash(42)</code> is 42.</li>
+</ul>
+<details>
+<summary>Differences between the libraries</summary>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>GCC</th>
+<th>Clang</th>
+<th>MSVC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+">Number of buckets</td>
+<td data-l="GCC">Primes: 13, 29, 59, 127</td>
+<td data-l="Clang">Primes: 2, 5, 11, 23</td>
+<td data-l="MSVC">Powers of two, starting at 8</td>
+</tr>
+<tr>
+<td data-l="
+
+">Hash of an integer</td>
+<td data-l="GCC">The integer</td>
+<td data-l="Clang">The integer</td>
+<td data-l="MSVC">FNV-1a over its bytes</td>
+</tr>
+<tr>
+<td data-l="
+
+">Hash of a string</td>
+<td data-l="GCC">MurmurHash</td>
+<td data-l="Clang">CityHash</td>
+<td data-l="MSVC">FNV-1a</td>
+</tr>
+<tr>
+<td data-l="
+
+">Node for one <code>int</code></td>
+<td data-l="GCC">16 bytes</td>
+<td data-l="Clang">24 bytes</td>
+<td data-l="MSVC">not measured</td>
+</tr>
+<tr>
+<td data-l="
+
+">List</td>
+<td data-l="GCC">One way</td>
+<td data-l="Clang">One way</td>
+<td data-l="MSVC">Both ways</td>
+</tr>
+</tbody>
+</table></div>
+<p>Prime bucket counts make up for the plain integer hash: multiples of 8 would otherwise all land in a few buckets. MSVC mixes the bits instead, so it can use powers of two.</p>
+</details>
+<details>
+<summary>Small tricks</summary>
+<ul>
+<li>Clang stores each element's hash in its node. GCC does this for strings but not for integers, which saves 8 bytes per element.</li>
+<li>With string keys and 20 elements or fewer, GCC skips hashing and compares them one by one.</li>
+<li>GCC and Clang allocate nothing for an empty table.</li>
+<li>In GCC and Clang, a bucket really points to the node <em>before</em> its first element. A one-way list needs that to unlink a node.</li>
+</ul>
+</details>
+<details>
+<summary>Why are other hash tables faster?</summary>
+<p>Tables such as Abseil's <code>flat_hash_map</code> keep elements directly in one array and check many slots at once with SIMD. The standard rules that out: pointers must survive growth, and the bucket interface is public.</p>
+</details>
+<p class="ours"><strong>Ours</strong> Not started. For the same reason, the roadmap plans an open-addressing table as a separate, clearly named type.</p>
+</article>
+<article id="algorithms">
+<h1>Algorithms</h1>
+<h2 id="sorting">Sorting</h2>
+<p class="short"> <code>std::sort</code> is quicksort with two helpers: insertion sort for small pieces and heap sort for bad luck. The mix is called introsort.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 246" role="img" aria-label="Sort partitions like quicksort, finishes small pieces with insertion sort and falls back to heap sort"><rect x="0" y="86" width="130" height="56" rx="4" class="data"/><text x="65.0" y="119.0" class="on-data" text-anchor="middle">your range</text><path d="M132 114 L196 114" class="line"/><polygon points="196.0,114.0 187.0,119.0 187.0,109.0" class="head-line"/><rect x="200" y="74" width="210" height="80" rx="4" class="ptr"/><text x="305.0" y="111.0" class="on-ptr" text-anchor="middle">split around a pivot</text><text x="305.0" y="128.0" class="on-ptr note" text-anchor="middle">small left, large right</text><path d="M270 72 L270 40 L340 40 L340 70" class="line"/><polygon points="340.0,70.0 335.0,61.0 345.0,61.0" class="head-line"/><text x="305" y="28" class="note" text-anchor="middle">repeat on each side</text><path d="M412 96 L496 48" class="line"/><polygon points="496.0,48.0 490.7,56.8 485.7,48.1" class="head-line"/><path d="M412 132 L496 184" class="warn"/><polygon points="496.0,184.0 485.7,183.5 491.0,175.0" class="head-warn"/><rect x="500" y="14" width="220" height="56" rx="4" class="data"/><text x="610.0" y="39.0" class="on-data" text-anchor="middle">insertion sort</text><text x="610.0" y="56.0" class="on-data note" text-anchor="middle">once a piece is small</text><rect x="500" y="160" width="220" height="56" rx="4" class="hot"/><text x="610.0" y="185.0" class="on-hot" text-anchor="middle">heap sort</text><text x="610.0" y="202.0" class="on-hot note" text-anchor="middle">if splits keep going badly</text><text x="0" y="240" class="note" text-anchor="start">The heap sort exit is what keeps the worst case at n log n.</text></svg></figure>
+<ul>
+<li><strong>The pivot is a middle value of a few samples</strong>, not a random pick.</li>
+<li><strong>Small means</strong> up to 16 elements with GCC, fewer than 24 with Clang, and up to 32 with MSVC.</li>
+<li><strong><code>stable_sort</code> is a merge sort.</strong> It keeps equal elements in order and uses extra memory to do it.</li>
+<li><strong><code>nth_element</code></strong> partitions the same way, but only continues on the side that holds the answer.</li>
+<li><strong><code>partial_sort</code></strong> keeps the smallest elements seen so far in a heap.</li>
+</ul>
+<details>
+<summary>What Clang does differently</summary>
+<ul>
+<li>For numbers with the normal <code>&lt;</code>, it compares 64 elements at a time, records the answers as bits, and swaps by bit position. This avoids branches the CPU would guess wrong.</li>
+<li>It notices sorted input. On a million sorted ints, it made about a tenth as many comparisons as on random ones. GCC's made slightly more than on random ones.</li>
+<li>It handles many equal values specially, with the same saving.</li>
+<li>Its <code>nth_element</code> has no fallback for bad luck. GCC's switches to a heap.</li>
+</ul>
+</details>
+<details>
+<summary>stable_sort and its extra memory</summary>
+<ul>
+<li><strong>GCC</strong> borrows room for half the elements, starts from sorted runs of 7 and merges them.</li>
+<li><strong>Clang</strong> borrows room for all of them, and uses insertion sort alone for up to 128 simple elements. For between about a thousand and a few tens of thousands of plain numbers in normal order, it uses radix sort, which never compares elements at all.</li>
+<li>If the memory isn't available, both still work, only more slowly.</li>
+</ul>
+</details>
+<p class="ours"><strong>Ours</strong> Not started.</p>
+<h2 id="searching-counting-and-filtering">Searching, counting and filtering</h2>
+<p class="short"> The standard versions are plain loops, one element at a time. The library relies on the compiler to turn them into SIMD, or passes the job to a C function such as <code>memchr</code>.</p>
+<ul>
+<li><strong>Copying, filling and comparing</strong> simple types become <code>memmove</code>, <code>memset</code> and <code>memcmp</code>.</li>
+<li><strong><code>find</code> on bytes</strong> becomes <code>memchr</code>.</li>
+<li><strong><code>lower_bound</code></strong> is an ordinary binary search, one comparison at a time.</li>
+<li><strong>MSVC is the exception.</strong> It ships hand-written SSE4.2 and AVX2 versions of dozens of algorithms and picks one when the program runs.</li>
+</ul>
+<details>
+<summary>What the compiler manages on its own</summary>
+<p>This is the baseline we have to beat. It is what came out for <code>vector&lt;int&gt;</code> with <code>-O3 -march=znver5</code>.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Algorithm</th>
+<th>GCC 15.2</th>
+<th>Clang 21.1.8</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+Algorithm"><code>find</code></td>
+<td data-l="GCC 15.2">SIMD</td>
+<td data-l="Clang 21.1.8">Calls <code>wmemchr</code></td>
+</tr>
+<tr>
+<td data-l="
+
+Algorithm"><code>count</code></td>
+<td data-l="GCC 15.2">SIMD</td>
+<td data-l="Clang 21.1.8">SIMD</td>
+</tr>
+<tr>
+<td data-l="
+
+Algorithm"><code>mismatch</code></td>
+<td data-l="GCC 15.2">SIMD</td>
+<td data-l="Clang 21.1.8">SIMD, written by hand in the library</td>
+</tr>
+<tr>
+<td data-l="
+
+Algorithm"><code>equal</code></td>
+<td data-l="GCC 15.2">Calls <code>memcmp</code></td>
+<td data-l="Clang 21.1.8">Calls <code>bcmp</code></td>
+</tr>
+<tr>
+<td data-l="
+
+Algorithm"><code>reverse</code></td>
+<td data-l="GCC 15.2">SIMD</td>
+<td data-l="Clang 21.1.8">SIMD</td>
+</tr>
+<tr>
+<td data-l="
+
+Algorithm"><code>accumulate</code></td>
+<td data-l="GCC 15.2">SIMD</td>
+<td data-l="Clang 21.1.8">SIMD</td>
+</tr>
+<tr>
+<td data-l="
+
+Algorithm"><code>min_element</code>, only the value used</td>
+<td data-l="GCC 15.2">SIMD</td>
+<td data-l="Clang 21.1.8">One at a time</td>
+</tr>
+<tr>
+<td data-l="
+
+Algorithm"><code>min_element</code>, position used</td>
+<td data-l="GCC 15.2">One at a time</td>
+<td data-l="Clang 21.1.8">One at a time</td>
+</tr>
+<tr>
+<td data-l="
+
+Algorithm"><code>copy_if</code></td>
+<td data-l="GCC 15.2">One at a time</td>
+<td data-l="Clang 21.1.8">One at a time</td>
+</tr>
+<tr>
+<td data-l="
+
+Algorithm"><code>remove</code></td>
+<td data-l="GCC 15.2">SIMD up to the first match, then one at a time</td>
+<td data-l="Clang 21.1.8"><code>wmemchr</code> up to the first match, then one at a time</td>
+</tr>
+<tr>
+<td data-l="
+
+Algorithm"><code>lower_bound</code></td>
+<td data-l="GCC 15.2">One at a time</td>
+<td data-l="Clang 21.1.8">One at a time</td>
+</tr>
+</tbody>
+</table></div>
+</details>
+<p class="ours"><strong>Ours</strong> Written by Codex with AVX-512. It loads 64 bytes, compares them all at once and gets one bit per element.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 316" role="img" aria-label="Ours compares sixteen ints at once and turns the answers into bits. Filtering packs the kept values together."><text x="0" y="14" class="" text-anchor="start">find(7): compare 16 ints with one instruction</text><rect x="0" y="26" width="43" height="32" rx="4" class="data"/><text x="21.5" y="47.0" class="on-data" text-anchor="middle">4</text><rect x="45" y="26" width="43" height="32" rx="4" class="data"/><text x="66.5" y="47.0" class="on-data" text-anchor="middle">1</text><rect x="90" y="26" width="43" height="32" rx="4" class="data"/><text x="111.5" y="47.0" class="on-data" text-anchor="middle">9</text><rect x="135" y="26" width="43" height="32" rx="4" class="hot"/><text x="156.5" y="47.0" class="on-hot" text-anchor="middle">7</text><rect x="180" y="26" width="43" height="32" rx="4" class="data"/><text x="201.5" y="47.0" class="on-data" text-anchor="middle">2</text><rect x="225" y="26" width="43" height="32" rx="4" class="data"/><text x="246.5" y="47.0" class="on-data" text-anchor="middle">8</text><rect x="270" y="26" width="43" height="32" rx="4" class="hot"/><text x="291.5" y="47.0" class="on-hot" text-anchor="middle">7</text><rect x="315" y="26" width="43" height="32" rx="4" class="data"/><text x="336.5" y="47.0" class="on-data" text-anchor="middle">3</text><rect x="360" y="26" width="43" height="32" rx="4" class="data"/><text x="381.5" y="47.0" class="on-data" text-anchor="middle">5</text><rect x="405" y="26" width="43" height="32" rx="4" class="data"/><text x="426.5" y="47.0" class="on-data" text-anchor="middle">6</text><rect x="450" y="26" width="43" height="32" rx="4" class="data"/><text x="471.5" y="47.0" class="on-data" text-anchor="middle">0</text><rect x="495" y="26" width="43" height="32" rx="4" class="data"/><text x="516.5" y="47.0" class="on-data" text-anchor="middle">2</text><rect x="540" y="26" width="43" height="32" rx="4" class="data"/><text x="561.5" y="47.0" class="on-data" text-anchor="middle">9</text><rect x="585" y="26" width="43" height="32" rx="4" class="data"/><text x="606.5" y="47.0" class="on-data" text-anchor="middle">1</text><rect x="630" y="26" width="43" height="32" rx="4" class="hot"/><text x="651.5" y="47.0" class="on-hot" text-anchor="middle">7</text><rect x="675" y="26" width="43" height="32" rx="4" class="data"/><text x="696.5" y="47.0" class="on-data" text-anchor="middle">4</text><rect x="0" y="74" width="43" height="28" rx="4" class="meta"/><text x="21.5" y="93.0" class="on-meta" text-anchor="middle">0</text><rect x="45" y="74" width="43" height="28" rx="4" class="meta"/><text x="66.5" y="93.0" class="on-meta" text-anchor="middle">0</text><rect x="90" y="74" width="43" height="28" rx="4" class="meta"/><text x="111.5" y="93.0" class="on-meta" text-anchor="middle">0</text><rect x="135" y="74" width="43" height="28" rx="4" class="hot"/><text x="156.5" y="93.0" class="on-hot" text-anchor="middle">1</text><rect x="180" y="74" width="43" height="28" rx="4" class="meta"/><text x="201.5" y="93.0" class="on-meta" text-anchor="middle">0</text><rect x="225" y="74" width="43" height="28" rx="4" class="meta"/><text x="246.5" y="93.0" class="on-meta" text-anchor="middle">0</text><rect x="270" y="74" width="43" height="28" rx="4" class="hot"/><text x="291.5" y="93.0" class="on-hot" text-anchor="middle">1</text><rect x="315" y="74" width="43" height="28" rx="4" class="meta"/><text x="336.5" y="93.0" class="on-meta" text-anchor="middle">0</text><rect x="360" y="74" width="43" height="28" rx="4" class="meta"/><text x="381.5" y="93.0" class="on-meta" text-anchor="middle">0</text><rect x="405" y="74" width="43" height="28" rx="4" class="meta"/><text x="426.5" y="93.0" class="on-meta" text-anchor="middle">0</text><rect x="450" y="74" width="43" height="28" rx="4" class="meta"/><text x="471.5" y="93.0" class="on-meta" text-anchor="middle">0</text><rect x="495" y="74" width="43" height="28" rx="4" class="meta"/><text x="516.5" y="93.0" class="on-meta" text-anchor="middle">0</text><rect x="540" y="74" width="43" height="28" rx="4" class="meta"/><text x="561.5" y="93.0" class="on-meta" text-anchor="middle">0</text><rect x="585" y="74" width="43" height="28" rx="4" class="meta"/><text x="606.5" y="93.0" class="on-meta" text-anchor="middle">0</text><rect x="630" y="74" width="43" height="28" rx="4" class="hot"/><text x="651.5" y="93.0" class="on-hot" text-anchor="middle">1</text><rect x="675" y="74" width="43" height="28" rx="4" class="meta"/><text x="696.5" y="93.0" class="on-meta" text-anchor="middle">0</text><text x="0" y="122" class="note" text-anchor="start">16 answers as 16 bits. The first 1 is at position 3, so that is the result.</text><text x="0" y="174" class="" text-anchor="start">copy_if(x &lt; 5): keep 8 of 16 without a branch for each value</text><rect x="0" y="186" width="43" height="32" rx="4" class="data"/><text x="21.5" y="207.0" class="on-data" text-anchor="middle">4</text><rect x="45" y="186" width="43" height="32" rx="4" class="data"/><text x="66.5" y="207.0" class="on-data" text-anchor="middle">1</text><rect x="90" y="186" width="43" height="32" rx="4" class="free"/><text x="111.5" y="207.0" class="on-free" text-anchor="middle">9</text><rect x="135" y="186" width="43" height="32" rx="4" class="free"/><text x="156.5" y="207.0" class="on-free" text-anchor="middle">7</text><rect x="180" y="186" width="43" height="32" rx="4" class="data"/><text x="201.5" y="207.0" class="on-data" text-anchor="middle">2</text><rect x="225" y="186" width="43" height="32" rx="4" class="free"/><text x="246.5" y="207.0" class="on-free" text-anchor="middle">8</text><rect x="270" y="186" width="43" height="32" rx="4" class="free"/><text x="291.5" y="207.0" class="on-free" text-anchor="middle">7</text><rect x="315" y="186" width="43" height="32" rx="4" class="data"/><text x="336.5" y="207.0" class="on-data" text-anchor="middle">3</text><rect x="360" y="186" width="43" height="32" rx="4" class="free"/><text x="381.5" y="207.0" class="on-free" text-anchor="middle">5</text><rect x="405" y="186" width="43" height="32" rx="4" class="free"/><text x="426.5" y="207.0" class="on-free" text-anchor="middle">6</text><rect x="450" y="186" width="43" height="32" rx="4" class="data"/><text x="471.5" y="207.0" class="on-data" text-anchor="middle">0</text><rect x="495" y="186" width="43" height="32" rx="4" class="data"/><text x="516.5" y="207.0" class="on-data" text-anchor="middle">2</text><rect x="540" y="186" width="43" height="32" rx="4" class="free"/><text x="561.5" y="207.0" class="on-free" text-anchor="middle">9</text><rect x="585" y="186" width="43" height="32" rx="4" class="data"/><text x="606.5" y="207.0" class="on-data" text-anchor="middle">1</text><rect x="630" y="186" width="43" height="32" rx="4" class="free"/><text x="651.5" y="207.0" class="on-free" text-anchor="middle">7</text><rect x="675" y="186" width="43" height="32" rx="4" class="data"/><text x="696.5" y="207.0" class="on-data" text-anchor="middle">4</text><path d="M200 224 L200 254" class="line"/><polygon points="200.0,254.0 195.0,245.0 205.0,245.0" class="head-line"/><text x="214" y="244" class="note" text-anchor="start">compress: one instruction packs the kept values and writes them</text><rect x="0" y="260" width="43" height="32" rx="4" class="data"/><text x="21.5" y="281.0" class="on-data" text-anchor="middle">4</text><rect x="45" y="260" width="43" height="32" rx="4" class="data"/><text x="66.5" y="281.0" class="on-data" text-anchor="middle">1</text><rect x="90" y="260" width="43" height="32" rx="4" class="data"/><text x="111.5" y="281.0" class="on-data" text-anchor="middle">2</text><rect x="135" y="260" width="43" height="32" rx="4" class="data"/><text x="156.5" y="281.0" class="on-data" text-anchor="middle">3</text><rect x="180" y="260" width="43" height="32" rx="4" class="data"/><text x="201.5" y="281.0" class="on-data" text-anchor="middle">0</text><rect x="225" y="260" width="43" height="32" rx="4" class="data"/><text x="246.5" y="281.0" class="on-data" text-anchor="middle">2</text><rect x="270" y="260" width="43" height="32" rx="4" class="data"/><text x="291.5" y="281.0" class="on-data" text-anchor="middle">1</text><rect x="315" y="260" width="43" height="32" rx="4" class="data"/><text x="336.5" y="281.0" class="on-data" text-anchor="middle">4</text></svg></figure>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Job</th>
+<th>How ours does it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+Job"><code>find</code>, <code>any_of</code>, <code>mismatch</code>, <code>equal</code></td>
+<td data-l="How ours does it">Compare a block, take the first bit that matters</td>
+</tr>
+<tr>
+<td data-l="
+
+Job"><code>count</code></td>
+<td data-l="How ours does it">Compare a block, count the bits</td>
+</tr>
+<tr>
+<td data-l="
+
+Job"><code>copy_if</code>, <code>remove</code>, <code>unique</code></td>
+<td data-l="How ours does it">Compare a block, then pack the kept values together</td>
+</tr>
+<tr>
+<td data-l="
+
+Job"><code>replace</code></td>
+<td data-l="How ours does it">Compare a block, overwrite only the matches</td>
+</tr>
+<tr>
+<td data-l="
+
+Job"><code>min_element</code>, <code>max_element</code></td>
+<td data-l="How ours does it">One pass for the value, a second to find where it is</td>
+</tr>
+<tr>
+<td data-l="
+
+Job"><code>fill</code>, <code>transform</code>, <code>accumulate</code></td>
+<td data-l="How ours does it">Plain loops, because the compiler already does well</td>
+</tr>
+</tbody>
+</table></div>
+<details>
+<summary>When the fast path is used</summary>
+<p>All of these must be true. Otherwise it runs a plain loop or the <code>std::</code> version, with the same result.</p>
+<ul>
+<li>The program was compiled for a CPU with AVX-512. There is no check when it runs and no AVX2 version.</li>
+<li>The elements are integers of 1, 2, 4 or 8 bytes, side by side in memory. Floats always take the plain path.</li>
+<li>There is at least one full 64-byte block, so 16 ints.</li>
+<li>For the versions that take a condition, it is written as <code>vibes::equal_to{x}</code> or <code>vibes::less_than{x}</code>. SIMD can't look inside an ordinary lambda.</li>
+<li>Filtering 1-byte and 2-byte values also needs the VBMI2 extension.</li>
+</ul>
+</details>
+<details>
+<summary>What Codex measured so far</summary>
+<p>Times faster than GCC's <code>std::</code> version for <code>uint32_t</code> on the Ryzen 9 9950X3D. These are Codex's recorded results, and this wiki did not repeat them. A newer run was in progress.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>4,096 elements</th>
+<th>1,048,576 elements</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+"><code>find</code>, value absent</td>
+<td data-l="4,096 elements">1.49</td>
+<td data-l="1,048,576 elements">1.02</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>count</code>, half match</td>
+<td data-l="4,096 elements">2.88</td>
+<td data-l="1,048,576 elements">1.50</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>mismatch</code>, no difference</td>
+<td data-l="4,096 elements">7.85</td>
+<td data-l="1,048,576 elements">3.30</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>copy_if</code>, half kept at random</td>
+<td data-l="4,096 elements">4.40</td>
+<td data-l="1,048,576 elements">44.5</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>minmax_element</code></td>
+<td data-l="4,096 elements">10.3</td>
+<td data-l="1,048,576 elements">21.5</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>accumulate</code>, <code>transform</code>, <code>fill</code></td>
+<td data-l="4,096 elements">about 1</td>
+<td data-l="1,048,576 elements">about 1</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>The 44.5 is a best case.</strong> Keeping a random half is the worst input for a loop with a branch. With 1% or 99% removed, <code>remove_copy</code> gains 4 to 5 times.</li>
+<li><strong><code>min_element</code> owes its speed to the two passes</strong>, not to hand-written SIMD. A plain two-pass loop is about as fast.</li>
+<li><strong>It can lose on tiny jobs.</strong> When the first element already matches, <code>find</code> runs at about 0.68 of the standard speed.</li>
+</ul>
+</details>
+<h2 id="adding-things-up">Adding things up</h2>
+<p class="short"> <code>accumulate</code> adds strictly from left to right. <code>reduce</code> is allowed to change the order.</p>
+<p>For integers the order makes no difference, and compilers use SIMD for both. For floats it changes the rounding, so <code>accumulate</code> has to go one by one.</p>
+<details>
+<summary>What reduce does with that freedom</summary>
+<p>Without an execution policy, GCC's <code>reduce</code> adds in groups of four. Clang's is still a plain left-to-right loop.</p>
+<p>With <code>std::execution::par</code>, GCC uses Intel's TBB library if it is installed, and otherwise runs on one thread. Clang's parallel algorithms are still marked experimental.</p>
+</details>
+<p class="ours"><strong>Ours</strong> <code>accumulate</code>, <code>inner_product</code> and <code>iota</code> are plain loops. <code>reduce</code> is not written yet.</p>
+</article>
+<article id="text-and-bits">
+<h1>Numbers and bits</h1>
+<h2 id="stdbitset"><code>std::bitset</code></h2>
+<p class="short"> An array of 64-bit words inside the object, one bit per flag. It never uses the heap.</p>
+<ul>
+<li><code>bitset&lt;64&gt;</code> is 8 bytes and <code>bitset&lt;65&gt;</code> is 16, because it grows a word at a time.</li>
+<li><code>&amp;</code>, <code>|</code> and <code>^</code> work on 64 bits at once.</li>
+<li><code>count()</code> counts a whole word at a time, with a single CPU instruction if the build allows it.</li>
+</ul>
+<p class="ours"><strong>Ours</strong> Not started.</p>
+<h2 id="stdto_chars-and-stdfrom_chars"><code>std::to_chars</code> and <code>std::from_chars</code></h2>
+<p class="short"> The fast way to turn numbers into text and back. They ignore the language settings and allocate no strings.</p>
+<ul>
+<li><strong>Integers to text</strong> go two digits at a time, looked up in a table from &quot;00&quot; to &quot;99&quot;.</li>
+<li><strong>Floats to text</strong> use an algorithm called Ryū, which finds the shortest text that reads back as exactly the same number.</li>
+<li><strong>Text to floats</strong> takes a quick route that is right for nearly all inputs, and a slower exact one for the rest.</li>
+</ul>
+<details>
+<summary>Which code each library uses for text to floats</summary>
+<ul>
+<li><strong>GCC</strong> includes the fast_float library.</li>
+<li><strong>Clang</strong> shares code with LLVM's C library, for <code>float</code> and <code>double</code>.</li>
+</ul>
+<p>Both use the Eisel-Lemire method as the quick route.</p>
+</details>
+<p class="ours"><strong>Ours</strong> Not started. Parsing numbers is a good fit for SIMD, because the compiler can't work it out by itself.</p>
+</article>
+<article id="vocabulary">
+<h1>Pointers and wrappers</h1>
+<p>We don't build these. Our code uses the standard library's versions, so that it works with everyone else's. They are here because their tricks are worth knowing.</p>
+<h2 id="stdshared_ptr"><code>std::shared_ptr</code></h2>
+<p class="short"> Two pointers. One goes to your object and one to a small block that counts the owners.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 184" role="img" aria-label="make_shared puts the counts and the object in one allocation. Passing a new pointer makes two."><text x="0" y="14" class="" text-anchor="start">make_shared&lt;T&gt;(): one allocation</text><rect x="0" y="34" width="70" height="36" rx="4" class="ptr"/><text x="35.0" y="57.0" class="on-ptr" text-anchor="middle">object</text><rect x="72" y="34" width="70" height="36" rx="4" class="ptr"/><text x="107.0" y="57.0" class="on-ptr" text-anchor="middle">counts</text><rect x="250" y="34" width="120" height="36" rx="4" class="meta"/><text x="310.0" y="57.0" class="on-meta" text-anchor="middle">use, weak counts</text><rect x="372" y="34" width="120" height="36" rx="4" class="data"/><text x="432.0" y="57.0" class="on-data" text-anchor="middle">your object</text><path d="M107 72 L107 88 L310 88 L310 74" class="link"/><polygon points="310.0,74.0 315.0,83.0 305.0,83.0" class="head-link"/><path d="M35 32 L35 22 L432 22 L432 31" class="link"/><polygon points="432.0,31.0 427.0,22.0 437.0,22.0" class="head-link"/><text x="0" y="126" class="" text-anchor="start">shared_ptr&lt;T&gt;(new T): two allocations</text><rect x="0" y="146" width="70" height="36" rx="4" class="ptr"/><text x="35.0" y="169.0" class="on-ptr" text-anchor="middle">object</text><rect x="72" y="146" width="70" height="36" rx="4" class="ptr"/><text x="107.0" y="169.0" class="on-ptr" text-anchor="middle">counts</text><rect x="250" y="146" width="120" height="36" rx="4" class="meta"/><text x="310.0" y="169.0" class="on-meta" text-anchor="middle">use, weak counts</text><rect x="480" y="146" width="120" height="36" rx="4" class="data"/><text x="540.0" y="169.0" class="on-data" text-anchor="middle">your object</text><path d="M144 164 L246 164" class="link"/><polygon points="246.0,164.0 237.0,169.0 237.0,159.0" class="head-link"/><path d="M35 144 L35 134 L540 134 L540 143" class="link"/><polygon points="540.0,143.0 535.0,134.0 545.0,134.0" class="head-link"/><path d="M372 164 L476 164" class="link"/><polygon points="476.0,164.0 467.0,169.0 467.0,159.0" class="head-link"/></svg></figure>
+<ul>
+<li><strong><code>make_shared</code> does one allocation</strong> and puts the counts and the object together. <code>shared_ptr&lt;T&gt;(new T)</code> does two.</li>
+<li><strong>Copying one changes the count atomically</strong>, which is slow when several threads do it. GCC skips that part while the program has a single thread.</li>
+<li><code>unique_ptr</code> is just one pointer, with no extra cost.</li>
+</ul>
+<h2 id="stdfunction"><code>std::function</code></h2>
+<p class="short"> Holds anything you can call. Small callables are stored inside it, and larger ones go to the heap.</p>
+<details>
+<summary>What counts as small</summary>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>GCC</th>
+<th>Clang</th>
+<th>MSVC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+">Size of the object</td>
+<td data-l="GCC">32 bytes</td>
+<td data-l="Clang">48 bytes</td>
+<td data-l="MSVC">64 bytes</td>
+</tr>
+<tr>
+<td data-l="
+
+">A lambda capturing one or two pointers</td>
+<td data-l="GCC">Inside</td>
+<td data-l="Clang">Inside</td>
+<td data-l="MSVC">Inside</td>
+</tr>
+<tr>
+<td data-l="
+
+">A lambda capturing three pointers</td>
+<td data-l="GCC">Heap</td>
+<td data-l="Clang">Inside</td>
+<td data-l="MSVC">Inside</td>
+</tr>
+<tr>
+<td data-l="
+
+">A lambda capturing four pointers</td>
+<td data-l="GCC">Heap</td>
+<td data-l="Clang">Heap</td>
+<td data-l="MSVC">Inside</td>
+</tr>
+<tr>
+<td data-l="
+
+">A lambda capturing one <code>shared_ptr</code></td>
+<td data-l="GCC">Heap</td>
+<td data-l="Clang">Inside</td>
+<td data-l="MSVC">Inside</td>
+</tr>
+</tbody>
+</table></div>
+<p>GCC only keeps a callable inside if it can be copied byte by byte, and a <code>shared_ptr</code> can't be.</p>
+</details>
+<h2 id="stdany"><code>std::any</code></h2>
+<p class="short"> Holds one value of any type, and remembers which type it is. Small values stay inside.</p>
+<p>With GCC, small means one pointer, 8 bytes. With Clang it is three pointers, 24 bytes. A <code>std::string</code> is therefore on the heap with GCC and inside with Clang.</p>
+<h2 id="stdoptional-and-stdvariant"><code>std::optional</code> and <code>std::variant</code></h2>
+<p class="short"> Both keep the value inside the object and never use the heap.</p>
+<ul>
+<li><strong><code>optional</code></strong> is the value plus a yes-or-no flag. Padding can double the size: <code>optional&lt;int&gt;</code> is 8 bytes.</li>
+<li><strong><code>variant</code></strong> is as big as its largest option, plus a number that says which one is active.</li>
+<li><strong><code>std::visit</code></strong> uses that number to pick the right function. GCC uses a <code>switch</code> for up to 11 options, and Clang uses a table of functions.</li>
+</ul>
+</article>
+</main>
+</div>
+<script>
+{
+  const pages = [...document.querySelectorAll('article')];
+  const nav = document.querySelector('nav');
+  const links = [...nav.querySelectorAll('a')];
+  document.documentElement.classList.add('js');
+
+  function show() {
+    const target = document.getElementById(location.hash.slice(1)) || pages[0];
+    const page = target.closest('article') || pages[0];
+    pages.forEach(p => p.classList.toggle('on', p === page));
+    links.forEach(a => a.removeAttribute('aria-current'));
+    const here = links.find(a => a.hash === '#' + target.id) || links[0];
+    here.setAttribute('aria-current', 'true');
+    here.scrollIntoView({block: 'nearest', inline: 'center'});
+    if (target === page) scrollTo(0, 0); else target.scrollIntoView();
+  }
+
+  // The text a nav link stands for: a whole page, or one heading and what follows it.
+  function textOf(link) {
+    const start = document.getElementById(link.hash.slice(1));
+    if (start.matches('article')) return start.textContent.toLowerCase();
+    let text = start.textContent;
+    for (let e = start.nextElementSibling; e && e.tagName !== 'H2'; e = e.nextElementSibling) text += ' ' + e.textContent;
+    return text.toLowerCase();
+  }
+  const texts = new Map(links.map(a => [a, textOf(a)]));
+
+  document.getElementById('filter').addEventListener('input', e => {
+    const words = e.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+    nav.classList.toggle('found', words.length > 0);
+    links.forEach(a => { a.hidden = !words.every(w => texts.get(a).includes(w)); });
+  });
+  addEventListener('hashchange', show);
+  show();
+}
+</script>
+</body>
+</html>

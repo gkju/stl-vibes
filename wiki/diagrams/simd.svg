@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 348" role="img" aria-label="Ours compares sixteen ints at once and turns the answers into bits. Filtering packs the kept values together." width="752" height="348">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="348" rx="10" fill="#fff"/>
+<text x="0" y="14" class="" text-anchor="start">find(7): compare 16 ints with one instruction</text>
+<rect x="0" y="26" width="43" height="32" rx="4" class="data"/>
+<text x="21.5" y="47.0" class="on-data" text-anchor="middle">4</text>
+<rect x="45" y="26" width="43" height="32" rx="4" class="data"/>
+<text x="66.5" y="47.0" class="on-data" text-anchor="middle">1</text>
+<rect x="90" y="26" width="43" height="32" rx="4" class="data"/>
+<text x="111.5" y="47.0" class="on-data" text-anchor="middle">9</text>
+<rect x="135" y="26" width="43" height="32" rx="4" class="hot"/>
+<text x="156.5" y="47.0" class="on-hot" text-anchor="middle">7</text>
+<rect x="180" y="26" width="43" height="32" rx="4" class="data"/>
+<text x="201.5" y="47.0" class="on-data" text-anchor="middle">2</text>
+<rect x="225" y="26" width="43" height="32" rx="4" class="data"/>
+<text x="246.5" y="47.0" class="on-data" text-anchor="middle">8</text>
+<rect x="270" y="26" width="43" height="32" rx="4" class="hot"/>
+<text x="291.5" y="47.0" class="on-hot" text-anchor="middle">7</text>
+<rect x="315" y="26" width="43" height="32" rx="4" class="data"/>
+<text x="336.5" y="47.0" class="on-data" text-anchor="middle">3</text>
+<rect x="360" y="26" width="43" height="32" rx="4" class="data"/>
+<text x="381.5" y="47.0" class="on-data" text-anchor="middle">5</text>
+<rect x="405" y="26" width="43" height="32" rx="4" class="data"/>
+<text x="426.5" y="47.0" class="on-data" text-anchor="middle">6</text>
+<rect x="450" y="26" width="43" height="32" rx="4" class="data"/>
+<text x="471.5" y="47.0" class="on-data" text-anchor="middle">0</text>
+<rect x="495" y="26" width="43" height="32" rx="4" class="data"/>
+<text x="516.5" y="47.0" class="on-data" text-anchor="middle">2</text>
+<rect x="540" y="26" width="43" height="32" rx="4" class="data"/>
+<text x="561.5" y="47.0" class="on-data" text-anchor="middle">9</text>
+<rect x="585" y="26" width="43" height="32" rx="4" class="data"/>
+<text x="606.5" y="47.0" class="on-data" text-anchor="middle">1</text>
+<rect x="630" y="26" width="43" height="32" rx="4" class="hot"/>
+<text x="651.5" y="47.0" class="on-hot" text-anchor="middle">7</text>
+<rect x="675" y="26" width="43" height="32" rx="4" class="data"/>
+<text x="696.5" y="47.0" class="on-data" text-anchor="middle">4</text>
+<rect x="0" y="74" width="43" height="28" rx="4" class="meta"/>
+<text x="21.5" y="93.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="45" y="74" width="43" height="28" rx="4" class="meta"/>
+<text x="66.5" y="93.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="90" y="74" width="43" height="28" rx="4" class="meta"/>
+<text x="111.5" y="93.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="135" y="74" width="43" height="28" rx="4" class="hot"/>
+<text x="156.5" y="93.0" class="on-hot" text-anchor="middle">1</text>
+<rect x="180" y="74" width="43" height="28" rx="4" class="meta"/>
+<text x="201.5" y="93.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="225" y="74" width="43" height="28" rx="4" class="meta"/>
+<text x="246.5" y="93.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="270" y="74" width="43" height="28" rx="4" class="hot"/>
+<text x="291.5" y="93.0" class="on-hot" text-anchor="middle">1</text>
+<rect x="315" y="74" width="43" height="28" rx="4" class="meta"/>
+<text x="336.5" y="93.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="360" y="74" width="43" height="28" rx="4" class="meta"/>
+<text x="381.5" y="93.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="405" y="74" width="43" height="28" rx="4" class="meta"/>
+<text x="426.5" y="93.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="450" y="74" width="43" height="28" rx="4" class="meta"/>
+<text x="471.5" y="93.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="495" y="74" width="43" height="28" rx="4" class="meta"/>
+<text x="516.5" y="93.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="540" y="74" width="43" height="28" rx="4" class="meta"/>
+<text x="561.5" y="93.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="585" y="74" width="43" height="28" rx="4" class="meta"/>
+<text x="606.5" y="93.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="630" y="74" width="43" height="28" rx="4" class="hot"/>
+<text x="651.5" y="93.0" class="on-hot" text-anchor="middle">1</text>
+<rect x="675" y="74" width="43" height="28" rx="4" class="meta"/>
+<text x="696.5" y="93.0" class="on-meta" text-anchor="middle">0</text>
+<text x="0" y="122" class="note" text-anchor="start">16 answers as 16 bits. The first 1 is at position 3, so that is the result.</text>
+<text x="0" y="174" class="" text-anchor="start">copy_if(x &lt; 5): keep 8 of 16 without a branch for each value</text>
+<rect x="0" y="186" width="43" height="32" rx="4" class="data"/>
+<text x="21.5" y="207.0" class="on-data" text-anchor="middle">4</text>
+<rect x="45" y="186" width="43" height="32" rx="4" class="data"/>
+<text x="66.5" y="207.0" class="on-data" text-anchor="middle">1</text>
+<rect x="90" y="186" width="43" height="32" rx="4" class="free"/>
+<text x="111.5" y="207.0" class="on-free" text-anchor="middle">9</text>
+<rect x="135" y="186" width="43" height="32" rx="4" class="free"/>
+<text x="156.5" y="207.0" class="on-free" text-anchor="middle">7</text>
+<rect x="180" y="186" width="43" height="32" rx="4" class="data"/>
+<text x="201.5" y="207.0" class="on-data" text-anchor="middle">2</text>
+<rect x="225" y="186" width="43" height="32" rx="4" class="free"/>
+<text x="246.5" y="207.0" class="on-free" text-anchor="middle">8</text>
+<rect x="270" y="186" width="43" height="32" rx="4" class="free"/>
+<text x="291.5" y="207.0" class="on-free" text-anchor="middle">7</text>
+<rect x="315" y="186" width="43" height="32" rx="4" class="data"/>
+<text x="336.5" y="207.0" class="on-data" text-anchor="middle">3</text>
+<rect x="360" y="186" width="43" height="32" rx="4" class="free"/>
+<text x="381.5" y="207.0" class="on-free" text-anchor="middle">5</text>
+<rect x="405" y="186" width="43" height="32" rx="4" class="free"/>
+<text x="426.5" y="207.0" class="on-free" text-anchor="middle">6</text>
+<rect x="450" y="186" width="43" height="32" rx="4" class="data"/>
+<text x="471.5" y="207.0" class="on-data" text-anchor="middle">0</text>
+<rect x="495" y="186" width="43" height="32" rx="4" class="data"/>
+<text x="516.5" y="207.0" class="on-data" text-anchor="middle">2</text>
+<rect x="540" y="186" width="43" height="32" rx="4" class="free"/>
+<text x="561.5" y="207.0" class="on-free" text-anchor="middle">9</text>
+<rect x="585" y="186" width="43" height="32" rx="4" class="data"/>
+<text x="606.5" y="207.0" class="on-data" text-anchor="middle">1</text>
+<rect x="630" y="186" width="43" height="32" rx="4" class="free"/>
+<text x="651.5" y="207.0" class="on-free" text-anchor="middle">7</text>
+<rect x="675" y="186" width="43" height="32" rx="4" class="data"/>
+<text x="696.5" y="207.0" class="on-data" text-anchor="middle">4</text>
+<path d="M200 224 L200 254" class="line"/>
+<polygon points="200.0,254.0 195.0,245.0 205.0,245.0" class="head-line"/>
+<text x="214" y="244" class="note" text-anchor="start">compress: one instruction packs the kept values and writes them</text>
+<rect x="0" y="260" width="43" height="32" rx="4" class="data"/>
+<text x="21.5" y="281.0" class="on-data" text-anchor="middle">4</text>
+<rect x="45" y="260" width="43" height="32" rx="4" class="data"/>
+<text x="66.5" y="281.0" class="on-data" text-anchor="middle">1</text>
+<rect x="90" y="260" width="43" height="32" rx="4" class="data"/>
+<text x="111.5" y="281.0" class="on-data" text-anchor="middle">2</text>
+<rect x="135" y="260" width="43" height="32" rx="4" class="data"/>
+<text x="156.5" y="281.0" class="on-data" text-anchor="middle">3</text>
+<rect x="180" y="260" width="43" height="32" rx="4" class="data"/>
+<text x="201.5" y="281.0" class="on-data" text-anchor="middle">0</text>
+<rect x="225" y="260" width="43" height="32" rx="4" class="data"/>
+<text x="246.5" y="281.0" class="on-data" text-anchor="middle">2</text>
+<rect x="270" y="260" width="43" height="32" rx="4" class="data"/>
+<text x="291.5" y="281.0" class="on-data" text-anchor="middle">1</text>
+<rect x="315" y="260" width="43" height="32" rx="4" class="data"/>
+<text x="336.5" y="281.0" class="on-data" text-anchor="middle">4</text>
+</svg>

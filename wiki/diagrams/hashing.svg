@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 278" role="img" aria-label="Buckets point into one linked list that runs through every element" width="752" height="278">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="278" rx="10" fill="#fff"/>
+<text x="0" y="14" class="" text-anchor="start">Buckets (13 of them after the first insert with GCC)</text>
+<rect x="0" y="26" width="50" height="34" rx="4" class="meta"/>
+<text x="25.0" y="48.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="53" y="26" width="50" height="34" rx="4" class="ptr"/>
+<text x="78.0" y="48.0" class="on-ptr" text-anchor="middle">1</text>
+<rect x="106" y="26" width="50" height="34" rx="4" class="meta"/>
+<text x="131.0" y="48.0" class="on-meta" text-anchor="middle">2</text>
+<rect x="159" y="26" width="50" height="34" rx="4" class="meta"/>
+<text x="184.0" y="48.0" class="on-meta" text-anchor="middle">3</text>
+<rect x="212" y="26" width="50" height="34" rx="4" class="ptr"/>
+<text x="237.0" y="48.0" class="on-ptr" text-anchor="middle">4</text>
+<rect x="265" y="26" width="50" height="34" rx="4" class="meta"/>
+<text x="290.0" y="48.0" class="on-meta" text-anchor="middle">5</text>
+<rect x="318" y="26" width="50" height="34" rx="4" class="meta"/>
+<text x="343.0" y="48.0" class="on-meta" text-anchor="middle">6</text>
+<rect x="371" y="26" width="50" height="34" rx="4" class="ptr"/>
+<text x="396.0" y="48.0" class="on-ptr" text-anchor="middle">7</text>
+<rect x="424" y="26" width="50" height="34" rx="4" class="meta"/>
+<text x="449.0" y="48.0" class="on-meta" text-anchor="middle">8</text>
+<rect x="477" y="26" width="50" height="34" rx="4" class="meta"/>
+<text x="502.0" y="48.0" class="on-meta" text-anchor="middle">9</text>
+<rect x="530" y="26" width="50" height="34" rx="4" class="meta"/>
+<text x="555.0" y="48.0" class="on-meta" text-anchor="middle">10</text>
+<rect x="583" y="26" width="50" height="34" rx="4" class="meta"/>
+<text x="608.0" y="48.0" class="on-meta" text-anchor="middle">11</text>
+<rect x="636" y="26" width="50" height="34" rx="4" class="meta"/>
+<text x="661.0" y="48.0" class="on-meta" text-anchor="middle">12</text>
+<rect x="60" y="140" width="40" height="40" rx="4" class="data"/>
+<text x="80.0" y="165.0" class="on-data" text-anchor="middle">14</text>
+<rect x="102" y="140" width="40" height="40" rx="4" class="ptr"/>
+<text x="122.0" y="165.0" class="on-ptr" text-anchor="middle">▸</text>
+<rect x="190" y="140" width="40" height="40" rx="4" class="data"/>
+<text x="210.0" y="165.0" class="on-data" text-anchor="middle">1</text>
+<rect x="232" y="140" width="40" height="40" rx="4" class="ptr"/>
+<text x="252.0" y="165.0" class="on-ptr" text-anchor="middle">▸</text>
+<rect x="380" y="140" width="40" height="40" rx="4" class="data"/>
+<text x="400.0" y="165.0" class="on-data" text-anchor="middle">30</text>
+<rect x="422" y="140" width="40" height="40" rx="4" class="ptr"/>
+<text x="442.0" y="165.0" class="on-ptr" text-anchor="middle">▸</text>
+<rect x="560" y="140" width="40" height="40" rx="4" class="data"/>
+<text x="580.0" y="165.0" class="on-data" text-anchor="middle">7</text>
+<rect x="602" y="140" width="40" height="40" rx="4" class="ptr"/>
+<text x="622.0" y="165.0" class="on-ptr" text-anchor="middle">∅</text>
+<path d="M145 160 L187 160" class="link"/>
+<polygon points="187.0,160.0 178.0,165.0 178.0,155.0" class="head-link"/>
+<path d="M275 160 L377 160" class="link"/>
+<polygon points="377.0,160.0 368.0,165.0 368.0,155.0" class="head-link"/>
+<path d="M465 160 L557 160" class="link"/>
+<polygon points="557.0,160.0 548.0,165.0 548.0,155.0" class="head-link"/>
+<path d="M78 60 L78 136" class="link"/>
+<polygon points="78.0,136.0 73.0,127.0 83.0,127.0" class="head-link"/>
+<path d="M237 60 L237 96 L400 96 L400 136" class="link"/>
+<polygon points="400.0,136.0 395.0,127.0 405.0,127.0" class="head-link"/>
+<path d="M396 60 L396 80 L580 80 L580 136" class="link"/>
+<polygon points="580.0,136.0 575.0,127.0 585.0,127.0" class="head-link"/>
+<text x="60" y="204" class="note" text-anchor="start">14 and 1 both leave remainder 1</text>
+<text x="380" y="204" class="note" text-anchor="start">30 ÷ 13 leaves 4</text>
+<text x="560" y="204" class="note" text-anchor="start">7 ÷ 13 leaves 7</text>
+<text x="0" y="238" class="note" text-anchor="start">Every element is its own heap node. Iterating follows the list and never looks at empty buckets.</text>
+</svg>

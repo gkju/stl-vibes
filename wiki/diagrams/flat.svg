@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 250" role="img" aria-label="A flat map keeps sorted keys in one array and values in another, and an insert shifts everything after it" width="752" height="250">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="250" rx="10" fill="#fff"/>
+<text x="0" y="27" class="" text-anchor="start">keys</text>
+<text x="0" y="73" class="" text-anchor="start">values</text>
+<rect x="80" y="6" width="56" height="34" rx="4" class="data"/>
+<text x="108.0" y="28.0" class="on-data" text-anchor="middle">1</text>
+<rect x="138" y="6" width="56" height="34" rx="4" class="data"/>
+<text x="166.0" y="28.0" class="on-data" text-anchor="middle">3</text>
+<rect x="196" y="6" width="56" height="34" rx="4" class="data"/>
+<text x="224.0" y="28.0" class="on-data" text-anchor="middle">5</text>
+<rect x="254" y="6" width="56" height="34" rx="4" class="data"/>
+<text x="282.0" y="28.0" class="on-data" text-anchor="middle">8</text>
+<rect x="312" y="6" width="56" height="34" rx="4" class="data"/>
+<text x="340.0" y="28.0" class="on-data" text-anchor="middle">9</text>
+<rect x="80" y="52" width="56" height="34" rx="4" class="data"/>
+<text x="108.0" y="74.0" class="on-data" text-anchor="middle">a</text>
+<rect x="138" y="52" width="56" height="34" rx="4" class="data"/>
+<text x="166.0" y="74.0" class="on-data" text-anchor="middle">c</text>
+<rect x="196" y="52" width="56" height="34" rx="4" class="data"/>
+<text x="224.0" y="74.0" class="on-data" text-anchor="middle">e</text>
+<rect x="254" y="52" width="56" height="34" rx="4" class="data"/>
+<text x="282.0" y="74.0" class="on-data" text-anchor="middle">h</text>
+<rect x="312" y="52" width="56" height="34" rx="4" class="data"/>
+<text x="340.0" y="74.0" class="on-data" text-anchor="middle">i</text>
+<text x="390" y="27" class="note" text-anchor="start">a search reads only this row</text>
+<text x="0" y="145" class="" text-anchor="start">after adding 4</text>
+<rect x="150" y="124" width="56" height="34" rx="4" class="data"/>
+<text x="178.0" y="146.0" class="on-data" text-anchor="middle">1</text>
+<rect x="208" y="124" width="56" height="34" rx="4" class="data"/>
+<text x="236.0" y="146.0" class="on-data" text-anchor="middle">3</text>
+<rect x="266" y="124" width="56" height="34" rx="4" class="hot"/>
+<text x="294.0" y="146.0" class="on-hot" text-anchor="middle">4</text>
+<rect x="324" y="124" width="56" height="34" rx="4" class="data"/>
+<text x="352.0" y="146.0" class="on-data" text-anchor="middle">5</text>
+<rect x="382" y="124" width="56" height="34" rx="4" class="data"/>
+<text x="410.0" y="146.0" class="on-data" text-anchor="middle">8</text>
+<rect x="440" y="124" width="56" height="34" rx="4" class="data"/>
+<text x="468.0" y="146.0" class="on-data" text-anchor="middle">9</text>
+<rect x="150" y="164" width="56" height="34" rx="4" class="data"/>
+<text x="178.0" y="186.0" class="on-data" text-anchor="middle">a</text>
+<rect x="208" y="164" width="56" height="34" rx="4" class="data"/>
+<text x="236.0" y="186.0" class="on-data" text-anchor="middle">c</text>
+<rect x="266" y="164" width="56" height="34" rx="4" class="hot"/>
+<text x="294.0" y="186.0" class="on-hot" text-anchor="middle">d</text>
+<rect x="324" y="164" width="56" height="34" rx="4" class="data"/>
+<text x="352.0" y="186.0" class="on-data" text-anchor="middle">e</text>
+<rect x="382" y="164" width="56" height="34" rx="4" class="data"/>
+<text x="410.0" y="186.0" class="on-data" text-anchor="middle">h</text>
+<rect x="440" y="164" width="56" height="34" rx="4" class="data"/>
+<text x="468.0" y="186.0" class="on-data" text-anchor="middle">i</text>
+<path d="M224 90 L352 120" class="warn"/>
+<polygon points="352.0,120.0 342.1,122.8 344.4,113.1" class="head-warn"/>
+<path d="M282 90 L410 120" class="warn"/>
+<polygon points="410.0,120.0 400.1,122.8 402.4,113.1" class="head-warn"/>
+<path d="M340 90 L468 120" class="warn"/>
+<polygon points="468.0,120.0 458.1,122.8 460.4,113.1" class="head-warn"/>
+<text x="510" y="145" class="note" text-anchor="start">5, 8 and 9 each moved</text>
+<text x="510" y="163" class="note" text-anchor="start">along by one, twice</text>
+</svg>

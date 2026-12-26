@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 440" role="img" aria-label="A short string sits inside the object. A long string sits on the heap and the object points to it." width="752" height="440">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="440" rx="10" fill="#fff"/>
+<text x="0" y="14" class="title" text-anchor="start">GCC: &quot;hi&quot; fits inside the 32-byte object</text>
+<rect x="0" y="28" width="88" height="40" rx="4" class="ptr"/>
+<text x="44.0" y="45.0" class="on-ptr" text-anchor="middle">pointer</text>
+<text x="44.0" y="62.0" class="on-ptr note" text-anchor="middle">8 bytes</text>
+<rect x="92" y="28" width="88" height="40" rx="4" class="meta"/>
+<text x="136.0" y="45.0" class="on-meta" text-anchor="middle">size</text>
+<text x="136.0" y="62.0" class="on-meta note" text-anchor="middle">8 bytes</text>
+<rect x="184" y="28" width="24" height="40" rx="4" class="data"/>
+<text x="196.0" y="53.0" class="on-data" text-anchor="middle">h</text>
+<rect x="210" y="28" width="24" height="40" rx="4" class="data"/>
+<text x="222.0" y="53.0" class="on-data" text-anchor="middle">i</text>
+<rect x="236" y="28" width="24" height="40" rx="4" class="hot"/>
+<text x="248.0" y="53.0" class="on-hot" text-anchor="middle">0</text>
+<rect x="262" y="28" width="24" height="40" rx="4" class="free"/>
+<rect x="288" y="28" width="24" height="40" rx="4" class="free"/>
+<rect x="314" y="28" width="24" height="40" rx="4" class="free"/>
+<rect x="340" y="28" width="24" height="40" rx="4" class="free"/>
+<rect x="366" y="28" width="24" height="40" rx="4" class="free"/>
+<text x="402" y="53" class="note" text-anchor="start">16-byte buffer: 15 chars and a zero</text>
+<path d="M44 68 L44 86 L196 86 L196 71" class="link"/>
+<polygon points="196.0,71.0 201.0,80.0 191.0,80.0" class="head-link"/>
+<text x="208" y="92" class="note" text-anchor="start">the pointer aims at the string&#x27;s own buffer</text>
+<text x="0" y="134" class="title" text-anchor="start">GCC: 16 or more characters go to the heap</text>
+<rect x="0" y="148" width="88" height="40" rx="4" class="ptr"/>
+<text x="44.0" y="165.0" class="on-ptr" text-anchor="middle">pointer</text>
+<text x="44.0" y="182.0" class="on-ptr note" text-anchor="middle">8 bytes</text>
+<rect x="92" y="148" width="88" height="40" rx="4" class="meta"/>
+<text x="136.0" y="165.0" class="on-meta" text-anchor="middle">size</text>
+<text x="136.0" y="182.0" class="on-meta note" text-anchor="middle">8 bytes</text>
+<rect x="184" y="148" width="104" height="40" rx="4" class="meta"/>
+<text x="236.0" y="165.0" class="on-meta" text-anchor="middle">capacity</text>
+<text x="236.0" y="182.0" class="on-meta note" text-anchor="middle">8 bytes</text>
+<rect x="292" y="148" width="98" height="40" rx="4" class="free"/>
+<text x="341.0" y="173.0" class="on-free" text-anchor="middle">unused</text>
+<path d="M44 188 L44 216 L76 216" class="link"/>
+<polygon points="76.0,216.0 67.0,221.0 67.0,211.0" class="head-link"/>
+<rect x="80" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="92.0" y="221.0" class="on-data" text-anchor="middle">a</text>
+<rect x="106" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="118.0" y="221.0" class="on-data" text-anchor="middle"> </text>
+<rect x="132" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="144.0" y="221.0" class="on-data" text-anchor="middle">l</text>
+<rect x="158" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="170.0" y="221.0" class="on-data" text-anchor="middle">o</text>
+<rect x="184" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="196.0" y="221.0" class="on-data" text-anchor="middle">n</text>
+<rect x="210" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="222.0" y="221.0" class="on-data" text-anchor="middle">g</text>
+<rect x="236" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="248.0" y="221.0" class="on-data" text-anchor="middle">e</text>
+<rect x="262" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="274.0" y="221.0" class="on-data" text-anchor="middle">r</text>
+<rect x="288" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="300.0" y="221.0" class="on-data" text-anchor="middle"> </text>
+<rect x="314" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="326.0" y="221.0" class="on-data" text-anchor="middle">p</text>
+<rect x="340" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="352.0" y="221.0" class="on-data" text-anchor="middle">i</text>
+<rect x="366" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="378.0" y="221.0" class="on-data" text-anchor="middle">e</text>
+<rect x="392" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="404.0" y="221.0" class="on-data" text-anchor="middle">c</text>
+<rect x="418" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="430.0" y="221.0" class="on-data" text-anchor="middle">e</text>
+<rect x="444" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="456.0" y="221.0" class="on-data" text-anchor="middle"> </text>
+<rect x="470" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="482.0" y="221.0" class="on-data" text-anchor="middle">o</text>
+<rect x="496" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="508.0" y="221.0" class="on-data" text-anchor="middle">f</text>
+<rect x="522" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="534.0" y="221.0" class="on-data" text-anchor="middle"> </text>
+<rect x="548" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="560.0" y="221.0" class="on-data" text-anchor="middle">t</text>
+<rect x="574" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="586.0" y="221.0" class="on-data" text-anchor="middle">e</text>
+<rect x="600" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="612.0" y="221.0" class="on-data" text-anchor="middle">x</text>
+<rect x="626" y="200" width="24" height="32" rx="4" class="data"/>
+<text x="638.0" y="221.0" class="on-data" text-anchor="middle">t</text>
+<rect x="652" y="200" width="24" height="32" rx="4" class="hot"/>
+<text x="664.0" y="221.0" class="on-hot" text-anchor="middle">0</text>
+<text x="0" y="274" class="title" text-anchor="start">Clang: the whole 24-byte object becomes the buffer</text>
+<rect x="0" y="288" width="56" height="40" rx="4" class="meta"/>
+<text x="28.0" y="313.0" class="on-meta" text-anchor="middle">size</text>
+<rect x="60" y="288" width="24" height="40" rx="4" class="data"/>
+<text x="72.0" y="313.0" class="on-data" text-anchor="middle">h</text>
+<rect x="86" y="288" width="24" height="40" rx="4" class="data"/>
+<text x="98.0" y="313.0" class="on-data" text-anchor="middle">i</text>
+<rect x="112" y="288" width="24" height="40" rx="4" class="hot"/>
+<text x="124.0" y="313.0" class="on-hot" text-anchor="middle">0</text>
+<rect x="138" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="164" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="190" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="216" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="242" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="268" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="294" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="320" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="346" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="372" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="398" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="424" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="450" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="476" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="502" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="528" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="554" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="580" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="606" y="288" width="24" height="40" rx="4" class="free"/>
+<rect x="632" y="288" width="24" height="40" rx="4" class="free"/>
+<text x="0" y="352" class="note" text-anchor="start">1 byte</text>
+<text x="60" y="352" class="note" text-anchor="start">23 bytes: 22 chars and a zero</text>
+<text x="0" y="392" class="note" text-anchor="start">Red is the zero byte that ends every string. It is always stored, and is never counted in size().</text>
+</svg>

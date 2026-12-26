@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 264" role="img" aria-label="A deque keeps a table of pointers to fixed-size blocks, and grows at either end by adding a block" width="752" height="264">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="264" rx="10" fill="#fff"/>
+<text x="0" y="14" class="" text-anchor="start">Table of block pointers</text>
+<rect x="0" y="26" width="86" height="32" rx="4" class="free"/>
+<rect x="90" y="26" width="86" height="32" rx="4" class="free"/>
+<rect x="180" y="26" width="86" height="32" rx="4" class="ptr"/>
+<text x="223.0" y="47.0" class="on-ptr" text-anchor="middle">block</text>
+<rect x="270" y="26" width="86" height="32" rx="4" class="ptr"/>
+<text x="313.0" y="47.0" class="on-ptr" text-anchor="middle">block</text>
+<rect x="360" y="26" width="86" height="32" rx="4" class="ptr"/>
+<text x="403.0" y="47.0" class="on-ptr" text-anchor="middle">block</text>
+<rect x="450" y="26" width="86" height="32" rx="4" class="free"/>
+<rect x="540" y="26" width="86" height="32" rx="4" class="free"/>
+<rect x="630" y="26" width="86" height="32" rx="4" class="free"/>
+<rect x="0" y="124" width="50" height="36" rx="4" class="free"/>
+<rect x="52" y="124" width="50" height="36" rx="4" class="free"/>
+<rect x="104" y="124" width="50" height="36" rx="4" class="data"/>
+<text x="129.0" y="147.0" class="on-data" text-anchor="middle">1</text>
+<rect x="156" y="124" width="50" height="36" rx="4" class="data"/>
+<text x="181.0" y="147.0" class="on-data" text-anchor="middle">2</text>
+<path d="M223 58 L223 84 L100 84 L100 120" class="link"/>
+<polygon points="100.0,120.0 95.0,111.0 105.0,111.0" class="head-link"/>
+<rect x="250" y="124" width="50" height="36" rx="4" class="data"/>
+<text x="275.0" y="147.0" class="on-data" text-anchor="middle">3</text>
+<rect x="302" y="124" width="50" height="36" rx="4" class="data"/>
+<text x="327.0" y="147.0" class="on-data" text-anchor="middle">4</text>
+<rect x="354" y="124" width="50" height="36" rx="4" class="data"/>
+<text x="379.0" y="147.0" class="on-data" text-anchor="middle">5</text>
+<rect x="406" y="124" width="50" height="36" rx="4" class="data"/>
+<text x="431.0" y="147.0" class="on-data" text-anchor="middle">6</text>
+<path d="M313 58 L313 84 L350 84 L350 120" class="link"/>
+<polygon points="350.0,120.0 345.0,111.0 355.0,111.0" class="head-link"/>
+<rect x="500" y="124" width="50" height="36" rx="4" class="data"/>
+<text x="525.0" y="147.0" class="on-data" text-anchor="middle">7</text>
+<rect x="552" y="124" width="50" height="36" rx="4" class="free"/>
+<rect x="604" y="124" width="50" height="36" rx="4" class="free"/>
+<rect x="656" y="124" width="50" height="36" rx="4" class="free"/>
+<path d="M403 58 L403 84 L600 84 L600 120" class="link"/>
+<polygon points="600.0,120.0 595.0,111.0 605.0,111.0" class="head-link"/>
+<text x="0" y="184" class="note" text-anchor="start">push_front fills leftwards</text>
+<text x="500" y="184" class="note" text-anchor="start">push_back fills rightwards</text>
+<text x="0" y="220" class="note" text-anchor="start">When an end block fills up, a new block is added. Elements that are already stored never move.</text>
+</svg>
