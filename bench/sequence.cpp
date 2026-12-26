@@ -1,0 +1,256 @@
+#include <vibes/algorithm.hpp>
+#include <vibes/numeric.hpp>
+#include <vibes/vector.hpp>
+#include <benchmark/benchmark.h>
+
+#include "loops.hpp"
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <memory>
+#include <numeric>
+#include <random>
+#include <span>
+#include <string>
+#include <type_traits>
+#include <vector>
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#elif defined(__linux__)
+#include <sched.h>
+#endif
+
+namespace {
+
+// Check inside the timed program, before allocating the input buffers. The
+// Linux launcher also sets memory policy on machines with multiple NUMA nodes.
+bool check_placement() {
+    const char* requested = std::getenv("VIBES_BENCH_CPU");
+    if (!requested) return true;
+    const auto cpu = std::stoul(requested);
+#if defined(_WIN32)
+    if (cpu >= sizeof(DWORD_PTR) * 8) return false;
+    const auto mask = DWORD_PTR{1} << cpu;
+    DWORD_PTR process_mask, system_mask;
+    if (!SetProcessAffinityMask(GetCurrentProcess(), mask) ||
+        !GetProcessAffinityMask(GetCurrentProcess(), &process_mask, &system_mask) ||
+        process_mask != mask || GetCurrentProcessorNumber() != cpu) return false;
+#elif defined(__linux__)
+    cpu_set_t mask;
+    if (cpu >= CPU_SETSIZE || sched_getaffinity(0, sizeof(mask), &mask) ||
+        CPU_COUNT(&mask) != 1 || !CPU_ISSET(cpu, &mask) || sched_getcpu() != int(cpu))
+        return false;
+#else
+    return false;
+#endif
+    benchmark::AddCustomContext("cpu", requested);
+    return true;
+}
+
+enum class data_set { wide, distinct_neighbors, normal, first, middle, half, sparse, dense, toggle, offset };
+
+constexpr std::size_t alignment = 64;
+
+// Keep real std::vector iterators. Each allocation has its own padding and
+// must be aligned separately, including the second input and output.
+template<class T>
+auto buffer_start(std::vector<T>& buffer, bool offset) {
+    const auto address = reinterpret_cast<std::uintptr_t>(buffer.data());
+    const auto bytes = (alignment - address % alignment) % alignment;
+    return buffer.begin() + bytes / sizeof(T) + offset;
+}
+
+template<class T>
+void make_input(std::span<T> input, data_set data) {
+    using enum data_set;
+    std::minstd_rand rng(1979);
+    if (data == distinct_neighbors) {
+        std::iota(input.begin(), input.end(), T{0});
+    } else if (data == wide) {
+        for (auto& x : input) x = static_cast<T>(rng());
+    } else {
+        for (auto& x : input) x = static_cast<T>(1 + rng() % 127);
+        if (data == first) input.front() = 0;
+        if (data == middle) input[input.size() / 2] = 0;
+        if (data == half || data == toggle || data == sparse || data == dense) {
+            const unsigned percent = data == sparse ? 1 : data == dense ? 99 : 50;
+            for (auto& x : input)
+                if (rng() % 100 < percent) x = 0;
+        }
+    }
+}
+
+template<class T, class Operation>
+void measure(benchmark::State& state, data_set data, Operation op) {
+    const auto n = static_cast<std::size_t>(state.range(0));
+    const auto capacity = n + alignment / sizeof(T);
+    std::vector<T> input(capacity), other(capacity), output(capacity);
+    const bool offset = data == data_set::offset;
+    const auto a = buffer_start(input, offset);
+    const auto b = buffer_start(other, offset);
+    const auto out = buffer_start(output, offset);
+    for (auto start : {a, b, out}) {
+        const auto address = reinterpret_cast<std::uintptr_t>(std::to_address(start));
+        if (address % alignment != (offset ? sizeof(T) : 0)) {
+            state.SkipWithError("Wrong benchmark buffer alignment");
+            return;
+        }
+    }
+    make_input(std::span<T>(a, n), data);
+    std::copy_n(a, n, b);
+    std::copy_n(a, n, out);
+    const typename std::vector<T>::const_iterator first = a, second = b;
+    const auto last = first + n;
+    benchmark::DoNotOptimize(std::to_address(first));
+    benchmark::DoNotOptimize(std::to_address(second));
+    benchmark::DoNotOptimize(std::to_address(out));
+    const auto run = [&] { return op(first, last, second, out); };
+    for (auto _ : state) {
+        benchmark::ClobberMemory();
+        if constexpr (std::is_void_v<decltype(run())>) {
+            run();
+        } else {
+            auto result = run();
+            benchmark::DoNotOptimize(result);
+        }
+    }
+    benchmark::ClobberMemory();
+    auto visited = n;
+    if (data == data_set::first) visited = 1;
+    if (data == data_set::middle) visited = n / 2 + 1;
+    if (data == data_set::toggle) visited = 2 * n;
+    state.SetItemsProcessed(state.iterations() * visited);
+}
+
+template<class T, class Operation>
+void add(const std::string& name, data_set data, Operation op) {
+    benchmark::RegisterBenchmark(name.c_str(), &measure<T, Operation>, data, op)
+        ->Arg(8)->Arg(64)->Arg(4096)->Arg(4099)->Arg(1048576)->UseRealTime();
+}
+
+template<class T>
+void scans(const std::string& type, bool offset_sums) {
+    using enum data_set;
+    // The operation is a concrete lambda so the timed loop can inline each implementation.
+#define ADD(lib, label, data, routine, ...) \
+    add<T>(label "/" + type + "/" #lib, data, \
+           [](auto a, auto b, [[maybe_unused]] auto c, [[maybe_unused]] auto out) { \
+               return lib::routine(__VA_ARGS__); \
+           })
+#define RUN(...) ADD(std, __VA_ARGS__); ADD(vibes, __VA_ARGS__)
+#define SCAN(...) RUN(__VA_ARGS__); ADD(loop, __VA_ARGS__)
+    using Sum = std::conditional_t<(sizeof(T) < 4), std::uint32_t, T>;
+    if (offset_sums) {
+        SCAN("accumulate_offset", offset, accumulate, a, b, Sum{0});
+        if constexpr (sizeof(T) == 4) {
+            SCAN("accumulate_u64_offset", offset, accumulate, a, b, std::uint64_t{0});
+        }
+        return;
+    }
+    SCAN("find_miss", normal, find, a, b, T{0});
+    SCAN("find_first", first, find, a, b, T{0});
+    SCAN("find_middle", middle, find, a, b, T{0});
+    SCAN("count_half", half, count, a, b, T{0});
+    SCAN("mismatch_same", normal, mismatch, a, b, c);
+    SCAN("equal_same", normal, equal, a, b, c);
+    SCAN("accumulate", normal, accumulate, a, b, Sum{0});
+    if constexpr (sizeof(T) == 4) {
+        SCAN("accumulate_u64", normal, accumulate, a, b, std::uint64_t{0});
+        SCAN("unique_copy", half, unique_copy, a, b, out);
+        RUN("fill", normal, fill, out, out + (b - a), T{17});
+        RUN("iota", normal, iota, out, out + (b - a), T{9});
+        // Two timed passes restore the same input without timing a fresh copy.
+        add<T>("replace_pair/" + type + "/std", toggle, [](auto a, auto b, auto, auto out) {
+            std::replace(out, out + (b - a), T{0}, T{200});
+            benchmark::ClobberMemory();
+            std::replace(out, out + (b - a), T{200}, T{0});
+        });
+        add<T>("replace_pair/" + type + "/vibes", toggle, [](auto a, auto b, auto, auto out) {
+            vibes::replace(out, out + (b - a), T{0}, T{200});
+            benchmark::ClobberMemory();
+            vibes::replace(out, out + (b - a), T{200}, T{0});
+        });
+        SCAN("count_if_half", normal, count_if, a, b, vibes::less_than{T{64}});
+        SCAN("adjacent_miss", distinct_neighbors, adjacent_find, a, b);
+        SCAN("copy_if_half", normal, copy_if, a, b, out, vibes::less_than{T{64}});
+        SCAN("min_element_wide", wide, min_element, a, b);
+        SCAN("minmax_element_wide", wide, minmax_element, a, b);
+        SCAN("min_element", normal, min_element, a, b);
+        SCAN("max_element", normal, max_element, a, b);
+        SCAN("minmax_element", normal, minmax_element, a, b);
+        SCAN("remove_copy_1pct", sparse, remove_copy, a, b, out, T{0});
+        SCAN("remove_copy_50pct", half, remove_copy, a, b, out, T{0});
+        SCAN("remove_copy_99pct", dense, remove_copy, a, b, out, T{0});
+        RUN("transform_plus", normal, transform, a, b, c, out, std::plus<>{});
+        RUN("inner_product", normal, inner_product, a, b, c, T{0});
+        RUN("copy", normal, copy, a, b, out);
+    }
+#undef SCAN
+#undef RUN
+#undef ADD
+}
+
+template<class Vector>
+void append(benchmark::State& state, bool reserve) {
+    const auto n = static_cast<std::size_t>(state.range(0));
+    for (auto _ : state) {
+        Vector v;
+        if (reserve) v.reserve(n);
+        for (std::size_t i = 0; i < n; ++i) v.push_back(static_cast<std::uint32_t>(i));
+        benchmark::DoNotOptimize(v.data());
+        benchmark::ClobberMemory();
+    }
+    state.SetItemsProcessed(state.iterations() * n);
+}
+
+void append_cases() {
+    for (bool reserve : {false, true}) {
+        const std::string name = reserve ? "append_reserved/u32/" : "append_growing/u32/";
+        benchmark::RegisterBenchmark((name + "vibes").c_str(), &append<vibes::vector<std::uint32_t>>, reserve)
+            ->Arg(64)->Arg(4096)->Arg(1048576)->UseRealTime();
+        benchmark::RegisterBenchmark((name + "std").c_str(), &append<std::vector<std::uint32_t>>, reserve)
+            ->Arg(64)->Arg(4096)->Arg(1048576)->UseRealTime();
+    }
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    if (!check_placement()) {
+        std::fputs("Could not verify requested CPU affinity\n", stderr);
+        return 1;
+    }
+    benchmark::AddCustomContext("compiler", VIBES_BENCH_COMPILER);
+    benchmark::AddCustomContext("arch", VIBES_BENCH_ARCH);
+#if defined(__FAST_MATH__) || defined(_M_FP_FAST)
+    benchmark::AddCustomContext("fast_math", "enabled");
+#else
+    benchmark::AddCustomContext("fast_math", "disabled");
+#endif
+    benchmark::AddCustomContext("vibes_avx512", VIBES_AVX512 ? "enabled" : "disabled");
+    const char* selected = std::getenv("VIBES_BENCH_SUITE");
+    const std::string suite = selected ? selected : "aligned";
+    if (suite == "append") {
+        benchmark::AddCustomContext("alignment", "allocator");
+        append_cases();
+    } else if (suite == "aligned" || suite == "offset-sums") {
+        const bool offset = suite == "offset-sums";
+        benchmark::AddCustomContext("alignment", offset ? "64B+1element" : "64B");
+        scans<std::uint8_t>("u8", offset);
+        scans<std::uint16_t>("u16", offset);
+        scans<std::uint32_t>("u32", offset);
+        scans<std::uint64_t>("u64", offset);
+    } else {
+        std::fputs("Unknown benchmark suite\n", stderr);
+        return 1;
+    }
+    benchmark::Initialize(&argc, argv);
+    if (benchmark::ReportUnrecognizedArguments(argc, argv)) return 1;
+    benchmark::RunSpecifiedBenchmarks();
+    benchmark::Shutdown();
+}

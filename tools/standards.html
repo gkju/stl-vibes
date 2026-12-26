@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C++ working drafts · stl-vibes</title>
+<style>
+  :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif }
+  body { max-width: 76rem; margin: 1.25rem auto; padding: 0 1rem; height: calc(100dvh - 2.5rem);
+         display: flex; flex-direction: column }
+  h1 { font-size: 1.65rem; margin: 0 }
+  p { max-width: 92ch; margin: .5rem 0 1rem }
+  input { font: inherit; padding: .5rem; width: min(100%, 28rem); margin: .4rem 1rem .85rem 0 }
+  div { overflow: auto; min-height: 12rem }
+  table { width: 100%; border-spacing: 0; font-variant-numeric: tabular-nums }
+  th, td { padding: .55rem .8rem; border-bottom: 1px solid #80808050; text-align: center }
+  th:first-child { text-align: left; min-width: 15rem; overflow-wrap: anywhere }
+  thead th { position: sticky; top: 0; background: Canvas; white-space: nowrap }
+  tbody th { font-size: .88rem; font-weight: normal }
+  code { font-size: .97rem; font-weight: bold }
+  a { color: light-dark(#005e76, #7fdfec); text-underline-offset: .18em }
+  tbody tr:hover, tbody tr:focus-within { background: #00a6a817 }
+</style>
+<h1>C++ working drafts</h1>
+<p>Select a section number to open its PDF page. Titles follow the newest match.
+   A dash means no heading matched that label in the edition. Some labels changed between drafts.</p>
+<label for="query">Find a clause or heading</label>
+<section>
+  <input type="search" id="query" placeholder="alg.find, associative.reqmts, lower_bound…" autofocus>
+  <output id="count" for="query"></output>
+</section>
+<div>
+  <table>
+    <thead><tr><th>Clause</th><!-- editions --></tr></thead>
+    <tbody><!-- sections --></tbody>
+  </table>
+</div>
+<script>
+  const query = document.getElementById("query");
+  // Some clauses changed separator across editions, e.g. alg.all_of and alg.all.of.
+  const normalise = text => text.toLowerCase().replaceAll("_", ".");
+  const rows = Array.from(document.querySelectorAll("tbody tr"), row =>
+    [row, normalise(row.cells[0].textContent)]);
+  function filter() {
+    const terms = normalise(query.value).trim().split(/\s+/);
+    let matches = 0;
+    for (const [row, text] of rows) {
+      row.hidden = !terms.every(term => text.includes(term));
+      if (!row.hidden) matches++;
+    }
+    document.getElementById("count").value = matches.toLocaleString() + " sections";
+  }
+  query.addEventListener("input", filter);
+  filter();
+</script>
+</html>
