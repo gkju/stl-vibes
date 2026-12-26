@@ -1,0 +1,8 @@
+/.venv/
+/build*/
+/cache/
+/runs/
+__pycache__/
+*.pyc
+*.gcda
+*.gcno
