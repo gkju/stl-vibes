@@ -118,7 +118,7 @@ A name can exist and still be wrong. These rules need tests of their own.
 - **unordered_multiset**: ☐ `contains`
 - **unordered_set**: ☐ `contains`
 
-## Names reused from the host library
+## Names decided per component
 
 ### `<iterator>`: 83 names
 
@@ -132,6 +132,8 @@ A name can exist and still be wrong. These rules need tests of their own.
 - **move_iterator**: `iterator_concept`
 - **move_sentinel** (new): `(constructor)`, `base`, `operator=`
 - **reverse_iterator**: `iterator_concept`
+
+## Names reused from the host library
 
 ### `<memory>`: 46 names
 

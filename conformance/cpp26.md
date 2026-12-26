@@ -90,12 +90,14 @@ A name can exist and still be wrong. These rules need tests of their own.
 - **simd::rebind** (new): `type`
 - **simd::resize** (new): `type`
 
-## Names reused from the host library
+## Names decided per component
 
 ### `<iterator>`: 3 names
 
 - Free names: `projected_value_t`
 - **basic_const_iterator**: `(conversion)`, `iterator_type`
+
+## Names reused from the host library
 
 ### `<memory>`: 40 names
 

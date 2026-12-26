@@ -104,7 +104,7 @@ def page(std, headers, api, changes, macros):
     fresh = [h for h in headers.values() if h["since"] == std]
     if std != "98" and fresh:
         out += ["## New headers", ""]
-        for tier, text in (("build", "We build"), ("later", "Later"), ("reuse", "Reused from the host library"), ("host", "Out of scope")):
+        for tier, text in (("build", "We build"), ("later", "Later"), ("mixed", "Decided per component"), ("reuse", "Reused from the host library"), ("host", "Out of scope")):
             these = [f"`<{h['header']}>`" for h in fresh if h["tier"] == tier]
             if these:
                 out.append(f"- {text}: " + ", ".join(these))
@@ -115,7 +115,7 @@ def page(std, headers, api, changes, macros):
         out += table(["Paper", "Headers", "What changed"],
                      [[f"[{c['paper']}](https://wg21.link/{c['paper']})" if c["paper"] else "",
                        ", ".join(f"`{h}`" for h in c["headers"].split()), c["change"]] for c in notes])
-    for tier, heading in (("build", "Names we build"), ("later", "Names for later"), ("reuse", "Names reused from the host library")):
+    for tier, heading in (("build", "Names we build"), ("later", "Names for later"), ("mixed", "Names decided per component"), ("reuse", "Names reused from the host library")):
         rows = [r for r in new if r["tier"] == tier]
         if not rows:
             continue

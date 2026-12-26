@@ -2,14 +2,36 @@
 
 The goal is drop-in replacements for selected standard library algorithms and containers that behave as the standard requires and beat what the compiler already does on its own. Progress by name and C++ version is in the [conformance tracker](conformance/README.md).
 
-The scope and the order below are a proposal. Change either by editing [headers.csv](conformance/headers.csv) and this page.
+C++20 as the oldest version is settled, and iterators are decided per component. The scope and the order below are still a proposal. Change them by editing [headers.csv](conformance/headers.csv) and this page.
 
 ## Ground rules
 
-- **Language modes.** C++20 is the oldest supported mode, matching the build on the `codex-eda` branch. Later features are switched on by `__cplusplus`. C++26 and C++29 names come last because neither standard is published.
-- **Shared types stay standard.** Iterator tags, `std::allocator`, `std::initializer_list`, `std::pair`, execution policies and algorithm result types come from the host library. Our own copies would not work with other people's code.
-- **Fast paths are invisible.** SIMD code runs only for contiguous iterators, known element types and known operations such as `std::less<>`. Everything else takes a generic path with the same results.
+- **Language modes.** C++20 is the oldest supported mode. Later features are switched on by `__cplusplus`. C++26 and C++29 names come last because neither standard is published.
+- **Shared types stay standard.** `std::allocator`, `std::initializer_list`, `std::pair`, execution policies and algorithm result types come from the host library. Our own copies would not work with other people's code.
+- **Iterators are decided per component.** A container we optimise may have its own iterator type, with extra operations where the optimisation needs them. See [Iterators](#iterators).
+- **SIMD never changes the answer.** The same call gives the same result whether or not a SIMD version exists for it. The compiler picks the version from the types in the call:
+
+  | Call | What runs |
+  |---|---|
+  | `sort(v.begin(), v.end())` on a `vector<int>` | SIMD: the integers sit side by side in memory, and `<` on them is one instruction |
+  | `sort(v.begin(), v.end(), by_price)` with your own comparison function | The ordinary version: SIMD cannot run arbitrary code on many elements at once |
+  | `find(l.begin(), l.end(), 7)` on a `list<int>` | The ordinary version: the elements are scattered in memory |
+
 - **Constant evaluation works.** Nearly every algorithm is `constexpr` since C++20, so each SIMD path needs a scalar branch under `std::is_constant_evaluated()`.
+
+## Iterators
+
+Every iterator we write uses the standard tags and meets the standard requirements for its category, so it also works with `std::` algorithms. Extra operations are additions with their own names, documented as non-standard. Our algorithms may use them, and code that ignores them sees a normal iterator.
+
+These are candidates, each decided when work on the container starts:
+
+| Container | Possible iterator work |
+|---|---|
+| `vector`, `inplace_vector` | A contiguous iterator is enough; algorithms get a raw pointer through `std::to_address` |
+| `deque`, `hive` | Access to one contiguous block at a time, so algorithms can run SIMD inside each block. `hive` also has to skip erased slots |
+| `flat_map` | Separate access to the key and value arrays, so a search touches only keys |
+| `unordered_map`, `unordered_set` | Depends on the node and bucket layout we choose |
+| `vector<bool>` | Access to whole words of bits |
 
 ## Performance bar
 

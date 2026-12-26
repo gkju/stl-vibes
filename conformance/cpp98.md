@@ -64,7 +64,7 @@ Marks: ☐ todo, ◐ wip, ◒ api, ☑ done, ★ tuned, – skip. They are defin
 - Free names: ☐ `operator!=`, ☐ `operator<`, ☐ `operator<=`, ☐ `operator==`, ☐ `operator>`, ☐ `operator>=`
 - **stack** (new): ☐ `(constructor)`, ☐ `const_reference`, ☐ `container_type`, ☐ `empty`, ☐ `pop`, ☐ `push`, ☐ `reference`, ☐ `size`, ☐ `size_type`, ☐ `top`, ☐ `value_type`
 
-## Names reused from the host library
+## Names decided per component
 
 ### `<iterator>`: 140 names
 
@@ -79,6 +79,8 @@ Marks: ☐ todo, ◐ wip, ◒ api, ☑ done, ★ tuned, – skip. They are defin
 - **ostream_iterator** (new): `(constructor)`, `(destructor)`, `char_type`, `difference_type`, `iterator_category`, `operator*`, `operator++`, `operator=`, `ostream_type`, `pointer`, `reference`, `traits_type`, `value_type`
 - **ostreambuf_iterator** (new): `(constructor)`, `char_type`, `difference_type`, `failed`, `iterator_category`, `operator*`, `operator++`, `operator=`, `ostream_type`, `pointer`, `reference`, `streambuf_type`, `traits_type`, `value_type`
 - **reverse_iterator** (new): `(constructor)`, `base`, `difference_type`, `iterator_category`, `iterator_type`, `operator*`, `operator+`, `operator++`, `operator+=`, `operator-`, `operator--`, `operator-=`, `operator->`, `operator[]`, `pointer`, `reference`, `value_type`
+
+## Names reused from the host library
 
 ### `<memory>`: 12 names
 

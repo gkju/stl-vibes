@@ -32,11 +32,13 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 - Free names: ☐ `literals::string_literals::operator""s`
 
-## Names reused from the host library
+## Names decided per component
 
 ### `<iterator>`: 7 names
 
 - Free names: `cbegin`, `cend`, `crbegin`, `crend`, `make_reverse_iterator`, `rbegin`, `rend`
+
+## Names reused from the host library
 
 ### `<memory>`: 2 names
 

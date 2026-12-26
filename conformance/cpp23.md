@@ -120,13 +120,15 @@ A name can exist and still be wrong. These rules need tests of their own.
 - **sorted_equivalent_t** (new): ☐ `(constructor)`
 - **sorted_unique_t** (new): ☐ `(constructor)`
 
-## Names reused from the host library
+## Names decided per component
 
 ### `<iterator>`: 31 names
 
 - Free names: `const_iterator`, `const_sentinel`, `iter_const_reference_t`, `make_const_iterator`, `make_const_sentinel`
 - **basic_const_iterator** (new): `(constructor)`, `base`, `difference_type`, `iterator_category`, `iterator_concept`, `operator*`, `operator++`, `operator+=`, `operator-`, `operator--`, `operator-=`, `operator->`, `operator<`, `operator<=`, `operator<=>`, `operator==`, `operator>`, `operator>=`, `operator[]`, `value_type`
 - **counted_iterator**: `difference_type`, `iterator_category`, `iterator_concept`, `operator->`, `value_type`
+
+## Names reused from the host library
 
 ### `<memory>`: 17 names
 

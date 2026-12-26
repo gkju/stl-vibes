@@ -102,11 +102,13 @@ A name can exist and still be wrong. These rules need tests of their own.
 - **from_chars_result** (new): ☐ `ec`, ☐ `ptr`
 - **to_chars_result** (new): ☐ `ec`, ☐ `ptr`
 
-## Names reused from the host library
+## Names decided per component
 
 ### `<iterator>`: 3 names
 
 - Free names: `data`, `empty`, `size`
+
+## Names reused from the host library
 
 ### `<memory>`: 17 names
 

@@ -19,7 +19,7 @@ inplace_vector,build,26,,
 hive,build,26,,
 charconv,build,17,,Integer and floating-point parsing are good SIMD targets
 simd,later,26,,Large vocabulary of its own; useful as an implementation tool before it is a target
-iterator,reuse,98,,Iterator categories and concepts must be the std:: ones or other libraries reject our iterators
+iterator,mixed,98,,"Each container may bring its own iterator, with extensions. Tags, traits and concepts stay the std:: ones so other libraries accept it"
 memory,reuse,98,,Reuse allocators and smart pointers; the uninitialized_* algorithms are worth building
 functional,reuse,98,,std::less<> and std::hash must stay recognisable for fast paths and lookup
 utility,reuse,98,,std::pair is part of the map interface

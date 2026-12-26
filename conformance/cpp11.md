@@ -96,13 +96,15 @@ A name can exist and still be wrong. These rules need tests of their own.
 - **unordered_multiset** (new): ☐ `(constructor)`, ☐ `(destructor)`, ☐ `allocator_type`, ☐ `begin`, ☐ `bucket`, ☐ `bucket_count`, ☐ `bucket_size`, ☐ `cbegin`, ☐ `cend`, ☐ `clear`, ☐ `const_iterator`, ☐ `const_local_iterator`, ☐ `const_pointer`, ☐ `const_reference`, ☐ `count`, ☐ `difference_type`, ☐ `emplace`, ☐ `emplace_hint`, ☐ `empty`, ☐ `end`, ☐ `equal_range`, ☐ `erase`, ☐ `find`, ☐ `get_allocator`, ☐ `hash_function`, ☐ `hasher`, ☐ `insert`, ☐ `iterator`, ☐ `key_eq`, ☐ `key_equal`, ☐ `key_type`, ☐ `load_factor`, ☐ `local_iterator`, ☐ `max_bucket_count`, ☐ `max_load_factor`, ☐ `max_size`, ☐ `operator=`, ☐ `pointer`, ☐ `reference`, ☐ `rehash`, ☐ `reserve`, ☐ `size`, ☐ `size_type`, ☐ `swap`, ☐ `value_type`
 - **unordered_set** (new): ☐ `(constructor)`, ☐ `(destructor)`, ☐ `allocator_type`, ☐ `begin`, ☐ `bucket`, ☐ `bucket_count`, ☐ `bucket_size`, ☐ `cbegin`, ☐ `cend`, ☐ `clear`, ☐ `const_iterator`, ☐ `const_local_iterator`, ☐ `const_pointer`, ☐ `const_reference`, ☐ `count`, ☐ `difference_type`, ☐ `emplace`, ☐ `emplace_hint`, ☐ `empty`, ☐ `end`, ☐ `equal_range`, ☐ `erase`, ☐ `find`, ☐ `get_allocator`, ☐ `hash_function`, ☐ `hasher`, ☐ `insert`, ☐ `iterator`, ☐ `key_eq`, ☐ `key_equal`, ☐ `key_type`, ☐ `load_factor`, ☐ `local_iterator`, ☐ `max_bucket_count`, ☐ `max_load_factor`, ☐ `max_size`, ☐ `operator=`, ☐ `pointer`, ☐ `reference`, ☐ `rehash`, ☐ `reserve`, ☐ `size`, ☐ `size_type`, ☐ `swap`, ☐ `value_type`
 
-## Names reused from the host library
+## Names decided per component
 
 ### `<iterator>`: 25 names
 
 - Free names: `begin`, `end`, `make_move_iterator`, `next`, `prev`
 - **move_iterator** (new): `(constructor)`, `base`, `difference_type`, `iterator_category`, `iterator_type`, `operator*`, `operator+`, `operator++`, `operator+=`, `operator-`, `operator--`, `operator-=`, `operator->`, `operator=`, `operator[]`, `pointer`, `reference`, `value_type`
 - **reverse_iterator**: `operator=`
+
+## Names reused from the host library
 
 ### `<memory>`: 108 names
 

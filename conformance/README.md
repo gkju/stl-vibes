@@ -47,7 +47,7 @@ Names in the headers we build, counted in the standard that introduced them.
 
 <!-- end generated -->
 
-Overloads share one entry, so a name counts as finished only when every overload up to the supported standard works. Names removed by C++20 are listed on the pages but not counted, because C++20 is the oldest mode we plan to support. To change that, edit `FLOOR` in `render.py`.
+Overloads share one entry, so a name counts as finished only when every overload up to the supported standard works. Names removed by C++20 are listed on the pages but not counted, because C++20 is the oldest mode we support (`FLOOR` in `render.py`).
 
 ## Updating it
 
@@ -78,7 +78,7 @@ vector,vector::insert_range,todo,,
 | File | Edited by | Contents |
 |---|---|---|
 | `status.csv` | Us | Our progress |
-| `headers.csv` | Us | Every header, and whether we build it (`build`), postpone it (`later`), reuse the host library's (`reuse`) or leave it out (`host`) |
+| `headers.csv` | Us | Every header, and whether we build it (`build`), postpone it (`later`), reuse the host library's (`reuse`), decide per component (`mixed`, for iterators) or leave it out (`host`) |
 | `changes.csv` | Us | Rules that changed without a new name, with the paper that changed them |
 | `api.csv` | `extract.py` | Each name with the standard that added, deprecated and removed it, and when it gained `constexpr` or an execution policy |
 | `macros.csv` | `extract.py` | Feature-test macros and their values |
