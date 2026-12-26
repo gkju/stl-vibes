@@ -166,7 +166,7 @@ Type"><a href="#stdpriority_queue"><code>priority_queue</code></a></td>
 
 Type"><a href="#ordered"><code>map</code>, <code>set</code></a></td>
 <td data-l="How it usually works">A red-black tree, one heap node per element</td>
-<td data-l="Ours">Not started</td>
+<td data-l="Ours">Planned: B-tree-like <code>fastset</code></td>
 </tr>
 <tr>
 <td data-l="
@@ -520,9 +520,43 @@ Queue">Adaptive window</td>
 </details>
 <details>
 <summary>Why not a B-tree?</summary>
-<p>A B-tree keeps many elements in each node, which causes far fewer cache misses. But inserting shifts neighbours around, and the standard promises that pointers to map elements stay valid. No conforming <code>std::map</code> can store elements that way.</p>
+<p>A B-tree keeps many elements in each node, which causes far fewer cache misses. But inserting shifts neighbours around, and the standard promises that pointers to map elements stay valid. A conforming <code>std::map</code> can't keep its elements directly in such nodes.</p>
 </details>
-<p class="ours"><strong>Ours</strong> Not started. Because of that promise, a faster layout would have to be a separate type or <code>flat_map</code>.</p>
+<p class="ours"><strong>Ours</strong> Planned, not started. The standard promises that pointers to elements stay valid while the tree changes. We think few programs need that, so our default will drop the promise and use wide, B-tree-like nodes.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 268" role="img" aria-label="Finding 11 visits four scattered nodes in a red-black tree and two wide nodes in a B-tree"><text x="0" y="14" class="title" text-anchor="start">std::set: one value per node</text><path d="M160 48 L80 106" class="line"/><path d="M160 48 L240 106" class="line"/><path d="M80 106 L40 164" class="line"/><path d="M80 106 L120 164" class="line"/><path d="M240 106 L200 164" class="line"/><path d="M240 106 L280 164" class="line"/><path d="M200 164 L180 222" class="line"/><path d="M200 164 L220 222" class="line"/><circle cx="160" cy="48" r="18" class="hot"/><text x="160" y="53" class="on-hot" text-anchor="middle">8</text><circle cx="80" cy="106" r="18" class="meta"/><text x="80" y="111" class="on-meta" text-anchor="middle">4</text><circle cx="240" cy="106" r="18" class="hot"/><text x="240" y="111" class="on-hot" text-anchor="middle">12</text><circle cx="40" cy="164" r="18" class="meta"/><text x="40" y="169" class="on-meta" text-anchor="middle">2</text><circle cx="120" cy="164" r="18" class="meta"/><text x="120" y="169" class="on-meta" text-anchor="middle">6</text><circle cx="200" cy="164" r="18" class="hot"/><text x="200" y="169" class="on-hot" text-anchor="middle">10</text><circle cx="280" cy="164" r="18" class="meta"/><text x="280" y="169" class="on-meta" text-anchor="middle">14</text><circle cx="180" cy="222" r="18" class="meta"/><text x="180" y="227" class="on-meta" text-anchor="middle">9</text><circle cx="220" cy="222" r="18" class="hot"/><text x="220" y="227" class="on-hot" text-anchor="middle">11</text><text x="0" y="262" class="note" text-anchor="start">Finding 11 visits four nodes.</text><text x="360" y="14" class="title" text-anchor="start">fastset: many values per node</text><rect x="464" y="40" width="36" height="34" rx="4" class="hot"/><text x="482.0" y="62.0" class="on-hot" text-anchor="middle">6</text><rect x="502" y="40" width="36" height="34" rx="4" class="hot"/><text x="520.0" y="62.0" class="on-hot" text-anchor="middle">10</text><rect x="360" y="134" width="36" height="34" rx="4" class="meta"/><text x="378.0" y="156.0" class="on-meta" text-anchor="middle">2</text><rect x="398" y="134" width="36" height="34" rx="4" class="meta"/><text x="416.0" y="156.0" class="on-meta" text-anchor="middle">4</text><path d="M464 74 L464 100 L397 100 L397 130" class="link"/><polygon points="397.0,130.0 392.0,121.0 402.0,121.0" class="head-link"/><rect x="472" y="134" width="36" height="34" rx="4" class="meta"/><text x="490.0" y="156.0" class="on-meta" text-anchor="middle">8</text><rect x="510" y="134" width="36" height="34" rx="4" class="meta"/><text x="528.0" y="156.0" class="on-meta" text-anchor="middle">9</text><path d="M501 74 L501 100 L509 100 L509 130" class="link"/><polygon points="509.0,130.0 504.0,121.0 514.0,121.0" class="head-link"/><rect x="584" y="134" width="36" height="34" rx="4" class="hot"/><text x="602.0" y="156.0" class="on-hot" text-anchor="middle">11</text><rect x="622" y="134" width="36" height="34" rx="4" class="hot"/><text x="640.0" y="156.0" class="on-hot" text-anchor="middle">12</text><rect x="660" y="134" width="36" height="34" rx="4" class="hot"/><text x="678.0" y="156.0" class="on-hot" text-anchor="middle">14</text><path d="M538 74 L538 100 L621 100 L621 130" class="link"/><polygon points="621.0,130.0 616.0,121.0 626.0,121.0" class="head-link"/><text x="360" y="200" class="note" text-anchor="start">Finding 11 visits two nodes. Real nodes would</text><text x="360" y="218" class="note" text-anchor="start">hold far more values, side by side in memory.</text></svg></figure>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Planned type</th>
+<th>Iterators</th>
+<th>Follows the standard</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+Planned type"><code>fastset</code>, the default</td>
+<td data-l="Iterators">Lazy ones, with looser rules than the standard's</td>
+<td data-l="Follows the standard">No</td>
+</tr>
+<tr>
+<td data-l="
+
+Planned type"><code>fastfastset</code></td>
+<td data-l="Iterators">None</td>
+<td data-l="Follows the standard">No</td>
+</tr>
+<tr>
+<td data-l="
+
+Planned type">A B-tree that fits the standard</td>
+<td data-l="Iterators">The usual ones</td>
+<td data-l="Follows the standard">Yes, as an experiment</td>
+</tr>
+</tbody>
+</table></div>
+<p>How the lazy iterators will behave, and what the <code>map</code> versions will be called, is still open.</p>
 <h2 id="stdflat_map-and-stdflat_set"><code>std::flat_map</code> and <code>std::flat_set</code></h2>
 <p class="short"> Sorted arrays. <code>flat_map</code> keeps keys in one vector and values in another, and finds things by binary search.</p>
 <figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 218" role="img" aria-label="A flat map keeps sorted keys in one array and values in another, and an insert shifts everything after it"><text x="0" y="27" class="" text-anchor="start">keys</text><text x="0" y="73" class="" text-anchor="start">values</text><rect x="80" y="6" width="56" height="34" rx="4" class="data"/><text x="108.0" y="28.0" class="on-data" text-anchor="middle">1</text><rect x="138" y="6" width="56" height="34" rx="4" class="data"/><text x="166.0" y="28.0" class="on-data" text-anchor="middle">3</text><rect x="196" y="6" width="56" height="34" rx="4" class="data"/><text x="224.0" y="28.0" class="on-data" text-anchor="middle">5</text><rect x="254" y="6" width="56" height="34" rx="4" class="data"/><text x="282.0" y="28.0" class="on-data" text-anchor="middle">8</text><rect x="312" y="6" width="56" height="34" rx="4" class="data"/><text x="340.0" y="28.0" class="on-data" text-anchor="middle">9</text><rect x="80" y="52" width="56" height="34" rx="4" class="data"/><text x="108.0" y="74.0" class="on-data" text-anchor="middle">a</text><rect x="138" y="52" width="56" height="34" rx="4" class="data"/><text x="166.0" y="74.0" class="on-data" text-anchor="middle">c</text><rect x="196" y="52" width="56" height="34" rx="4" class="data"/><text x="224.0" y="74.0" class="on-data" text-anchor="middle">e</text><rect x="254" y="52" width="56" height="34" rx="4" class="data"/><text x="282.0" y="74.0" class="on-data" text-anchor="middle">h</text><rect x="312" y="52" width="56" height="34" rx="4" class="data"/><text x="340.0" y="74.0" class="on-data" text-anchor="middle">i</text><text x="390" y="27" class="note" text-anchor="start">a search reads only this row</text><text x="0" y="145" class="" text-anchor="start">after adding 4</text><rect x="150" y="124" width="56" height="34" rx="4" class="data"/><text x="178.0" y="146.0" class="on-data" text-anchor="middle">1</text><rect x="208" y="124" width="56" height="34" rx="4" class="data"/><text x="236.0" y="146.0" class="on-data" text-anchor="middle">3</text><rect x="266" y="124" width="56" height="34" rx="4" class="hot"/><text x="294.0" y="146.0" class="on-hot" text-anchor="middle">4</text><rect x="324" y="124" width="56" height="34" rx="4" class="data"/><text x="352.0" y="146.0" class="on-data" text-anchor="middle">5</text><rect x="382" y="124" width="56" height="34" rx="4" class="data"/><text x="410.0" y="146.0" class="on-data" text-anchor="middle">8</text><rect x="440" y="124" width="56" height="34" rx="4" class="data"/><text x="468.0" y="146.0" class="on-data" text-anchor="middle">9</text><rect x="150" y="164" width="56" height="34" rx="4" class="data"/><text x="178.0" y="186.0" class="on-data" text-anchor="middle">a</text><rect x="208" y="164" width="56" height="34" rx="4" class="data"/><text x="236.0" y="186.0" class="on-data" text-anchor="middle">c</text><rect x="266" y="164" width="56" height="34" rx="4" class="hot"/><text x="294.0" y="186.0" class="on-hot" text-anchor="middle">d</text><rect x="324" y="164" width="56" height="34" rx="4" class="data"/><text x="352.0" y="186.0" class="on-data" text-anchor="middle">e</text><rect x="382" y="164" width="56" height="34" rx="4" class="data"/><text x="410.0" y="186.0" class="on-data" text-anchor="middle">h</text><rect x="440" y="164" width="56" height="34" rx="4" class="data"/><text x="468.0" y="186.0" class="on-data" text-anchor="middle">i</text><path d="M224 90 L352 120" class="warn"/><polygon points="352.0,120.0 342.1,122.8 344.4,113.1" class="head-warn"/><path d="M282 90 L410 120" class="warn"/><polygon points="410.0,120.0 400.1,122.8 402.4,113.1" class="head-warn"/><path d="M340 90 L468 120" class="warn"/><polygon points="468.0,120.0 458.1,122.8 460.4,113.1" class="head-warn"/><text x="510" y="145" class="note" text-anchor="start">5, 8 and 9 each moved</text><text x="510" y="163" class="note" text-anchor="start">along by one, twice</text></svg></figure>

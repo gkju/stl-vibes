@@ -255,6 +255,28 @@ def tree():
     return d
 
 
+def wide():
+    d = Drawing(720, 268, "Finding 11 visits four scattered nodes in a red-black tree and two wide nodes in a B-tree")
+    d.title(0, 14, "std::set: one value per node")
+    pos = {8: (160, 48), 4: (80, 106), 12: (240, 106), 2: (40, 164), 6: (120, 164), 10: (200, 164), 14: (280, 164),
+           9: (180, 222), 11: (220, 222)}
+    path = {8, 12, 10, 11}
+    for a, b in ((8, 4), (8, 12), (4, 2), (4, 6), (12, 10), (12, 14), (10, 9), (10, 11)):
+        d.arrow([pos[a], pos[b]], "line", head=False)
+    for v, (x, y) in pos.items():
+        d.circle(x, y, 18, "hot" if v in path else "meta", str(v))
+    d.note(0, 262, "Finding 11 visits four nodes.")
+    d.title(360, 14, "fastset: many values per node")
+    d.row(464, 40, 36, 34, [("hot", "6"), ("hot", "10")])
+    for (x, vals), px in zip(((360, "2 4"), (472, "8 9"), (584, "11 12 14")), (464, 501, 538)):
+        kind = "hot" if vals.startswith("11") else "meta"
+        d.row(x, 134, 36, 34, [(kind, v) for v in vals.split()])
+        d.arrow([(px, 74), (px, 100), (x + 37, 100), (x + 37, 130)])
+    d.note(360, 200, "Finding 11 visits two nodes. Real nodes would")
+    d.note(360, 218, "hold far more values, side by side in memory.")
+    return d
+
+
 def flat():
     d = Drawing(720, 218, "A flat map keeps sorted keys in one array and values in another, and an insert shifts everything after it")
     d.text(0, 27, "keys")
@@ -345,6 +367,6 @@ def shared():
 
 ALL = {
     "one-int": one_int, "string": string, "vector": vector, "bits": bits, "deque": deque, "lists": lists,
-    "hive": hive, "heap": heap, "tree": tree, "flat": flat, "hashing": hashing, "sorting": sorting,
+    "hive": hive, "heap": heap, "tree": tree, "wide": wide, "flat": flat, "hashing": hashing, "sorting": sorting,
     "simd": simd, "shared": shared,
 }

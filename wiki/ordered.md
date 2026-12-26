@@ -23,11 +23,21 @@
 <details>
 <summary>Why not a B-tree?</summary>
 
-A B-tree keeps many elements in each node, which causes far fewer cache misses. But inserting shifts neighbours around, and the standard promises that pointers to map elements stay valid. No conforming `std::map` can store elements that way.
+A B-tree keeps many elements in each node, which causes far fewer cache misses. But inserting shifts neighbours around, and the standard promises that pointers to map elements stay valid. A conforming `std::map` can't keep its elements directly in such nodes.
 
 </details>
 
-**Ours:** Not started. Because of that promise, a faster layout would have to be a separate type or `flat_map`.
+**Ours:** Planned, not started. The standard promises that pointers to elements stay valid while the tree changes. We think few programs need that, so our default will drop the promise and use wide, B-tree-like nodes.
+
+![A red-black tree with one value per node compared with wide nodes](diagrams/wide.svg)
+
+| Planned type | Iterators | Follows the standard |
+|---|---|---|
+| `fastset`, the default | Lazy ones, with looser rules than the standard's | No |
+| `fastfastset` | None | No |
+| A B-tree that fits the standard | The usual ones | Yes, as an experiment |
+
+How the lazy iterators will behave, and what the `map` versions will be called, is still open.
 
 ## `std::flat_map` and `std::flat_set`
 

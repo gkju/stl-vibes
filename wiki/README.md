@@ -19,7 +19,7 @@ In every diagram, amber is your data, blue is a pointer, grey is bookkeeping and
 | [`hive`](sequences.md#stdhive) | Growing blocks with a map of erased slots to jump over | Not started |
 | [`stack`, `queue`](sequences.md#stdstack-and-stdqueue) | A thin wrapper around a `deque` | Not started |
 | [`priority_queue`](sequences.md#stdpriority_queue) | A binary heap inside a `vector` | Research only |
-| [`map`, `set`](ordered.md) | A red-black tree, one heap node per element | Not started |
+| [`map`, `set`](ordered.md) | A red-black tree, one heap node per element | Planned: B-tree-like `fastset` |
 | [`flat_map`, `flat_set`](ordered.md#stdflat_map-and-stdflat_set) | Sorted arrays | Not started |
 | [`unordered_map`, `unordered_set`](unordered.md) | Buckets pointing into one linked list of heap nodes | Not started |
 | [`sort`](algorithms.md#sorting) | Quicksort, with insertion sort and heap sort as helpers | Not started |
