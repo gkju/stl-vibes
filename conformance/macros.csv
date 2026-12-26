@@ -1,0 +1,195 @@
+macro,headers,cpp20,cpp23,cpp26,cpp29
+__cpp_lib_adaptor_iterator_pair_constructor,stack queue,,202106L,202106L,202106L
+__cpp_lib_addressof_constexpr,memory,201603L,201603L,201603L,201603L
+__cpp_lib_algorithm_default_value_type,algorithm ranges string deque list forward_list vector memory,,,202603L,202603L
+__cpp_lib_algorithm_iterator_requirements,algorithm numeric memory,,202207L,202207L,202207L
+__cpp_lib_aligned_accessor,mdspan,,,202411L,202411L
+__cpp_lib_allocate_at_least,memory,,202302L,202302L,202302L
+__cpp_lib_allocator_traits_is_always_equal,memory string deque forward_list list vector map set unordered_map unordered_set,201411L,201411L,201411L,201411L
+__cpp_lib_any_view,ranges,,,,202611L
+__cpp_lib_array_constexpr,iterator array,201811L,201811L,201811L,201811L
+__cpp_lib_as_const,utility,201510L,201510L,201510L,201510L
+__cpp_lib_associative_heterogeneous_erasure,map set unordered_map unordered_set,,202110L,202110L,202110L
+__cpp_lib_associative_heterogeneous_insertion,map set unordered_map unordered_set,,,202306L,202306L
+__cpp_lib_assume_aligned,memory,201811L,201811L,201811L,201811L
+__cpp_lib_atomic_shared_ptr,memory,201711L,201711L,201711L,201711L
+__cpp_lib_atomic_value_initialization,memory,201911L,201911L,201911L,201911L
+__cpp_lib_bind_back,functional,,202202L,202306L,202306L
+__cpp_lib_bind_front,functional,201907L,201907L,202306L,202306L
+__cpp_lib_bit_cast,bit,201806L,201806L,201806L,201806L
+__cpp_lib_bitops,bit,201907L,201907L,201907L,202607L
+__cpp_lib_bitset,bitset,,,202306L,202306L
+__cpp_lib_boyer_moore_searcher,functional,201603L,201603L,201603L,201603L
+__cpp_lib_byteswap,bit,,202110L,202110L,202110L
+__cpp_lib_char8_t,string string_view,201907L,201907L,201907L,201907L
+__cpp_lib_clamp,algorithm,201603L,201603L,201603L,201603L
+__cpp_lib_clmul,numeric,,,,202611L
+__cpp_lib_common_reference_wrapper,functional,,202302L,202302L,202302L
+__cpp_lib_constant_wrapper,utility,,,202603L,202606L
+__cpp_lib_constexpr_algorithms,algorithm utility,201806L,201806L,202306L,202306L
+__cpp_lib_constexpr_bitset,bitset,,202207L,202207L,202207L
+__cpp_lib_constexpr_charconv,charconv,,202207L,202207L,202207L
+__cpp_lib_constexpr_deque,deque,,,202502L,202502L
+__cpp_lib_constexpr_dynamic_alloc,memory,201907L,201907L,201907L,201907L
+__cpp_lib_constexpr_flat_map,flat_map,,,202502L,202502L
+__cpp_lib_constexpr_flat_set,flat_set,,,202502L,202502L
+__cpp_lib_constexpr_forward_list,forward_list,,,202502L,202502L
+__cpp_lib_constexpr_functional,functional,201907L,201907L,201907L,201907L
+__cpp_lib_constexpr_inplace_vector,inplace_vector,,,202502L,202502L
+__cpp_lib_constexpr_iterator,iterator,201811L,201811L,201811L,201811L
+__cpp_lib_constexpr_list,list,,,202502L,202502L
+__cpp_lib_constexpr_map,map,,,202502L,202502L
+__cpp_lib_constexpr_memory,memory,201811L,202202L,202506L,202506L
+__cpp_lib_constexpr_numeric,numeric,201911L,201911L,201911L,201911L
+__cpp_lib_constexpr_queue,queue,,,202502L,202502L
+__cpp_lib_constexpr_set,set,,,202502L,202502L
+__cpp_lib_constexpr_stack,stack,,,202502L,202502L
+__cpp_lib_constexpr_string,string,201907L,201907L,201907L,202511L
+__cpp_lib_constexpr_string_view,string_view,201811L,201811L,201811L,201811L
+__cpp_lib_constexpr_unordered_map,unordered_map,,,202502L,202502L
+__cpp_lib_constexpr_unordered_set,unordered_set,,,202502L,202502L
+__cpp_lib_constexpr_utility,utility,201811L,201811L,201811L,201811L
+__cpp_lib_constexpr_vector,vector,201907L,201907L,201907L,201907L
+__cpp_lib_constrained_equality,utility,,,202411L,202411L
+__cpp_lib_containers_ranges,vector list forward_list map set unordered_map unordered_set deque queue stack string,,202202L,202202L,202202L
+__cpp_lib_copyable_function,functional,,,202306L,202306L
+__cpp_lib_counting_scope,execution,,,202506L,202506L
+__cpp_lib_destroy_at,memory,,,,202611L
+__cpp_lib_enable_shared_from_this,memory,201603L,201603L,201603L,201603L
+__cpp_lib_endian,bit,201907L,201907L,201907L,201907L
+__cpp_lib_erase_if,string deque forward_list list vector map set unordered_map unordered_set,202002L,202002L,202002L,202002L
+__cpp_lib_exchange_function,utility,201304L,201304L,201304L,201304L
+__cpp_lib_execution,execution,201902L,201902L,201902L,201902L
+__cpp_lib_flat_map,flat_map,,202207L,202511L,202511L
+__cpp_lib_flat_set,flat_set,,202207L,202511L,202511L
+__cpp_lib_forward_like,utility,,202207L,202207L,202207L
+__cpp_lib_freestanding_algorithm,algorithm,,,202502L,202502L
+__cpp_lib_freestanding_array,array,,,202311L,202311L
+__cpp_lib_freestanding_char_traits,string,,,202306L,202306L
+__cpp_lib_freestanding_charconv,charconv,,,202306L,202306L
+__cpp_lib_freestanding_execution,execution,,,202502L,202502L
+__cpp_lib_freestanding_functional,functional,,,202306L,202306L
+__cpp_lib_freestanding_iterator,iterator,,,202306L,202306L
+__cpp_lib_freestanding_mdspan,mdspan,,,202311L,202311L
+__cpp_lib_freestanding_memory,memory,,,202502L,202502L
+__cpp_lib_freestanding_numeric,numeric,,,202502L,202502L
+__cpp_lib_freestanding_ranges,ranges,,,202306L,202306L
+__cpp_lib_freestanding_string_view,string_view,,,202311L,202311L
+__cpp_lib_freestanding_utility,utility,,,202306L,202306L
+__cpp_lib_function_ref,functional,,,202604L,202604L
+__cpp_lib_gcd_lcm,numeric,201606L,201606L,201606L,201606L
+__cpp_lib_generic_associative_lookup,map set,201304L,201304L,201304L,201304L
+__cpp_lib_generic_unordered_lookup,unordered_map unordered_set,201811L,201811L,201811L,201811L
+__cpp_lib_hardened_array,array,,,202502L,202502L
+__cpp_lib_hardened_basic_string,string,,,202502L,202502L
+__cpp_lib_hardened_basic_string_view,string_view,,,202502L,202502L
+__cpp_lib_hardened_bitset,bitset,,,202502L,202502L
+__cpp_lib_hardened_common_iterator,iterator,,,202506L,202506L
+__cpp_lib_hardened_counted_iterator,iterator,,,202506L,202506L
+__cpp_lib_hardened_deque,deque,,,202502L,202502L
+__cpp_lib_hardened_forward_list,forward_list,,,202502L,202502L
+__cpp_lib_hardened_inplace_vector,inplace_vector,,,202502L,202502L
+__cpp_lib_hardened_list,list,,,202502L,202502L
+__cpp_lib_hardened_mdspan,mdspan,,,202502L,202502L
+__cpp_lib_hardened_shared_ptr_array,memory,,,202506L,202506L
+__cpp_lib_hardened_span,span,,,202502L,202502L
+__cpp_lib_hardened_vector,vector,,,202502L,202502L
+__cpp_lib_hardened_view_interface,ranges,,,202506L,202506L
+__cpp_lib_hive,hive,,,202502L,202502L
+__cpp_lib_incomplete_container_elements,forward_list list vector,201505L,201505L,201505L,201505L
+__cpp_lib_indirect,memory,,,202502L,202502L
+__cpp_lib_inplace_vector,inplace_vector,,,202603L,202603L
+__cpp_lib_int_pow2,bit,202002L,202002L,202002L,202002L
+__cpp_lib_integer_comparison_functions,utility,202002L,202002L,202002L,202002L
+__cpp_lib_integer_sequence,utility,201304L,201304L,202511L,202511L
+__cpp_lib_interpolate,numeric,201902L,201902L,201902L,201902L
+__cpp_lib_invoke,functional,201411L,201411L,201411L,201411L
+__cpp_lib_invoke_r,functional,,202106L,202106L,202106L
+__cpp_lib_is_sufficiently_aligned,memory,,,202411L,202411L
+__cpp_lib_list_remove_return_type,forward_list list,201806L,201806L,201806L,201806L
+__cpp_lib_make_reverse_iterator,iterator,201402L,201402L,201402L,201402L
+__cpp_lib_make_unique,memory,201304L,201304L,201304L,201304L
+__cpp_lib_map_lookup,map unordered_map flat_map,,,,202606L
+__cpp_lib_map_try_emplace,map,201411L,201411L,201411L,201411L
+__cpp_lib_mdspan,mdspan,,202207L,202406L,202406L
+__cpp_lib_mdspan_copy,mdspan,,,,202606L
+__cpp_lib_memory_resource,memory_resource,201603L,201603L,201603L,201603L
+__cpp_lib_move_iterator_concept,iterator,,202207L,202207L,202207L
+__cpp_lib_move_only_function,functional,,202110L,202110L,202110L
+__cpp_lib_node_extract,map set unordered_map unordered_set,201606L,201606L,201606L,201606L
+__cpp_lib_nonmember_container_access,array deque forward_list iterator list map set string unordered_map unordered_set vector,201411L,201411L,201411L,201411L
+__cpp_lib_not_fn,functional,201603L,201603L,202306L,202306L
+__cpp_lib_null_iterators,iterator,201304L,201304L,201304L,201304L
+__cpp_lib_observable_checkpoint,utility,,,202506L,202506L
+__cpp_lib_out_ptr,memory,,202106L,202311L,202311L
+__cpp_lib_parallel_algorithm,algorithm numeric memory,201603L,201603L,202506L,202506L
+__cpp_lib_parallel_scheduler,execution,,,202506L,202506L
+__cpp_lib_pointer_tag_pair,memory,,,,202606L
+__cpp_lib_polymorphic,memory,,,202502L,202502L
+__cpp_lib_polymorphic_allocator,memory_resource,201902L,201902L,201902L,201902L
+__cpp_lib_ranges,algorithm functional iterator memory ranges,201911L,202302L,202406L,202406L
+__cpp_lib_ranges_as_const,ranges,,202207L,202311L,202311L
+__cpp_lib_ranges_as_input,ranges,,,202502L,202502L
+__cpp_lib_ranges_as_rvalue,ranges,,202207L,202207L,202207L
+__cpp_lib_ranges_cache_latest,ranges,,,202411L,202411L
+__cpp_lib_ranges_cartesian_product,ranges,,202207L,202207L,202207L
+__cpp_lib_ranges_chunk,ranges,,202202L,202202L,202202L
+__cpp_lib_ranges_chunk_by,ranges,,202202L,202202L,202202L
+__cpp_lib_ranges_concat,ranges,,,202403L,202403L
+__cpp_lib_ranges_contains,algorithm,,202207L,202207L,202207L
+__cpp_lib_ranges_enumerate,ranges,,202302L,202302L,202302L
+__cpp_lib_ranges_filter,ranges,,,202603L,202603L
+__cpp_lib_ranges_find_last,algorithm,,202207L,202207L,202207L
+__cpp_lib_ranges_fold,algorithm,,202207L,202207L,202207L
+__cpp_lib_ranges_indices,ranges,,,202506L,202506L
+__cpp_lib_ranges_iota,numeric,,202202L,202202L,202202L
+__cpp_lib_ranges_join_with,ranges,,202202L,202202L,202202L
+__cpp_lib_ranges_repeat,ranges,,202207L,202207L,202207L
+__cpp_lib_ranges_reserve_hint,ranges,,,202502L,202502L
+__cpp_lib_ranges_slice,ranges,,,,202611L
+__cpp_lib_ranges_slide,ranges,,202202L,202202L,202202L
+__cpp_lib_ranges_starts_ends_with,algorithm,,202106L,202106L,202106L
+__cpp_lib_ranges_stride,ranges,,202207L,202207L,202207L
+__cpp_lib_ranges_to_container,ranges,,202202L,202202L,202202L
+__cpp_lib_ranges_zip,ranges utility,,202110L,202110L,202110L
+__cpp_lib_raw_memory_algorithms,memory,201606L,201606L,202411L,202411L
+__cpp_lib_reference_wrapper,functional,,,202403L,202403L
+__cpp_lib_result_of_sfinae,functional,201210L,201210L,201210L,201210L
+__cpp_lib_robust_nonmodifying_seq_ops,algorithm,201304L,201304L,201304L,201304L
+__cpp_lib_sample,algorithm,201603L,201603L,201603L,201603L
+__cpp_lib_saturation_arithmetic,numeric,,,202603L,202603L
+__cpp_lib_senders,execution,,,202506L,202506L
+__cpp_lib_shared_ptr_arrays,memory,201707L,201707L,201707L,201707L
+__cpp_lib_shared_ptr_weak_type,memory,201606L,201606L,201606L,201606L
+__cpp_lib_shift,algorithm,201806L,202202L,202202L,202202L
+__cpp_lib_simd,simd,,,202603L,202606L
+__cpp_lib_simd_bitops,simd,,,,202607L
+__cpp_lib_simd_clmul,simd,,,,202611L
+__cpp_lib_simd_complex,simd,,,202502L,202502L
+__cpp_lib_simd_permutations,simd,,,202506L,202506L
+__cpp_lib_smart_ptr_for_overwrite,memory,202002L,202002L,202002L,202002L
+__cpp_lib_smart_ptr_owner_equality,memory,,,202306L,202306L
+__cpp_lib_span,span,202002L,202002L,202311L,202311L
+__cpp_lib_ssize,iterator,201902L,201902L,201902L,201902L
+__cpp_lib_start_lifetime,memory,,,202603L,202603L
+__cpp_lib_start_lifetime_as,memory,,202207L,202207L,202207L
+__cpp_lib_starts_ends_with,string string_view,201711L,201711L,201711L,201711L
+__cpp_lib_string_contains,string string_view,,202011L,202011L,202011L
+__cpp_lib_string_resize_and_overwrite,string,,202110L,202110L,202110L
+__cpp_lib_string_subview,string string_view,,,202506L,202506L
+__cpp_lib_string_udls,string,201304L,201304L,201304L,201304L
+__cpp_lib_string_view,string string_view,201803L,201803L,202403L,202403L
+__cpp_lib_structural_types,string_view span,,,,202611L
+__cpp_lib_submdspan,mdspan,,,202603L,202603L
+__cpp_lib_task,execution,,,202506L,202506L
+__cpp_lib_to_address,memory,201711L,201711L,201711L,201711L
+__cpp_lib_to_array,array,201907L,201907L,201907L,201907L
+__cpp_lib_to_chars,charconv,201611L,201611L,202306L,202606L
+__cpp_lib_to_string,string,,,202306L,202306L
+__cpp_lib_to_underlying,utility,,202102L,202102L,202102L
+__cpp_lib_transparent_operators,memory functional,201510L,201510L,201510L,201510L
+__cpp_lib_tuple_like,utility map unordered_map,,202207L,202311L,202311L
+__cpp_lib_tuples_by_type,utility,201304L,201304L,201304L,201304L
+__cpp_lib_unordered_map_try_emplace,unordered_map,201411L,201411L,201411L,201411L
+__cpp_lib_unreachable,utility,,202202L,202202L,202202L
+__cpp_lib_view_interface,ranges,,,,202606L

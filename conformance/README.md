@@ -1,0 +1,107 @@
+# Conformance tracker
+
+Which standard library names exist in each C++ version, and how far ours have got. The order of work is in the [roadmap](../ROADMAP.md).
+
+## Progress
+
+<!-- begin generated -->
+### By standard
+
+Names in the headers we build, counted in the standard that introduced them.
+
+| Standard | Names | API complete | Conforming | Of which tuned |
+|---|---|---|---|---|
+| [C++98/03](cpp98.md) | 547 | 0 | 0 | 0 |
+| [C++11](cpp11.md) | 338 | 0 | 0 | 0 |
+| [C++14](cpp14.md) | 3 | 0 | 0 | 0 |
+| [C++17](cpp17.md) | 71 | 0 | 0 | 0 |
+| [C++20](cpp20.md) | 185 | 0 | 0 | 0 |
+| [C++23](cpp23.md) | 265 | 0 | 0 | 0 |
+| [C++26](cpp26.md) | 122 | 0 | 0 | 0 |
+| [C++29](cpp29.md) | 9 | 0 | 0 | 0 |
+| **Total** | 1540 | 0 | 0 | 0 |
+
+### By header
+
+| Header | Since | Names | API complete | Conforming | Of which tuned | Work under way |
+|---|---|---|---|---|---|---|
+| `<algorithm>` | C++98/03 | 262 | 0 | 0 | 0 | Codex (not on GitHub yet) |
+| `<numeric>` | C++98/03 | 27 | 0 | 0 | 0 |  |
+| `<vector>` | C++98/03 | 104 | 0 | 0 | 0 | Codex (not on GitHub yet) |
+| `<string>` | C++98/03 | 121 | 0 | 0 | 0 |  |
+| `<bitset>` | C++98/03 | 30 | 0 | 0 | 0 |  |
+| `<deque>` | C++98/03 | 56 | 0 | 0 | 0 |  |
+| `<list>` | C++98/03 | 60 | 0 | 0 | 0 |  |
+| `<map>` | C++98/03 | 112 | 0 | 0 | 0 |  |
+| `<set>` | C++98/03 | 105 | 0 | 0 | 0 |  |
+| `<queue>` | C++98/03 | 40 | 0 | 0 | 0 |  |
+| `<stack>` | C++98/03 | 23 | 0 | 0 | 0 |  |
+| `<forward_list>` | C++11 | 50 | 0 | 0 | 0 |  |
+| `<unordered_map>` | C++11 | 115 | 0 | 0 | 0 |  |
+| `<unordered_set>` | C++11 | 108 | 0 | 0 | 0 |  |
+| `<flat_map>` | C++23 | 110 | 0 | 0 | 0 |  |
+| `<flat_set>` | C++23 | 95 | 0 | 0 | 0 |  |
+| `<inplace_vector>` | C++26 | 53 | 0 | 0 | 0 |  |
+| `<hive>` | C++26 | 58 | 0 | 0 | 0 |  |
+| `<charconv>` | C++17 | 11 | 0 | 0 | 0 |  |
+
+<!-- end generated -->
+
+Overloads share one entry, so a name counts as finished only when every overload up to the supported standard works. Names removed by C++20 are listed on the pages but not counted, because C++20 is the oldest mode we plan to support. To change that, edit `FLOOR` in `render.py`.
+
+## Updating it
+
+Edit [status.csv](status.csv), then run `python conformance/render.py`. It needs Python 3.9 or later and no packages. `--check` reports stale pages and invalid rows without writing anything.
+
+A row covers one name, a class with all its members, or a whole header when `name` is empty. The most specific row wins.
+
+```csv
+header,name,status,where,notes
+numeric,reduce,done,PR 12,
+vector,vector,api,PR 9,
+vector,vector::insert_range,todo,,
+```
+
+### Status values
+
+| Status | Meaning |
+|---|---|
+| `todo` | Not started. This is the default |
+| `wip` | Being worked on. On a whole header it shows who owns it and leaves the names as `todo` |
+| `api` | Every overload compiles with the right constraints, return types, `constexpr` and `noexcept` |
+| `done` | `api`, plus tests for results, complexity, exception safety, iterator invalidation and the rules on the version pages |
+| `tuned` | `done`, plus a measured win over the compiler's own auto-vectorised loop. The [roadmap](../ROADMAP.md#performance-bar) defines the measurement |
+| `skip` | Deliberately left out. Say why in `notes` |
+
+## Files
+
+| File | Edited by | Contents |
+|---|---|---|
+| `status.csv` | Us | Our progress |
+| `headers.csv` | Us | Every header, and whether we build it (`build`), postpone it (`later`), reuse the host library's (`reuse`) or leave it out (`host`) |
+| `changes.csv` | Us | Rules that changed without a new name, with the paper that changed them |
+| `api.csv` | `extract.py` | Each name with the standard that added, deprecated and removed it, and when it gained `constexpr` or an execution policy |
+| `macros.csv` | `extract.py` | Feature-test macros and their values |
+| `corrections.csv`, `cpp98.txt` | Us | Inputs to `extract.py` for what the drafts do not show |
+| `cpp98.md` to `cpp29.md` | `render.py` | One page per standard |
+
+## Where the data comes from
+
+`extract.py` reads the header synopses and class definitions in the [LaTeX source of the standard](https://github.com/cplusplus/draft), using the last public draft of each version.
+
+| Standard | Draft | Note |
+|---|---|---|
+| C++11, 14, 17 | N3337, N4140, N4659 | `<charconv>` was split from `<utility>` just after N4659 and is listed under its final header |
+| C++20, 23 | N4861, N4950 | |
+| C++26 | N5050 | Not published yet. The first ISO ballot failed in 2026 and a [second one was due to start in December](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2026/n5071), so recheck this page |
+| C++29 | N5070 | Work in progress, December 2026 |
+
+No LaTeX draft exists for C++98. Its list is the C++11 list reduced to the names that GCC 13 accepts with `-std=c++98`, minus the few that GCC offers there early, such as `vector::data` and `map::at`.
+
+As a cross-check, the names in the headers we build were looked up in GCC 13 in each mode from C++11 to C++20. None of the 1,084 names tested in C++20 mode was missing. Constructors, destructors, conversions and a few result members cannot be looked up this way and were not tested. Neither were C++23 and later, because GCC 13 lacks many of those names.
+
+Known limits:
+
+- An entry is a name, not a signature. New overloads of an existing name appear only when `changes.csv` mentions them.
+- `constexpr` and execution policy dates mean that at least one overload has it.
+- `changes.csv` was written by hand and covers the changes that matter most here. It leaves out most library issue resolutions.
