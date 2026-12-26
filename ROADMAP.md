@@ -43,7 +43,7 @@ These are candidates, each decided when work on the container starts:
 | `fastfastset` | B-tree-like | None | When the caller needs no iterators at all |
 | Conforming `set` | B-tree that meets the standard | Standard | Experiment |
 
-The map versions are assumed to split the same way; that and their names are not confirmed.
+The map versions are assumed to split the same way. That and their names are still open.
 
 What follows from this:
 
@@ -72,7 +72,7 @@ The baseline is the compiler's own auto-vectorised code. An algorithm is `tuned`
 | Phase | Scope | Why here | Finished when |
 |---|---|---|---|
 | 0. Foundations | Namespace and header layout, name checks generated from `api.csv`, tests against the host library, benchmark harness with the baseline above | Every later phase reports through it | CI runs the checks on GCC and Clang |
-| 1. Core | `<vector>` and `<algorithm>`, in progress in Codex | Most used, and contiguous data suits SIMD | C++20 names are `done`, hot ones `tuned` |
+| 1. Core | `<vector>` and `<algorithm>`, in progress | Most used, and contiguous data suits SIMD | C++20 names are `done`, hot ones `tuned` |
 | 2. Numeric | `<numeric>`, `<bitset>`, `uninitialized_*` from `<memory>` | Small and regular; `reduce` and the scans allow reordering | C++20 names are `done` |
 | 3. Text | `<string>`, `<charconv>` | Search and number parsing are hard for compilers to vectorise | C++20 names are `done` |
 | 4. Lookup | `fastset`, `fastfastset` and their map versions, then `<flat_map>`, `<flat_set>`, `<unordered_map>`, `<unordered_set>`. The conforming `<map>` and `<set>` run alongside as an experiment | Best fit for the profile-guided and distribution-aware work | The fast types beat `std::set` and `std::map`, C++23 names of the flat and unordered headers are `done`, and the experiment has a result |

@@ -25,9 +25,9 @@ Names in the headers we build, counted in the standard that introduced them.
 
 | Header | Since | Names | API complete | Conforming | Of which tuned | Work under way |
 |---|---|---|---|---|---|---|
-| `<algorithm>` | C++98/03 | 262 | 0 | 0 | 0 | Codex (not on GitHub yet) |
+| `<algorithm>` | C++98/03 | 262 | 0 | 0 | 0 | In progress (not in this repository yet) |
 | `<numeric>` | C++98/03 | 27 | 0 | 0 | 0 |  |
-| `<vector>` | C++98/03 | 104 | 0 | 0 | 0 | Codex (not on GitHub yet) |
+| `<vector>` | C++98/03 | 104 | 0 | 0 | 0 | In progress (not in this repository yet) |
 | `<string>` | C++98/03 | 121 | 0 | 0 | 0 |  |
 | `<bitset>` | C++98/03 | 30 | 0 | 0 | 0 |  |
 | `<deque>` | C++98/03 | 56 | 0 | 0 | 0 |  |
