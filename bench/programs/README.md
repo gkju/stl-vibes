@@ -29,6 +29,8 @@ GCC 15.2.0 and Clang 21.1.8, `-std=c++20 -O3 -march=native -mprefer-vector-width
 - **A plain loop is slower than `std` in `logscan`** because `std::find` on bytes calls `memchr`.
 - `sieve`, `dedupe`, `lz` and `bfs` spend their time in marking, sorting, hash chains and random access.
 
+These timings predate the current `min_element` kernel. Timed again with it, `prim` ran 1.17× as fast as with the plain loop on GCC and 1.68× on Clang.
+
 ## Reproduce
 
 ```sh

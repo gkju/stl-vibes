@@ -182,6 +182,121 @@ std::size_t count_matches(const T* p, std::size_t n, P pred) {
     return total;
 }
 
+// The smaller, or with Max the larger, value in each lane.
+template<bool Max, class T>
+__m512i extreme(__m512i a, __m512i b) {
+    if constexpr (std::is_signed_v<T>) {
+        if constexpr (sizeof(T) == 1) return Max ? _mm512_max_epi8(a, b) : _mm512_min_epi8(a, b);
+        else if constexpr (sizeof(T) == 2) return Max ? _mm512_max_epi16(a, b) : _mm512_min_epi16(a, b);
+        else if constexpr (sizeof(T) == 4) return Max ? _mm512_max_epi32(a, b) : _mm512_min_epi32(a, b);
+        else return Max ? _mm512_max_epi64(a, b) : _mm512_min_epi64(a, b);
+    } else {
+        if constexpr (sizeof(T) == 1) return Max ? _mm512_max_epu8(a, b) : _mm512_min_epu8(a, b);
+        else if constexpr (sizeof(T) == 2) return Max ? _mm512_max_epu16(a, b) : _mm512_min_epu16(a, b);
+        else if constexpr (sizeof(T) == 4) return Max ? _mm512_max_epu32(a, b) : _mm512_min_epu32(a, b);
+        else return Max ? _mm512_max_epu64(a, b) : _mm512_min_epu64(a, b);
+    }
+}
+
+// Copy the extreme lane into every lane. Staying in vector registers avoids a
+// round trip through a general register before the comparisons that follow.
+template<bool Max, class T>
+__m512i spread_extreme(__m512i x) {
+    x = extreme<Max, T>(x, _mm512_shuffle_i64x2(x, x, 0x4e));
+    x = extreme<Max, T>(x, _mm512_shuffle_i64x2(x, x, 0xb1));
+    x = extreme<Max, T>(x, _mm512_shuffle_epi32(x, _MM_PERM_BADC));
+    if constexpr (sizeof(T) <= 4) x = extreme<Max, T>(x, _mm512_shuffle_epi32(x, _MM_PERM_CDAB));
+    if constexpr (sizeof(T) <= 2) x = extreme<Max, T>(x, _mm512_rol_epi32(x, 16));
+    if constexpr (sizeof(T) == 1)
+        x = extreme<Max, T>(x, _mm512_or_si512(_mm512_slli_epi16(x, 8), _mm512_srli_epi16(x, 8)));
+    return x;
+}
+
+// Extreme of each lane over at least one full vector. Four independent chains
+// hide the latency of min and max. Repeating an element cannot change the
+// result, so the tail is one full load that overlaps earlier elements.
+template<bool Max, class T>
+__m512i extreme_lanes(const T* p, std::size_t n) {
+    constexpr auto w = width<T>;
+    const auto load = [p](std::size_t i) { return _mm512_loadu_si512(p + i); };
+    auto a = load(0);
+    std::size_t i = w;
+    if (n >= 4 * w) {
+        auto b = load(w), c = load(2 * w), d = load(3 * w);
+        for (i = 4 * w; n - i >= 4 * w; i += 4 * w) {
+            a = extreme<Max, T>(a, load(i));
+            b = extreme<Max, T>(b, load(i + w));
+            c = extreme<Max, T>(c, load(i + 2 * w));
+            d = extreme<Max, T>(d, load(i + 3 * w));
+        }
+        a = extreme<Max, T>(extreme<Max, T>(a, b), extreme<Max, T>(c, d));
+    }
+    for (; n - i >= w; i += w) a = extreme<Max, T>(a, load(i));
+    return i == n ? a : extreme<Max, T>(a, load(n - w));
+}
+
+// Position of a value known to be present, given in every lane of 'value'.
+template<class T>
+std::size_t position(const T* p, std::size_t n, const __m512i& value) {
+    return first_match<false>(p, n, [&](__m512i x, std::size_t) { return matches<T>(x, value); });
+}
+
+// Long enough that the check after each block costs little, and short enough
+// that the position search stays within the L1 cache.
+template<class T>
+inline constexpr std::size_t extreme_block = 8192 / sizeof(T);
+
+// A long range is read once. The four chains run on across blocks, and a check
+// after each block notes where the extreme last improved. Only a strictly better
+// value counts, so the earliest tie wins and the position search stays in that block.
+template<bool Max, class T>
+std::size_t extreme_index_long(const T* p, std::size_t n) {
+    constexpr auto w = width<T>, block = extreme_block<T>;
+    const auto better = [](const __m512i& x, const __m512i& y) {
+        return Max ? below<T>(y, x) : below<T>(x, y);
+    };
+    std::size_t at = 0, length = w;
+    auto a = _mm512_loadu_si512(p);
+    auto best = spread_extreme<Max, T>(a);
+    auto b = best, c = best, d = best;
+    // The first vector covers the elements before the next cache line.
+    const auto address = reinterpret_cast<std::uintptr_t>(p);
+    std::size_t i = ((64 - address) & 63) / sizeof(T);
+    for (; n - i >= block; i += block) {
+        for (auto q = p + i, end = q + block; q != end; q += 4 * w) {
+            a = extreme<Max, T>(a, _mm512_loadu_si512(q));
+            b = extreme<Max, T>(b, _mm512_loadu_si512(q + w));
+            c = extreme<Max, T>(c, _mm512_loadu_si512(q + 2 * w));
+            d = extreme<Max, T>(d, _mm512_loadu_si512(q + 3 * w));
+        }
+        const auto lanes = extreme<Max, T>(extreme<Max, T>(a, b), extreme<Max, T>(c, d));
+        if (better(lanes, best)) {
+            best = spread_extreme<Max, T>(lanes);
+            at = i;
+            length = block;
+        }
+    }
+    if (i != n) {
+        // Read back over earlier elements if less than one vector is left.
+        i = std::min(i, n - w);
+        const auto lanes = extreme_lanes<Max>(p + i, n - i);
+        if (better(lanes, best)) {
+            best = spread_extreme<Max, T>(lanes);
+            at = i;
+            length = n - i;
+        }
+    }
+    return at + position(p + at, length, best);
+}
+
+// Index of the first smallest, or with Max the first largest, element. Requires
+// at least one full vector.
+template<bool Max, class T>
+std::size_t extreme_index(const T* p, std::size_t n) {
+    if (n >= 2 * extreme_block<T>) return extreme_index_long<Max>(p, n);
+    return position(p, n, spread_extreme<Max, T>(extreme_lanes<Max>(p, n)));
+}
+
 template<class T>
 void masked_store(T* dest, bits mask, __m512i v) {
     if constexpr (sizeof(T) == 1) _mm512_mask_storeu_epi8(dest, mask, v);

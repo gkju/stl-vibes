@@ -192,18 +192,12 @@ constexpr I adjacent_find(I first, I last, P pred) {
     return std::adjacent_find(first, last, pred);
 }
 
-// Reduce values independently of indices. The compiler can lower these loops to
-// packed integer min/max. A second mask scan recovers the specified tie position.
 template<class I>
 constexpr I min_element(I first, I last) {
 #if VIBES_AVX512
     if constexpr (detail::integer_range<I>) {
-        if (detail::use_blocks(first, last)) {
-            const auto p = std::to_address(first);
-            auto value = p[0];
-            for (std::iter_difference_t<I> i = 1; i < last - first; ++i) value = std::min(value, p[i]);
-            return vibes::find(first, last, value);
-        }
+        if (detail::use_blocks(first, last))
+            return first + detail::extreme_index<false>(std::to_address(first), last - first);
     }
 #endif
     return std::min_element(first, last);
@@ -213,17 +207,15 @@ template<class I>
 constexpr I max_element(I first, I last) {
 #if VIBES_AVX512
     if constexpr (detail::integer_range<I>) {
-        if (detail::use_blocks(first, last)) {
-            const auto p = std::to_address(first);
-            auto value = p[0];
-            for (std::iter_difference_t<I> i = 1; i < last - first; ++i) value = std::max(value, p[i]);
-            return vibes::find(first, last, value);
-        }
+        if (detail::use_blocks(first, last))
+            return first + detail::extreme_index<true>(std::to_address(first), last - first);
     }
 #endif
     return std::max_element(first, last);
 }
 
+// Reduce values independently of indices. The compiler can lower this loop to
+// packed integer min/max. Mask scans recover the specified tie positions.
 template<class I>
 constexpr std::pair<I, I> minmax_element(I first, I last) {
 #if VIBES_AVX512

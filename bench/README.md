@@ -159,7 +159,26 @@ Four chains captured most of the benefit. In a separate comparison within that r
 
 The [full tables](throughput.md) give throughput and speedup for all 26 measured 32-bit cases at 4,096 and 1,048,576 elements. Filtering shows the largest gains. On the million-element inputs, `remove_copy` with 50% removed reached 42.75–43.59× on Linux and 2.02–2.54× on Windows. The Microsoft STL baseline processed about 28–29 GB/s versus 1.6–1.7 GB/s for the faster Linux baselines. Both platforms used the same AVX-512 compaction algorithm in `vibes`.
 
-More work per element does not guarantee a win. At the same length, `minmax_element` on wide values reached 3.30× on GCC and 4.09× on Clang, but 0.92× on MSVC on the 96 MiB CCD. The extrema routines combine a compiler-vectorisable reduction with hand-written scans to recover the required indices. MSVC's generic `fill`, `inner_product` and binary `transform` still have large regressions.
+More work per element does not guarantee a win. At the same length, `minmax_element` on wide values reached 3.30× on GCC and 4.09× on Clang, but 0.92× on MSVC on the 96 MiB CCD. `minmax_element` combines a compiler-vectorisable reduction with hand-written scans to recover the required indices. MSVC's generic `fill`, `inner_product` and binary `transform` still have large regressions.
+
+### Smallest and largest element
+
+`min_element` and `max_element` first left the reduction to the compiler and only searched for the position by hand. GCC vectorises that loop with a single running minimum, so each vector waits for the previous one. The current kernel keeps four, reads ranges of 16 KiB and more once in 8 KiB blocks, and searches for the position only in the block that improved last. The tables above predate it.
+
+[extrema.cpp](extrema.cpp) times `min_element` for all eight integer types, 1 element to 256 MiB, eight data orders and minimum positions, aligned and one element off. [Every case](9950x3d-min-element.csv) is recorded for two separate rounds on WSL2 CPU 12 with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. A case counts as faster or slower when both rounds differ from the plain loop by more than 5%.
+
+| Ranges | Compiler | Cases | Faster | Slower | Geometric mean over the plain loop |
+| --- | --- | ---: | ---: | ---: | ---: |
+| One vector or more | GCC | 1,864 | 1,784 | 8 | 1.88× |
+| One vector or more | Clang | 1,864 | 1,646 | 18 | 3.34× |
+| Below one vector | GCC | 256 | 65 | 49 | 1.04× |
+| Below one vector | Clang | 256 | 69 | 12 | 1.05× |
+
+- **Clang gains little when the minimum comes early.** It leaves the plain loop's position search scalar, which costs nothing if the search stops at once. For those orders the mean is 1.02–1.19× from 4 KiB to 1 MiB. The large Clang means come from minima further in.
+- **Slower cases of one vector or more** all start one element off alignment. They reach 0.89× at 96 bytes and 0.92× at 2 KiB with GCC, and 0.92× between 2 and 32 KiB with Clang.
+- **Below one vector** the code still calls `std::min_element`, at worst 0.66× the plain loop, or 0.7 ns slower.
+- **Against the previous version** GCC is slower in 9 cases, down to 0.88×, and Clang in 34. Of those, 32 are exactly 64 bytes of 8-bit values, 1.4 ns instead of 1.1.
+- The 8 KiB block was chosen from 4, 8, 16 and 32 KiB by the whole matrix, on this machine only.
 
 ### Why filtering speedups vary
 

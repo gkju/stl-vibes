@@ -182,6 +182,49 @@ void integer_cases() {
     CHECK(vibes::find(big.cbegin(), big.cend(), T{}) == big.cend());
 }
 
+// Ranges longer than one block of the extrema kernel. Plant the extreme value on
+// both sides of block edges, then repeat it later so that only the first tie is right.
+// Blocks start at the first cache line, so check edges counted from there as well.
+template<class T>
+void long_extrema() {
+    constexpr std::size_t block = 8192 / sizeof(T), w = 64 / sizeof(T);
+    constexpr T low = std::numeric_limits<T>::min(), high = std::numeric_limits<T>::max();
+    std::vector<T> storage(5 * block + w - 1);
+    const auto same = [](const T* a, const T* z) {
+        CHECK(vibes::min_element(a, z) == std::min_element(a, z));
+        CHECK(vibes::max_element(a, z) == std::max_element(a, z));
+    };
+    std::minstd_rand rng(1979);
+    for (std::size_t offset : {std::size_t{0}, std::size_t{1}, w / 2, w - 1}) {
+        T* const a = storage.data() + offset;
+        const std::size_t lead = (-reinterpret_cast<std::uintptr_t>(a) & 63) / sizeof(T);
+        for (std::size_t n : {block - 1, block, 2 * block - 1, 2 * block, 2 * block + 1, 2 * block + lead + 1,
+                              3 * block - w - 1, 3 * block, 4 * block + w / 2 + 1, 5 * block}) {
+            for (int span : {1, 5, 100}) {
+                for (std::size_t i = 0; i < n; ++i) a[i] = static_cast<T>(10 + rng() % span);
+                same(a, a + n);
+                for (T extreme : {low, high}) {
+                    for (std::size_t k = 0; k <= 2 * (n / block) + 1; ++k) {
+                        const std::size_t edge = k / 2 * block + k % 2 * lead;
+                        for (std::size_t at : {edge - w, edge - 1, edge, edge + 1, edge + w - 1, edge + w, n - 1}) {
+                            if (at >= n) continue;
+                            const T kept = a[at], later = a[n - 1];
+                            a[n - 1] = a[at] = extreme;
+                            same(a, a + n);
+                            a[n - 1] = later;
+                            a[at] = kept;
+                        }
+                    }
+                }
+            }
+            for (std::size_t i = 0; i < n; ++i) a[i] = static_cast<T>(low + static_cast<T>(i / (n / 100 + 1)));
+            same(a, a + n);
+            for (std::size_t i = 0; i < n; ++i) a[i] = static_cast<T>(high - static_cast<T>(i / (n / 100 + 1)));
+            same(a, a + n);
+        }
+    }
+}
+
 #if defined(__unix__)
 template<class T>
 void guard_pages() {
@@ -283,6 +326,14 @@ void sequential() {
 } // namespace
 
 int main() {
+    long_extrema<std::int8_t>();
+    long_extrema<std::uint8_t>();
+    long_extrema<std::int16_t>();
+    long_extrema<std::uint16_t>();
+    long_extrema<std::int32_t>();
+    long_extrema<std::uint32_t>();
+    long_extrema<std::int64_t>();
+    long_extrema<std::uint64_t>();
     integer_cases<std::int8_t>();
     integer_cases<std::uint8_t>();
     integer_cases<std::int16_t>();
