@@ -127,9 +127,9 @@ These were measured on one Ryzen 9 9950X3D under WSL. The [benchmark notes](http
 
 - **There is no `extract`, `merge` or node handle.** C++17 added those. We follow C++11 here, plus later additions that don't need them, such as `contains` and `try_emplace`.
 - **There is no `unordered_multiset` or `unordered_multimap`** yet.
-- **Buckets are made up.** The table has no chains, so `bucket`, `bucket_size` and `begin(n)` work out which keys would share a bucket. The answers are consistent, but slower to get than in `std`.
-- **`max_load_factor(x)` does nothing.** The standard allows that. The table never gets fuller than one element per bucket.
-- **Iterators over one bucket** stop working whenever the table grows. The standard promises they last a little longer.
+- **Buckets are made up.** The table has no chains, so `bucket`, `bucket_size` and `begin(n)` work out which keys would share a bucket. The answers are consistent, but slower to get than in `std`. There are always exactly as many buckets as the table takes elements before it grows.
+- **`max_load_factor(x)` does nothing.** The standard allows that. There is never more than one element per bucket on average.
+- **`begin(n)` and `end(n)`**, which walk through a single bucket, give iterators that stop working when you `swap` or move the container. The standard says they should go on working in the other one. They do survive every insertion, even one that makes the table grow, which is more than the standard asks. The normal iterators, from `begin()` and `find()`, survive all of this.
 - **Memory comes in blocks.** An allocator sees one request for many elements, and erasing an element does not always give memory back.
 - **`vibes::unordered_set s{1, 2, 3}`** without `<int>` doesn't compile, and the types can't be forward-declared like classes. They are aliases.
 
@@ -197,6 +197,8 @@ The tests check most of these after random operations, in `inspect` at the top o
 
 - Every block on the main list has at least one live element. That keeps iteration proportional to the number of elements.
 - Blocks with room are on a second list, and only the first of those may be empty.
+- `bucket_count()` is exactly the number of elements at which an undisturbed table grows, so that the standard's formula, `max_load_factor() * bucket_count()`, is right.
+- Erasures can lower that limit, so the table may be rebuilt or even grow while the formula says it can't. Iterators over one bucket must survive that. They go through the bucket in the order of the elements' addresses, and remember how buckets were numbered when they were made.
 - An element knows its number in its block, and that gives the address of the block. The element itself is all an iterator needs to start from.
 - Erasing through an iterator must not throw. So the hash is stored with the element, unless the key is a plain number and hashing it can't throw.
 

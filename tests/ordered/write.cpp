@@ -52,8 +52,8 @@ void maps(std::uint64_t seed, int steps = 120000) {
             CHECK(f.erase(gone) == (model.erase(gone) != 0));
         } else if (op < 99 || r % 16) {
             const auto m = model.find(k);
-            const V* v = f.find(k);
-            CHECK((v == nullptr) == (m == model.end()) && f.contains(k) == (v != nullptr) && (!v || alike(*v, m->second)));
+            const auto v = f.find(k);
+            CHECK((v == nullptr) == (m == model.end()) && f.contains(k) == bool(v) && (!v || alike(*v, m->second)));
         } else {
             const auto m = model.lower_bound(k), n = model.upper_bound(k);
             if (const auto e = f.lower_bound(k)) CHECK(m != model.end() && *e.key == m->first && alike(*e.value, m->second));

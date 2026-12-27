@@ -56,13 +56,13 @@ void sets(std::uint64_t seed, std::uint64_t range, int steps = 300000) {
         case 1: CHECK(f.erase(k) == (model.erase(k) != 0)); break;
         case 2: CHECK(f.size() == model.size()); break;
         case 3: {
-            const K* p = f.find(k);
-            CHECK((p != nullptr) == (model.count(k) != 0) && (!p || *p == k));
+            const auto p = f.find(k);
+            CHECK(bool(p) == (model.count(k) != 0) && (!p || *p == k));
             break;
         }
         case 4: {
             const auto m = model.lower_bound(k), n = model.upper_bound(k);
-            const K* p = f.lower_bound(k);
+            auto p = f.lower_bound(k);
             CHECK(p ? m != model.end() && *p == *m : m == model.end());
             p = f.upper_bound(k);
             CHECK(p ? n != model.end() && *p == *n : n == model.end());
@@ -145,8 +145,8 @@ void maps(std::uint64_t seed, std::uint64_t range, int steps = 200000) {
         case 2: CHECK(f.erase(k) == (model.erase(k) != 0)); break;
         case 3: {
             const auto m = model.find(k);
-            const V* v = f.find(k);
-            CHECK((v != nullptr) == (m != model.end()) && (!v || alike(*v, m->second)));
+            const auto v = f.find(k);
+            CHECK(bool(v) == (m != model.end()) && (!v || alike(*v, m->second)));
             break;
         }
         case 4: f[k] = make_value<V>(r), model[k] = make_value<V>(r); break;

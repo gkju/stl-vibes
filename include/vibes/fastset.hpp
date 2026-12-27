@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/found.hpp"
 #include "detail/lazy_leaves.hpp"
 
 namespace vibes {
@@ -10,8 +11,8 @@ namespace vibes {
 //
 // Iterators are lazy. If the set changed since an iterator last looked and its
 // keys are small and plain (up to 16 bytes, no destructor), the iterator
-// searches for its key again and stands for the first key that is not before
-// it. With other keys, such as strings, a change ends every iterator.
+// stands for the first key that is not before its own. It looks near its old
+// place first, and searches the whole tree only if its key is not there. With other keys, such as strings, a change ends every iterator.
 template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
 class fastset : public detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator> {
     using core = detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator>;
@@ -73,29 +74,34 @@ public:
     // Whether k was there.
     bool erase(const Key& k) { return this->remove(k) != 0; }
 
-    const Key* find(const Key& k) const {
+    // The searches return something to test and follow, which has no ++.
+    found<const Key> find(const Key& k) const {
         int p;
         const auto l = this->tree_.lookup(k, this->comp_, p);
-        return l == detail::bminus::nowhere ? nullptr : std::addressof(core::layout::key(this->tree_.at(l), p));
+        if (l == detail::bminus::nowhere) return {};
+        return found<const Key>(core::layout::key(this->tree_.at(l), p));
     }
-    const Key* lower_bound(const Key& k) const { return at(this->template bound<false>(k)); }
-    const Key* upper_bound(const Key& k) const { return at(this->template bound<true>(k)); }
-    const Key* first() const { cursor c; this->tree_.first(c); return at(c); }
-    const Key* last() const { cursor c; this->tree_.last(c); return at(c); }
+    found<const Key> lower_bound(const Key& k) const { return at(this->template bound<false>(k)); }
+    found<const Key> upper_bound(const Key& k) const { return at(this->template bound<true>(k)); }
+    found<const Key> first() const { cursor c; this->tree_.first(c); return at(c); }
+    found<const Key> last() const { cursor c; this->tree_.last(c); return at(c); }
 
     template<class P>
     friend std::size_t erase_if(fastfastset& s, P pred) { return s.remove_if([&](const auto& c) { return pred(s.tree_.key(c)); }); }
     friend void swap(fastfastset& a, fastfastset& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
 private:
-    const Key* at(const cursor& c) const { return c.leaf == detail::bminus::nowhere ? nullptr : std::addressof(this->tree_.key(c)); }
+    found<const Key> at(const cursor& c) const {
+        if (c.leaf == detail::bminus::nowhere) return {};
+        return found<const Key>(this->tree_.key(c));
+    }
 };
 
 // fastfastset for sets that change far more often than they are walked in order.
 // Leaves keep new keys in the order they come, and are sorted when for_each, a bound,
 // first or last gets to them. That makes two things different:
 //
-// - Those functions can move keys, so they end pointers from earlier lookups.
+// - Those functions can move keys, so they end the results of earlier lookups.
 // - They also write when the set is const, so they need a lock if other threads read
 //   it too. So do == and copying. After sort_leaves() they don't, until the next change.
 //

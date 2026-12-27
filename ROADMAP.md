@@ -54,10 +54,10 @@ All versions use one B-tree that follows Sergey Slotin's [B− tree](https://en.
 After a change, an iterator searches for its element again only if the element has moved away:
 
 1. If the container has not changed since the iterator last looked, use the saved position.
-2. If it has changed, look at the saved position first. If the element is still there, carry on from it.
+2. If it has changed, look at the saved position first, then at the rest of that leaf. If the element is still there, carry on from it.
 3. Otherwise search for the key from the top of the tree. If the element was erased, the iterator stands for the next one in order.
 
-The code does steps 1 and 3 so far. Step 2 still has to be added and measured. It needs the iterator to remember its key, which for now works only for plain keys of up to 16 bytes. With other keys, such as strings, a change ends every iterator.
+The code does all three. This needs the iterator to remember its key, which for now works only for plain keys of up to 16 bytes. With other keys, such as strings, a change ends every iterator.
 
 ### Without iterators
 
