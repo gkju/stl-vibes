@@ -52,7 +52,7 @@ void follow(const It& it, const It& end, const typename Model::key_type& key, co
 }
 
 template<class K, class Dist, class C = std::less<K>>
-void sets(shape from, std::uint64_t seed, int steps = 6000) {
+void sets(shape from, std::uint64_t seed, int steps = 6000, int often = 1) {
     using Set = vibes::distset<K, Dist, C>;
     Set s;
     std::set<K, C> model;
@@ -72,7 +72,7 @@ void sets(shape from, std::uint64_t seed, int steps = 6000) {
             const auto m = model.insert(k);
             const auto r = s.insert(k);
             CHECK(r.second == m.second && *r.first == k);
-            if (rng() % 64 == 0) old.emplace_back(r.first, k);
+            if (rng() % static_cast<unsigned>(64 * often) == 0) old.emplace_back(r.first, k);
         } else if (op < (growing ? 65 : 60)) {
             CHECK(s.erase(k) == model.erase(k));
         } else if (op < (growing ? 68 : 85)) {
@@ -95,8 +95,8 @@ void sets(shape from, std::uint64_t seed, int steps = 6000) {
             CHECK(s.contains(k) == (model.count(k) != 0) && s.count(k) == model.count(k));
         }
         CHECK(s.size() == model.size());
-        if (step % 41 == 0) for (const auto& [it, key] : old) follow(it, s.end(), key, model);
-        if (step % 97 == 0 || step + 1 == steps) {
+        if (step % (41 * often) == 0) for (const auto& [it, key] : old) follow(it, s.end(), key, model);
+        if (step % (97 * often) == 0 || step + 1 == steps) {
             same(s, model);
             auto m = model.begin();
             s.for_each([&](const K& x) { CHECK(x == *m++); });
@@ -231,6 +231,13 @@ int main() {
     every_shape<std::uint64_t, dist::dense<0, 5000>>();
     every_shape<std::int64_t, dist::dense<>>();
     every_shape<std::int8_t, dist::dense<-128, 127>>();
+#endif
+#if VIBES_TEST_PART < 3 // Large enough for several levels of everything.
+    using large = std::conditional_t<VIBES_TEST_PART == 1, std::uint64_t, std::uint32_t>;
+    using fit = std::conditional_t<VIBES_TEST_PART == 2, dist::quantiles<>, dist::uniform<>>;
+    for (int i = 0; i < shapes; ++i) sets<large, fit>(static_cast<shape>(i), 9, 150000, 150);
+#else
+    for (int i = 0; i < shapes; ++i) sets<std::uint32_t, dist::dense<>>(static_cast<shape>(i), 9, 150000, 150);
 #endif
     std::puts("ok");
 }

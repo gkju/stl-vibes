@@ -113,7 +113,7 @@ private:
 };
 
 // The calls of one container, written in blocks.
-template<class Key, std::size_t MappedBytes>
+template<class Key>
 class log {
     std::vector<char> bytes_;
     std::uint64_t container_ = 0, steps_ = 0;
@@ -131,11 +131,11 @@ class log {
 
 public:
     log() = default;
-    log(const std::string& name, order way) {
+    log(const std::string& name, order way, std::size_t mapped_bytes) {
         file& f = file::get();
         on_ = f.on();
         if (!on_) return;
-        site_ = f.site(name, kind_of<Key>(), way, coded || text ? sizeof(bits(std::declval<const Key&>())) : 0, MappedBytes);
+        site_ = f.site(name, kind_of<Key>(), way, coded || text ? sizeof(bits(std::declval<const Key&>())) : 0, static_cast<std::uint32_t>(mapped_bytes));
         container_ = f.new_container();
     }
     // Another container made at the same place.
@@ -212,7 +212,7 @@ namespace trace {
 
 template<class Owner, class It>
 class stepper : public It {
-    log<typename Owner::key_type, Owner::mapped_bytes>* log_ = nullptr;
+    log<typename Owner::key_type>* log_ = nullptr;
 
 public:
     stepper() = default;
@@ -226,11 +226,6 @@ public:
     stepper& operator--() { log_->step(call::back); It::operator--(); return *this; }
     stepper operator--(int) { auto old = *this; --*this; return old; }
 };
-
-template<class S>
-constexpr std::size_t mapped_bytes = 0;
-template<class S> requires requires { typename S::mapped_type; }
-constexpr std::size_t mapped_bytes<S> = sizeof(typename S::mapped_type);
 
 inline std::string place(const std::source_location& at) {
     const std::string_view path = at.file_name(); // Only the last part, so that traces don't tell where the source was.
@@ -251,7 +246,7 @@ public:
     using typename Base::key_type;
     using typename Base::value_type;
     using typename Base::size_type;
-    static constexpr std::size_t mapped_bytes = trace::mapped_bytes<Base>;
+    static constexpr bool is_map = requires { typename Base::mapped_type; };
     static constexpr bool ordered = requires(Base b, key_type k) { b.lower_bound(k); };
     static constexpr trace::order way = [] {
         if constexpr (!ordered) return trace::order::hashed;
@@ -268,9 +263,13 @@ private:
     using key = key_type;
     using base_iterator = typename Base::iterator;
     using const_base_iterator = typename Base::const_iterator;
-    static constexpr bool is_map = mapped_bytes != 0;
-    mutable trace::log<key, mapped_bytes> log_;
+    mutable trace::log<key> log_;
 
+    // A function, because the class can be named before its mapped type is complete.
+    static constexpr std::size_t mapped() {
+        if constexpr (is_map) return sizeof(typename Base::mapped_type);
+        else return 0;
+    }
     static const key& key_of(const auto& v) {
         if constexpr (is_map) return v.first;
         else return v;
@@ -280,15 +279,15 @@ private:
     void load() { if (log_.on()) for (const auto& v : static_cast<const Base&>(*this)) log_(call::load, true, key_of(v)); }
 
 public:
-    recorded(where at = where::current()) : log_(trace::place(at), way) {}
+    recorded(where at = where::current()) : log_(trace::place(at), way, mapped()) {}
     // name replaces the place in the source.
-    recorded(trace::log<key, mapped_bytes>&& l) : log_(std::move(l)) {}
-    explicit recorded(const typename Base::allocator_type& a, where at = where::current()) : Base(a), log_(trace::place(at), way) {}
+    recorded(trace::log<key>&& l) : log_(std::move(l)) {}
+    explicit recorded(const typename Base::allocator_type& a, where at = where::current()) : Base(a), log_(trace::place(at), way, mapped()) {}
     template<class C> requires(ordered && std::is_convertible_v<C, typename Base::key_compare>)
-    explicit recorded(const C& c, where at = where::current()) : Base(c), log_(trace::place(at), way) {}
+    explicit recorded(const C& c, where at = where::current()) : Base(c), log_(trace::place(at), way, mapped()) {}
     template<detail::bminus::input_iterator I>
-    recorded(I first, I last, where at = where::current()) : Base(first, last), log_(trace::place(at), way) { load(); }
-    recorded(std::initializer_list<value_type> l, where at = where::current()) : Base(l), log_(trace::place(at), way) { load(); }
+    recorded(I first, I last, where at = where::current()) : Base(first, last), log_(trace::place(at), way, mapped()) { load(); }
+    recorded(std::initializer_list<value_type> l, where at = where::current()) : Base(l), log_(trace::place(at), way, mapped()) { load(); }
     recorded(const recorded& o) : Base(o), log_(o.log_.another()) { load(); }
     recorded(recorded&& o) : Base(static_cast<Base&&>(o)), log_(std::move(o.log_)) { o.log_ = log_.another(); }
     recorded& operator=(const recorded& o) {
@@ -366,7 +365,7 @@ public:
     }
     friend void swap(recorded& a, recorded& b) { a.swap(b); }
 
-    static trace::log<key, mapped_bytes> named(const char* name) { return {name, way}; }
+    static trace::log<key> named(const char* name) { return {name, way, mapped()}; }
 
 private:
     std::pair<iterator, bool> added(const std::pair<base_iterator, bool>& r, const key& k) {

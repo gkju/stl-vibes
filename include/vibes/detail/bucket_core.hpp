@@ -106,7 +106,7 @@ struct alignas(64) key_bucket {
         }
 #else
         --count;
-        for (int i = p; i < count; ++i) keys[i] = keys[i + 1];
+        for (int i = p; i < count && i + 1 < room; ++i) keys[i] = keys[i + 1]; // The second test is for GCC's warnings.
 #endif
     }
 
