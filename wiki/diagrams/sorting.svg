@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 278" role="img" aria-label="Sort partitions like quicksort, finishes small pieces with insertion sort and falls back to heap sort" width="752" height="278">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="278" rx="10" fill="#fff"/>
+<rect x="0" y="86" width="130" height="56" rx="4" class="data"/>
+<text x="65.0" y="119.0" class="on-data" text-anchor="middle">your range</text>
+<path d="M132 114 L196 114" class="line"/>
+<polygon points="196.0,114.0 187.0,119.0 187.0,109.0" class="head-line"/>
+<rect x="200" y="74" width="210" height="80" rx="4" class="ptr"/>
+<text x="305.0" y="111.0" class="on-ptr" text-anchor="middle">split around a pivot</text>
+<text x="305.0" y="128.0" class="on-ptr note" text-anchor="middle">small left, large right</text>
+<path d="M270 72 L270 40 L340 40 L340 70" class="line"/>
+<polygon points="340.0,70.0 335.0,61.0 345.0,61.0" class="head-line"/>
+<text x="305" y="28" class="note" text-anchor="middle">repeat on each side</text>
+<path d="M412 96 L496 48" class="line"/>
+<polygon points="496.0,48.0 490.7,56.8 485.7,48.1" class="head-line"/>
+<path d="M412 132 L496 184" class="warn"/>
+<polygon points="496.0,184.0 485.7,183.5 491.0,175.0" class="head-warn"/>
+<rect x="500" y="14" width="220" height="56" rx="4" class="data"/>
+<text x="610.0" y="39.0" class="on-data" text-anchor="middle">insertion sort</text>
+<text x="610.0" y="56.0" class="on-data note" text-anchor="middle">once a piece is small</text>
+<rect x="500" y="160" width="220" height="56" rx="4" class="hot"/>
+<text x="610.0" y="185.0" class="on-hot" text-anchor="middle">heap sort</text>
+<text x="610.0" y="202.0" class="on-hot note" text-anchor="middle">if splits keep going badly</text>
+<text x="0" y="240" class="note" text-anchor="start">The heap sort exit is what keeps the worst case at n log n.</text>
+</svg>

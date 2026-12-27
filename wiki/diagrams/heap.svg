@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 246" role="img" aria-label="A priority queue is a binary tree stored in an array: the children of slot i are slots 2i+1 and 2i+2" width="752" height="246">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="246" rx="10" fill="#fff"/>
+<path d="M180 26 L90 92" class="line"/>
+<path d="M180 26 L270 92" class="line"/>
+<path d="M90 92 L45 158" class="line"/>
+<path d="M90 92 L135 158" class="line"/>
+<path d="M270 92 L225 158" class="line"/>
+<circle cx="180" cy="26" r="22" class="hot"/>
+<text x="180" y="31" class="on-hot" text-anchor="middle">9</text>
+<circle cx="90" cy="92" r="22" class="data"/>
+<text x="90" y="97" class="on-data" text-anchor="middle">7</text>
+<circle cx="270" cy="92" r="22" class="data"/>
+<text x="270" y="97" class="on-data" text-anchor="middle">8</text>
+<circle cx="45" cy="158" r="22" class="data"/>
+<text x="45" y="163" class="on-data" text-anchor="middle">3</text>
+<circle cx="135" cy="158" r="22" class="data"/>
+<text x="135" y="163" class="on-data" text-anchor="middle">5</text>
+<circle cx="225" cy="158" r="22" class="data"/>
+<text x="225" y="163" class="on-data" text-anchor="middle">1</text>
+<text x="400" y="42" class="" text-anchor="start">How you picture it: a tree</text>
+<text x="400" y="62" class="note" text-anchor="start">Every parent is at least as large</text>
+<text x="400" y="80" class="note" text-anchor="start">as its children, so 9 is on top.</text>
+<text x="400" y="122" class="" text-anchor="start">How it is stored: one vector</text>
+<rect x="400" y="134" width="46" height="36" rx="4" class="hot"/>
+<text x="423.0" y="157.0" class="on-hot" text-anchor="middle">9</text>
+<rect x="448" y="134" width="46" height="36" rx="4" class="data"/>
+<text x="471.0" y="157.0" class="on-data" text-anchor="middle">7</text>
+<rect x="496" y="134" width="46" height="36" rx="4" class="data"/>
+<text x="519.0" y="157.0" class="on-data" text-anchor="middle">8</text>
+<rect x="544" y="134" width="46" height="36" rx="4" class="data"/>
+<text x="567.0" y="157.0" class="on-data" text-anchor="middle">3</text>
+<rect x="592" y="134" width="46" height="36" rx="4" class="data"/>
+<text x="615.0" y="157.0" class="on-data" text-anchor="middle">5</text>
+<rect x="640" y="134" width="46" height="36" rx="4" class="data"/>
+<text x="663.0" y="157.0" class="on-data" text-anchor="middle">1</text>
+<text x="423" y="190" class="note" text-anchor="middle">0</text>
+<text x="471" y="190" class="note" text-anchor="middle">1</text>
+<text x="519" y="190" class="note" text-anchor="middle">2</text>
+<text x="567" y="190" class="note" text-anchor="middle">3</text>
+<text x="615" y="190" class="note" text-anchor="middle">4</text>
+<text x="663" y="190" class="note" text-anchor="middle">5</text>
+<text x="400" y="212" class="note" text-anchor="start">children of slot 1 are slots 3 and 4</text>
+</svg>

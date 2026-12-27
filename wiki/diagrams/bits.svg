@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 156" role="img" aria-label="vector of bool packs eight values into a byte, while an ordinary array uses a byte for each" width="752" height="156">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="156" rx="10" fill="#fff"/>
+<text x="0" y="27" class="" text-anchor="start">std::vector&lt;bool&gt;</text>
+<rect x="190" y="6" width="14" height="32" rx="4" class="data"/>
+<text x="197.0" y="27.0" class="on-data" text-anchor="middle">1</text>
+<rect x="205" y="6" width="14" height="32" rx="4" class="meta"/>
+<text x="212.0" y="27.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="220" y="6" width="14" height="32" rx="4" class="data"/>
+<text x="227.0" y="27.0" class="on-data" text-anchor="middle">1</text>
+<rect x="235" y="6" width="14" height="32" rx="4" class="data"/>
+<text x="242.0" y="27.0" class="on-data" text-anchor="middle">1</text>
+<rect x="250" y="6" width="14" height="32" rx="4" class="meta"/>
+<text x="257.0" y="27.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="265" y="6" width="14" height="32" rx="4" class="meta"/>
+<text x="272.0" y="27.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="280" y="6" width="14" height="32" rx="4" class="data"/>
+<text x="287.0" y="27.0" class="on-data" text-anchor="middle">1</text>
+<rect x="295" y="6" width="14" height="32" rx="4" class="meta"/>
+<text x="302.0" y="27.0" class="on-meta" text-anchor="middle">0</text>
+<text x="326" y="27" class="note" text-anchor="start">8 values in 1 byte</text>
+<text x="0" y="85" class="" text-anchor="start">ours (vibes::vector)</text>
+<rect x="190" y="64" width="44" height="32" rx="4" class="data"/>
+<text x="212.0" y="85.0" class="on-data" text-anchor="middle">1</text>
+<rect x="236" y="64" width="44" height="32" rx="4" class="meta"/>
+<text x="258.0" y="85.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="282" y="64" width="44" height="32" rx="4" class="data"/>
+<text x="304.0" y="85.0" class="on-data" text-anchor="middle">1</text>
+<rect x="328" y="64" width="44" height="32" rx="4" class="data"/>
+<text x="350.0" y="85.0" class="on-data" text-anchor="middle">1</text>
+<rect x="374" y="64" width="44" height="32" rx="4" class="meta"/>
+<text x="396.0" y="85.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="420" y="64" width="44" height="32" rx="4" class="meta"/>
+<text x="442.0" y="85.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="466" y="64" width="44" height="32" rx="4" class="data"/>
+<text x="488.0" y="85.0" class="on-data" text-anchor="middle">1</text>
+<rect x="512" y="64" width="44" height="32" rx="4" class="meta"/>
+<text x="534.0" y="85.0" class="on-meta" text-anchor="middle">0</text>
+<text x="190" y="118" class="note" text-anchor="start">8 values in 8 bytes, each with its own address</text>
+</svg>

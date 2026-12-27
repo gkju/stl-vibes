@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 456" role="img" aria-label="Sorting sixteen keys as a grid: every column is sorted at once, then the columns are merged" width="752" height="456">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="456" rx="10" fill="#fff"/>
+<text x="0" y="14" class="title" text-anchor="start">Four vectors, seen as a grid</text>
+<text x="400" y="14" class="title" text-anchor="start">Every column sorted</text>
+<rect x="0" y="28" width="56" height="34" rx="4" class="data"/>
+<text x="28.0" y="50.0" class="on-data" text-anchor="middle">9</text>
+<rect x="58" y="28" width="56" height="34" rx="4" class="ink"/>
+<text x="86.0" y="50.0" class="on-ink" text-anchor="middle">3</text>
+<rect x="116" y="28" width="56" height="34" rx="4" class="data"/>
+<text x="144.0" y="50.0" class="on-data" text-anchor="middle">14</text>
+<rect x="174" y="28" width="56" height="34" rx="4" class="ink"/>
+<text x="202.0" y="50.0" class="on-ink" text-anchor="middle">6</text>
+<rect x="400" y="28" width="56" height="34" rx="4" class="data"/>
+<text x="428.0" y="50.0" class="on-data" text-anchor="middle">1</text>
+<rect x="458" y="28" width="56" height="34" rx="4" class="ink"/>
+<text x="486.0" y="50.0" class="on-ink" text-anchor="middle">3</text>
+<rect x="516" y="28" width="56" height="34" rx="4" class="data"/>
+<text x="544.0" y="50.0" class="on-data" text-anchor="middle">2</text>
+<rect x="574" y="28" width="56" height="34" rx="4" class="ink"/>
+<text x="602.0" y="50.0" class="on-ink" text-anchor="middle">6</text>
+<rect x="0" y="66" width="56" height="34" rx="4" class="data"/>
+<text x="28.0" y="88.0" class="on-data" text-anchor="middle">1</text>
+<rect x="58" y="66" width="56" height="34" rx="4" class="ink"/>
+<text x="86.0" y="88.0" class="on-ink" text-anchor="middle">12</text>
+<rect x="116" y="66" width="56" height="34" rx="4" class="data"/>
+<text x="144.0" y="88.0" class="on-data" text-anchor="middle">7</text>
+<rect x="174" y="66" width="56" height="34" rx="4" class="ink"/>
+<text x="202.0" y="88.0" class="on-ink" text-anchor="middle">10</text>
+<rect x="400" y="66" width="56" height="34" rx="4" class="data"/>
+<text x="428.0" y="88.0" class="on-data" text-anchor="middle">4</text>
+<rect x="458" y="66" width="56" height="34" rx="4" class="ink"/>
+<text x="486.0" y="88.0" class="on-ink" text-anchor="middle">5</text>
+<rect x="516" y="66" width="56" height="34" rx="4" class="data"/>
+<text x="544.0" y="88.0" class="on-data" text-anchor="middle">7</text>
+<rect x="574" y="66" width="56" height="34" rx="4" class="ink"/>
+<text x="602.0" y="88.0" class="on-ink" text-anchor="middle">8</text>
+<rect x="0" y="104" width="56" height="34" rx="4" class="data"/>
+<text x="28.0" y="126.0" class="on-data" text-anchor="middle">15</text>
+<rect x="58" y="104" width="56" height="34" rx="4" class="ink"/>
+<text x="86.0" y="126.0" class="on-ink" text-anchor="middle">5</text>
+<rect x="116" y="104" width="56" height="34" rx="4" class="data"/>
+<text x="144.0" y="126.0" class="on-data" text-anchor="middle">2</text>
+<rect x="174" y="104" width="56" height="34" rx="4" class="ink"/>
+<text x="202.0" y="126.0" class="on-ink" text-anchor="middle">8</text>
+<rect x="400" y="104" width="56" height="34" rx="4" class="data"/>
+<text x="428.0" y="126.0" class="on-data" text-anchor="middle">9</text>
+<rect x="458" y="104" width="56" height="34" rx="4" class="ink"/>
+<text x="486.0" y="126.0" class="on-ink" text-anchor="middle">11</text>
+<rect x="516" y="104" width="56" height="34" rx="4" class="data"/>
+<text x="544.0" y="126.0" class="on-data" text-anchor="middle">14</text>
+<rect x="574" y="104" width="56" height="34" rx="4" class="ink"/>
+<text x="602.0" y="126.0" class="on-ink" text-anchor="middle">10</text>
+<rect x="0" y="142" width="56" height="34" rx="4" class="data"/>
+<text x="28.0" y="164.0" class="on-data" text-anchor="middle">4</text>
+<rect x="58" y="142" width="56" height="34" rx="4" class="ink"/>
+<text x="86.0" y="164.0" class="on-ink" text-anchor="middle">11</text>
+<rect x="116" y="142" width="56" height="34" rx="4" class="data"/>
+<text x="144.0" y="164.0" class="on-data" text-anchor="middle">16</text>
+<rect x="174" y="142" width="56" height="34" rx="4" class="ink"/>
+<text x="202.0" y="164.0" class="on-ink" text-anchor="middle">13</text>
+<rect x="400" y="142" width="56" height="34" rx="4" class="data"/>
+<text x="428.0" y="164.0" class="on-data" text-anchor="middle">15</text>
+<rect x="458" y="142" width="56" height="34" rx="4" class="ink"/>
+<text x="486.0" y="164.0" class="on-ink" text-anchor="middle">12</text>
+<rect x="516" y="142" width="56" height="34" rx="4" class="data"/>
+<text x="544.0" y="164.0" class="on-data" text-anchor="middle">16</text>
+<rect x="574" y="142" width="56" height="34" rx="4" class="ink"/>
+<text x="602.0" y="164.0" class="on-ink" text-anchor="middle">13</text>
+<path d="M244 102 L386 102" class="line"/>
+<polygon points="386.0,102.0 377.0,107.0 377.0,97.0" class="head-line"/>
+<text x="315" y="70" class="note" text-anchor="middle">compare and swap</text>
+<text x="315" y="88" class="note" text-anchor="middle">whole rows</text>
+<text x="0" y="222" class="title" text-anchor="start">Merge neighbouring columns</text>
+<rect x="0" y="236" width="42" height="34" rx="4" class="data"/>
+<text x="21.0" y="258.0" class="on-data" text-anchor="middle">1</text>
+<rect x="44" y="236" width="42" height="34" rx="4" class="ink"/>
+<text x="65.0" y="258.0" class="on-ink" text-anchor="middle">3</text>
+<rect x="88" y="236" width="42" height="34" rx="4" class="data"/>
+<text x="109.0" y="258.0" class="on-data" text-anchor="middle">4</text>
+<rect x="132" y="236" width="42" height="34" rx="4" class="ink"/>
+<text x="153.0" y="258.0" class="on-ink" text-anchor="middle">5</text>
+<rect x="176" y="236" width="42" height="34" rx="4" class="data"/>
+<text x="197.0" y="258.0" class="on-data" text-anchor="middle">9</text>
+<rect x="220" y="236" width="42" height="34" rx="4" class="ink"/>
+<text x="241.0" y="258.0" class="on-ink" text-anchor="middle">11</text>
+<rect x="264" y="236" width="42" height="34" rx="4" class="ink"/>
+<text x="285.0" y="258.0" class="on-ink" text-anchor="middle">12</text>
+<rect x="308" y="236" width="42" height="34" rx="4" class="data"/>
+<text x="329.0" y="258.0" class="on-data" text-anchor="middle">15</text>
+<rect x="364" y="236" width="42" height="34" rx="4" class="data"/>
+<text x="385.0" y="258.0" class="on-data" text-anchor="middle">2</text>
+<rect x="408" y="236" width="42" height="34" rx="4" class="ink"/>
+<text x="429.0" y="258.0" class="on-ink" text-anchor="middle">6</text>
+<rect x="452" y="236" width="42" height="34" rx="4" class="data"/>
+<text x="473.0" y="258.0" class="on-data" text-anchor="middle">7</text>
+<rect x="496" y="236" width="42" height="34" rx="4" class="ink"/>
+<text x="517.0" y="258.0" class="on-ink" text-anchor="middle">8</text>
+<rect x="540" y="236" width="42" height="34" rx="4" class="ink"/>
+<text x="561.0" y="258.0" class="on-ink" text-anchor="middle">10</text>
+<rect x="584" y="236" width="42" height="34" rx="4" class="ink"/>
+<text x="605.0" y="258.0" class="on-ink" text-anchor="middle">13</text>
+<rect x="628" y="236" width="42" height="34" rx="4" class="data"/>
+<text x="649.0" y="258.0" class="on-data" text-anchor="middle">14</text>
+<rect x="672" y="236" width="42" height="34" rx="4" class="data"/>
+<text x="693.0" y="258.0" class="on-data" text-anchor="middle">16</text>
+<text x="0" y="312" class="title" text-anchor="start">Merge again</text>
+<rect x="0" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="21.5" y="348.0" class="on-data" text-anchor="middle">1</text>
+<rect x="45" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="66.5" y="348.0" class="on-data" text-anchor="middle">2</text>
+<rect x="90" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="111.5" y="348.0" class="on-data" text-anchor="middle">3</text>
+<rect x="135" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="156.5" y="348.0" class="on-data" text-anchor="middle">4</text>
+<rect x="180" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="201.5" y="348.0" class="on-data" text-anchor="middle">5</text>
+<rect x="225" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="246.5" y="348.0" class="on-data" text-anchor="middle">6</text>
+<rect x="270" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="291.5" y="348.0" class="on-data" text-anchor="middle">7</text>
+<rect x="315" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="336.5" y="348.0" class="on-data" text-anchor="middle">8</text>
+<rect x="360" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="381.5" y="348.0" class="on-data" text-anchor="middle">9</text>
+<rect x="405" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="426.5" y="348.0" class="on-data" text-anchor="middle">10</text>
+<rect x="450" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="471.5" y="348.0" class="on-data" text-anchor="middle">11</text>
+<rect x="495" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="516.5" y="348.0" class="on-data" text-anchor="middle">12</text>
+<rect x="540" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="561.5" y="348.0" class="on-data" text-anchor="middle">13</text>
+<rect x="585" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="606.5" y="348.0" class="on-data" text-anchor="middle">14</text>
+<rect x="630" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="651.5" y="348.0" class="on-data" text-anchor="middle">15</text>
+<rect x="675" y="326" width="43" height="34" rx="4" class="data"/>
+<text x="696.5" y="348.0" class="on-data" text-anchor="middle">16</text>
+<text x="0" y="388" class="note" text-anchor="start">Shown with 4 rows of 4. The real one uses up to 16 rows of 16 ints, 256 in one go.</text>
+<text x="0" y="410" class="note" text-anchor="start">Amber and black show which column a key came from.</text>
+</svg>

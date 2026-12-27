@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 252" role="img" aria-label="The pivot is a median of medians taken from nine random cache lines" width="752" height="252">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="252" rx="10" fill="#fff"/>
+<text x="0" y="14" class="" text-anchor="start">Your range, with nine random cache lines picked out</text>
+<rect x="0" y="26" width="720" height="36" rx="4" class="meta"/>
+<rect x="34" y="26" width="20" height="36" rx="4" class="data"/>
+<rect x="118" y="26" width="20" height="36" rx="4" class="data"/>
+<rect x="171" y="26" width="20" height="36" rx="4" class="data"/>
+<rect x="262" y="26" width="20" height="36" rx="4" class="data"/>
+<rect x="340" y="26" width="20" height="36" rx="4" class="data"/>
+<rect x="402" y="26" width="20" height="36" rx="4" class="data"/>
+<rect x="489" y="26" width="20" height="36" rx="4" class="data"/>
+<rect x="590" y="26" width="20" height="36" rx="4" class="data"/>
+<rect x="668" y="26" width="20" height="36" rx="4" class="data"/>
+<path d="M57 68 L57 106" class="line"/>
+<polygon points="57.0,106.0 52.0,97.0 62.0,97.0" class="head-line"/>
+<rect x="0" y="112" width="114" height="56" rx="4" class="data"/>
+<text x="57.0" y="137.0" class="on-data" text-anchor="middle">9 cache lines</text>
+<text x="57.0" y="154.0" class="on-data note" text-anchor="middle">144 ints</text>
+<rect x="202" y="112" width="114" height="56" rx="4" class="data"/>
+<text x="259.0" y="137.0" class="on-data" text-anchor="middle">3 cache lines</text>
+<text x="259.0" y="154.0" class="on-data note" text-anchor="middle">48 ints</text>
+<path d="M118 140 L198 140" class="line"/>
+<polygon points="198.0,140.0 189.0,145.0 189.0,135.0" class="head-line"/>
+<text x="158" y="130" class="note" text-anchor="middle">median</text>
+<rect x="404" y="112" width="114" height="56" rx="4" class="data"/>
+<text x="461.0" y="137.0" class="on-data" text-anchor="middle">1 cache line</text>
+<text x="461.0" y="154.0" class="on-data note" text-anchor="middle">16 ints</text>
+<path d="M320 140 L400 140" class="line"/>
+<polygon points="400.0,140.0 391.0,145.0 391.0,135.0" class="head-line"/>
+<text x="360" y="130" class="note" text-anchor="middle">median</text>
+<rect x="606" y="112" width="114" height="56" rx="4" class="hot"/>
+<text x="663.0" y="137.0" class="on-hot" text-anchor="middle">pivot</text>
+<text x="663.0" y="154.0" class="on-hot note" text-anchor="middle">1 int</text>
+<path d="M522 140 L602 140" class="line"/>
+<polygon points="602.0,140.0 593.0,145.0 593.0,135.0" class="head-line"/>
+<text x="562" y="130" class="note" text-anchor="middle">median</text>
+<text x="0" y="206" class="note" text-anchor="start">Each arrow keeps the middle one of every three keys, many at a time. The last repeats until one is left.</text>
+</svg>

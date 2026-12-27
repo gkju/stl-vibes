@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 404" role="img" aria-label="Partitioning in place: lifting one vector from each end leaves gaps that the sorted-out keys are written into" width="752" height="404">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="404" rx="10" fill="#fff"/>
+<text x="0" y="14" class="title" text-anchor="start">1. Lift the first and last vector out, to make two gaps</text>
+<rect x="1" y="26" width="88" height="36" rx="4" class="free"/>
+<text x="45.0" y="49.0" class="on-free" text-anchor="middle">gap</text>
+<rect x="91" y="26" width="538" height="36" rx="4" class="meta"/>
+<text x="360.0" y="49.0" class="on-meta" text-anchor="middle">not looked at yet</text>
+<rect x="631" y="26" width="88" height="36" rx="4" class="free"/>
+<text x="675.0" y="49.0" class="on-free" text-anchor="middle">gap</text>
+<text x="0" y="82" class="note" text-anchor="start">The two lifted vectors wait in registers.</text>
+<text x="0" y="124" class="title" text-anchor="start">2. Read a vector, split it, write each part into its gap</text>
+<rect x="1" y="136" width="155.5" height="36" rx="4" class="data"/>
+<text x="78.75" y="159.0" class="on-data" text-anchor="middle">small</text>
+<rect x="158.5" y="136" width="110.5" height="36" rx="4" class="free"/>
+<text x="213.75" y="159.0" class="on-free" text-anchor="middle">gap</text>
+<rect x="271.0" y="136" width="268" height="36" rx="4" class="meta"/>
+<text x="405.0" y="159.0" class="on-meta" text-anchor="middle">not looked at yet</text>
+<rect x="541.0" y="136" width="65.5" height="36" rx="4" class="free"/>
+<text x="573.75" y="159.0" class="on-free" text-anchor="middle">gap</text>
+<rect x="608.5" y="136" width="110.5" height="36" rx="4" class="ink"/>
+<text x="663.75" y="159.0" class="on-ink" text-anchor="middle">large</text>
+<path d="M496 204 L496 178" class="warn"/>
+<polygon points="496.0,178.0 501.0,187.0 491.0,187.0" class="head-warn"/>
+<text x="0" y="222" class="" text-anchor="start">The next read comes from here, the side with the smaller gap.</text>
+<text x="0" y="242" class="note" text-anchor="start">That keeps both gaps big enough for a whole vector, so no unread key is overwritten.</text>
+<text x="0" y="288" class="title" text-anchor="start">3. Split the two lifted vectors last, which fills the gaps</text>
+<rect x="1" y="300" width="425.5" height="36" rx="4" class="data"/>
+<text x="213.75" y="323.0" class="on-data" text-anchor="middle">small, or equal to the pivot</text>
+<rect x="428.5" y="300" width="290.5" height="36" rx="4" class="ink"/>
+<text x="573.75" y="323.0" class="on-ink" text-anchor="middle">large</text>
+<text x="0" y="360" class="note" text-anchor="start">No second array was needed.</text>
+</svg>

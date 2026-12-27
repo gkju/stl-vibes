@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 282" role="img" aria-label="One vector of eight keys is compared with the pivot, then packed into a small group and a large group" width="752" height="282">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="282" rx="10" fill="#fff"/>
+<text x="0" y="14" class="" text-anchor="start">Load 8 keys and compare them all with the pivot, 4</text>
+<rect x="0" y="26" width="60" height="34" rx="4" class="ink"/>
+<text x="30.0" y="48.0" class="on-ink" text-anchor="middle">7</text>
+<rect x="62" y="26" width="60" height="34" rx="4" class="data"/>
+<text x="92.0" y="48.0" class="on-data" text-anchor="middle">2</text>
+<rect x="124" y="26" width="60" height="34" rx="4" class="ink"/>
+<text x="154.0" y="48.0" class="on-ink" text-anchor="middle">9</text>
+<rect x="186" y="26" width="60" height="34" rx="4" class="data"/>
+<text x="216.0" y="48.0" class="on-data" text-anchor="middle">4</text>
+<rect x="248" y="26" width="60" height="34" rx="4" class="data"/>
+<text x="278.0" y="48.0" class="on-data" text-anchor="middle">1</text>
+<rect x="310" y="26" width="60" height="34" rx="4" class="ink"/>
+<text x="340.0" y="48.0" class="on-ink" text-anchor="middle">8</text>
+<rect x="372" y="26" width="60" height="34" rx="4" class="data"/>
+<text x="402.0" y="48.0" class="on-data" text-anchor="middle">3</text>
+<rect x="434" y="26" width="60" height="34" rx="4" class="ink"/>
+<text x="464.0" y="48.0" class="on-ink" text-anchor="middle">6</text>
+<rect x="0" y="66" width="60" height="28" rx="4" class="meta"/>
+<text x="30.0" y="85.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="62" y="66" width="60" height="28" rx="4" class="meta"/>
+<text x="92.0" y="85.0" class="on-meta" text-anchor="middle">1</text>
+<rect x="124" y="66" width="60" height="28" rx="4" class="meta"/>
+<text x="154.0" y="85.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="186" y="66" width="60" height="28" rx="4" class="meta"/>
+<text x="216.0" y="85.0" class="on-meta" text-anchor="middle">1</text>
+<rect x="248" y="66" width="60" height="28" rx="4" class="meta"/>
+<text x="278.0" y="85.0" class="on-meta" text-anchor="middle">1</text>
+<rect x="310" y="66" width="60" height="28" rx="4" class="meta"/>
+<text x="340.0" y="85.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="372" y="66" width="60" height="28" rx="4" class="meta"/>
+<text x="402.0" y="85.0" class="on-meta" text-anchor="middle">1</text>
+<rect x="434" y="66" width="60" height="28" rx="4" class="meta"/>
+<text x="464.0" y="85.0" class="on-meta" text-anchor="middle">0</text>
+<text x="506" y="48" class="note" text-anchor="start">one vector register</text>
+<text x="506" y="85" class="note" text-anchor="start">1 means 4 or less</text>
+<path d="M118 102 L118 148" class="line"/>
+<polygon points="118.0,148.0 113.0,139.0 123.0,139.0" class="head-line"/>
+<path d="M368 102 L368 148" class="line"/>
+<polygon points="368.0,148.0 363.0,139.0 373.0,139.0" class="head-line"/>
+<text x="132" y="130" class="note" text-anchor="start">pack the 1s</text>
+<text x="382" y="130" class="note" text-anchor="start">pack the 0s</text>
+<rect x="0" y="154" width="56" height="34" rx="4" class="data"/>
+<text x="28.0" y="176.0" class="on-data" text-anchor="middle">2</text>
+<rect x="58" y="154" width="56" height="34" rx="4" class="data"/>
+<text x="86.0" y="176.0" class="on-data" text-anchor="middle">4</text>
+<rect x="116" y="154" width="56" height="34" rx="4" class="data"/>
+<text x="144.0" y="176.0" class="on-data" text-anchor="middle">1</text>
+<rect x="174" y="154" width="56" height="34" rx="4" class="data"/>
+<text x="202.0" y="176.0" class="on-data" text-anchor="middle">3</text>
+<rect x="250" y="154" width="56" height="34" rx="4" class="ink"/>
+<text x="278.0" y="176.0" class="on-ink" text-anchor="middle">7</text>
+<rect x="308" y="154" width="56" height="34" rx="4" class="ink"/>
+<text x="336.0" y="176.0" class="on-ink" text-anchor="middle">9</text>
+<rect x="366" y="154" width="56" height="34" rx="4" class="ink"/>
+<text x="394.0" y="176.0" class="on-ink" text-anchor="middle">8</text>
+<rect x="424" y="154" width="56" height="34" rx="4" class="ink"/>
+<text x="452.0" y="176.0" class="on-ink" text-anchor="middle">6</text>
+<text x="0" y="210" class="note" text-anchor="start">goes to the left end</text>
+<text x="250" y="210" class="note" text-anchor="start">goes to the right end</text>
+<text x="0" y="244" class="note" text-anchor="start">No branch for each key, so there is nothing for the CPU to guess wrong.</text>
+</svg>
