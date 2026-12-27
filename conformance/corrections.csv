@@ -1,0 +1,11 @@
+header,name,since,deprecated_in,removed_in,reason
+functional,function::argument_type,,17,20,the N4659 Annex D entry sits in a partial specialisation
+functional,function::first_argument_type,,17,20,same
+functional,function::second_argument_type,,17,20,same
+memory,owner_less::first_argument_type,,17,20,same
+memory,owner_less::result_type,,17,20,same
+memory,owner_less::second_argument_type,,17,20,same
+memory,make_shared,11,,,missing from the N3337 synopsis but specified in util.smartptr.shared.create
+memory,allocate_shared,11,,,same
+iterator,projected::operator*,,,-,moved into an exposition-only base by P2538R1
+iterator,projected::value_type,,,-,same

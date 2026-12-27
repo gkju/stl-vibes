@@ -1,0 +1,123 @@
+std,paper,headers,change
+11,,vector deque list forward_list map set string,"Move construction and assignment, initializer_list overloads, and allocator access only through allocator_traits, including stateful and propagating allocators"
+11,,vector deque list map set,"insert and erase take const_iterator; erase on map and set, and range or count insert on sequences, now return an iterator"
+11,,vector deque list,"resize splits into resize(n), which value-initialises, and resize(n, value)"
+11,,list,"size() must be constant time, so range splice from another list becomes linear"
+11,,string,"Storage is contiguous, data() and c_str() are the same null-terminated array, and copy-on-write is ruled out"
+11,,algorithm,"sort is O(N log N) in the worst case, not only on average"
+11,,algorithm vector,Move-only element types work wherever copying is not required
+14,N3657,map set,"Heterogeneous find, count, lower_bound, upper_bound and equal_range when the comparator has is_transparent"
+14,N3671,algorithm,"equal, mismatch and is_permutation gain overloads that take both range ends"
+14,N3421,functional,"Transparent operator functors such as less<>"
+14,N3644,iterator,Value-initialised forward iterators of the same type compare equal
+14,N3470,array,Constexpr element access on const arrays
+17,P0024R2,algorithm numeric memory,Execution policies and parallel overloads
+17,P0523R1,algorithm,Relaxed complexity limits for the parallel overloads
+17,P0394R4,algorithm,An exception escaping an element access function in a parallel algorithm calls terminate
+17,P0083R3,map set unordered_map unordered_set,"Node handles, extract and merge without reallocating nodes"
+17,N4279,map unordered_map,try_emplace and insert_or_assign
+17,N4510,vector list forward_list,The element type may be incomplete when the container type is instantiated
+17,P0084R2,vector deque list forward_list queue stack,"emplace_back, emplace_front and the adaptors' emplace return a reference"
+17,N4258,vector string map set unordered_map unordered_set,"noexcept move assignment and swap, conditional on allocator_traits::is_always_equal"
+17,N4284,vector string array,Iterators are specified as contiguous
+17,P0433R2,vector deque list forward_list map set queue stack,Deduction guides
+17,P0220R1,algorithm functional string_view memory_resource,"sample, the searcher overload of search, string_view and pmr"
+17,P0025R0,algorithm,clamp
+17,P0254R2,string string_view,string converts to and accepts string_view
+17,P0272R1,string,Non-const data() returns a mutable pointer
+17,P0040R3,memory,"destroy, uninitialized_move and the default and value construct algorithms"
+17,P0067R5,charconv,Locale-free number parsing and printing with exact round trip
+17,N4190,algorithm functional memory,"Removes random_shuffle, auto_ptr and the C++98 binders"
+17,P0295R0,numeric,gcd and lcm
+20,P0202R3,algorithm,"Most non-allocating algorithms become constexpr, so SIMD paths need a scalar constant-evaluation branch"
+20,P0879R0,algorithm utility,"swap, iter_swap, the heap, permutation and sort families become constexpr"
+20,P1645R1,numeric,Constexpr numeric algorithms
+20,P0896R4,algorithm iterator ranges,"Ranges: ranges:: algorithms with sentinels and projections, iterator concepts and views"
+20,P1243R4,algorithm,"ranges:: versions of for_each_n, sample and clamp"
+20,P1207R4,iterator,Input iterators may be move-only
+20,P1001R2,execution,The unseq policy
+20,P0616R0,numeric,accumulate and friends move the accumulator
+20,P0769R2,algorithm,shift_left and shift_right
+20,P1004R2,vector,Constexpr vector
+20,P0980R1,string,Constexpr string
+20,P0784R7,memory,Constexpr allocation and construct_at
+20,P1209R0,vector deque list forward_list string map set unordered_map unordered_set,Free erase and erase_if
+20,P1115R3,vector deque string list forward_list map set unordered_map unordered_set,Free erase and erase_if return the number of elements removed
+20,P0646R1,list forward_list,"remove, remove_if and unique return the number of elements removed"
+20,P0458R2,map set unordered_map unordered_set,contains
+20,P0919R3,unordered_map unordered_set,Heterogeneous lookup when both hash and equality are transparent
+20,P0809R0,unordered_map unordered_set,Equality no longer requires identical hash and equality function objects
+20,P0457R2,string string_view,starts_with and ends_with
+20,P0966R1,string,reserve never shrinks; reserve() with no argument is deprecated
+20,P1165R1,string,Consistent allocator choice in operator+
+20,P1614R2,vector deque list map set string array,Relational operators replaced by == and <=>
+20,P0122R7,span,span
+20,P0553R4,bit,"Rotations, bit counting and popcount"
+20,P0556R3,bit,"Power-of-two helpers, renamed to bit_ceil and friends by P1956R1"
+20,P0476R2,bit,bit_cast
+20,P0325R4,array,to_array
+20,P0811R3,numeric,midpoint
+20,P1956R1,bit,"Final names: has_single_bit, bit_ceil, bit_floor and bit_width"
+23,P1206R7,vector deque list forward_list map set unordered_map unordered_set string queue stack ranges,"from_range constructors, *_range members and ranges::to"
+23,P2322R6,algorithm,The ranges::fold_* family
+23,P2302R4,algorithm,ranges::contains and contains_subrange
+23,P1659R3,algorithm,ranges::starts_with and ends_with
+23,P1223R5,algorithm,The ranges::find_last family
+23,P2440R1,algorithm numeric,"ranges::shift_left, shift_right and iota"
+23,P2408R5,algorithm,Non-ranges algorithms accept C++20 forward iterators such as those of views::iota
+23,P2077R3,map set unordered_map unordered_set,Heterogeneous erase and extract
+23,P0429R9,flat_map,flat_map and flat_multimap
+23,P1222R4,flat_set,flat_set and flat_multiset
+23,P0009R18,mdspan,mdspan
+23,P1072R10,string,"resize_and_overwrite, which avoids zero-filling"
+23,P1679R3,string string_view,contains
+23,P2438R2,string,substr on an rvalue reuses the buffer
+23,P2166R1,string string_view,Construction from nullptr is ill-formed
+23,P1425R4,queue stack,Iterator-pair constructors
+23,P2417R2,bitset,Constexpr bitset
+23,P2291R3,charconv,Constexpr integral to_chars and from_chars
+23,P1272R4,bit,byteswap
+23,P0401R6,memory,"allocate_at_least, so growth can use the real block size"
+23,P2321R2,ranges,"zip, zip_transform, adjacent and adjacent_transform views"
+23,P2278R4,iterator ranges,Constant iterators and ranges::cbegin fixes
+23,P2520R0,iterator,move_iterator can be a random access iterator
+26,P3179R9,algorithm memory,ranges:: algorithms with execution policies; output ranges are bounded
+26,P3709R2,algorithm,Result types of the parallel ranges::rotate_copy and reverse_copy
+26,P2562R1,algorithm,"Constexpr stable_sort, stable_partition and inplace_merge"
+26,P2248R8,algorithm vector deque list forward_list string,"Default template argument for the value type, so find(first, last, {1, 2}) works"
+26,P3217R0,algorithm,The same default for ranges::find_last
+26,P3787R2,memory,The same default for uninitialized_fill
+26,P3372R3,deque list forward_list map set unordered_map unordered_set flat_map flat_set queue stack,Constexpr containers and adaptors
+26,P3471R4,vector deque list forward_list string string_view array span mdspan bitset,"Hardened preconditions for operator[], front, back and similar members"
+26,P3878R1,vector string,Hardened preconditions may not use the observe semantic
+26,P0843R14,inplace_vector,inplace_vector
+26,P4022R0,inplace_vector,try_append_range removed again before publication
+26,P0447R28,hive,hive
+26,P3567R2,flat_map flat_set,Fixes to the C++23 flat containers
+26,P2363R5,map set unordered_map unordered_set,"The remaining heterogeneous overloads: at, operator[], try_emplace, insert and bucket"
+26,P0543R3,numeric,"Saturating add, sub, mul, div and cast"
+26,P4052R0,numeric,Renames those functions to saturating_*
+26,P3369R0,memory,Constexpr uninitialized_default_construct
+26,P3508R0,memory,Constexpr for the remaining uninitialized algorithms
+26,P2870R3,string,Removes the deprecated reserve() without an argument
+26,P3044R2,string string_view,subview
+26,P2591R5,string,operator+ for string and string_view
+26,P2697R1,bitset,Construction from string_view
+26,P2821R5,span,at
+26,P4144R1,span,The initializer_list constructor from P2447R6 removed again before publication
+26,P3383R3,mdspan,at
+26,P2630R4,mdspan,submdspan
+26,P1928R15,simd,Data-parallel types
+26,P3349R1,iterator,"Contiguous iterators may be converted to pointers, which our SIMD fast paths rely on"
+26,P2846R6,ranges vector,"reserve_hint, used to pre-size when appending a range"
+26,P2976R1,algorithm numeric,Most algorithms become freestanding
+26,P3861R1,string_view span,"Adopted in November 2026, after N5050; adjusts which standard types are structural"
+29,P3091R6,map unordered_map flat_map,lookup returns an optional reference
+29,P3793R2,bit,Shift functions with defined results for large counts
+29,P3104R6,bit,"bit_reverse, bit_repeat, bit_compress and bit_expand"
+29,P3642R8,numeric simd,Carry-less multiplication
+29,P3242R4,mdspan,copy and fill for mdspan
+29,P3125R6,memory,Tagged pointers
+29,P3052R2,ranges,view_interface::at
+29,P3411R7,ranges,any_view
+29,P3216R6,ranges,views::slice
