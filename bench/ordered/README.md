@@ -28,3 +28,16 @@ python3 bench/ordered/run.py gcc=./build-bench --out results.csv
 | `fastwrite` | `vibes::fastwriteset` or `vibes::fastwritemap` |
 
 Times are nanoseconds per element or per lookup, except `range_of_100`, which is per range. `iterate_first` walks a set that nothing has read in order yet. `change_with_10%_walks` is the mean over random calls to one set, of which 10% search for a key and walk 10 keys from there, and the others add or remove one. `bytes` is heap memory per element with `malloc`'s own overhead, plus the container object. Small sizes use many containers with 65,536 elements in total, so they also measure cache misses between containers.
+
+## Tiny containers
+
+`tiny.cpp` times 512 sets or maps that hold only a few elements each. It needs no EASTL.
+
+```sh
+g++ -std=c++20 -O3 -march=native -mprefer-vector-width=512 -Iinclude bench/ordered/tiny.cpp -o build-tiny
+taskset -c 2 ./build-tiny std 0 1 2 4 8 16 32 > tiny.csv
+```
+
+With `std` as the first argument it times `std::set` and `std::map` too. The numbers after it are the elements in each container. Times are nanoseconds per container, except that a lookup counts one search. `bytes` is all memory of one container that was filled one by one, and `bytes_copy` that of its copy.
+
+Every round has new keys and searches for them in a new order. With the same ones each time, the processor learns the outcome of thousands of branches, and `std::set` looks several times faster than it is with keys it has not seen.
