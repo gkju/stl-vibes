@@ -315,6 +315,22 @@ def bm_pinned():
     return d
 
 
+def bm_equal():
+    d = Drawing(720, 222, "Five elements with key 41 in three leaves, between separators that are also 41")
+    d.title(0, 14, "Separators may be equal, so a run of equal keys can cover many leaves")
+    d.row(246, 30, 50, 34, [("data", "20"), ("hot", "41"), ("hot", "41")])
+    leaves = [[("data", "12"), ("data", "20")], [("data", "23"), ("hot", "41")], [("hot", "41"), ("hot", "41")], [("hot", "41"), ("data", "50")]]
+    for i, cells in enumerate(leaves):
+        x = 20 + 180 * i
+        d.row(x, 122, 60, 34, cells)
+        d.arrow([(246 + 51 * i, 66), (246 + 51 * i, 100 if i in (1, 2) else 82), (x + 61, 100 if i in (1, 2) else 82), (x + 61, 118)])
+    d.arrow([(291, 198), (291, 160)], "warn")
+    d.arrow([(591, 198), (591, 160)], "warn")
+    d.note(291, 216, "first 41: left of every equal separator", "middle")
+    d.note(591, 216, "last 41: right of all of them", "middle")
+    return d
+
+
 def flat():
     d = Drawing(720, 218, "A flat map keeps sorted keys in one array and values in another, and an insert shifts everything after it")
     d.text(0, 27, "keys")
@@ -534,6 +550,7 @@ def shared():
 ALL = {
     "bm-nodes": bm_nodes,
     "bm-pinned": bm_pinned,
+    "bm-equal": bm_equal,
     "one-int": one_int, "string": string, "vector": vector, "bits": bits, "deque": deque, "lists": lists,
     "hive": hive, "heap": heap, "tree": tree, "wide": wide, "flat": flat, "hashing": hashing,
     "hash-layouts": hash_layouts, "hash-probe": hash_probe, "sorting": sorting,

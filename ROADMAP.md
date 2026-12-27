@@ -44,7 +44,7 @@ All versions use one B-tree that follows Sergey Slotin's [B− tree](https://en.
 | `fastset`, `fastmap` | Inside the tree, so they move | Lazy, not standard iterators | The default |
 | `fastfastset`, `fastfastmap` | Inside the tree, so they move | None | When the caller needs no iterators |
 | `fastwriteset`, `fastwritemap` | Inside the tree, and also moved by walks | None | When changes are far more common than walks in order |
-| `set`, `map` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
+| `set`, `map`, `multiset`, `multimap` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
 
 `fastset`, `fastfastset` and their map versions are not drop-in replacements and must not be documented as if they were. Pointers and references to their elements may break on any insert or erase, and they have no node handles (`extract`, or `merge` by node).
 

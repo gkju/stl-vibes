@@ -32,8 +32,8 @@ Names in the headers we build, counted in the standard that introduced them.
 | `<bitset>` | C++98/03 | 30 | 0 | 0 | 0 |  |
 | `<deque>` | C++98/03 | 56 | 0 | 0 | 0 |  |
 | `<list>` | C++98/03 | 60 | 0 | 0 | 0 |  |
-| `<map>` | C++98/03 | 112 | 0 | 0 | 0 | First version in include/vibes/map.hpp (C++11 guarantees, no multimap) |
-| `<set>` | C++98/03 | 105 | 0 | 0 | 0 | First version in include/vibes/set.hpp (C++11 guarantees, no multiset) |
+| `<map>` | C++98/03 | 112 | 0 | 0 | 0 | First version in include/vibes/map.hpp (C++11 guarantees, with multimap) |
+| `<set>` | C++98/03 | 105 | 0 | 0 | 0 | First version in include/vibes/set.hpp (C++11 guarantees, with multiset) |
 | `<queue>` | C++98/03 | 40 | 0 | 0 | 0 |  |
 | `<stack>` | C++98/03 | 23 | 0 | 0 | 0 |  |
 | `<forward_list>` | C++11 | 50 | 0 | 0 | 0 |  |

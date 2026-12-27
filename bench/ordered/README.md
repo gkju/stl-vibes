@@ -28,3 +28,14 @@ python3 bench/ordered/run.py gcc=./build-bench --out results.csv
 | `fastwrite` | `vibes::fastwriteset` or `vibes::fastwritemap` |
 
 Times are nanoseconds per element or per lookup, except `range_of_100`, which is per range. `iterate_first` walks a set that nothing has read in order yet. `change_with_10%_walks` is the mean over random calls to one set, of which 10% search for a key and walk 10 keys from there, and the others add or remove one. `bytes` is heap memory per element with `malloc`'s own overhead, plus the container object. Small sizes use many containers with 65,536 elements in total, so they also measure cache misses between containers.
+
+## Sets and maps with equal keys
+
+`multi.cpp` does the same for `multiset` and `multimap`. It is built like `bench.cpp` and run by the same script. The part after the slash says how often each key occurs, and `all` means that there is only one key:
+
+```sh
+python3 bench/ordered/run.py gcc=./build-multi --impls std,eastl,vibes \
+  --types u32/1,u32/4,u32/64,u32/all,map_f64/1,map_f64/64,map_text/4 --sizes 4,16,1024,65536,1048576 --out multi.csv
+```
+
+`walk_equal` is the time for each element found, search included. `visit_empty` erases and searches in containers that have never held anything, for each container. In `find_dependent` and `next_from_old`, the elements are asked for in random order. The results are in [`results/multi.csv`](results/multi.csv).

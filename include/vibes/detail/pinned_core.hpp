@@ -8,9 +8,9 @@
 #include <iterator>
 #include <tuple>
 
-// What vibes::set and vibes::map share. Elements live in blocks that never move
-// and the tree orders pointers to them, so references, pointers and iterators
-// stay valid as the standard asks. See wiki/bminus.md.
+// What vibes::set, map, multiset and multimap share. Elements live in blocks that
+// never move and the tree orders pointers to them, so references, pointers and
+// iterators stay valid as the standard asks. See wiki/bminus.md.
 namespace vibes::detail::bminus {
 
 // An element and the leaf that lists it. The end of a container is a link with
@@ -103,7 +103,7 @@ struct pinned_layout {
     }
 };
 
-template<class Key, class Mapped, class Compare, class Allocator>
+template<class Key, class Mapped, class Compare, class Allocator, bool Multi>
 class pinned_core;
 
 template<class Layout, bool Const>
@@ -157,7 +157,7 @@ public:
 
 private:
     template<class, bool> friend class pinned_iterator;
-    template<class, class, class, class> friend class pinned_core;
+    template<class, class, class, class, bool> friend class pinned_core;
 
     explicit pinned_iterator(link* end) noexcept : item_(end) {}
     pinned_iterator(link* e, std::uintptr_t where) noexcept : item_(e), where_(where) {}
@@ -197,7 +197,7 @@ private:
     std::uintptr_t where_ = 0; // Leaf address, with the position in its low 6 bits.
 };
 
-template<class Key, class Mapped, class Compare, class Allocator>
+template<class Key, class Mapped, class Compare, class Allocator, bool Multi = false> // Multi allows equal keys.
 class pinned_core {
 protected:
     using layout = pinned_layout<Key, Mapped, Compare>;
@@ -212,6 +212,7 @@ protected:
 
 public:
     using core_type = pinned_core; // For the tests.
+    static constexpr bool multi = Multi;
     using key_type = Key;
     using value_type = typename layout::value_type;
     using key_compare = Compare;
@@ -227,6 +228,11 @@ public:
     using reverse_iterator = std::reverse_iterator<iterator>;
     using const_reverse_iterator = std::reverse_iterator<const_iterator>;
 
+protected:
+    // What an insertion without a hint returns.
+    using inserted = std::conditional_t<multi, iterator, std::pair<iterator, bool>>;
+
+public:
     // ------------------------------------------------- construction
 
     pinned_core() noexcept(std::is_nothrow_default_constructible_v<Allocator> && std::is_nothrow_default_constructible_v<Compare>)
@@ -301,7 +307,10 @@ public:
     iterator find(const Key& k) { return find_key<iterator>(k); }
     const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
     bool contains(const Key& k) const { int p; return tree_.lookup(k, comp_, p) != nullptr; }
-    size_type count(const Key& k) const { return contains(k); }
+    size_type count(const Key& k) const {
+        if constexpr (multi) return count_like(k);
+        else return contains(k);
+    }
     iterator lower_bound(const Key& k) { return bound<iterator, false>(k); }
     const_iterator lower_bound(const Key& k) const { return bound<const_iterator, false>(k); }
     iterator upper_bound(const Key& k) { return bound<iterator, true>(k); }
@@ -309,7 +318,7 @@ public:
     std::pair<iterator, iterator> equal_range(const Key& k) { return range<iterator>(k); }
     std::pair<const_iterator, const_iterator> equal_range(const Key& k) const { return range<const_iterator>(k); }
 
-    // A transparent query may match several elements.
+    // A transparent query may match several elements, even with unique keys.
     template<class Q> requires transparent<Compare>
     iterator lower_bound(const Q& q) { return bound<iterator, false>(q); }
     template<class Q> requires transparent<Compare>
@@ -319,9 +328,9 @@ public:
     template<class Q> requires transparent<Compare>
     const_iterator upper_bound(const Q& q) const { return bound<const_iterator, true>(q); }
     template<class Q> requires transparent<Compare>
-    std::pair<iterator, iterator> equal_range(const Q& q) { return {lower_bound(q), upper_bound(q)}; }
+    std::pair<iterator, iterator> equal_range(const Q& q) { return range<iterator>(q); }
     template<class Q> requires transparent<Compare>
-    std::pair<const_iterator, const_iterator> equal_range(const Q& q) const { return {lower_bound(q), upper_bound(q)}; }
+    std::pair<const_iterator, const_iterator> equal_range(const Q& q) const { return range<const_iterator>(q); }
     template<class Q> requires transparent<Compare>
     iterator find(const Q& q) { return find_like<iterator>(q); }
     template<class Q> requires transparent<Compare>
@@ -329,19 +338,18 @@ public:
     template<class Q> requires transparent<Compare>
     bool contains(const Q& q) const { return find(q) != end(); }
     template<class Q> requires transparent<Compare>
-    size_type count(const Q& q) const {
-        const auto [lo, hi] = equal_range(q);
-        return static_cast<size_type>(std::distance(lo, hi));
-    }
+    size_type count(const Q& q) const { return count_like(q); }
 
     // ---------------------------------------------------- insertion
 
-    std::pair<iterator, bool> insert(const value_type& v) { return insert_at(anywhere(), layout::traits::key(v), v); }
-    std::pair<iterator, bool> insert(value_type&& v) { return insert_at(anywhere(), layout::traits::key(v), std::move(v)); }
+    // Equal keys keep the order in which they came. A hint puts the new element as
+    // close as possible before it.
+    inserted insert(const value_type& v) { return result(insert_at(anywhere(), layout::traits::key(v), v)); }
+    inserted insert(value_type&& v) { return result(insert_at(anywhere(), layout::traits::key(v), std::move(v))); }
     iterator insert(const_iterator hint, const value_type& v) { return insert_at(near(hint), layout::traits::key(v), v).first; }
     iterator insert(const_iterator hint, value_type&& v) { return insert_at(near(hint), layout::traits::key(v), std::move(v)).first; }
     template<class P> requires(is_map && std::constructible_from<value_type, P&&> && !std::same_as<std::remove_cvref_t<P>, value_type>)
-    std::pair<iterator, bool> insert(P&& p) { return emplace(std::forward<P>(p)); }
+    inserted insert(P&& p) { return emplace(std::forward<P>(p)); }
     template<class P> requires(is_map && std::constructible_from<value_type, P&&> && !std::same_as<std::remove_cvref_t<P>, value_type>)
     iterator insert(const_iterator hint, P&& p) { return emplace_hint(hint, std::forward<P>(p)); }
     template<input_iterator I>
@@ -349,7 +357,7 @@ public:
     void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
 
     template<class... Args>
-    std::pair<iterator, bool> emplace(Args&&... args) { return emplace_at(anywhere(), std::forward<Args>(args)...); }
+    inserted emplace(Args&&... args) { return result(emplace_at(anywhere(), std::forward<Args>(args)...)); }
     template<class... Args>
     iterator emplace_hint(const_iterator hint, Args&&... args) { return emplace_at(near(hint), std::forward<Args>(args)...).first; }
 
@@ -361,6 +369,7 @@ public:
     }
     iterator erase(iterator pos) noexcept requires(is_map) { return erase(const_iterator(pos)); }
     iterator erase(const_iterator first, const_iterator last) noexcept {
+        if (first == last) return iterator(last.item_, last.where_);
         if (first == begin() && last == end()) {
             clear();
             return end();
@@ -375,6 +384,12 @@ public:
         return iterator(first.item_, first.where_);
     }
     size_type erase(const Key& k) {
+        if constexpr (multi) {
+            const size_type before = size();
+            const auto [lo, hi] = range<const_iterator>(k);
+            erase(lo, hi);
+            return before - size();
+        }
         cursor c;
         if (!tree_.locate(c, k, comp_)) return 0;
         destroy(tree_.at(c.leaf).items[c.pos]);
@@ -424,22 +439,40 @@ public:
 protected:
     // ------------------------------------------------ finding a place
 
-    // Both kinds of search fill the cursor and return whether the key is there.
-    // The path in it is complete whenever the leaf is full.
-    auto anywhere() const noexcept { return [this](cursor& c, const Key& k) { return tree_.locate(c, k, comp_); }; }
+    // Both kinds of search fill the cursor and return whether the key is there and
+    // must not be added again. The path is complete whenever the leaf is full.
+    auto anywhere() const noexcept {
+        return [this](cursor& c, const Key& k) {
+            if constexpr (multi) return place<true>(c, k);
+            else return tree_.locate(c, k, comp_);
+        };
+    }
+    // Before the keys equal to k, or with Inclusive after them.
+    template<bool Inclusive>
+    bool place(cursor& c, const Key& k) const {
+        c.leaf = nullptr;
+        c.pos = 0;
+        if (!tree_.empty()) tree_.template seek<Inclusive>(c, k, comp_);
+        return false;
+    }
 
     // Constant time when k belongs immediately before the hint.
     auto near(const_iterator hint) const noexcept {
         return [this, hint](cursor& c, const Key& k) mutable {
-            if (tree_.empty()) return tree_.locate(c, k, comp_);
+            // Whether an element with key b may directly follow one with key a.
+            const auto follows = [this](const Key& b, const Key& a) { return multi ? !comp_(b, a) : comp_(a, b); };
+            if (tree_.empty()) return anywhere()(c, k);
             if (hint.item_ == tree_.end_link()) {
                 tree_.last(c);
-                if (!comp_(tree_.key(c), k)) return tree_.locate(c, k, comp_);
+                if (!follows(k, tree_.key(c))) return anywhere()(c, k);
                 ++c.pos;
                 return false;
             }
-            if (!comp_(k, key_of(hint))) return tree_.locate(c, k, comp_);
-            if (hint.item_ != first<const_iterator>().item_ && !comp_(key_of(std::prev(hint)), k)) return tree_.locate(c, k, comp_);
+            if (!follows(key_of(hint), k)) {
+                if constexpr (multi) return place<false>(c, k); // All equal keys come after the hint.
+                else return anywhere()(c, k);
+            }
+            if (hint.item_ != first<const_iterator>().item_ && !follows(k, key_of(std::prev(hint)))) return anywhere()(c, k);
             c.pos = hint.current() ? hint.pos() : hint.relocate();
             c.leaf = hint.at();
             if (tree_.full(c.leaf)) tree_.climb(c);
@@ -464,12 +497,44 @@ protected:
         tree_.settle(c);
         return c.leaf ? It(static_cast<leaf*>(c.leaf), c.pos) : It(tree_.end_link());
     }
-    template<class It>
-    std::pair<It, It> range(const Key& k) const {
-        const It lo = bound<It, false>(k);
-        It hi = lo;
-        if (lo.item_ != tree_.end_link() && !comp_(k, layout::key_of(lo.item_))) ++hi;
-        return {lo, hi};
+    template<class It, class Q>
+    std::pair<It, It> range(const Q& q) const {
+        if constexpr (!multi && std::is_same_v<Q, Key>) {
+            const It lo = bound<It, false>(q);
+            It hi = lo;
+            if (lo.item_ != tree_.end_link() && !comp_(q, layout::key_of(lo.item_))) ++hi;
+            return {lo, hi};
+        } else {
+            const auto [lo, hi] = cursors(q);
+            const auto at = [&](const cursor& c) { return c.leaf ? It(static_cast<leaf*>(c.leaf), c.pos) : It(tree_.end_link()); };
+            return {at(lo), at(hi)};
+        }
+    }
+    // Both ends of the elements equal to q.
+    template<class Q>
+    std::pair<cursor, cursor> cursors(const Q& q) const {
+        std::pair<cursor, cursor> r;
+        auto& [lo, hi] = r;
+        lo.leaf = hi.leaf = nullptr;
+        lo.pos = hi.pos = 0;
+        if (empty()) return r;
+        tree_.template seek<false>(lo, q, comp_);
+        hi = lo;
+        tree_.seek_after(hi, q, comp_);
+        tree_.settle(lo);
+        tree_.settle(hi);
+        return r;
+    }
+    // Reads only the nodes, not the elements.
+    template<class Q>
+    size_type count_like(const Q& q) const {
+        const auto [lo, hi] = cursors(q);
+        size_type n = 0;
+        tree_.each_leaf(lo, hi, [&](void*, int from, int to) {
+            n += static_cast<size_type>(to - from);
+            return true;
+        });
+        return n;
     }
     template<class It, class Q>
     It find_like(const Q& q) const {
@@ -478,6 +543,11 @@ protected:
     }
 
     // ----------------------------------------------------- elements
+
+    static inserted result(const std::pair<iterator, bool>& r) noexcept {
+        if constexpr (multi) return r.first;
+        else return r;
+    }
 
     // Nothing here changes the container until every allocation, construction
     // and comparison that can throw has succeeded.
@@ -586,5 +656,15 @@ protected:
     tree tree_;
     element_pool<element> elements_;
 };
+
+template<class S, class P>
+std::size_t erase_where(S& s, P& pred) {
+    const auto before = s.size();
+    for (auto it = s.begin(); it != s.end();) {
+        if (pred(*it)) it = s.erase(it);
+        else ++it;
+    }
+    return before - s.size();
+}
 
 } // namespace vibes::detail::bminus

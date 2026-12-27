@@ -19,6 +19,9 @@
 // - Lazy layouts choose their own size of leaf and may leave its keys in any order.
 //   Whatever takes a cursor to a place in the order puts that leaf in order first,
 //   even in a const function. Only locate() and lookup() leave it alone.
+// - If a container allows equal keys, "less than" above becomes "not greater
+//   than". seek<false> still ends at the first of them and seek<true> after the
+//   last. Only repair() of a tree that is not pinned would find the wrong one.
 // - The first leaf stays the same node until the tree is empty. Splits and
 //   merges always keep the left node.
 //
@@ -104,6 +107,12 @@ public:
         const auto code = code_of(q);
         walk_down<Inclusive>(c, q, code, comp);
         c.pos = rank_leaf<Inclusive>(c.leaf, q, code, comp);
+    }
+    // From where seek<false> ended to where seek<true> would.
+    template<class Q, class Compare>
+    void seek_after(cursor& c, const Q& q, const Compare& comp) const {
+        c.pos = rank_leaf<true>(c.leaf, q, code_of(q), comp);
+        if (c.pos == leaves_[c.leaf].keys.count) seek<true>(c, q, comp); // Equal keys may go on in the next leaf.
     }
     // seek() for a key that was at c before the tree changed. Looks only at the
     // old place and the rest of its leaf, and returns false if they cannot tell.

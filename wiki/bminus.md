@@ -6,7 +6,7 @@ The tree follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/dat
 
 | Types | Header | Where keys live | What stays valid when the container changes |
 |---|---|---|---|
-| `vibes::set`, `vibes::map` | `set.hpp`, `map.hpp` | Each in its own place, which never moves | Pointers, references and iterators, as the standard asks |
+| `vibes::set`, `vibes::map`, `vibes::multiset`, `vibes::multimap` | `set.hpp`, `map.hpp` | Each in its own place, which never moves | Pointers, references and iterators, as the standard asks |
 | `vibes::fastset`, `vibes::fastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Iterators, but only for small plain keys, and they search again if the key moved far |
 | `vibes::fastfastset`, `vibes::fastfastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Nothing. There are no iterators |
 | `vibes::fastwriteset`, `vibes::fastwritemap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree, in any order within a leaf | Nothing, and walking in order moves keys too |
@@ -79,6 +79,43 @@ The rules are those of C++11, and the code needs a C++20 compiler.
 - Memory of erased elements is used again by the same container, but goes back to the allocator only with `clear()` or the destructor.
 
 It does have the later `contains`, `try_emplace`, `insert_or_assign`, `erase_if` and transparent lookup.
+
+</details>
+
+## `multiset` and `multimap`
+
+**In short:** The same tree. Equal keys simply lie next to each other, across as many nodes as they need.
+
+![A run of equal keys in three leaves, and where the two searches end](diagrams/bm-equal.svg)
+
+- **Equal keys keep the order in which they came.** A new one goes after the others. With a hint, it goes as close as possible before the hint.
+- **Separators may be equal too.** The search for the first equal key goes left of every separator with that key, and the search for the end of the run goes right of them. Each ends in the right leaf without trying its neighbours.
+- **An iterator finds its place by address**, not by key, so it never confuses equal elements. Erasing one through its iterator compares no keys, however many equal ones there are.
+- **`count` adds up whole leaves** and never visits the elements. In `std::multiset` it walks from one element to the next.
+- **`find` returns the first equal key.** The standard allows any of them, but programs may have come to rely on the first, which is what GCC's library returns.
+
+<details>
+<summary>The other ways we could have done it</summary>
+
+| Idea | Why not |
+|---|---|
+| One tree entry for each different key, with a list of its elements | Every element pays for the list, even when most keys occur once. Iterators have to know two structures |
+| Number the elements, and sort by key and number | More bytes in every node. A hint can ask for a place between two numbers that has none left |
+| Keep equal keys in one leaf, with overflow leaves behind it | Long runs turn into linked lists, and finding the middle of one gets slow |
+
+What we do costs nothing when all keys are different: the searches are those of `set`, and so are splitting and merging.
+
+The price is paid by a long run that grows while there are larger keys. Its leaves stay about half full, because new elements always arrive at the end of the run, next to the larger keys. A run of the largest key fills its leaves completely.
+
+</details>
+
+<details>
+<summary>Why there is no fast version yet</summary>
+
+`fastset` and its relatives have no addresses to go by: when something changes, they look for a key again. Among equal keys that doesn't say which one was meant.
+
+- **`fastfastset`** needs little. Adding, counting and `for_each` need no second search. `erase_if` does, when it empties a leaf in the middle of a run, so it would have to find its way back without the key.
+- **`fastset`** also needs a new promise for its iterators. They could count how many equal keys come before theirs, which goes wrong when one of those is erased, or give up after every change, as they do for strings.
 
 </details>
 
@@ -283,7 +320,7 @@ A million random strings of 12 letters, GCC, nanoseconds each. They are short en
 |---|---|
 | `detail/bminus_nodes.hpp` | Search in one node, arrays inside nodes, memory for nodes and elements |
 | `detail/bminus_tree.hpp` | Search, insert, split, erase and merge, for any kind of leaf |
-| `detail/pinned_core.hpp` | Leaves that point to elements, and everything `set` and `map` share |
+| `detail/pinned_core.hpp` | Leaves that point to elements, and everything `set`, `map`, `multiset` and `multimap` share |
 | `detail/inline_core.hpp` | Leaves that hold keys, everything the fast types share, and lazy iterators |
 | `detail/lazy_leaves.hpp` | Leaves that are sorted only when needed, and the sorting network |
 | `detail/found.hpp` | What searches return when there are no iterators |
@@ -317,7 +354,7 @@ If the leaf is now used for other keys, that is safe too. Leaves never overlap, 
 cmake -S tests/ordered -B build -G Ninja && cmake --build build && ctest --test-dir build
 ```
 
-Add `-DVIBES_SANITIZE=ON` for the sanitizers. The tests replay random operations next to `std::set` and `std::map`, and check every rule of the tree along the way with `tests/ordered/inspect.hpp`.
+Add `-DVIBES_SANITIZE=ON` for the sanitizers. The tests replay random operations next to the `std::` containers, and check every rule of the tree along the way with `tests/ordered/inspect.hpp`.
 
 `bench/ordered/README.md` explains the benchmark.
 
@@ -331,7 +368,7 @@ Add `-DVIBES_SANITIZE=ON` for the sanitizers. The tests replay random operations
 - **Keys added in descending order** leave half-full leaves.
 - **String keys in lazy iterators.** They could keep working if the iterator copied the string, at a price.
 - **Only AVX-512 has a vector search.** AVX2 and NEON use the binary search.
-- **`multiset` and `multimap`** are not started.
+- **Fast versions of `multiset` and `multimap`.** The section on those two says what they need.
 - **Not compared yet** with other B-trees, such as the one in Abseil.
 
 </details>

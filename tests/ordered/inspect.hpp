@@ -28,6 +28,7 @@ struct inspect<tree<Layout>> {
     using handle = typename tree::handle;
     using Key = typename Layout::key_type;
     static constexpr handle null = tree::null;
+    static inline bool multi = false; // Whether equal keys are allowed.
 
     template<class Compare>
     static void check(const tree& t, const Compare& comp) {
@@ -45,6 +46,8 @@ struct inspect<tree<Layout>> {
     }
 
 private:
+    template<class Compare>
+    static bool follows(const Compare& comp, const Key& a, const Key& b) { return multi ? !comp(b, a) : comp(a, b); }
     static handle parent(const tree& t, handle n, int h) {
         return h ? t.inners_[n].children[slots - 1] : t.leaves_[n].parent;
     }
@@ -72,7 +75,7 @@ private:
             } else padded(l.keys);
             for (int i = 0; i < l.keys.count; ++i) {
                 const Key& k = Layout::key(l, i);
-                if (before) CHECK(comp(*before, k));
+                if (before) CHECK(follows(comp, *before, k));
                 before = &k;
                 if constexpr (Layout::pinned) CHECK(l.items[i]->home == n);
                 if constexpr (Layout::leaf_guide == guide::prefix) CHECK(l.keys[i] == Layout::slot_of(k));
@@ -95,7 +98,7 @@ private:
                 if constexpr (Layout::pinned) CHECK(!comp(*before, s));
                 handle next = in.children[i + 1];
                 for (int d = h - 1; d > 0; --d) next = t.inners_[next].children[0];
-                for (int j = 0; j < (tree::lazy ? t.leaves_[next].keys.count : 1); ++j) CHECK(comp(s, Layout::key(t.leaves_[next], j)));
+                for (int j = 0; j < (tree::lazy ? t.leaves_[next].keys.count : 1); ++j) CHECK(follows(comp, s, Layout::key(t.leaves_[next], j)));
             } else {
                 CHECK(&Layout::item_key(t, in.items[i]) == before);
                 if constexpr (Layout::inner_guide == guide::prefix) CHECK(Layout::pinned || Layout::dir == direction::unknown ? s == exact : Layout::dir == direction::up ? s >= exact : s <= exact);
@@ -113,7 +116,9 @@ template<class Container>
 struct inspect {
     static void check(const Container& c) {
         using layout = typename Container::layout;
-        inspect<tree<layout>>::check(c.tree_, c.comp_);
+        using checker = inspect<tree<layout>>;
+        if constexpr (requires { Container::multi; }) checker::multi = Container::multi;
+        checker::check(c.tree_, c.comp_);
     }
 };
 

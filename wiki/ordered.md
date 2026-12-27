@@ -33,7 +33,7 @@ A B-tree keeps many elements in each node, which causes far fewer cache misses. 
 
 | Type | Iterators | Follows the standard |
 |---|---|---|
-| `vibes::set`, `vibes::map` | The usual ones | Yes, with the rules of C++11 |
+| `vibes::set`, `vibes::map`, `vibes::multiset`, `vibes::multimap` | The usual ones | Yes, with the rules of C++11 |
 | `fastset`, `fastmap` | Lazy ones, with looser rules than the standard's | No |
 | `fastfastset`, `fastfastmap` | None | No |
 | `fastwriteset`, `fastwritemap` | None | No |
