@@ -162,7 +162,7 @@ struct lazy_layout {
     struct key_cells : cells<Key, leaf_capacity> {
         std::uint8_t count;
         bool sorted; // If not, the keys may still happen to be in order.
-        void pad(int) noexcept {}
+        void pad(int, int = 0) noexcept {}
     };
     struct alignas(64) leaf {
         key_cells keys;

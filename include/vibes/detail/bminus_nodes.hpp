@@ -116,6 +116,54 @@ concept transparent = requires { typename C::is_transparent; };
 
 // ------------------------------------------------------ arrays inside nodes
 
+#if VIBES_BMINUS_AVX512
+// Move the cells of a node from position p on by one, with the same instructions
+// for every p. memmove chooses its code by size, and the CPU can't guess a size
+// that changes from call to call. Cells that hold no element move too, but never
+// the 32nd, where a count may be.
+template<class S, int N>
+inline constexpr bool moves_as_vectors = N == slots - 1 && std::is_trivially_copyable_v<S> && (sizeof(S) == 4 || sizeof(S) == 8);
+
+// Store the lanes of v that m names. All but the end of the node is written as
+// whole vectors, so that a search right after can read them as such.
+template<class S>
+void store_lanes(S* a, std::uint32_t m, __m512i v, bool whole) noexcept {
+    if constexpr (sizeof(S) == 4) {
+        const auto lanes = static_cast<__mmask16>(m);
+        if (whole) _mm512_storeu_si512(a, _mm512_mask_mov_epi32(_mm512_loadu_si512(a), lanes, v));
+        else _mm512_mask_storeu_epi32(a, lanes, v);
+    } else {
+        const auto lanes = static_cast<__mmask8>(m);
+        if (whole) _mm512_storeu_si512(a, _mm512_mask_mov_epi64(_mm512_loadu_si512(a), lanes, v));
+        else _mm512_mask_storeu_epi64(a, lanes, v);
+    }
+}
+// [p, 30) to [p + 1, 31).
+template<class S>
+void open_cell(S* a, int p) noexcept {
+    constexpr int lanes = 64 / sizeof(S);
+    constexpr std::uint32_t all = 0x7fffffff;
+    const std::uint32_t to = all & ~std::uint32_t{1} << p;
+    for (int i = slots - lanes; i > 0; i -= lanes) store_lanes(a + i, to >> i, _mm512_loadu_si512(a + i - 1), i + lanes < slots);
+    const __m512i first = _mm512_loadu_si512(a);
+    store_lanes(a, to, lanes == 16 ? _mm512_alignr_epi32(first, first, 15) : _mm512_alignr_epi64(first, first, 7), true);
+}
+// [p + 1, 31) to [p, 30).
+template<class S>
+void close_cell(S* a, int p) noexcept {
+    constexpr int lanes = 64 / sizeof(S);
+    constexpr std::uint32_t all = 0x3fffffff;
+    const std::uint32_t to = all & ~std::uint32_t{0} << p;
+    int i = 0;
+    for (; i + lanes < slots; i += lanes) store_lanes(a + i, to >> i, _mm512_loadu_si512(a + i + 1), true);
+    if constexpr (sizeof(S) == 4) store_lanes(a + i, to >> i, _mm512_maskz_loadu_epi32(static_cast<__mmask16>(all >> i), a + i + 1), false);
+    else store_lanes(a + i, to >> i, _mm512_maskz_loadu_epi64(static_cast<__mmask8>(all >> i), a + i + 1), false);
+}
+#else
+template<class S, int N>
+inline constexpr bool moves_as_vectors = false;
+#endif
+
 // Room for one node's worth of S. The owner tracks which are alive. Moving a
 // value ends the old one.
 template<class S, int N = capacity>
@@ -132,12 +180,29 @@ struct cells {
     void destroy(int i) noexcept { std::destroy_at(at + i); }
 
     void move_up(int from, int last, int d) noexcept {
+#if VIBES_BMINUS_AVX512
+        if constexpr (moves_as_vectors<S, N>) if (d == 1) {
+            if (from != last) open_cell(at, from);
+            return;
+        }
+#endif
         if constexpr (std::is_trivially_copyable_v<S>) std::memmove(at + from + d, at + from, bytes(last - from));
         else for (int i = last - 1; i >= from; --i) relocate(at + i + d, at + i);
     }
     void move_down(int from, int last, int d) noexcept {
         if constexpr (std::is_trivially_copyable_v<S>) std::memmove(at + from - d, at + from, bytes(last - from));
         else for (int i = from; i < last; ++i) relocate(at + i - d, at + i);
+    }
+    // The same as move_down(). It is faster if from changes from call to call,
+    // but slower if elements go one by one from the front.
+    void close_gap(int from, int last, int d) noexcept {
+#if VIBES_BMINUS_AVX512
+        if constexpr (moves_as_vectors<S, N>) if (d == 1) {
+            if (from != last) close_cell(at, from - 1);
+            return;
+        }
+#endif
+        move_down(from, last, d);
     }
     void take(int to, cells& o, int from, int n) noexcept {
         if constexpr (std::is_trivially_copyable_v<S>) std::memcpy(at + to, o.at + from, bytes(n));
@@ -160,6 +225,7 @@ struct cells<absent<I>, N> {
     void destroy(int) noexcept {}
     void move_up(int, int, int) noexcept {}
     void move_down(int, int, int) noexcept {}
+    void close_gap(int, int, int) noexcept {}
     void take(int, cells&, int, int) noexcept {}
     void take_one(int, cells&, int) noexcept {}
 };
@@ -176,6 +242,10 @@ struct guides : cells<S> {
     }
     void pad(int from) noexcept {
         if constexpr (Padded) std::fill(this->at + from, this->at + capacity, padding<S, D>());
+    }
+    // Only n cells. The ones after them are padded already.
+    void pad(int from, int n) noexcept {
+        if constexpr (Padded) for (; n > 0; --n) this->at[from++] = padding<S, D>();
     }
 };
 

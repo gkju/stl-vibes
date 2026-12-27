@@ -636,6 +636,7 @@ Types"><code>vibes::fastwriteset</code>, <code>vibes::fastwritemap</code></td>
 <li><strong>All keys are in the leaves.</strong> The nodes above only hold copies that show the way, called separators. Separator number <code>i</code> is the largest key below child <code>i</code>. In the fast versions it can also be a larger key that was removed since.</li>
 <li><strong>Searching a node has no branches.</strong> AVX-512 compares all its keys with yours, and the number of smaller ones is the position. Unused cells hold the largest possible number, so they never count.</li>
 <li><strong>Children are 32-bit numbers, not pointers.</strong> All nodes of one kind sit in one array, and a child is a place in it.</li>
+<li><strong>Making room for a key moves all larger ones in the leaf along by one.</strong> For plain keys, prefixes, pointers and values of 4 or 8 bytes, the same few vector instructions do this for any position. <code>memmove</code> picks its code by the number of bytes. That number is random here, so the CPU often guesses wrong and loses more time than the move takes. The fast versions close the gap of a removed key in the same way. <code>set</code> and <code>map</code> keep <code>memmove</code> there, because it is faster when a loop removes many keys in order.</li>
 <li><strong>Adding to a full leaf splits it in two</strong>, and the parent gets one more child. If the parent is full it splits too, and so on up.</li>
 <li><strong>Removing</strong> borrows from a neighbour or merges with it when a node falls below 15.</li>
 </ul>
@@ -964,7 +965,7 @@ Watch out for"><strong>Reading can move keys</strong></td>
 </tr>
 </tbody>
 </table></div>
-<p>With 1,024 keys the changes gain more: 5.8 ns against 22.</p>
+<p>The numbers for <code>fastfastset</code> in this table are from before it moved keys with vector instructions. In a first timing with that, adding or removing one takes 34 ns with a million keys, and 9 ns against 6 in <code>fastwriteset</code> with 1,024. So <code>fastwriteset</code> is now mostly worth it for very large sets.</p>
 <details>
 <summary>Where it loses to <code>fastfastset</code></summary>
 <p>GCC, nanoseconds each, <code>fastfastset</code> → <code>fastwriteset</code>:</p>
