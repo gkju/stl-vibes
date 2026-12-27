@@ -797,7 +797,7 @@ You want">Stop early</td>
 <td data-l="
 
 You want">One key</td>
-<td data-l="You write"><code>find</code>, <code>lower_bound</code>, <code>upper_bound</code>, <code>first</code> and <code>last</code> return a pointer, or null</td>
+<td data-l="You write"><code>find</code>, <code>lower_bound</code>, <code>upper_bound</code>, <code>first</code> and <code>last</code>. Test the result with <code>if (auto p = s.find(k))</code> and read it with <code>*p</code></td>
 </tr>
 <tr>
 <td data-l="
@@ -807,6 +807,7 @@ You want">Change a mapped value</td>
 </tr>
 </tbody>
 </table></div>
+<p>The result of a search has no <code>++</code>, because the next key in memory is often not the next key in order. Use <code>for_each</code> to go on from a key.</p>
 <p>Lookups cost the same as in <code>fastset</code> today. Walking is faster, because one loop knows the whole path. The other point is freedom: with no iterators to keep working, the layout can change later.</p>
 <h2 id="how-fast-they-are">How fast they are</h2>
 <p class="short"> For a million numbers, the fast versions look things up 7 to 9 times faster than <code>std::set</code> when each lookup waits for the last, and about 30 times faster when they don't. <code>vibes::set</code> gains 2 times and 27 times. Sets of about 16 elements gain less, and some operations on them get slower.</p>
@@ -1080,6 +1081,12 @@ File in include/vibes/"><code>detail/pinned_core.hpp</code></td>
 
 File in include/vibes/"><code>detail/inline_core.hpp</code></td>
 <td data-l="What it does">Leaves that hold keys, everything the fast types share, and lazy iterators</td>
+</tr>
+<tr>
+<td data-l="
+
+File in include/vibes/"><code>detail/found.hpp</code></td>
+<td data-l="What it does">What searches return when there are no iterators</td>
 </tr>
 <tr>
 <td data-l="

@@ -40,7 +40,7 @@ void sets(std::uint64_t seed, C comp = {}, int steps = 40000) {
     std::set<K, C> model(comp);
     std::vector<std::pair<typename fast::iterator, K>> old; // Never refreshed.
     std::mt19937_64 rng(seed);
-    const auto agree = [&](const auto& it, const K* p, const auto& m) {
+    const auto agree = [&](const auto& it, vibes::found<const K> p, const auto& m) {
         CHECK((it == s.end()) == (m == model.end()) && (p == nullptr) == (m == model.end()));
         if (p) CHECK(*it == *m && *p == *m);
     };
@@ -265,6 +265,32 @@ static_assert(std::bidirectional_iterator<vibes::fastset<int>::iterator> && std:
 template<class S>
 concept has_iterators = requires(S s) { s.begin(); };
 static_assert(!has_iterators<vibes::fastfastset<int>> && !has_iterators<vibes::fastfastmap<int, int>>);
+
+// What the searches return can be tested and followed, but it is no pointer into
+// a sorted array: the next key may be in another leaf.
+template<class P>
+concept steps = requires(P p) { ++p; } || requires(P p) { p++; } || requires(P p) { --p; } || requires(P p) { p--; } ||
+                requires(P p) { p += 1; } || requires(P p) { p + 1; } || requires(P p) { p - 1; } || requires(P p) { p - p; } ||
+                requires(P p) { p[0]; } || requires(P p) { p < p; } || std::is_convertible_v<P, const void*>;
+template<class P>
+constexpr bool only_points = !steps<P> && std::is_constructible_v<bool, P> && !std::is_convertible_v<P, bool> && requires(P p) { *p; p == nullptr; p == p; };
+static_assert(steps<const int*>); // The concept does notice pointers.
+template<class S>
+constexpr bool set_results = only_points<decltype(std::declval<S&>().find(1))> && only_points<decltype(std::declval<S&>().lower_bound(1))> &&
+                             only_points<decltype(std::declval<S&>().upper_bound(1))> && only_points<decltype(std::declval<S&>().first())> &&
+                             only_points<decltype(std::declval<S&>().last())>;
+static_assert(set_results<vibes::fastfastset<int>> && set_results<const vibes::fastfastset<int>>);
+template<class E>
+constexpr bool entry_points = !steps<E> && only_points<decltype(E::key)> && only_points<decltype(E::value)>;
+template<class M>
+constexpr bool map_results = only_points<decltype(std::declval<M&>().find(1))> && entry_points<decltype(std::declval<M&>().lower_bound(1))> &&
+                             entry_points<decltype(std::declval<M&>().upper_bound(1))> && entry_points<decltype(std::declval<M&>().first())> &&
+                             entry_points<decltype(std::declval<M&>().last())>;
+static_assert(map_results<vibes::fastfastmap<int, int>> && map_results<const vibes::fastfastmap<int, int>>);
+static_assert(std::is_same_v<decltype(*std::declval<vibes::fastfastmap<int, int>&>().find(1)), int&>);
+static_assert(std::is_same_v<decltype(*std::declval<const vibes::fastfastmap<int, int>&>().find(1)), const int&>);
+static_assert(std::is_same_v<decltype(*std::declval<vibes::fastfastset<int>&>().find(1)), const int&>);
+static_assert(std::is_convertible_v<vibes::found<int>, vibes::found<const int>> && !std::is_convertible_v<vibes::found<const int>, vibes::found<int>>);
 
 } // namespace
 

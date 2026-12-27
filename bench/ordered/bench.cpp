@@ -188,7 +188,7 @@ std::uint64_t lower_bound(const S& s, const K& k) {
         const auto e = s.lower_bound(k);
         return e ? *e.value : 0;
     } else {
-        const auto* p = s.lower_bound(k);
+        const auto p = s.lower_bound(k);
         return p ? digest(*p) : 0;
     }
 }
