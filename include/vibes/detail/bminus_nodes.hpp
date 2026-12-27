@@ -118,9 +118,9 @@ concept transparent = requires { typename C::is_transparent; };
 
 // Room for one node's worth of S. The owner tracks which are alive. Moving a
 // value ends the old one.
-template<class S>
+template<class S, int N = capacity>
 struct cells {
-    union { S at[capacity]; };
+    union { S at[N]; };
     cells() noexcept {}
     cells(const cells&) = delete;
     ~cells() {}
@@ -143,6 +143,7 @@ struct cells {
         if constexpr (std::is_trivially_copyable_v<S>) std::memcpy(at + to, o.at + from, bytes(n));
         else for (int i = 0; i < n; ++i) relocate(at + to + i, o.at + from + i);
     }
+    void take_one(int to, cells& o, int from) noexcept { relocate(at + to, o.at + from); }
 
 private:
     static std::size_t bytes(int n) noexcept { return static_cast<std::size_t>(n) * sizeof(S); }
@@ -151,8 +152,8 @@ private:
         std::destroy_at(from);
     }
 };
-template<int I>
-struct cells<absent<I>> {
+template<int I, int N>
+struct cells<absent<I>, N> {
     absent<I> operator[](int) const noexcept { return {}; }
     template<class... Args>
     void make(int, Args&&...) noexcept {}
@@ -160,6 +161,7 @@ struct cells<absent<I>> {
     void move_up(int, int, int) noexcept {}
     void move_down(int, int, int) noexcept {}
     void take(int, cells&, int, int) noexcept {}
+    void take_one(int, cells&, int) noexcept {}
 };
 
 // The cells a search reads, with the count in the byte after them. For numbers

@@ -32,11 +32,11 @@ void follow(const It& it, const It& end, const typename Model::key_type& key, co
     }
 }
 
-template<class K, class C>
+template<class K, class C, class Bare = vibes::fastfastset<K, C>>
 void sets(std::uint64_t seed, C comp = {}, int steps = 40000) {
     using fast = vibes::fastset<K, C>;
     fast s(comp);
-    vibes::fastfastset<K, C> f(comp);
+    Bare f(comp);
     std::set<K, C> model(comp);
     std::vector<std::pair<typename fast::iterator, K>> old; // Never refreshed.
     std::mt19937_64 rng(seed);
@@ -120,10 +120,10 @@ void sets(std::uint64_t seed, C comp = {}, int steps = 40000) {
     check_tree(s);
 }
 
-template<class K, class C>
+template<class K, class C, class Bare = vibes::fastfastmap<K, std::string, C>>
 void maps(std::uint64_t seed, C comp = {}, int steps = 20000) {
     vibes::fastmap<K, std::string, C> s(comp);
-    vibes::fastfastmap<K, std::string, C> f(comp);
+    Bare f(comp);
     std::map<K, std::string, C> model(comp);
     std::mt19937_64 rng(seed);
     for (int step = 0; step < steps; ++step) {
@@ -316,6 +316,7 @@ static_assert(std::is_same_v<decltype(*vibes::fastset<int>().begin()), int>);
 static_assert(std::bidirectional_iterator<vibes::fastset<int>::iterator> && std::bidirectional_iterator<vibes::fastset<std::string>::iterator>);
 template<class S>
 concept has_iterators = requires(S s) { s.begin(); };
+static_assert(!std::is_same_v<vibes::fastwriteset<int>, vibes::fastwriteset<int, std::greater<>>> && !has_iterators<vibes::fastwriteset<int>>);
 static_assert(!has_iterators<vibes::fastfastset<int>> && !has_iterators<vibes::fastfastmap<int, int>>);
 
 // What the searches return can be tested and followed, but it is no pointer into
@@ -374,6 +375,10 @@ int main() {
         loops();
         nearby();
         exceptions();
+        sets<int, std::less<int>, vibes::fastwriteset<int>>(121);
+        sets<double, std::greater<>, vibes::fastwriteset<double, std::greater<>>>(131);
+        sets<std::string, std::less<std::string>, vibes::fastwriteset<std::string>>(141, {}, 10000);
+        maps<int, std::less<int>, vibes::fastwritemap<int, std::string>>(5);
         element_requirements();
     }
 }
