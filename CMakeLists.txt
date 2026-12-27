@@ -27,6 +27,11 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
   endif()
 endif()
 
+# Swaps supported std:: calls in existing C++11 and later code, see shim/README.md.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
+  add_subdirectory(shim)
+endif()
+
 if(VIBES_BUILD_BENCHMARKS)
   find_package(benchmark CONFIG REQUIRED)
   add_executable(vibes_bench bench/sequence.cpp)

@@ -39,6 +39,14 @@ Google Benchmark is optional. Omit `-DVIBES_BUILD_BENCHMARKS=ON` for just the li
 
 The default GCC/Clang build uses `-march=native` with `-mprefer-vector-width=512` on x86-64. This resolves to Zen 5 on the development 9950X3D. Set `-DVIBES_ARCH=znver5` to target it explicitly or `-DVIBES_ARCH=portable` to use the compiler baseline without the intrinsic paths. With MSVC, use `-DVIBES_ARCH=AVX512` to enable the 9950X3D target. The benchmark runner selects it automatically. ISA selection happens at compile time. Use consistent flags in all translation units and run native binaries on compatible CPUs.
 
+### Use it in existing software
+
+The [shim](shim/README.md) swaps supported `std::` calls for these algorithms after a recompile, without source changes. It works from C++11 on and keeps the program's own compiler flags.
+
+```sh
+cmake -S project -B build -DCMAKE_PROJECT_INCLUDE=/path/to/stl-vibes/shim/inject.cmake
+```
+
 ### Performance baseline
 
 Run `python3 bench/run.py` on Linux for GCC and Clang, or `python bench/run.py` from an x64 Visual Studio developer shell for MSVC and clang-cl. The [benchmark report](bench/README.md) gives separate speedups per compiler and CPU. Every input and output starts on a verified 64-byte boundary in the default suite. For sums, scans and filters the baseline is the faster of the standard library and a plain C++ loop. Both can auto-vectorise. Fast-math is private to the integer benchmark executable.
