@@ -180,6 +180,27 @@ More work per element does not guarantee a win. At the same length, `minmax_elem
 - **Against the previous version** GCC is slower in 9 cases, down to 0.88×, and Clang in 34. Of those, 32 are exactly 64 bytes of 8-bit values, 1.4 ns instead of 1.1.
 - The 8 KiB block was chosen from 4, 8, 16 and 32 KiB by the whole matrix, on this machine only.
 
+### Sorting
+
+[`vibes::sort`](../include/vibes/detail/sort.hpp) is a first version of vqsort, written from [the paper](https://arxiv.org/abs/2205.05982) and not tuned further. [sort.cpp](sort.cpp) times it against `std::sort` for five key types, 2 to 16,777,216 keys and six input orders. [Every case](9950x3d-sort.csv) is recorded for two rounds on WSL2 CPU 12 with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. Copying the input back between runs is not timed.
+
+Each cell gives the geometric mean speedup over `std::sort`, GCC then Clang. A case counts as faster or slower when both rounds differ by more than 5%.
+
+| Keys | Random | Few distinct | All equal | Ascending | Descending | 1% swapped |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2–16 | 0.32 / 0.36 | 0.31 / 0.35 | 0.03 / 0.05 | 0.03 / 0.05 | 0.13 / 0.15 | 0.03 / 0.05 |
+| 24–64 | 5.20 / 5.39 | 4.73 / 4.91 | 0.31 / 0.32 | 0.43 / 0.42 | 0.38 / 0.48 | 0.45 / 0.45 |
+| 96–256 | 16.7 / 16.9 | 10.9 / 11.4 | 1.71 / 1.82 | 1.51 / 1.57 | 1.24 / 1.43 | 1.76 / 1.84 |
+| 257–1,024 | 15.0 / 15.3 | 7.95 / 8.54 | 7.24 / 10.2 | 1.53 / 1.57 | 1.17 / 1.33 | 1.71 / 1.75 |
+| 4,096 and up | 17.1 / 18.1 | 20.5 / 28.9 | 16.6 / 31.4 | 2.17 / 2.26 | 1.60 / 1.75 | 2.43 / 2.56 |
+
+Of 694 cases, 374 are faster and 290 slower with GCC, and 387 and 285 with Clang.
+
+- **Short inputs lose badly.** Two 32-bit keys take about 75 ns instead of 3–5. The base case always runs the full 16-row network through a buffer, so its cost is nearly the same for any 2 to 16 keys. Random input breaks even at about 16 keys, already ordered input at about 96.
+- **Ordered input gains little.** `std::sort` predicts its branches well there, and this version does not look for existing order. Descending 64-bit integers are slower than `std::sort` at several sizes with GCC, down to 0.60× at 384 keys and still 0.88–0.90× at 1,048,576.
+- **64-bit keys gain about half as much** as 16- and 32-bit keys. On random input of 4,096 keys and up they reach about 10–13×, against 20–28×.
+- **Crossing 256 keys costs a partition.** At 257 random 32-bit keys the time per key doubles from 0.57 to 1.22 ns with GCC. For 64-bit keys the same step comes after 128.
+
 ### Why filtering speedups vary
 
 In the aligned run, `copy_if` retained about half of 1,048,576 integers. The [AVX-512 kernel](../include/vibes/detail/simd.hpp) compares 16 values at once, compresses the selected lanes into the output and advances by the population count of the mask. Its 36–44× gain depends heavily on the order of the matches.

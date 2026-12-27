@@ -1,0 +1,265 @@
+#include <vibes/sort.hpp>
+#include <vibes/vector.hpp>
+
+#include "check.hpp"
+
+#include <array>
+#include <bit>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <functional>
+#include <limits>
+#include <random>
+#include <string>
+#include <vector>
+#if defined(__unix__)
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+
+namespace {
+
+constexpr bool constant_evaluation() {
+    std::array<int, 40> a{};
+    for (int i = 0; i < 40; ++i) a[i] = i * 7 % 40;
+    vibes::sort(a.begin(), a.end());
+    for (int i = 0; i < 40; ++i) if (a[i] != i) return false;
+    vibes::sort(a.begin(), a.end(), std::greater<>{});
+    return a[0] == 39 && a[39] == 0;
+}
+static_assert(constant_evaluation());
+
+template<class T>
+using raw = std::conditional_t<sizeof(T) == 2, std::uint16_t,
+            std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t>>;
+
+// Sorted, and the same multiset of bit patterns, so -0.0 and 0.0 both survive.
+template<class T, class C>
+void check_sorted(const T* before, const T* after, std::size_t n, C comp) {
+    CHECK(std::is_sorted(after, after + n, comp));
+    std::vector<raw<T>> a(n), b(n);
+    if (n) std::memcpy(a.data(), before, n * sizeof(T));
+    if (n) std::memcpy(b.data(), after, n * sizeof(T));
+    std::sort(a.begin(), a.end());
+    std::sort(b.begin(), b.end());
+    CHECK(a == b);
+}
+
+constexpr int patterns = 13;
+
+template<class T>
+void fill(T* a, std::size_t n, int pattern, std::mt19937_64& rng) {
+    using lim = std::numeric_limits<T>;
+    const auto any = [&] {
+        if constexpr (std::is_floating_point_v<T>) return static_cast<T>(std::ldexp(static_cast<double>(static_cast<std::int64_t>(rng())), static_cast<int>(rng() % 80) - 100));
+        else return static_cast<T>(rng());
+    };
+    for (std::size_t i = 0; i < n; ++i) {
+        switch (pattern) {
+        case 0: a[i] = any(); break;
+        case 1: a[i] = static_cast<T>(i); break;
+        case 2: a[i] = static_cast<T>(n - i); break;
+        case 3: a[i] = T(5); break;
+        case 4: a[i] = static_cast<T>(rng() % 2); break;
+        case 5: a[i] = static_cast<T>(rng() % 9); break;
+        case 6: a[i] = lim::max(); break;
+        case 7: a[i] = rng() % 2 ? lim::max() : lim::lowest(); break;
+        case 8: a[i] = rng() % 16 ? lim::max() : any(); break;
+        case 9: a[i] = rng() % 16 ? lim::lowest() : any(); break;
+        case 10: a[i] = static_cast<T>(i < n / 2 ? i : n - i); break;
+        case 11: a[i] = static_cast<T>(i % 17); break;
+        case 12:
+            if constexpr (std::is_floating_point_v<T>) {
+                const T special[] = {T(0), -T(0), lim::infinity(), -lim::infinity(), lim::denorm_min(), lim::min(), T(1)};
+                a[i] = special[rng() % 7];
+            } else a[i] = static_cast<T>(lim::max() - static_cast<T>(rng() % 3));
+        }
+    }
+}
+
+template<class T, class C>
+void check_sizes(C comp) {
+    std::mt19937_64 rng(1979);
+    std::vector<std::size_t> sizes;
+    for (std::size_t n = 0; n <= 600; ++n) sizes.push_back(n);
+    for (std::size_t n : {1000, 1023, 1024, 1025, 4099, 20011}) sizes.push_back(n);
+    for (auto n : sizes) for (int pattern = 0; pattern < patterns; ++pattern) {
+        const std::size_t offset = rng() % (64 / sizeof(T));
+        // Guard keys on both sides must survive.
+        std::vector<T> a(offset + n + 64, T(77));
+        fill(a.data() + offset, n, pattern, rng);
+        const auto before = a;
+        vibes::sort(a.begin() + offset, a.begin() + offset + n, comp);
+        check_sorted(before.data() + offset, a.data() + offset, n, comp);
+        for (std::size_t i = 0; i < a.size(); ++i) if (i < offset || i >= offset + n) CHECK(a[i] == T(77));
+    }
+    for (int pattern = 0; pattern < patterns; ++pattern) {
+        std::vector<T> a(1 << 20);
+        fill(a.data(), a.size(), pattern, rng);
+        const auto before = a;
+        vibes::sort(a.data(), a.data() + a.size(), comp);
+        check_sorted(before.data(), a.data(), a.size(), comp);
+    }
+}
+
+#if VIBES_AVX512
+// The 0-1 principle: a comparator network that sorts every input of zeros and
+// ones sorts everything. Check the 16-row network completely, and each merge
+// with every pair of sorted halves.
+template<class T, bool Down>
+void check_networks() {
+    using O = vibes::detail::order<T, Down>;
+    constexpr auto w = O::lanes;
+    const T low = Down ? T(1) : T(0), high = Down ? T(0) : T(1);
+    alignas(64) T lanes[16][w];
+    for (std::uint32_t bits = 0; bits < 65536; bits += w) {
+        __m512i row[16];
+        for (int r = 0; r < 16; ++r) {
+            for (std::size_t k = 0; k < w; ++k) lanes[r][k] = (bits + k) >> r & 1 ? high : low;
+            row[r] = _mm512_load_si512(lanes[r]);
+        }
+        vibes::detail::sort_columns<O>(row);
+        for (int r = 0; r < 16; ++r) _mm512_store_si512(lanes[r], row[r]);
+        for (std::size_t k = 0; k < w; ++k)
+            for (std::size_t r = 0; r < 16; ++r)
+                CHECK(lanes[r][k] == (r + std::popcount(bits + static_cast<std::uint32_t>(k)) >= 16 ? high : low));
+    }
+    const auto merges = [&]<std::size_t C>(std::integral_constant<std::size_t, C>) {
+        constexpr std::size_t half = 16 * C / 2;
+        for (std::size_t p = 0; p <= half; ++p) for (std::size_t q = 0; q <= half; ++q) {
+            __m512i row[16];
+            for (std::size_t r = 0; r < 16; ++r) {
+                for (std::size_t k = 0; k < w; ++k) {
+                    const auto c = k % C, at = r * (C / 2) + c % (C / 2);
+                    lanes[r][k] = at < (c < C / 2 ? p : q) ? low : high;
+                }
+                row[r] = _mm512_load_si512(lanes[r]);
+            }
+            vibes::detail::merge_rows<O, C>(row);
+            for (std::size_t r = 0; r < 16; ++r) {
+                row[r] = vibes::detail::merge_lanes<O, C / 4>(vibes::detail::exchange_lanes<O, C - 1, C / 2>(row[r]));
+                _mm512_store_si512(lanes[r], row[r]);
+                for (std::size_t k = 0; k < C; ++k) CHECK(lanes[r][k] == (r * C + k < p + q ? low : high));
+            }
+        }
+    };
+    merges(std::integral_constant<std::size_t, 2>{});
+    merges(std::integral_constant<std::size_t, 4>{});
+    merges(std::integral_constant<std::size_t, 8>{});
+    if constexpr (w >= 16) merges(std::integral_constant<std::size_t, 16>{});
+}
+
+// Every pivot value and small depth limits, including the heapsort fallback.
+template<class T>
+void check_parts() {
+    using O = vibes::detail::order<T, false>;
+    std::mt19937_64 rng(7);
+    alignas(64) T buffer[vibes::detail::buffer_size<T>];
+    for (std::size_t n = vibes::detail::base_size<T> + 1; n < 1200; n += 1 + rng() % 5) {
+        std::vector<T> a(n);
+        fill(a.data(), n, static_cast<int>(rng() % patterns), rng);
+        const auto before = a;
+        const T pivot = a[rng() % n];
+        const auto front = vibes::detail::partition<O>(a.data(), n, pivot, buffer);
+        for (std::size_t i = 0; i < n; ++i) CHECK((i < front) == !(pivot < a[i]));
+        std::sort(a.begin(), a.end());
+        check_sorted(before.data(), a.data(), n, std::less<>{});
+        for (int depth = 0; depth < 5; ++depth) {
+            a = before;
+            vibes::detail::random_bits random;
+            vibes::detail::quicksort<O>(a.data(), n, depth, buffer, random);
+            check_sorted(before.data(), a.data(), n, std::less<>{});
+        }
+    }
+}
+
+template<class T>
+void nan_stays_in_bounds() {
+    std::mt19937_64 rng(3);
+    for (std::size_t n : {5, 100, 300, 5000}) {
+        std::vector<T> a(n + 32, T(77));
+        for (std::size_t i = 16; i < n + 16; ++i)
+            a[i] = rng() % 3 ? static_cast<T>(rng() % 100) : std::numeric_limits<T>::quiet_NaN();
+        vibes::sort(a.data() + 16, a.data() + 16 + n);
+        for (std::size_t i = 0; i < 16; ++i) CHECK(a[i] == T(77) && a[n + 16 + i] == T(77));
+    }
+}
+#endif
+
+#if defined(__unix__)
+template<class T>
+void guard_pages() {
+    const auto page = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+    auto mem = static_cast<char*>(mmap(nullptr, page * 4, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    CHECK(mem != MAP_FAILED);
+    CHECK(mprotect(mem, page, PROT_NONE) == 0 && mprotect(mem + 3 * page, page, PROT_NONE) == 0);
+    std::mt19937_64 rng(11);
+    for (std::size_t n = 0; n <= 2 * page / sizeof(T); n += n < 600 ? 1 : 37) {
+        for (T* a : {reinterpret_cast<T*>(mem + page), reinterpret_cast<T*>(mem + 3 * page) - n}) {
+            fill(a, n, 0, rng);
+            const std::vector<T> before(a, a + n);
+            vibes::sort(a, a + n);
+            check_sorted(before.data(), a, n, std::less<>{});
+        }
+    }
+    CHECK(munmap(mem, page * 4) == 0);
+}
+#endif
+
+template<class T>
+void type_cases() {
+    check_sizes<T>(std::less<>{});
+    check_sizes<T>(std::greater<T>{});
+#if VIBES_AVX512
+    if constexpr (vibes::detail::can_compress<T>) {
+        check_networks<T, false>();
+        check_networks<T, true>();
+        check_parts<T>();
+    }
+#endif
+#if defined(__unix__)
+    guard_pages<T>();
+#endif
+}
+
+void fallback_cases() {
+    std::deque<int> d{3, 1, 2};
+    vibes::sort(d.begin(), d.end());
+    CHECK((d == std::deque<int>{1, 2, 3}));
+    std::vector<std::string> s{"c", "a", "b"};
+    vibes::sort(s.begin(), s.end(), std::greater<>{});
+    CHECK(s.front() == "c" && s.back() == "a");
+    std::vector<unsigned char> bytes{200, 3, 100};
+    vibes::sort(bytes.begin(), bytes.end());
+    CHECK(bytes.front() == 3 && bytes.back() == 200);
+    std::vector<bool> flags{true, false, true};
+    vibes::sort(flags.begin(), flags.end());
+    CHECK(!flags[0] && flags[1]);
+    std::vector<int> a(1000);
+    for (int i = 0; i < 1000; ++i) a[i] = i;
+    vibes::sort(a.begin(), a.end(), [](int x, int y) { return x % 10 != y % 10 ? x % 10 < y % 10 : x < y; });
+    CHECK(a[0] == 0 && a[1] == 10 && a[999] == 999);
+    vibes::vector<int> v{5, 4, 9};
+    vibes::sort(v.begin(), v.end());
+    CHECK((v == vibes::vector<int>{4, 5, 9}));
+}
+
+} // namespace
+
+int main() {
+    type_cases<std::int16_t>();
+    type_cases<std::uint16_t>();
+    type_cases<std::int32_t>();
+    type_cases<std::uint32_t>();
+    type_cases<std::int64_t>();
+    type_cases<std::uint64_t>();
+    type_cases<float>();
+    type_cases<double>();
+#if VIBES_AVX512
+    nan_stays_in_bounds<float>();
+    nan_stays_in_bounds<double>();
+#endif
+    fallback_cases();
+}

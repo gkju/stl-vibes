@@ -53,11 +53,14 @@ The [throughput and speedup tables](bench/throughput.md) compare all measured 32
 | --- | --- |
 | [vector.hpp](include/vibes/vector.hpp) | Owning contiguous storage with `std::allocator<T>`, copy and move, iterators, capacity, resize, insertion, emplacement, erasure, `erase_if` and swap. Doubling growth, ordinary unpacked `bool` elements. |
 | [algorithm.hpp](include/vibes/algorithm.hpp) | Search and counting, predicate checks, equality, mismatch, adjacent matches, extrema, stable filtering, removal, unique runs, replacement, copy, fill, transform and for_each. |
+| [sort.hpp](include/vibes/sort.hpp) | Unstable `sort` for 16-, 32- and 64-bit integers, `float` and `double` in ascending or descending order. Other types and comparators use `std::sort`. |
 | [numeric.hpp](include/vibes/numeric.hpp) | Hand-written AVX-512 integer `accumulate`, ordered generic folds, `iota` and `inner_product`. |
 
 The [AVX-512 kernels](include/vibes/detail/simd.hpp) specialise same-type, non-volatile contiguous integers of 8, 16, 32 and 64 bits, excluding `bool`. They need AVX-512F, BW and POPCNT. Byte and word compression additionally needs VBMI2. For predicate overloads use `vibes::equal_to{value}` or `vibes::less_than{value}` with an exact element type to request a known comparison. Ordinary lambdas work through the generic path.
 
 The [integer sum](include/vibes/detail/accumulate.hpp) accepts contiguous non-volatile integers of 8, 16, 32 or 64 bits and a same-width or wider integer accumulator up to 64 bits, excluding `bool`. Default addition, `std::plus<>` and `std::plus<T>` for accumulator type `T` use SIMD from one full 64-byte block. The input itself may be unaligned. Floating-point sums, custom operators and narrowing accumulators keep the ordered loop.
+
+The [vectorised quicksort](include/vibes/detail/sort.hpp) follows [vqsort](https://arxiv.org/abs/2205.05982). It takes `std::less`, `std::greater` and their `std::ranges` forms. Inputs below about 16 random or 96 ordered keys are slower than `std::sort`, see the [measurements](bench/README.md#sorting). 16-bit keys need VBMI2.
 
 Short inputs, proxies, other iterator categories and constant evaluation use generic code or standard library fallbacks. Copy uses `std::copy` for overlap-aware bulk transfers. The API is a subset. Custom allocators, packed `vector<bool>`, execution policies and ranges overloads are outside this first pass. Sets and maps are deferred for joint design.
 
