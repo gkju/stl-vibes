@@ -20,7 +20,7 @@ struct network {
     using mask = std::conditional_t<small, __mmask16, __mmask8>;
 
     template<bool Low>
-    static wide pick(wide a, wide b) noexcept { // The smaller or the larger of each pair.
+    [[gnu::always_inline]] static wide pick(wide a, wide b) noexcept { // The smaller or the larger of each pair.
         if constexpr (std::is_same_v<K, float>) {
             const __m512 x = _mm512_castsi512_ps(a), y = _mm512_castsi512_ps(b);
             return _mm512_castps_si512(Low ? _mm512_min_ps(x, y) : _mm512_max_ps(x, y));
@@ -32,18 +32,18 @@ struct network {
         else if constexpr (std::is_signed_v<K>) return Low ? _mm512_min_epi64(a, b) : _mm512_max_epi64(a, b);
         else return Low ? _mm512_min_epu64(a, b) : _mm512_max_epu64(a, b);
     }
-    static wide first(wide a, wide b) noexcept { return pick<D == direction::up>(a, b); }
-    static wide second(wide a, wide b) noexcept { return pick<D != direction::up>(a, b); }
-    static wide blend(wide a, mask m, wide b) noexcept {
+    [[gnu::always_inline]] static wide first(wide a, wide b) noexcept { return pick<D == direction::up>(a, b); }
+    [[gnu::always_inline]] static wide second(wide a, wide b) noexcept { return pick<D != direction::up>(a, b); }
+    [[gnu::always_inline]] static wide blend(wide a, mask m, wide b) noexcept {
         if constexpr (small) return _mm512_mask_mov_epi32(a, m, b);
         else return _mm512_mask_mov_epi64(a, m, b);
     }
-    static mask differ(wide a, wide b) noexcept {
+    [[gnu::always_inline]] static mask differ(wide a, wide b) noexcept {
         if constexpr (small) return _mm512_cmpneq_epi32_mask(a, b);
         else return _mm512_cmpneq_epi64_mask(a, b);
     }
     template<int Flip>
-    static wide swapped(wide v) noexcept { // Lane i of the result is lane i ^ Flip.
+    [[gnu::always_inline]] static wide swapped(wide v) noexcept { // Lane i of the result is lane i ^ Flip.
         using number = std::conditional_t<small, std::uint32_t, std::uint64_t>;
         struct alignas(64) places {
             number at[lanes];
@@ -57,7 +57,7 @@ struct network {
 
     // Order lanes i and i ^ Flip. The one with bit High gets the later key.
     template<int Flip, int High>
-    static void within(wide& k, wide& v) noexcept {
+    [[gnu::always_inline]] static void within(wide& k, wide& v) noexcept {
         constexpr mask high = [] {
             unsigned m = 0;
             for (int i = 0; i < lanes; ++i) m |= (i & High ? 1u : 0u) << i;
@@ -67,7 +67,7 @@ struct network {
         k = blend(first(k, other), high, second(k, other));
         if constexpr (Carry) v = blend(v, differ(was, k), swapped<Flip>(v));
     }
-    static void between(wide& ka, wide& kb, wide& va, wide& vb) noexcept {
+    [[gnu::always_inline]] static void between(wide& ka, wide& kb, wide& va, wide& vb) noexcept {
         const wide a = ka, b = kb;
         ka = first(a, b);
         kb = second(a, b);
@@ -79,7 +79,7 @@ struct network {
         }
     }
     template<int Step>
-    static void merge_within(wide* k, wide* v, int n) noexcept {
+    [[gnu::always_inline]] static void merge_within(wide* k, wide* v, int n) noexcept {
         if constexpr (Step > 0) {
 #pragma GCC unroll 8
             for (int i = 0; i < n; ++i) within<Step, Step>(k[i], v[i]);
@@ -87,7 +87,7 @@ struct network {
         }
     }
     template<int Run> // From sorted runs of Run / 2 lanes to sorted runs of Run.
-    static void grow_within(wide* k, wide* v, int n) noexcept {
+    [[gnu::always_inline]] static void grow_within(wide* k, wide* v, int n) noexcept {
         if constexpr (Run <= lanes) {
 #pragma GCC unroll 8
             for (int i = 0; i < n; ++i) within<Run - 1, Run / 2>(k[i], v[i]);
@@ -96,7 +96,7 @@ struct network {
         }
     }
     template<int N, int Half>
-    static void merge_between(wide* k, wide* v) noexcept {
+    [[gnu::always_inline]] static void merge_between(wide* k, wide* v) noexcept {
         if constexpr (Half > 0) {
 #pragma GCC unroll 8
             for (int i = 0; i < N; ++i) if (!(i & Half)) between(k[i], k[i | Half], v[i], v[i | Half]);
@@ -104,7 +104,7 @@ struct network {
         }
     }
     template<int N, int Run>
-    static void grow_between(wide* k, wide* v) noexcept {
+    [[gnu::always_inline]] static void grow_between(wide* k, wide* v) noexcept {
         if constexpr (Run <= N) {
 #pragma GCC unroll 8
             for (int i = 0; i < N; ++i) if (!(i & Run / 2)) {
@@ -121,7 +121,7 @@ struct network {
         }
     }
     template<int N> // A power of two.
-    static void sort(wide* k, wide* v) noexcept {
+    [[gnu::always_inline]] static void sort(wide* k, wide* v) noexcept {
         grow_within<2>(k, v, N);
         grow_between<N, 2>(k, v);
     }
@@ -201,7 +201,13 @@ struct lazy_layout {
         return std::popcount(both(before_mask<Inclusive, dir>(l.keys.at, q), before_mask<Inclusive, dir>(l.keys.at + slots, q)) & alive(l));
     }
     // Reads call this as well. Nodes are never const themselves.
-    static void order(const leaf& l) noexcept { if (!l.keys.sorted) sort(const_cast<leaf&>(l)); }
+    static void order(const leaf& l) noexcept {
+        if (l.keys.sorted) return;
+        leaf& in = const_cast<leaf&>(l);
+        if (l.keys.count <= leaf_slots / 4) sort<leaf_slots / 4>(in);
+        else if (l.keys.count <= leaf_slots / 2) sort<leaf_slots / 2>(in);
+        else sort<leaf_slots>(in);
+    }
 
     static void open(leaf& l, int p, int n = 1) noexcept {
         l.keys.move_up(p, l.keys.count, n);
@@ -213,8 +219,8 @@ struct lazy_layout {
             l.keys.move_down(p + n, l.keys.count, n);
             l.mapped.move_down(p + n, l.keys.count, n);
         } else if (const int last = l.keys.count - 1; p != last) {
-            l.keys.take(p, l.keys, last, 1);
-            l.mapped.take(p, l.mapped, last, 1);
+            l.keys.take_one(p, l.keys, last);
+            l.mapped.take_one(p, l.mapped, last);
         }
     }
     static void move(leaf& to, int p, leaf& from, int i, int n, index) noexcept {
@@ -236,10 +242,11 @@ private:
     static std::uint64_t both(std::uint32_t low, std::uint32_t high) noexcept { return low | std::uint64_t{high} << slots; }
     static std::uint64_t alive(const leaf& l) noexcept { return (std::uint64_t{1} << l.keys.count) - 1; }
 
+    template<int Cells> // At least as many as are in use.
     [[gnu::noinline]] static void sort(leaf& l) noexcept {
         using net = network<Key, dir, is_map>;
         using number = std::conditional_t<sizeof(Key) == 4, std::uint32_t, std::uint64_t>;
-        constexpr int count = leaf_slots / net::lanes;
+        constexpr int count = Cells / net::lanes;
         const int n = l.keys.count;
         const Key pad = padding<Key, dir>();
         // Unused cells sort as padding. The network only ever moves the later key of two to
@@ -264,14 +271,14 @@ private:
             net::template sort<count>(k, v);
             store(values, v);
         } else {
-            alignas(64) number from[leaf_slots];
-            for (int i = 0; i < leaf_slots; ++i) from[i] = static_cast<number>(i);
+            alignas(64) number from[Cells];
+            for (int i = 0; i < Cells; ++i) from[i] = static_cast<number>(i);
 #pragma GCC unroll 8
             for (int i = 0; i < count; ++i) v[i] = _mm512_load_si512(from + i * net::lanes);
             net::template sort<count>(k, v);
             store(from, v);
             cells<Mapped, leaf_capacity> moved;
-            for (int i = 0; i < n; ++i) moved.take(i, l.mapped, static_cast<int>(from[i]), 1);
+            for (int i = 0; i < n; ++i) moved.take_one(i, l.mapped, static_cast<int>(from[i]));
             l.mapped.take(0, moved, 0, n);
         }
         store(l.keys.at, k);

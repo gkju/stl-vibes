@@ -143,6 +143,7 @@ struct cells {
         if constexpr (std::is_trivially_copyable_v<S>) std::memcpy(at + to, o.at + from, bytes(n));
         else for (int i = 0; i < n; ++i) relocate(at + to + i, o.at + from + i);
     }
+    void take_one(int to, cells& o, int from) noexcept { relocate(at + to, o.at + from); }
 
 private:
     static std::size_t bytes(int n) noexcept { return static_cast<std::size_t>(n) * sizeof(S); }
@@ -160,6 +161,7 @@ struct cells<absent<I>, N> {
     void move_up(int, int, int) noexcept {}
     void move_down(int, int, int) noexcept {}
     void take(int, cells&, int, int) noexcept {}
+    void take_one(int, cells&, int) noexcept {}
 };
 
 // The cells a search reads, with the count in the byte after them. For numbers

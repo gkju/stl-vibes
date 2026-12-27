@@ -258,27 +258,26 @@ struct bench {
         std::vector<key> keys(in.begin(), in.begin() + static_cast<std::ptrdiff_t>(n)), sorted = keys;
         std::sort(sorted.begin(), sorted.end(), less);
         std::vector<key> away(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(n));
-        struct call { std::uint32_t what, at; };
+        struct call { key k, hi; int what; }; // 0 adds, 1 removes, 2 walks from k to hi.
         for (unsigned walks : {0u, 1u, 10u, 50u, 90u}) {
             const std::size_t count = 1 << 19;
             std::vector<call> calls;
             while (calls.size() < count) {
-                if (rng() % 100 < walks) calls.push_back({2, static_cast<std::uint32_t>(rng() % (n - 10))});
-                else {
-                    const auto at = static_cast<std::uint32_t>(rng() % n); // This place gets a fresh key.
-                    calls.push_back({0, at});
-                    calls.push_back({1, at});
+                if (const std::size_t from = rng() % (n - 10); rng() % 100 < walks) calls.push_back({sorted[from], sorted[from + 10], 2});
+                else { // A random key makes way for a fresh one.
+                    key &old = keys[rng() % n], &fresh = away[rng() % n];
+                    calls.push_back({fresh, fresh, 0});
+                    calls.push_back({old, old, 1});
+                    std::swap(old, fresh);
                 }
             }
             const std::string name = "change_with_" + std::to_string(walks) + "%_walks";
             time(name.c_str(), static_cast<double>(calls.size()), [&] {
                 std::uint64_t sum = 0;
                 for (const call& c : calls) {
-                    if (c.what == 0) insert(s, away[c.at]);
-                    else if (c.what == 1) {
-                        s.erase(keys[c.at]);
-                        std::swap(keys[c.at], away[c.at]);
-                    } else sum += sum_range(s, sorted[c.at], sorted[c.at + 10]);
+                    if (c.what == 0) insert(s, c.k);
+                    else if (c.what == 1) s.erase(c.k);
+                    else sum += sum_range(s, c.k, c.hi);
                 }
                 sink = sum;
             });
