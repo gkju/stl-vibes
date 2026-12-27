@@ -76,7 +76,7 @@ td:first-child{display:block;font-weight:700}td:first-child::before{content:none
 <a class="top" href="#vector">Vectors</a><ul><li><a href="#stdvector">vector</a></li><li><a href="#stdvectorbool">vector&lt;bool&gt;</a></li><li><a href="#stdinplace_vector">inplace_vector</a></li></ul>
 <a class="top" href="#sequences">Lists, queues and blocks</a><ul><li><a href="#stddeque">deque</a></li><li><a href="#stdlist-and-stdforward_list">list and forward_list</a></li><li><a href="#stdhive">hive</a></li><li><a href="#stdstack-and-stdqueue">stack and queue</a></li><li><a href="#stdpriority_queue">priority_queue</a></li></ul>
 <a class="top" href="#ordered">Sorted containers</a><ul><li><a href="#stdmap-and-stdset">map and set</a></li><li><a href="#stdflat_map-and-stdflat_set">flat_map and flat_set</a></li></ul>
-<a class="top" href="#bminus">Our sets and maps</a><ul><li><a href="#the-tree">The tree</a></li><li><a href="#set-and-map">set and map</a></li><li><a href="#fastset-and-fastmap">fastset and fastmap</a></li><li><a href="#fastfastset-and-fastfastmap">fastfastset and fastfastmap</a></li><li><a href="#fastwriteset-and-fastwritemap">fastwriteset and fastwritemap</a></li><li><a href="#how-fast-they-are">How fast they are</a></li><li><a href="#working-on-it">Working on it</a></li></ul>
+<a class="top" href="#bminus">Our sets and maps</a><ul><li><a href="#the-tree">The tree</a></li><li><a href="#set-and-map">set and map</a></li><li><a href="#fastset-and-fastmap">fastset and fastmap</a></li><li><a href="#fastfastset-and-fastfastmap">fastfastset and fastfastmap</a></li><li><a href="#fastwriteset-and-fastwritemap">fastwriteset and fastwritemap</a></li><li><a href="#fastbufferset-and-fastbuffermap">fastbufferset and fastbuffermap</a></li><li><a href="#how-fast-they-are">How fast they are</a></li><li><a href="#working-on-it">Working on it</a></li></ul>
 <a class="top" href="#unordered">Hash tables</a><ul><li><a href="#stdunordered_map-and-stdunordered_set">unordered_map and unordered_set</a></li></ul>
 <a class="top" href="#our-hash-tables">Our hash tables</a><ul><li><a href="#which-one-to-use">Which one to use</a></li><li><a href="#how-they-are-laid-out">How they are laid out</a></li><li><a href="#how-a-search-works">How a search works</a></li><li><a href="#how-fast-the-hash-tables-are">How fast the hash tables are</a></li><li><a href="#where-unordered-differs-from-the-standard">Where unordered differs from the standard</a></li><li><a href="#working-on-the-code">Working on the code</a></li></ul>
 <a class="top" href="#algorithms">Algorithms</a><ul><li><a href="#sorting">Sorting</a></li><li><a href="#searching-counting-and-filtering">Searching, counting and filtering</a></li><li><a href="#adding-things-up">Adding things up</a></li></ul>
@@ -524,7 +524,7 @@ Queue">Adaptive window</td>
 <summary>Why not a B-tree?</summary>
 <p>A B-tree keeps many elements in each node, which causes far fewer cache misses. But inserting shifts neighbours around, and the standard promises that pointers to map elements stay valid. A conforming <code>std::map</code> can't keep its elements directly in such nodes.</p>
 </details>
-<p class="ours"><strong>Ours</strong> Three versions, all on the same <a href="#bminus">B-tree</a>, and a variant of the third for sets that mostly change. One keeps the promise about pointers by storing each element in its own fixed place and sorting pointers to them. The other two keep elements inside wide nodes and drop the promise, because we think few programs need it.</p>
+<p class="ours"><strong>Ours</strong> Three versions, all on the same <a href="#bminus">B-tree</a>, and two variants of the third for sets that mostly change. One keeps the promise about pointers by storing each element in its own fixed place and sorting pointers to them. The other two keep elements inside wide nodes and drop the promise, because we think few programs need it.</p>
 <figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 268" role="img" aria-label="Finding 11 visits four scattered nodes in a red-black tree and two wide nodes in a B-tree"><text x="0" y="14" class="title" text-anchor="start">std::set: one value per node</text><path d="M160 48 L80 106" class="line"/><path d="M160 48 L240 106" class="line"/><path d="M80 106 L40 164" class="line"/><path d="M80 106 L120 164" class="line"/><path d="M240 106 L200 164" class="line"/><path d="M240 106 L280 164" class="line"/><path d="M200 164 L180 222" class="line"/><path d="M200 164 L220 222" class="line"/><circle cx="160" cy="48" r="18" class="hot"/><text x="160" y="53" class="on-hot" text-anchor="middle">8</text><circle cx="80" cy="106" r="18" class="meta"/><text x="80" y="111" class="on-meta" text-anchor="middle">4</text><circle cx="240" cy="106" r="18" class="hot"/><text x="240" y="111" class="on-hot" text-anchor="middle">12</text><circle cx="40" cy="164" r="18" class="meta"/><text x="40" y="169" class="on-meta" text-anchor="middle">2</text><circle cx="120" cy="164" r="18" class="meta"/><text x="120" y="169" class="on-meta" text-anchor="middle">6</text><circle cx="200" cy="164" r="18" class="hot"/><text x="200" y="169" class="on-hot" text-anchor="middle">10</text><circle cx="280" cy="164" r="18" class="meta"/><text x="280" y="169" class="on-meta" text-anchor="middle">14</text><circle cx="180" cy="222" r="18" class="meta"/><text x="180" y="227" class="on-meta" text-anchor="middle">9</text><circle cx="220" cy="222" r="18" class="hot"/><text x="220" y="227" class="on-hot" text-anchor="middle">11</text><text x="0" y="262" class="note" text-anchor="start">Finding 11 visits four nodes.</text><text x="360" y="14" class="title" text-anchor="start">fastset: many values per node</text><rect x="464" y="40" width="36" height="34" rx="4" class="hot"/><text x="482.0" y="62.0" class="on-hot" text-anchor="middle">6</text><rect x="502" y="40" width="36" height="34" rx="4" class="hot"/><text x="520.0" y="62.0" class="on-hot" text-anchor="middle">10</text><rect x="360" y="134" width="36" height="34" rx="4" class="meta"/><text x="378.0" y="156.0" class="on-meta" text-anchor="middle">2</text><rect x="398" y="134" width="36" height="34" rx="4" class="meta"/><text x="416.0" y="156.0" class="on-meta" text-anchor="middle">4</text><path d="M464 74 L464 100 L397 100 L397 130" class="link"/><polygon points="397.0,130.0 392.0,121.0 402.0,121.0" class="head-link"/><rect x="472" y="134" width="36" height="34" rx="4" class="meta"/><text x="490.0" y="156.0" class="on-meta" text-anchor="middle">8</text><rect x="510" y="134" width="36" height="34" rx="4" class="meta"/><text x="528.0" y="156.0" class="on-meta" text-anchor="middle">9</text><path d="M501 74 L501 100 L509 100 L509 130" class="link"/><polygon points="509.0,130.0 504.0,121.0 514.0,121.0" class="head-link"/><rect x="584" y="134" width="36" height="34" rx="4" class="hot"/><text x="602.0" y="156.0" class="on-hot" text-anchor="middle">11</text><rect x="622" y="134" width="36" height="34" rx="4" class="hot"/><text x="640.0" y="156.0" class="on-hot" text-anchor="middle">12</text><rect x="660" y="134" width="36" height="34" rx="4" class="hot"/><text x="678.0" y="156.0" class="on-hot" text-anchor="middle">14</text><path d="M538 74 L538 100 L621 100 L621 130" class="link"/><polygon points="621.0,130.0 616.0,121.0 626.0,121.0" class="head-link"/><text x="360" y="200" class="note" text-anchor="start">Finding 11 visits two nodes. Real nodes would</text><text x="360" y="218" class="note" text-anchor="start">hold far more values, side by side in memory.</text></svg></figure>
 <div class="scroll"><table>
 <thead>
@@ -560,6 +560,13 @@ Type"><code>fastfastset</code>, <code>fastfastmap</code></td>
 <td data-l="
 
 Type"><code>fastwriteset</code>, <code>fastwritemap</code></td>
+<td data-l="Iterators">None</td>
+<td data-l="Follows the standard">No</td>
+</tr>
+<tr>
+<td data-l="
+
+Type"><code>fastbufferset</code>, <code>fastbuffermap</code></td>
 <td data-l="Iterators">None</td>
 <td data-l="Follows the standard">No</td>
 </tr>
@@ -626,6 +633,14 @@ Types"><code>vibes::fastwriteset</code>, <code>vibes::fastwritemap</code></td>
 <td data-l="Header"><code>fastset.hpp</code>, <code>fastmap.hpp</code></td>
 <td data-l="Where keys live">Inside the tree, in any order within a leaf</td>
 <td data-l="What stays valid when the container changes">Nothing, and walking in order moves keys too</td>
+</tr>
+<tr>
+<td data-l="
+
+Types"><code>vibes::fastbufferset</code>, <code>vibes::fastbuffermap</code></td>
+<td data-l="Header"><code>fastbuffer.hpp</code></td>
+<td data-l="Where keys live">The same, and up to 16 changes wait outside the tree</td>
+<td data-l="What stays valid when the container changes">The same</td>
 </tr>
 </tbody>
 </table></div>
@@ -1028,7 +1043,264 @@ Case">Memory with 16 keys, for each</td>
 <summary>What else was tried</summary>
 <ul>
 <li><strong>Sorting a copy on every walk</strong> keeps reads free of writes. In a prototype it was as fast while at most 10% of the calls were short walks, and up to twice as slow when most were.</li>
-<li><strong>A small buffer of waiting changes in front of the tree</strong> paid off in a prototype once the set no longer fit in the cache. It is not part of these types.</li>
+<li><strong>A small buffer of waiting changes in front of the tree</strong> pays off in large sets, and has types of its own: <code>fastbufferset</code> and <code>fastbuffermap</code>, below.</li>
+</ul>
+</details>
+<h2 id="fastbufferset-and-fastbuffermap"><code>fastbufferset</code> and <code>fastbuffermap</code></h2>
+<p class="short"> <code>fastwriteset</code> with a buffer for 16 changes, for sets too large for the inner caches. Changing such a set mostly means waiting for the memory. Here 16 changes wait for it at the same time.</p>
+<pre><code class="language-cpp">vibes::fastbufferset&lt;int&gt; s;
+s.only_insert(3);      // no answer, so it can wait
+s.only_erase(4);
+s.contains(3);         // true, also while the change waits
+s.size();              // makes all waiting changes first
+</code></pre>
+<p><code>only_insert</code> and <code>only_erase</code> don't say whether they changed anything. That is why they can wait. The buffer works like a conveyor belt:</p>
+<ol>
+<li>A new change searches down to the parent of its leaf and asks the memory for that node.</li>
+<li>Eight changes later it picks the leaf and asks for that.</li>
+<li>Another eight changes later it is made, and the leaf is already in the cache.</li>
+</ol>
+<p>So each call does the work of one change, and none has to do 16 at once. By then the tree may look different, so the leaf is checked first. It is the right one if it holds the key, or keys on both sides of it. Otherwise the change searches again from the top.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Function</th>
+<th>With changes waiting</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+Function"><code>contains</code></td>
+<td data-l="With changes waiting">Looks at the buffer first, then in the tree. Doesn't disturb what waits</td>
+</tr>
+<tr>
+<td data-l="
+
+Function"><code>insert</code>, <code>erase</code>, <code>find</code>, <code>try_emplace</code>, <code>insert_or_assign</code>, <code>at</code>, <code>[]</code></td>
+<td data-l="With changes waiting">Make all waiting changes only if one of them is to the same key</td>
+</tr>
+<tr>
+<td data-l="
+
+Function"><code>size</code>, <code>empty</code>, walks, bounds, <code>first</code>, <code>last</code>, <code>==</code>, copying, <code>erase_if</code>, <code>sort_leaves</code></td>
+<td data-l="With changes waiting">Make all waiting changes first</td>
+</tr>
+<tr>
+<td data-l="
+
+Function"><code>settle</code></td>
+<td data-l="With changes waiting">Does only that</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>size()</code> is exact. It can't be counted earlier, because nobody knows yet whether a waiting key is already there. Right after a change it takes about 100 ns, and otherwise it is as cheap as before.</p>
+<p>The two rules of <code>fastwriteset</code> hold here too, and one more: <strong>everything but <code>contains</code> may write to a <code>const</code> set.</strong> After <code>sort_leaves()</code> nothing waits, and any number of threads can read until the next change. With keys that <code>fastwriteset</code> can't speed up, such as strings, nothing waits and each change is made at once.</p>
+<p>The buffer is part of the type. <code>fastwriteset</code> has no check for it, and compiles to the same machine code as before.</p>
+<p>Random 32-bit keys, GCC, nanoseconds for each call:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Keys in the set</th>
+<th><code>std::set</code></th>
+<th><code>fastfastset</code></th>
+<th><code>fastwriteset</code></th>
+<th><code>fastbufferset</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+Keys in the set">Changes, 1,024</td>
+<td data-l="std::set">41</td>
+<td data-l="fastfastset">22</td>
+<td data-l="fastwriteset">5.9</td>
+<td data-l="fastbufferset">8.6</td>
+</tr>
+<tr>
+<td data-l="
+
+Keys in the set">Changes, 65,536</td>
+<td data-l="std::set">101</td>
+<td data-l="fastfastset">28</td>
+<td data-l="fastwriteset">12</td>
+<td data-l="fastbufferset">11</td>
+</tr>
+<tr>
+<td data-l="
+
+Keys in the set">Changes, a million</td>
+<td data-l="std::set">444</td>
+<td data-l="fastfastset">45</td>
+<td data-l="fastwriteset">22</td>
+<td data-l="fastbufferset">16</td>
+</tr>
+<tr>
+<td data-l="
+
+Keys in the set">Half changes, half <code>contains</code>, a million</td>
+<td data-l="std::set">497</td>
+<td data-l="fastfastset">36</td>
+<td data-l="fastwriteset">24</td>
+<td data-l="fastbufferset">17</td>
+</tr>
+<tr>
+<td data-l="
+
+Keys in the set">Half changes, half short walks, a million</td>
+<td data-l="std::set">866</td>
+<td data-l="fastfastset">55</td>
+<td data-l="fastwriteset">54</td>
+<td data-l="fastbufferset">51</td>
+</tr>
+<tr>
+<td data-l="
+
+Keys in the set"><code>contains</code> with a full buffer, a million</td>
+<td data-l="std::set">655</td>
+<td data-l="fastfastset">13</td>
+<td data-l="fastwriteset">12</td>
+<td data-l="fastbufferset">13</td>
+</tr>
+<tr>
+<td data-l="
+
+Keys in the set"><code>contains</code> with an empty one, a million</td>
+<td data-l="std::set">641</td>
+<td data-l="fastfastset">13</td>
+<td data-l="fastwriteset">13</td>
+<td data-l="fastbufferset">13</td>
+</tr>
+</tbody>
+</table></div>
+<p>The gain grows with the size. With 16 million keys, in a prototype, changes took 45 ns with a buffer, 115 with the same leaves alone, and 168 in <code>fastfastset</code>.</p>
+<p>One call at a time, with a million keys. These include the wait for the memory, which calls in a row partly hide:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th><code>std::set</code></th>
+<th><code>fastfastset</code></th>
+<th><code>fastwriteset</code></th>
+<th><code>fastbufferset</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+">Change, median</td>
+<td data-l="std::set">530</td>
+<td data-l="fastfastset">50</td>
+<td data-l="fastwriteset">40</td>
+<td data-l="fastbufferset">30</td>
+</tr>
+<tr>
+<td data-l="
+
+">Change, 99% are faster than</td>
+<td data-l="std::set">890</td>
+<td data-l="fastfastset">120</td>
+<td data-l="fastwriteset">110</td>
+<td data-l="fastbufferset">50</td>
+</tr>
+<tr>
+<td data-l="
+
+">Change, slowest of a million</td>
+<td data-l="std::set">1,600</td>
+<td data-l="fastfastset">29,900</td>
+<td data-l="fastwriteset">660</td>
+<td data-l="fastbufferset">820</td>
+</tr>
+<tr>
+<td data-l="
+
+">Slowest <code>insert</code> while the set grows</td>
+<td data-l="std::set">1,180</td>
+<td data-l="fastfastset">224,000</td>
+<td data-l="fastwriteset">170,000</td>
+<td data-l="fastbufferset">126,000</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>size()</code> soon after a change, median</td>
+<td data-l="std::set">10</td>
+<td data-l="fastfastset">10</td>
+<td data-l="fastwriteset">10</td>
+<td data-l="fastbufferset">100</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>size()</code> soon after a change, 99% are faster than</td>
+<td data-l="std::set">10</td>
+<td data-l="fastfastset">10</td>
+<td data-l="fastwriteset">10</td>
+<td data-l="fastbufferset">210</td>
+</tr>
+</tbody>
+</table></div>
+<p>The slowest inserts are the ones that move the whole tree to a larger block of memory. The buffer doesn't change that.</p>
+<details>
+<summary>Where it loses to <code>fastwriteset</code></summary>
+<p>GCC, nanoseconds each, <code>fastwriteset</code> → <code>fastbufferset</code>:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Case</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+Case">Small sets, which are in the cache anyway</td>
+<td data-l="Result">Changes 7.6 → 8.2 with 16 keys and 5.9 → 8.6 with 1,024</td>
+</tr>
+<tr>
+<td data-l="
+
+Case">Adding keys in ascending order</td>
+<td data-l="Result">1.6 to 2.2 times as slow: 9.3 → 20 with 65,536 keys, 12 → 24 with a million. A key after all others is never between two in its leaf, so it always searches again</td>
+</tr>
+<tr>
+<td data-l="
+
+Case">Short walks between changes, up to 1,024 keys</td>
+<td data-l="Result">10 → 15 when 10% of the calls are walks, 25 → 32 when half are</td>
+</tr>
+<tr>
+<td data-l="
+
+Case"><code>contains</code>, also with an empty buffer</td>
+<td data-l="Result">0.2 to 0.4 more up to 65,536 keys. With 64-bit keys, 27 → 29 with a million, and 34 with a full buffer</td>
+</tr>
+<tr>
+<td data-l="
+
+Case">Map with 64-bit values, <code>contains</code>, a million</td>
+<td data-l="Result">16 → 18</td>
+</tr>
+<tr>
+<td data-l="
+
+Case"><code>size()</code> after every tenth change, 1,024 keys</td>
+<td data-l="Result">5.9 → 10</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>insert</code> and <code>erase</code> with an answer don't use the buffer, so they gain nothing.</p>
+</details>
+<details>
+<summary>What else was tried</summary>
+<ul>
+<li><strong>32 waiting changes instead of 16</strong> were no faster.</li>
+<li><strong>A buffer of 64 keys that empties all at once</strong> was 1.4 times as fast as the conveyor belt in a prototype with 16 million keys. But one call in 64 then took over a microsecond, even with a million keys.</li>
 </ul>
 </details>
 <h2 id="how-fast-they-are">How fast they are</h2>
@@ -1309,6 +1581,12 @@ File in include/vibes/"><code>detail/inline_core.hpp</code></td>
 
 File in include/vibes/"><code>detail/lazy_leaves.hpp</code></td>
 <td data-l="What it does">Leaves that are sorted only when needed, and the sorting network</td>
+</tr>
+<tr>
+<td data-l="
+
+File in include/vibes/"><code>fastbuffer.hpp</code></td>
+<td data-l="What it does">The buffer of waiting changes, and the types that have one</td>
 </tr>
 <tr>
 <td data-l="
