@@ -1605,7 +1605,7 @@ Container and keys"><code>map</code>, 29 characters</td>
 <li><strong>There is no <code>unordered_multiset</code> or <code>unordered_multimap</code></strong> yet.</li>
 <li><strong>Buckets are made up.</strong> The table has no chains, so <code>bucket</code>, <code>bucket_size</code> and <code>begin(n)</code> work out which keys would share a bucket. The answers are consistent, but slower to get than in <code>std</code>.</li>
 <li><strong><code>max_load_factor(x)</code> does nothing.</strong> The standard allows that. The table never gets fuller than one element per bucket.</li>
-<li><strong>Iterators over one bucket</strong> stop working whenever the table grows. The standard promises they last a little longer.</li>
+<li><strong><code>begin(n)</code> and <code>end(n)</code></strong>, which walk through a single bucket, give iterators that stop working whenever the table grows. The standard promises they last a little longer. All other iterators keep working when it grows: the normal ones from <code>begin()</code> and <code>find()</code> here, and the lazy ones of <code>fast</code>.</li>
 <li><strong>Memory comes in blocks.</strong> An allocator sees one request for many elements, and erasing an element does not always give memory back.</li>
 <li><strong><code>vibes::unordered_set s{1, 2, 3}</code></strong> without <code>&lt;int&gt;</code> doesn't compile, and the types can't be forward-declared like classes. They are aliases.</li>
 </ul>

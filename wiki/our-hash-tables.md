@@ -129,7 +129,7 @@ These were measured on one Ryzen 9 9950X3D under WSL. The [benchmark notes](http
 - **There is no `unordered_multiset` or `unordered_multimap`** yet.
 - **Buckets are made up.** The table has no chains, so `bucket`, `bucket_size` and `begin(n)` work out which keys would share a bucket. The answers are consistent, but slower to get than in `std`.
 - **`max_load_factor(x)` does nothing.** The standard allows that. The table never gets fuller than one element per bucket.
-- **Iterators over one bucket** stop working whenever the table grows. The standard promises they last a little longer.
+- **`begin(n)` and `end(n)`**, which walk through a single bucket, give iterators that stop working whenever the table grows. The standard promises they last a little longer. All other iterators keep working when it grows: the normal ones from `begin()` and `find()` here, and the lazy ones of `fast`.
 - **Memory comes in blocks.** An allocator sees one request for many elements, and erasing an element does not always give memory back.
 - **`vibes::unordered_set s{1, 2, 3}`** without `<int>` doesn't compile, and the types can't be forward-declared like classes. They are aliases.
 
