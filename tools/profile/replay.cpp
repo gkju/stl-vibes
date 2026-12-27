@@ -1,8 +1,7 @@
 // Replays the containers of one site. KEY is the type of key to build for.
 #include "candidates.hpp"
+#include "measured.hpp"
 
-#include <vibes/distmap.hpp>
-#include <vibes/distset.hpp>
 #include <vibes/fastmap.hpp>
 #include <vibes/fastset.hpp>
 #include <vibes/map.hpp>
@@ -14,43 +13,6 @@
 
 #include <algorithm>
 #include <chrono>
-
-namespace profile {
-// The distributions of a trace that is read at run time. They act exactly like the ones
-// with template arguments, which are only read when a container is rebuilt.
-struct measured_uniform {};
-struct measured_quantiles {};
-struct measured_dense {};
-template<class K> struct measured { static inline fit now; };
-} // namespace profile
-
-namespace vibes::detail {
-template<> constexpr bool is_dense<profile::measured_dense> = true;
-template<class Key, class Bits, class Code>
-struct places_for<Key, Bits, Code, profile::measured_uniform> {
-    using type = uniform_places<Key, Bits, Code>;
-    static constexpr bool known = true;
-    static inline std::size_t expected = 0;
-    static void knots(Bits* to) noexcept {
-        to[0] = static_cast<Bits>(profile::measured<Key>::now.lo);
-        to[1] = static_cast<Bits>(profile::measured<Key>::now.hi);
-    }
-};
-template<class Key, class Bits, class Code>
-struct places_for<Key, Bits, Code, profile::measured_quantiles> {
-    using type = quantile_places<Bits>;
-    static constexpr bool known = true;
-    static inline std::size_t expected = 0;
-    static void knots(Bits* to) noexcept { for (int i = 0; i < 33; ++i) to[i] = static_cast<Bits>(profile::measured<Key>::now.knots[i]); }
-};
-template<class Key>
-struct window_for<Key, profile::measured_dense> {
-    struct type {
-        static constexpr bool known = true;
-        static inline Key lo{}, hi{};
-    };
-};
-} // namespace vibes::detail
 
 namespace profile {
 namespace {
@@ -157,11 +119,7 @@ std::vector<timing> time_all(const recording& r, const site& s, const fit& f, in
     namespace dist = vibes::dist;
     using code = vibes::detail::order_code<K>;
     using bits = typename code::bits;
-    measured<K>::now = f;
-    vibes::detail::places_for<K, bits, vibes::detail::order_bits<K, std::less<K>>, measured_uniform>::expected = f.expected;
-    vibes::detail::places_for<K, bits, vibes::detail::order_bits<K, std::less<K>>, measured_quantiles>::expected = f.expected;
-    vibes::detail::window_for<K, measured_dense>::type::lo = code::from(static_cast<bits>(f.lo));
-    vibes::detail::window_for<K, measured_dense>::type::hi = code::from(static_cast<bits>(f.hi));
+    use<K>(f);
 
     std::vector<std::vector<K>> keys;
     std::size_t count = 0;
@@ -196,7 +154,7 @@ std::vector<timing> time_all(const recording& r, const site& s, const fit& f, in
         one(std::type_identity<typename t::template fitted<measured_quantiles>>(), quantiles_fit);
         if constexpr (std::is_integral_v<K>) {
             one(std::type_identity<typename t::template fitted<dist::dense<>>>(), dense_);
-            one(std::type_identity<typename t::template fitted<measured_dense>>(), dense_fit);
+            if (f.dense) one(std::type_identity<typename t::template fitted<measured_dense>>(), dense_fit);
         }
     }
     return all;

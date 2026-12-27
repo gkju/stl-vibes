@@ -246,6 +246,7 @@ fit fit_of(const profile& p) {
     f.hi = p.inserted.back();
     for (int i = 0; i <= 32; ++i) f.knots[i] = quantile(p.inserted, i / 32.0);
     f.expected = p.typical;
+    f.dense = static_cast<double>(f.hi - f.lo) < 128 * static_cast<double>(p.typical);
     return f;
 }
 

@@ -11,6 +11,7 @@ struct fit {
     u64 lo = 0, hi = 0;      // Of the inserted keys.
     u64 knots[33] = {};      // Quantiles of the inserted keys.
     std::size_t expected = 0; // Usual size.
+    bool dense = false;       // Whether a bitmap over the whole range is reasonable.
 };
 
 struct timing {

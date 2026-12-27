@@ -169,6 +169,7 @@ private:
     std::size_t limit_ = 0;       // Grow before inside_ gets past this.
     std::size_t spills_ = 0;      // Insertions into rest_ since the buckets were made.
     std::size_t patience_ = 0;    // Make them again after so many.
+    std::size_t above_ = 0, below_ = 0; // How many of the spills went to the last and the first bucket.
     unsigned failures_ = 0;       // How often in a row that did not help.
     bool fitted_ = false;         // To the keys, and no longer the given distribution.
     block block_;
@@ -246,13 +247,7 @@ public:
     template<class F>
     void walk(const spot& s, const bits* hi, F f) const {
         if (s.at_end()) return;
-        if (!count_) {
-            for (auto c = rest_.start(rest_.key({s.leaf, s.pos})); c.leaf != bminus::nowhere; rest_.step(c)) {
-                const bits k = rest_.key({c.leaf, c.pos});
-                if ((hi && k >= *hi) || !call_rest(f, k, c)) return;
-            }
-            return;
-        }
+        if (!count_) return rest_.walk({s.leaf, s.pos}, hi, f);
         const std::size_t last = hi ? places_.place(*hi) : count_ - 1;
         typename rest::cursor c;
         bool started = s.leaf != bminus::nowhere;
@@ -361,6 +356,8 @@ public:
         limit_ = o.limit_;
         spills_ = o.spills_;
         patience_ = o.patience_;
+        above_ = o.above_;
+        below_ = o.below_;
         failures_ = o.failures_;
         fitted_ = o.fitted_;
     }
@@ -375,6 +372,8 @@ public:
         limit_ = std::exchange(o.limit_, 0);
         spills_ = std::exchange(o.spills_, 0);
         patience_ = std::exchange(o.patience_, 0);
+        above_ = std::exchange(o.above_, 0);
+        below_ = std::exchange(o.below_, 0);
         failures_ = std::exchange(o.failures_, 0u);
         fitted_ = std::exchange(o.fitted_, false);
         block_ = std::exchange(o.block_, block());
@@ -479,7 +478,7 @@ private:
         if (inside_ >= limit_ && count_) { // Full, unless k is there already.
             if (const spot s = find(k); !s.at_end()) return {s, false};
             rebuild(size() + 1, false);
-        } else if (spills_ >= patience_) {
+        } else if (spills_ >= patience_ || moving()) {
             if (const spot s = find(k); !s.at_end()) return {s, false};
             rebuild(size() + 1, count_ || !rest_.empty());
         }
@@ -495,7 +494,7 @@ private:
         if (r == b.count && (b.spilled || r == room)) {
             const auto [p, added] = rest_.insert(k, std::forward<Args>(args)...);
             b.spilled = 1;
-            spills_ += added;
+            count_spill(i, added);
             return {spot{i, p.pos, p.leaf}, added};
         }
         Mapped m(std::forward<Args>(args)...);
@@ -504,11 +503,22 @@ private:
             if constexpr (is_map) rest_.insert(b.keys[end], std::move(b.mapped[end]));
             else rest_.insert(b.keys[end]);
             b.spilled = 1;
-            ++spills_;
+            count_spill(i, true);
             drop(i, end);
         }
         put(i, r, k, std::move(m));
         return {spot{i, r}, true};
+    }
+    void count_spill(std::size_t i, bool added) noexcept {
+        spills_ += added;
+        above_ += added && i + 1 == count_;
+        below_ += added && i == 0;
+    }
+    // Whether new keys keep coming past one end of the buckets, as with keys that ascend.
+    // Then it pays to make new ones early, with room for more on that side.
+    bool moving() const noexcept {
+        const std::size_t most = std::max(above_, below_);
+        return count_ > 1 && !failures_ && most >= 16 + size() / 16 && most > spills_ - spills_ / 4;
     }
     // Bucket i lost k, its last key. What it has in rest_ comes after k.
     [[gnu::noinline]] void refill(std::size_t i, bits k) {
@@ -535,7 +545,7 @@ private:
         places_.release(alloc_);
         buckets_ = nullptr;
         places_ = mapper();
-        count_ = inside_ = limit_ = spills_ = patience_ = 0;
+        count_ = inside_ = limit_ = spills_ = patience_ = above_ = below_ = 0;
         failures_ = 0;
         fitted_ = false;
     }
@@ -559,20 +569,21 @@ private:
         if (refit) fitted_ = true;
         std::size_t count = n <= room ? 1 : (n * 2 + 8) / 9;
         if (!fitted_ && n > room) count = std::max(count, places::expected / 6);
+        const int side = !refit || !moving() ? 0 : above_ > below_ ? 1 : -1;
         if (refit) {
-            const std::size_t over = overflow(count);
+            const std::size_t over = overflow(count, side);
             failures_ = over > before / 4 ? std::min(failures_ + 1, 20u) : 0;
             if (over > before / 2) count = 0; // Not worth reading a bucket first.
         }
-        if (count || count_) rebuild_as(count);
+        if (count || count_) rebuild_as(count, side);
         patience_ = std::max<std::size_t>(32, size() / 2) << std::min(2 * failures_, 20u);
-        spills_ = 0;
+        spills_ = above_ = below_ = 0;
     }
     // How many of the present keys would not fit in count buckets.
-    std::size_t overflow(std::size_t count) const {
+    std::size_t overflow(std::size_t count, int side) const {
         if (count <= 1) return 0;
         bits knots[mapper::samples];
-        sample(knots);
+        sample(knots, side);
         mapper to;
         to.fit(alloc_, knots, mapper::samples, count);
         std::size_t over = 0, in = 0, last = ~std::size_t{0};
@@ -585,13 +596,13 @@ private:
         to.release(alloc_);
         return over;
     }
-    void rebuild_as(std::size_t count) {
+    void rebuild_as(std::size_t count, int side) {
         bucket_core next(alloc_);
         bits knots[mapper::samples];
         if (count) next.make_buckets(count);
         if (count > 1) {
             if (places::known && !fitted_) places::knots(knots);
-            else sample(knots);
+            else sample(knots, side);
             next.places_.fit(alloc_, knots, mapper::samples, count);
         }
         typename rest::cursor end;
@@ -620,19 +631,55 @@ private:
         clear();
         steal(next);
     }
-    // Keys at equal steps through the order, from the first to the last.
-    void sample(bits* to) const {
-        const std::size_t n = size(), parts = mapper::samples - 1;
+    // Keys at equal steps through the order, from the first to the last. With side 1 or -1
+    // the last or first 3 in 7 of the steps lie beyond the keys, where a straight line
+    // through the nearer half of them leads.
+    void sample(bits* to, int side) const {
+        constexpr std::size_t parts = mapper::samples - 1;
+        const std::size_t n = size();
         if (n == 0) { std::fill(to, to + parts + 1, bits{0}); return; }
-        if constexpr (mapper::samples > 2) {
-            std::size_t at = 0, taken = 0;
+        const double each = (side ? 1.75 : 1.0) * static_cast<double>(n - 1) / static_cast<double>(parts);
+        const double from = side < 0 ? -0.75 * static_cast<double>(n - 1) : 0;
+        const bits first_key = key(first()), last_key = key(last());
+        bits middle = side > 0 ? first_key : last_key;
+        std::size_t rank[parts + 1];
+        for (std::size_t i = 0; i <= parts; ++i) {
+            const double r = from + each * static_cast<double>(i) + 1e-6;
+            rank[i] = r < 0 || r >= static_cast<double>(n) ? n : static_cast<std::size_t>(r); // n is beyond.
+        }
+        if constexpr (parts > 1) {
+            std::size_t at = 0, i = 0;
+            while (i <= parts && rank[i] == n) ++i;
             walk(first(), nullptr, [&](bits k, auto&...) {
-                for (; taken <= parts && at == taken * (n - 1) / parts; ++taken) to[taken] = k;
+                if (at == n / 2 && side) middle = k;
+                for (; i <= parts && at == rank[i]; ++i) to[i] = k;
                 ++at;
             });
         } else {
-            to[0] = key(first());
-            to[1] = key(last());
+            to[0] = first_key;
+            to[1] = last_key;
+        }
+        if (!side) return;
+        const double share = parts > 1 ? 0.5 : 1; // Of the keys, between middle and the end.
+        for (std::size_t i = 0; i <= parts; ++i) if (rank[i] == n) {
+            const double q = (from + each * static_cast<double>(i)) / static_cast<double>(std::max<std::size_t>(1, n - 1));
+            to[i] = side > 0 ? beyond(middle, last_key, (q - 1) / share) : beyond(middle, first_key, -q / share);
+        }
+    }
+    // to + (to - from) * times, or the last value there is.
+    static bits beyond(bits from, bits to, double times) noexcept {
+        const bool up = to >= from;
+        if constexpr (std::is_floating_point_v<Key>) {
+            using limits = std::numeric_limits<Key>;
+            const double a = static_cast<double>(code::from(from)), b = static_cast<double>(code::from(to));
+            const double x = std::clamp(b + (b - a) * times, static_cast<double>(limits::lowest()), static_cast<double>(limits::max()));
+            const bits r = x == x ? code::to(static_cast<Key>(x)) : to;
+            return up ? std::max(r, to) : std::min(r, to);
+        } else {
+            const double more = static_cast<double>(up ? to - from : from - to) * times;
+            const bits room_left = up ? static_cast<bits>(~to) : to;
+            const bits step = more >= static_cast<double>(room_left) ? room_left : static_cast<bits>(more);
+            return up ? static_cast<bits>(to + step) : static_cast<bits>(to - step);
         }
     }
 };

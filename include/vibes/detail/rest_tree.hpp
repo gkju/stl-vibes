@@ -49,6 +49,12 @@ public:
     cursor start(Bits from) const { return core::template bound<false>(from); }
     cursor start() const { cursor c; this->tree_.first(c); return c; }
     using core::step;
+    // Call f(bits), or f(bits, value), from p on, up to but not including hi if there is one.
+    template<class F>
+    void walk(place p, const Bits* hi, F& f) const {
+        if (!p || (hi && key(p) >= *hi)) return;
+        core::run(core::template bound<false>(key(p)), hi ? core::template bound<false>(*hi) : core::past_end(), f);
+    }
 
     template<class... Args>
     std::pair<place, bool> insert(Bits k, Args&&... args) {
