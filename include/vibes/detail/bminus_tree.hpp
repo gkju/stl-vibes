@@ -513,6 +513,11 @@ public:
             p = rank_fresh<false, dir>(few_slots(), n, k);
             return p < n && few_slots()[p] == k;
         } else if constexpr (Layout::leaf_guide == guide::prefix) {
+            if (n == 1) { // Then the prefix is not worth making.
+                const int c = std::string_view(k).compare(std::string_view(few_key(0)));
+                p = dir == direction::up ? c > 0 : c < 0;
+                return c == 0;
+            }
             const auto code = code_of(k);
             const auto* codes = few_slots();
             p = rank_fresh<false, dir>(codes, n, code);
@@ -528,13 +533,13 @@ public:
         if (n == 0) return false;
         if constexpr (Layout::leaf_guide == guide::number) p = find_some(few_slots(), n, k);
         else if constexpr (Layout::leaf_guide == guide::prefix) {
+            if (n == 1) return p = 0, std::string_view(k) == std::string_view(few_key(0));
             const auto code = code_of(k);
             const auto* codes = few_slots();
             p = find_some(codes, n, code); // The first of those with the same prefix.
             if (p >= n) return false;
             if (p + 1 < n && codes[p + 1] == code) return find_few(p, k, comp);
-            if constexpr (std::is_same_v<Compare, std::less<Key>> || std::is_same_v<Compare, std::greater<Key>>) return k == few_key(p);
-            else return !comp(k, few_key(p)) && !comp(few_key(p), k);
+            return std::string_view(k) == std::string_view(few_key(p)); // direction_of() knows the comparison.
         } else return find_few(p, k, comp);
         return p < n;
     }

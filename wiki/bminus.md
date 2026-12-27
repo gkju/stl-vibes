@@ -57,6 +57,24 @@ He also uses huge memory pages. We don't ask for them.
 
 </details>
 
+## Few elements
+
+**In short:** A container with few elements has no tree. All of it is in one short block, which is searched like a leaf.
+
+- **`set` and `map` do this for up to 48 elements.** A block has a sorted list of pointers, copies of small keys, and places for the elements themselves. When it is full, a second block has a longer list and more places. The first block stays, because elements may not move.
+- **The other types do it for up to 31.** Their block has only keys and values, and grows like a `std::vector`.
+- **One element more, and the list becomes the first leaves of a tree.** When the last element is erased, the container has no tree again.
+- **An empty container uses no memory of its own.** It takes 40 bytes in `set` and `map` and 48 in the others. `std::set` takes 48.
+
+<details>
+<summary>What the small form does differently</summary>
+
+- With up to 8 keys, adding compares them one by one. A vector would have to wait for the key that was written just before.
+- With your own comparison, each step of the binary search is free of branches. In a large tree it guesses instead, because that starts to load the next key from memory early.
+- Types that need more than 16-byte alignment always use a tree.
+
+</details>
+
 ## `set` and `map`
 
 **In short:** Elements stay where they were first put, and the tree sorts pointers to them.
@@ -65,7 +83,7 @@ He also uses huge memory pages. We don't ask for them.
 
 - **Small keys are copied into the tree**, so a search rarely has to visit an element.
 - **An iterator remembers its element and its place in the tree.** If the place has changed, the element says which leaf it is in now. This is why each element stores its leaf.
-- **It takes more memory than the fast versions**, and in very small sets more than `std::set`.
+- **It takes more memory than the fast versions.** With few elements it takes about as much as `std::set`, and up to 1.7 times as much just after it has grown.
 
 <details>
 <summary>What is missing compared with today's standard</summary>
