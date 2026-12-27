@@ -7,7 +7,7 @@ The tree follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/dat
 | Types | Header | Where keys live | What stays valid when the container changes |
 |---|---|---|---|
 | `vibes::set`, `vibes::map` | `set.hpp`, `map.hpp` | Each in its own place, which never moves | Pointers, references and iterators, as the standard asks |
-| `vibes::fastset`, `vibes::fastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Iterators, but only for small plain keys, and they may search again |
+| `vibes::fastset`, `vibes::fastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Iterators, but only for small plain keys, and they search again if the key moved far |
 | `vibes::fastfastset`, `vibes::fastfastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Nothing. There are no iterators |
 | `vibes::fastwriteset`, `vibes::fastwritemap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree, in any order within a leaf | Nothing, and walking in order moves keys too |
 
@@ -31,6 +31,7 @@ His tree holds 32-bit integers and can add and look up. Ours has to work as a co
 | | Slotin | Ours |
 |---|---|---|
 | Keys in a node | 32 cells, one always free | 31 keys, and the last cell holds their number. A real key can then equal the padding value |
+| Searching a node | AVX2: compare in four parts, then pack the results together and move them out of the vector register | AVX-512: two comparisons that give one bit for each key straight away. No packing, so the keys can simply stay in order |
 | Removing | Described, not written | Borrow or merge, as he suggests |
 | Walking in order | Described, not written | `for_each` keeps the path from the root, as he suggests. The iterators differ, see below |
 | Memory | One big array set aside at the start | An array that grows by half when it is full |
@@ -83,7 +84,7 @@ It does have the later `contains`, `try_emplace`, `insert_or_assign`, `erase_if`
 
 ## `fastset` and `fastmap`
 
-**In short:** Keys lie side by side in the leaves. Iterators are lazy: they do nothing until used, and look their key up again if the container has changed.
+**In short:** Keys lie side by side in the leaves. Iterators are lazy: they do nothing until used, and look for their key again only if it has moved far enough.
 
 ```cpp
 for (auto it = s.begin(); it != s.end(); ++it)
@@ -91,6 +92,7 @@ for (auto it = s.begin(); it != s.end(); ++it)
 ```
 
 - **After a change, an iterator means "the first key not before mine".** If its key was erased, that is the next one.
+- **It looks close by first.** It checks its old place, then the rest of that leaf. Only if the key has left the leaf does it search from the top. In a loop like the one above that almost never happens.
 - **This works for plain keys of up to 16 bytes**, because the iterator carries a copy. With other keys, such as strings, a change ends every iterator. Debug builds check for that.
 - **`*it` is a value, not a reference.** `&*it` doesn't compile, because the key may move at any time.
 - **`fastmap` gives `pair<const Key&, T&>`**, so `it->second = 5` works. Both references last until the next change.
@@ -106,8 +108,10 @@ for (auto it = s.begin(); it != s.end(); ++it)
 | Every key in order | `s.for_each([](int k) { ... })` |
 | Keys from `lo` up to, but not including, `hi` | `s.for_each(lo, hi, [](int k) { ... })` |
 | Stop early | Return `false` from the function |
-| One key | `find`, `lower_bound`, `upper_bound`, `first` and `last` return a pointer, or null |
+| One key | `find`, `lower_bound`, `upper_bound`, `first` and `last`. Test the result with `if (auto p = s.find(k))` and read it with `*p` |
 | Change a mapped value | `m[k] = v`, `*m.find(k) = v`, or take `T&` in `for_each` |
+
+The result of a search has no `++`, because the next key in memory is often not the next key in order. Use `for_each` to go on from a key.
 
 Lookups cost the same as in `fastset` today. Walking is faster, because one loop knows the whole path. The other point is freedom: with no iterators to keep working, the layout can change later.
 
@@ -131,7 +135,7 @@ Two rules differ from `fastfastset`:
 | Watch out for | Why | What to do |
 |---|---|---|
 | **Two threads that only read can clash** | `for_each`, `lower_bound`, `upper_bound`, `first`, `last` and `==` may sort leaves, even in a `const` set. So can copying a map whose values are not plain data | Call `sort_leaves()` once after the last change. Then any number of threads can read. `contains` and `find` never sort |
-| **Reading can move keys** | The same functions change where keys lie in a leaf | Don't keep a pointer from `find` or `lower_bound` across them |
+| **Reading can move keys** | The same functions change where keys lie in a leaf | Don't keep what `find` or `lower_bound` returned across them |
 
 It needs AVX-512 and numbers or pointers of 4 or 8 bytes with `std::less` or `std::greater`. With other keys, such as strings, it is the same as `fastfastset`.
 
@@ -202,7 +206,8 @@ The CPU can work on several separate lookups at once if it doesn't have to guess
 
 | Case | Result |
 |---|---|
-| `++` on an iterator saved before many changes, a million keys | `vibes::set` 105 ns, `std::set` 66 |
+| Iterators used after changes, in small and medium sets | See the next box |
+| Many small sets of intervals, each asked for its neighbours | In one test program `fastset` ran at about 0.8 times the speed of `std::set` with GCC, and 0.7 with Clang |
 | Copying small sets, for each of 16 numbers | `std::set` 8 ns, `fastset` 14, `vibes::set` 24. With 32-byte keys `fastset` takes 7 times as long as `std::set` |
 | Adding 16 numbers in ascending order, for each | `std::set` 9 ns, `fastset` 10, `vibes::set` 24 |
 | Memory with 16 numbers, for each | `std::set` 54 bytes, `vibes::set` 83, `fastset` 26 |
@@ -210,6 +215,33 @@ The CPU can work on several separate lookups at once if it doesn't have to guess
 | Strings, taking out the first key over and over | `fastset` takes up to 2.5 times as long as the standard one, because the rest of the leaf moves each time |
 | Small sorted arrays (`eastl::vector_set`) | With 16 numbers they add about as fast as `fastset` and use 8 bytes for each |
 | Walking a sorted array | More than 4 times faster than `fastfastset`. But adding gets slow: 371 ns with 65,536 keys, where `std::set` needs 90 |
+
+</details>
+
+<details>
+<summary>Iterators after a change</summary>
+
+Nanoseconds each, GCC. The first number is for 32-bit keys, the second for keys of two 32-bit numbers with their own comparison.
+
+| | Keys | `std::set` | `eastl::set` | `vibes::set` | `fastset` |
+|---|---|---|---|---|---|
+| `++` after one other key was added | 16 | 15 / 15 | 16 / 16 | 11 / 11 | 12 / 32 |
+| | 1,024 | 18 / 18 | 19 / 19 | 4.4 / 5.0 | 9.1 / 9.9 |
+| | 65,536 | 19 / 18 | 20 / 20 | 4.3 / 4.5 | 8.3 / 11 |
+| | 1,048,576 | 55 / 55 | 62 / 64 | 35 / 34 | 41 / 55 |
+| `++` on an iterator saved before many changes | 16 | 17 / 17 | 17 / 18 | 16 / 18 | 23 / 47 |
+| | 1,024 | 19 / 20 | 21 / 21 | 14 / 15 | 19 / 52 |
+| | 65,536 | 19 / 18 | 21 / 19 | 13 / 14 | 20 / 62 |
+| | 1,048,576 | 61 / 61 | 69 / 71 | 111 / 109 | 91 / 239 |
+| Walk through and erase every third | 16 | 7.0 / 7.0 | 6.8 / 6.8 | 2.8 / 2.9 | 7.9 / 7.8 |
+| | 1,024 | 11 / 12 | 11 / 11 | 8.7 / 7.7 | 17 / 28 |
+| | 65,536 | 16 / 16 | 16 / 15 | 6.8 / 5.3 | 20 / 34 |
+| | 1,048,576 | 101 / 100 | 104 / 101 | 26 / 23 | 24 / 40 |
+
+- **A tree of separate nodes has it easy here.** Its iterator is a pointer that stays right, so a change costs it nothing. `fastset` has to check, and sometimes search.
+- **Erasing while walking** pays off in `fastset` only for large sets. `vibes::set` is ahead of `std::set` at every size.
+- With Clang, looking close by first made that walk slower for 32-bit keys: 6.6 to 12 ns with 16 keys, and 18 to 21 with 1,024. In return, `++` after one added key takes less than half as long from 1,024 keys on.
+- All of it is in [`iterators-gcc.csv`](https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results/iterators-gcc.csv), with maps too.
 
 </details>
 
@@ -254,6 +286,7 @@ A million random strings of 12 letters, GCC, nanoseconds each. They are short en
 | `detail/pinned_core.hpp` | Leaves that point to elements, and everything `set` and `map` share |
 | `detail/inline_core.hpp` | Leaves that hold keys, everything the fast types share, and lazy iterators |
 | `detail/lazy_leaves.hpp` | Leaves that are sorted only when needed, and the sorting network |
+| `detail/found.hpp` | What searches return when there are no iterators |
 | `set.hpp`, `map.hpp`, `fastset.hpp`, `fastmap.hpp` | The public types, thin on purpose |
 
 <details>
@@ -265,6 +298,15 @@ A million random strings of 12 letters, GCC, nanoseconds each. They are short en
 4. `repair` finds the path again if it isn't.
 
 To store something new in the leaves, write another layout. `inline_layout` is the shortest example.
+
+</details>
+
+<details>
+<summary>Why a lazy iterator may look at a leaf that was freed</summary>
+
+An iterator keeps the number of its leaf, not a pointer. Before using it, `seek_nearby` checks that the array still has a node with that number. A leaf that was freed holds no keys, so nothing is found in it.
+
+If the leaf is now used for other keys, that is safe too. Leaves never overlap, so a key that belongs strictly inside a leaf belongs nowhere else. If the key would come first or last in the leaf, and isn't there, the iterator can't be sure and searches from the top.
 
 </details>
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/found.hpp"
 #include "detail/lazy_leaves.hpp"
 
 #include <stdexcept>
@@ -15,8 +16,8 @@ public:
     using mapped_type = T;
     using Core::Core;
 
-    T& at(const Key& k) { return *found(k); }
-    const T& at(const Key& k) const { return *found(k); }
+    T& at(const Key& k) { return *existing(k); }
+    const T& at(const Key& k) const { return *existing(k); }
     T& operator[](const Key& k) { return *slot(k); }
     T& operator[](Key&& k) { return *slot(std::move(k)); }
 
@@ -36,7 +37,7 @@ protected:
     }
 
 private:
-    T* found(const Key& k) const {
+    T* existing(const Key& k) const {
         int p;
         const index l = this->tree_.lookup(k, this->comp_, p);
         if (l == nowhere) throw std::out_of_range("vibes: no such key");
@@ -115,12 +116,12 @@ class fastfastmap : public detail::bminus::map_part<detail::bminus::inline_core<
 public:
     using value_type = std::pair<Key, T>;
 
-    // Both pointers are null if there is no such entry.
+    // Both are empty if there is no such entry. Neither has a ++.
     template<class V>
     struct entry_of {
-        const Key* key = nullptr;
-        V* value = nullptr;
-        explicit operator bool() const noexcept { return key != nullptr; }
+        found<const Key> key;
+        found<V> value;
+        explicit operator bool() const noexcept { return static_cast<bool>(key); }
     };
     using entry = entry_of<T>;
     using const_entry = entry_of<const T>;
@@ -151,13 +152,9 @@ public:
     // Whether k was there.
     bool erase(const Key& k) { return this->remove(k) != 0; }
 
-    // The value for k, or null.
-    T* find(const Key& k) { return const_cast<T*>(std::as_const(*this).find(k)); }
-    const T* find(const Key& k) const {
-        int p;
-        const auto l = this->tree_.lookup(k, this->comp_, p);
-        return l == detail::bminus::nowhere ? nullptr : this->value_at(l, p);
-    }
+    // The value for k, if it is there.
+    found<T> find(const Key& k) { return value_for<T>(k); }
+    found<const T> find(const Key& k) const { return value_for<const T>(k); }
     entry lower_bound(const Key& k) { return at_cursor<T>(this->template bound<false>(k)); }
     const_entry lower_bound(const Key& k) const { return at_cursor<const T>(this->template bound<false>(k)); }
     entry upper_bound(const Key& k) { return at_cursor<T>(this->template bound<true>(k)); }
@@ -176,12 +173,19 @@ private:
     template<class V>
     entry_of<V> at_cursor(const cursor& c) const {
         if (c.leaf == detail::bminus::nowhere) return {};
-        return {std::addressof(this->tree_.key(c)), this->value_at(c.leaf, c.pos)};
+        return {found<const Key>(this->tree_.key(c)), found<V>(*this->value_at(c.leaf, c.pos))};
+    }
+    template<class V>
+    found<V> value_for(const Key& k) const {
+        int p;
+        const auto l = this->tree_.lookup(k, this->comp_, p);
+        if (l == detail::bminus::nowhere) return {};
+        return found<V>(*this->value_at(l, p));
     }
 };
 
 // fastfastmap for maps that change far more often than they are walked in order. The
-// rules are those of fastwriteset, for pointers to values too.
+// rules are those of fastwriteset, for results that refer to values too.
 template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
 using fastwritemap = fastfastmap<Key, T, Compare, Allocator, detail::bminus::write_layout<Key, T, Compare>>;
 

@@ -326,6 +326,9 @@ class node_array {
 public:
     Node& operator[](index i) noexcept { return data_[i]; }
     const Node& operator[](index i) const noexcept { return data_[i]; }
+    // Whether i was ever in use since the array was last emptied. Such a node can
+    // be read, and a leaf that was given back since then has count == 0.
+    bool holds(index i) const noexcept { return i < used_; }
 
     // After this succeeds, k calls to take() cannot fail or move nodes.
     template<class A>

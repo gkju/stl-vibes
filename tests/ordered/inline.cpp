@@ -40,7 +40,7 @@ void sets(std::uint64_t seed, C comp = {}, int steps = 40000) {
     std::set<K, C> model(comp);
     std::vector<std::pair<typename fast::iterator, K>> old; // Never refreshed.
     std::mt19937_64 rng(seed);
-    const auto agree = [&](const auto& it, const K* p, const auto& m) {
+    const auto agree = [&](const auto& it, vibes::found<const K> p, const auto& m) {
         CHECK((it == s.end()) == (m == model.end()) && (p == nullptr) == (m == model.end()));
         if (p) CHECK(*it == *m && *p == *m);
     };
@@ -195,6 +195,58 @@ void loops() {
     CHECK(end == s.end() && s.begin() != end);
 }
 
+// How far an iterator looks for its key after a change, in comparisons.
+long comparisons = 0;
+struct tallied {
+    bool operator()(int a, int b) const { ++comparisons; return a < b; }
+};
+void nearby() {
+    vibes::fastset<int, tallied> s;
+    for (int i = 0; i < 100000; ++i) s.insert(i * 7919 % 100000 * 4);
+    const auto cost = [](auto f) {
+        comparisons = 0;
+        f();
+        return comparisons;
+    };
+    auto it = s.find(200000);
+    const auto far = s.begin();
+    s.erase(399996);
+    CHECK(cost([&] { CHECK(*it == 200000); }) <= 2); // Still in its place.
+    s.insert(199999);
+    CHECK(cost([&] { CHECK(*it == 200000); }) <= 9); // Moved inside its leaf.
+    s.erase(200000);
+    CHECK(cost([&] { CHECK(*it == 200004); }) <= 9); // Gone, and the next one is in the same leaf.
+    for (int i = 1; i < 60; ++i) s.insert(200000 - i); // Splits the leaf, maybe more than once.
+    CHECK(*it == 200004 && *far == 0);
+    check_tree(s);
+
+    // The old leaf can be free, in use for other keys, or not exist any more.
+    std::vector<vibes::fastset<int, tallied>::iterator> old;
+    for (int i = 0; i < 100000; i += 7) old.push_back(s.lower_bound(i * 4));
+    std::vector<int> keys;
+    for (const auto& o : old) keys.push_back(*o);
+    const auto all = [&](const auto& model) { for (std::size_t i = 0; i < old.size(); ++i) follow(old[i], s.end(), keys[i], model); };
+    std::set<int> model(s.begin(), s.end());
+    for (int i = 0; i < 100000; ++i) if (i % 50) s.erase(i * 4), model.erase(i * 4);
+    all(model);
+    s.clear();
+    all(std::set<int>());
+    s.insert(12);
+    all(std::set<int>{12});
+    model = {12};
+    for (int i = 0; i < 30000; ++i) s.insert(i * 13), model.insert(i * 13);
+    all(model);
+    vibes::fastset<int, tallied> other;
+    for (int i = 0; i < 500; ++i) other.insert(i * 801);
+    swap(s, other);
+    all(std::set<int>(s.begin(), s.end()));
+    s = std::move(other);
+    all(model);
+    const auto copy = s;
+    s = copy;
+    all(model);
+}
+
 int budget = -1, live = 0;
 void spend() { if (budget >= 0 && budget-- == 0) throw std::runtime_error("injected"); }
 struct fragile { // Moves cannot throw. Everything else can.
@@ -267,6 +319,32 @@ concept has_iterators = requires(S s) { s.begin(); };
 static_assert(!std::is_same_v<vibes::fastwriteset<int>, vibes::fastwriteset<int, std::greater<>>> && !has_iterators<vibes::fastwriteset<int>>);
 static_assert(!has_iterators<vibes::fastfastset<int>> && !has_iterators<vibes::fastfastmap<int, int>>);
 
+// What the searches return can be tested and followed, but it is no pointer into
+// a sorted array: the next key may be in another leaf.
+template<class P>
+concept steps = requires(P p) { ++p; } || requires(P p) { p++; } || requires(P p) { --p; } || requires(P p) { p--; } ||
+                requires(P p) { p += 1; } || requires(P p) { p + 1; } || requires(P p) { p - 1; } || requires(P p) { p - p; } ||
+                requires(P p) { p[0]; } || requires(P p) { p < p; } || std::is_convertible_v<P, const void*>;
+template<class P>
+constexpr bool only_points = !steps<P> && std::is_constructible_v<bool, P> && !std::is_convertible_v<P, bool> && requires(P p) { *p; p == nullptr; p == p; };
+static_assert(steps<const int*>); // The concept does notice pointers.
+template<class S>
+constexpr bool set_results = only_points<decltype(std::declval<S&>().find(1))> && only_points<decltype(std::declval<S&>().lower_bound(1))> &&
+                             only_points<decltype(std::declval<S&>().upper_bound(1))> && only_points<decltype(std::declval<S&>().first())> &&
+                             only_points<decltype(std::declval<S&>().last())>;
+static_assert(set_results<vibes::fastfastset<int>> && set_results<const vibes::fastfastset<int>>);
+template<class E>
+constexpr bool entry_points = !steps<E> && only_points<decltype(E::key)> && only_points<decltype(E::value)>;
+template<class M>
+constexpr bool map_results = only_points<decltype(std::declval<M&>().find(1))> && entry_points<decltype(std::declval<M&>().lower_bound(1))> &&
+                             entry_points<decltype(std::declval<M&>().upper_bound(1))> && entry_points<decltype(std::declval<M&>().first())> &&
+                             entry_points<decltype(std::declval<M&>().last())>;
+static_assert(map_results<vibes::fastfastmap<int, int>> && map_results<const vibes::fastfastmap<int, int>>);
+static_assert(std::is_same_v<decltype(*std::declval<vibes::fastfastmap<int, int>&>().find(1)), int&>);
+static_assert(std::is_same_v<decltype(*std::declval<const vibes::fastfastmap<int, int>&>().find(1)), const int&>);
+static_assert(std::is_same_v<decltype(*std::declval<vibes::fastfastset<int>&>().find(1)), const int&>);
+static_assert(std::is_convertible_v<vibes::found<int>, vibes::found<const int>> && !std::is_convertible_v<vibes::found<const int>, vibes::found<int>>);
+
 } // namespace
 
 int main() {
@@ -295,6 +373,7 @@ int main() {
     }
     if constexpr (in_part(3)) {
         loops();
+        nearby();
         exceptions();
         sets<int, std::less<int>, vibes::fastwriteset<int>>(121);
         sets<double, std::greater<>, vibes::fastwriteset<double, std::greater<>>>(131);

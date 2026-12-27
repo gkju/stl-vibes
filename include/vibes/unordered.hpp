@@ -2,7 +2,9 @@
 
 #include "detail/hash_table.hpp"
 
+#include <algorithm>
 #include <concepts>
+#include <functional>
 #include <initializer_list>
 #include <iterator>
 #include <limits>
@@ -439,10 +441,49 @@ public:
 
     // ------------------------------------------------------ buckets
 
-    // The table has no chains. As far as this interface goes, a group is as
-    // many buckets as it has cells. Bits of the hash that searches don't use
-    // divide the keys at home in a group between its buckets. A bucket's keys
-    // may sit in later groups, so local iterators follow the probe sequence.
+private:
+    // The table has no chains, so buckets are made up. There are exactly as many
+    // as the table takes elements before it grows, so the standard's promises
+    // about bucket_count() and max_load_factor() hold. All keys of a bucket have
+    // the same home group, and hash bits that searches don't use divide the keys
+    // of a group between its buckets.
+    struct shape {
+        size_type groups = 1, buckets = 1;
+
+        size_type group(size_type bucket) const noexcept { return bucket & (groups - 1); }
+        size_type bucket(std::uint64_t h) const noexcept {
+            const size_type g = group(static_cast<size_type>(h));
+            const size_type share = buckets / groups + (g < buckets % groups);
+            return g + groups * static_cast<size_type>((h >> 32) % share);
+        }
+    };
+    shape shape_now() const noexcept {
+        return index_.allocated() ? shape{index_.groups(), index::limit_of(index_.cells())} : shape();
+    }
+    // f(element) for the elements of a bucket, as numbered when the table had
+    // the shape s. It may have grown since: the elements of one group are then
+    // at home in every group with the same low bits. May visit elements twice
+    // in that case.
+    template<class F>
+    void each_in_bucket(const shape& s, size_type bucket, F f) const {
+        if (empty()) return;
+        for (size_type home = s.group(bucket); home < index_.groups(); home += s.groups) {
+            for (size_type g = home, step = 0;;) {
+                for (unsigned m = index_.used_in(g); m; m &= m - 1) {
+                    element* e = *index_.cell(g << index::shift | static_cast<std::size_t>(std::countr_zero(m)));
+                    if (s.bucket(hash_of(e)) == bucket) f(e);
+                }
+                if (!index_.any_overflow(g) || ++step >= index_.groups()) break;
+                g = (g + step) & (index_.groups() - 1);
+            }
+        }
+    }
+
+public:
+    // Goes through a bucket in the order of the addresses, which never change.
+    // So it survives every rebuild that doesn't make the table smaller. Each
+    // step searches the bucket again, which only matters if the hash is so bad
+    // that buckets are long.
     class const_local_iterator {
     public:
         using iterator_category = std::forward_iterator_tag;
@@ -460,31 +501,20 @@ public:
 
     protected:
         friend class stable_table;
-        const_local_iterator(const stable_table& t, size_type bucket) : table_(&t), bucket_(bucket), group_(bucket / index::width) {
-            left_ = t.index_.used_in(group_);
-            advance();
-        }
+        const_local_iterator(const stable_table& t, size_type bucket) : table_(&t), shape_(t.shape_now()), bucket_(bucket) { advance(); }
         void advance() {
-            const index& in = table_->index_;
-            for (;;) {
-                for (; left_; left_ &= left_ - 1) {
-                    element* e = *in.cell(group_ << index::shift | static_cast<std::size_t>(std::countr_zero(left_)));
-                    if (table_->bucket_of(table_->hash_of(e)) != bucket_) continue;
-                    left_ &= left_ - 1;
-                    at_ = e;
-                    return;
-                }
-                if (!in.any_overflow(group_) || ++step_ >= in.groups()) break;
-                group_ = (group_ + step_) & (in.groups() - 1);
-                left_ = in.used_in(group_);
-            }
-            at_ = nullptr;
+            constexpr std::less<element*> before;
+            element* next = nullptr;
+            table_->each_in_bucket(shape_, bucket_, [&](element* e) {
+                if ((!at_ || before(at_, e)) && (!next || before(e, next))) next = e;
+            });
+            at_ = next;
         }
 
         const stable_table* table_ = nullptr;
         element* at_ = nullptr;
-        size_type bucket_ = 0, group_ = 0, step_ = 0;
-        unsigned left_ = 0;
+        shape shape_;
+        size_type bucket_ = 0;
     };
     class mutable_local_iterator : public const_local_iterator {
         using base = const_local_iterator;
@@ -501,10 +531,14 @@ public:
     };
     using local_iterator = std::conditional_t<is_map, mutable_local_iterator, const_local_iterator>;
 
-    size_type bucket_count() const noexcept { return index_.groups() * index::width; }
+    size_type bucket_count() const noexcept { return shape_now().buckets; }
     size_type max_bucket_count() const noexcept { return max_size(); }
-    size_type bucket(const Key& k) const { return bucket_of(hash_with(hash_, k)); }
-    size_type bucket_size(size_type n) const { return static_cast<size_type>(std::distance(begin(n), end(n))); }
+    size_type bucket(const Key& k) const { return shape_now().bucket(hash_with(hash_, k)); }
+    size_type bucket_size(size_type n) const {
+        size_type count = 0;
+        each_in_bucket(shape_now(), n, [&](element*) { ++count; });
+        return count;
+    }
     local_iterator begin(size_type n) { return local_iterator(*this, n); }
     local_iterator end(size_type) { return {}; }
     const_local_iterator begin(size_type n) const { return const_local_iterator(*this, n); }
@@ -512,18 +546,17 @@ public:
     const_local_iterator cbegin(size_type n) const { return begin(n); }
     const_local_iterator cend(size_type) const { return {}; }
 
-    // Never above 7/8 once there is more than one group. The standard lets the
-    // setter be a hint, and we do not use it.
+    // Never above 1. The standard lets the setter be a hint, and we do not use it.
     float load_factor() const noexcept { return static_cast<float>(size()) / static_cast<float>(bucket_count()); }
     float max_load_factor() const noexcept { return 1.0f; }
     void max_load_factor(float) noexcept {}
 
     void rehash(size_type buckets) {
-        size_type cells = index::cells_for(size());
-        while (index::groups_of(cells) * index::width < buckets) cells = index::groups_of(cells) * 2 * index::width;
-        if (cells != index_.cells() && (cells > index_.cells() || buckets == 0)) rebuild(cells);
+        const size_type cells = index::cells_for(std::max(size(), buckets));
+        if (cells > index_.cells() || (buckets == 0 && cells < index_.cells())) rebuild(cells);
     }
-    void reserve(size_type n) { if (n > index_.limit()) rebuild(index::cells_for(n)); }
+    // Erasures may have lowered the limit of a table that is large enough.
+    void reserve(size_type n) { if (n > index_.limit()) rebuild(std::max(index::cells_for(n), index_.cells())); }
 
 private:
     template<class... Args> static constexpr bool is_value = false;
@@ -550,7 +583,6 @@ private:
         if constexpr (saves_hash) return e->hash;
         else return hash_with(hash_, types::key_of(e->value));
     }
-    size_type bucket_of(std::uint64_t h) const noexcept { return index_.home(h) * index::width + (h >> 32) % index::width; }
 
     template<class Q>
     std::size_t search(const Q& q) const {
@@ -565,7 +597,7 @@ private:
     const_iterator to(std::size_t pos) const noexcept { return pos == npos ? const_iterator() : const_iterator(*index_.cell(pos)); }
     element* existing(const Key& k) const {
         const std::size_t pos = search(k);
-        if (pos == npos) throw std::out_of_range("vibes::stable_unordered_map::at");
+        if (pos == npos) throw std::out_of_range("vibes::unordered_map::at");
         return *index_.cell(pos);
     }
     static iterator writable(const_iterator it) noexcept { return it == const_iterator() ? iterator() : iterator(it.get()); }
@@ -697,9 +729,10 @@ private:
 // extract, merge or node_type.
 //
 // References, pointers and iterators stay valid until their element is erased.
-// Unlike in std, that includes iterators across a rehash. Local iterators do
-// not survive one. Iteration follows the arena, which is insertion order until
-// something is erased.
+// Unlike in std, that includes iterators across a rehash. Local iterators
+// survive every insertion too, but not a rehash(0) that makes the table smaller,
+// and not a swap or a move of the container. Iteration follows the arena, which
+// is insertion order until something is erased.
 template<class Key, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>, class Allocator = std::allocator<Key>>
 using unordered_set = detail::hashing::stable_table<Key, void, Hash, Equal, Allocator>;
 
