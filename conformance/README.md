@@ -37,8 +37,8 @@ Names in the headers we build, counted in the standard that introduced them.
 | `<queue>` | C++98/03 | 40 | 0 | 0 | 0 |  |
 | `<stack>` | C++98/03 | 23 | 0 | 0 | 0 |  |
 | `<forward_list>` | C++11 | 50 | 0 | 0 | 0 |  |
-| `<unordered_map>` | C++11 | 115 | 0 | 0 | 0 |  |
-| `<unordered_set>` | C++11 | 108 | 0 | 0 | 0 |  |
+| `<unordered_map>` | C++11 | 115 | 0 | 0 | 0 | First version in include/vibes/unordered.hpp (C++11 guarantees, no multimap, design still open) |
+| `<unordered_set>` | C++11 | 108 | 0 | 0 | 0 | First version in include/vibes/unordered.hpp (C++11 guarantees, no multiset, design still open) |
 | `<flat_map>` | C++23 | 110 | 0 | 0 | 0 |  |
 | `<flat_set>` | C++23 | 95 | 0 | 0 | 0 |  |
 | `<inplace_vector>` | C++26 | 53 | 0 | 0 | 0 |  |
@@ -51,12 +51,14 @@ Overloads share one entry, so a name counts as finished only when every overload
 
 ### Types outside the standard
 
-These trade conformance for speed on purpose, so they have no entries in `api.csv` and do not count above. The names listed for `<map>` and `<set>` track only the conforming versions. The [roadmap](../ROADMAP.md#ordered-sets-and-maps) has the reasoning.
+These trade conformance for speed on purpose, so they have no entries in `api.csv` and do not count above. The names listed for `<map>`, `<set>`, `<unordered_map>` and `<unordered_set>` track only the conforming versions. The roadmap has the reasoning, for the [ordered](../ROADMAP.md#ordered-sets-and-maps) and the [unordered](../ROADMAP.md#hash-tables) ones.
 
 | Types | Stand in for | Give up | Status |
 |---|---|---|---|
 | `fastset`, `fastmap` | `std::set` and `std::map`, by default | Pointer stability, standard iterators (they are lazy instead), node handles | First version in `include/vibes` |
 | `fastfastset`, `fastfastmap` | The same, when no iterators are needed | All of the above, and iterators altogether | First version in `include/vibes` |
+| `fast_unordered_set`, `fast_unordered_map` | `std::unordered_set` and `std::unordered_map` | Pointer stability, standard iterators (they are lazy and return copies), buckets, node handles | First version in `include/vibes`, design still open |
+| `fastfast_unordered_set`, `fastfast_unordered_map` | The same, when no iterators are needed | All of the above, and iterators altogether | First version in `include/vibes`, design still open |
 
 ## Updating it
 
