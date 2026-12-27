@@ -166,16 +166,15 @@ public:
             c.pos = 0;
             return false;
         }
+        const auto code = code_of(k);
+        walk_down<false>(c, k, code, comp);
         if constexpr (lazy) {
-            walk_down<false>(c, k, code_of(k), comp);
             const leaf& l = at(c.leaf);
             c.pos = Layout::find(l, k);
             if (c.pos >= 0) return true;
-            c.pos = full(c.leaf) ? rank_leaf<false>(c.leaf, k, code_of(k), comp) : l.keys.count;
+            c.pos = full(c.leaf) ? rank_leaf<false>(c.leaf, k, code, comp) : l.keys.count;
             return false;
-        }
-        seek<false>(c, k, comp);
-        return holds(c.leaf, c.pos, k, code_of(k), comp);
+        } else return find_in_leaf<true>(c.leaf, k, code, comp, c.pos);
     }
     // The same without keeping the path. Returns the leaf, or null on a miss.
     template<class Compare>
@@ -186,11 +185,10 @@ public:
         handle n = root_;
         for (int h = height_; h-- > 0;) {
             const inner& in = inner_at(n);
-            n = in.children[rank<inner_guide, false>(in.keys, k, code, comp, [&](int s) -> const Key& { return separator(in, s); })];
+            n = in.children[rank<inner_guide, false, true>(in.keys, k, code, comp, [&](int s) -> const Key& { return separator(in, s); })];
         }
         if constexpr (lazy) return (pos = Layout::find(at(n), k)) >= 0 ? n : null;
-        pos = rank_leaf<false>(n, k, code, comp);
-        return holds(n, pos, k, code, comp) ? n : null;
+        else return find_in_leaf<false>(n, k, code, comp, pos) ? n : null;
     }
 
     // ------------------------------------------------- moving a cursor
@@ -513,16 +511,10 @@ public:
             p = rank_fresh<false, dir>(few_slots(), n, k);
             return p < n && few_slots()[p] == k;
         } else if constexpr (Layout::leaf_guide == guide::prefix) {
-            if (n == 1) { // Then the prefix is not worth making.
-                const int c = std::string_view(k).compare(std::string_view(few_key(0)));
-                p = dir == direction::up ? c > 0 : c < 0;
-                return c == 0;
-            }
             const auto code = code_of(k);
             const auto* codes = few_slots();
             p = rank_fresh<false, dir>(codes, n, code);
-            if (p == n || codes[p] != code) return false;
-            p = rank_compare_few<false>(p, rank_fresh<true, dir>(codes, n, code), k, comp, [&](int i) -> const Key& { return few_key(i); });
+            return find_text<true>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
         } else p = rank_few<false>(k, comp);
         return p < n && !comp(k, few_key(p));
     }
@@ -533,13 +525,10 @@ public:
         if (n == 0) return false;
         if constexpr (Layout::leaf_guide == guide::number) p = find_some(few_slots(), n, k);
         else if constexpr (Layout::leaf_guide == guide::prefix) {
-            if (n == 1) return p = 0, std::string_view(k) == std::string_view(few_key(0));
             const auto code = code_of(k);
             const auto* codes = few_slots();
             p = find_some(codes, n, code); // The first of those with the same prefix.
-            if (p >= n) return false;
-            if (p + 1 < n && codes[p + 1] == code) return find_few(p, k, comp);
-            return std::string_view(k) == std::string_view(few_key(p)); // direction_of() knows the comparison.
+            return find_text<false>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
         } else return find_few(p, k, comp);
         return p < n;
     }
@@ -742,23 +731,32 @@ private:
         else return prefix_of(std::string_view(q));
     }
 
-    template<guide G, bool Inclusive, class Guides, class Q, class Code, class Compare, class At>
+    template<guide G, bool Inclusive, bool Separators, class Guides, class Q, class Code, class Compare, class At>
     static int rank(const Guides& g, const Q& q, const Code& code, const Compare& comp, At stored) {
         if constexpr (coded<Q> && G == guide::number) return rank_number<Inclusive>(g, code);
         else if constexpr (coded<Q> && G == guide::prefix) {
-            const int lo = rank_number<false>(g, code);
+            const int lo = rank_prefix(g, code);
             if (lo >= g.count || g[lo] != code) return lo;
-            return rank_compare<Inclusive>(lo, rank_number<true>(g, code), q, comp, stored);
+            // The code of a separator may be older than the key it now stands for.
+            const std::string_view there = stored(lo);
+            if ((pinned || !Separators || prefix_of(there) == code) && same_text(there, std::string_view(q))) return lo + Inclusive;
+            return rank_ties<Inclusive>(g, lo, q, code, comp, stored);
         }
         else if constexpr (G == guide::number || G == guide::copy) return rank_compare<Inclusive>(0, g.count, q, comp, [&](int i) -> const Key& { return g[i]; });
         else return rank_compare<Inclusive>(0, g.count, q, comp, stored);
+    }
+    // Among texts whose first 8 bytes are those of q. Kept out of line, because
+    // the first of them is mostly q itself and there is no need to come here.
+    template<bool Inclusive, class Guides, class Q, class Compare, class At>
+    [[gnu::noinline]] static int rank_ties(const Guides& g, int lo, const Q& q, std::uint64_t code, const Compare& comp, At stored) {
+        return rank_compare<Inclusive>(lo, rank_number<true>(g, code), q, comp, stored);
     }
     template<bool Inclusive, class Q, class Code, class Compare>
     void walk_down(cursor& c, const Q& q, const Code& code, const Compare& comp) const {
         handle n = root_;
         for (int h = height_; h-- > 0;) {
             const inner& in = inner_at(n);
-            const int i = rank<inner_guide, Inclusive>(in.keys, q, code, comp, [&](int s) -> const Key& { return separator(in, s); });
+            const int i = rank<inner_guide, Inclusive, true>(in.keys, q, code, comp, [&](int s) -> const Key& { return separator(in, s); });
             c.node[h] = n;
             c.slot[h] = static_cast<std::uint8_t>(i);
             n = in.children[i];
@@ -773,7 +771,49 @@ private:
             if constexpr (coded<Q>) return Layout::template rank<Inclusive>(l, code);
             else return rank_compare<Inclusive>(0, l.keys.count, q, comp, [&](int i) -> const Key& { return l.keys[i]; });
         } else
-        return rank<Layout::leaf_guide, Inclusive>(l.keys, q, code, comp, [&](int i) -> const Key& { return Layout::key(l, i); });
+        return rank<Layout::leaf_guide, Inclusive, false>(l.keys, q, code, comp, [&](int i) -> const Key& { return Layout::key(l, i); });
+    }
+    // Whether k is in this leaf, and if so where. Otherwise p becomes the place
+    // where it belongs, but only if Place is set.
+    template<bool Place, class Code, class Compare>
+    bool find_in_leaf(handle n, const Key& k, const Code& code, const Compare& comp, int& p) const {
+        const leaf& l = at(n);
+        if constexpr (Layout::leaf_guide == guide::prefix) {
+            p = rank_prefix(l.keys, code);
+            return find_text<Place>(l.keys.at, l.keys.count, p, k, code, comp, [&l](int i) -> const Key& { return Layout::key(l, i); });
+        } else {
+            p = rank_leaf<false>(n, k, code, comp);
+            return holds(n, p, k, code, comp);
+        }
+    }
+    // The rest of a search among the first 8 bytes of n texts, in a leaf or in the
+    // small form. None before p is k. stored(i) is text i.
+    template<bool Place, class Compare, class At>
+    static bool find_text(const std::uint64_t* codes, int n, int& p, const Key& k, std::uint64_t code, const Compare& comp, At stored) {
+        const auto tie = [&](int i) { return i < n && codes[i] == code; };
+        if (!tie(p)) return false;
+        if (same_text(std::string_view(stored(p)), std::string_view(k))) return true;
+        if (!Place && !tie(p + 1)) return false;
+        const int i = find_tie<Place>(codes, n, p, k, code, comp, stored);
+        p = i < 0 ? ~i : i;
+        return i >= 0;
+    }
+    // The rest of that for a text whose first 8 bytes are those of the one at lo,
+    // but which is another. Returns its place, or if k is not there ~place, which
+    // means nothing without Place.
+    // Out of line, because this is rare unless all keys start the same.
+    template<bool Place, class Compare, class At>
+    [[gnu::noinline]] static int find_tie(const std::uint64_t* codes, int n, int lo, const Key& k, std::uint64_t code, const Compare& comp, At stored) {
+        constexpr int few = 4; // Up to here, asking whether each is the same beats searching.
+        const auto tie = [&](int i) { return i < n && codes[i] == code; };
+        const auto same = [&](int i) { return same_text(std::string_view(stored(i)), std::string_view(k)); };
+        int end = lo + 1;
+        const bool many = tie(lo + few);
+        if (many) end = rank_fresh<true, dir>(codes, n, code);
+        else for (; tie(end); ++end) if (same(end)) return end;
+        if (!Place && !many) return -1;
+        const int p = rank_compare<false>(lo, end, k, comp, stored);
+        return many && p < end && same(p) ? p : ~p;
     }
     template<class Code, class Compare>
     bool holds(handle n, int p, const Key& k, const Code& code, const Compare& comp) const {
