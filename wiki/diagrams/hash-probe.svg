@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 362" role="img" aria-label="All keys of a group are compared at once. Keys that don&#x27;t fit go to the next group, and the full group remembers that." width="752" height="362">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="362" rx="10" fill="#fff"/>
+<text x="0" y="14" class="title" text-anchor="start">Is 30 in this group? One cache line, one comparison</text>
+<rect x="0" y="28" width="84" height="34" rx="4" class="data"/>
+<text x="42.0" y="50.0" class="on-data" text-anchor="middle">14</text>
+<rect x="86" y="28" width="84" height="34" rx="4" class="data"/>
+<text x="128.0" y="50.0" class="on-data" text-anchor="middle">93</text>
+<rect x="172" y="28" width="84" height="34" rx="4" class="hot"/>
+<text x="214.0" y="50.0" class="on-hot" text-anchor="middle">30</text>
+<rect x="258" y="28" width="84" height="34" rx="4" class="data"/>
+<text x="300.0" y="50.0" class="on-data" text-anchor="middle">8</text>
+<rect x="344" y="28" width="84" height="34" rx="4" class="data"/>
+<text x="386.0" y="50.0" class="on-data" text-anchor="middle">51</text>
+<rect x="430" y="28" width="84" height="34" rx="4" class="data"/>
+<text x="472.0" y="50.0" class="on-data" text-anchor="middle">77</text>
+<rect x="516" y="28" width="84" height="34" rx="4" class="free"/>
+<rect x="602" y="28" width="84" height="34" rx="4" class="meta"/>
+<text x="644.0" y="50.0" class="on-meta" text-anchor="middle">marks</text>
+<rect x="0" y="66" width="84" height="28" rx="4" class="meta"/>
+<text x="42.0" y="85.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="86" y="66" width="84" height="28" rx="4" class="meta"/>
+<text x="128.0" y="85.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="172" y="66" width="84" height="28" rx="4" class="hot"/>
+<text x="214.0" y="85.0" class="on-hot" text-anchor="middle">1</text>
+<rect x="258" y="66" width="84" height="28" rx="4" class="meta"/>
+<text x="300.0" y="85.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="344" y="66" width="84" height="28" rx="4" class="meta"/>
+<text x="386.0" y="85.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="430" y="66" width="84" height="28" rx="4" class="meta"/>
+<text x="472.0" y="85.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="516" y="66" width="84" height="28" rx="4" class="meta"/>
+<text x="558.0" y="85.0" class="on-meta" text-anchor="middle">0</text>
+<text x="0" y="116" class="note" text-anchor="start">Seven 64-bit keys or fifteen 32-bit keys. The marks say which cells are in use.</text>
+<text x="0" y="170" class="title" text-anchor="start">Where does 44 go if its group is full?</text>
+<rect x="0" y="186" width="38" height="34" rx="4" class="data"/>
+<text x="19.0" y="208.0" class="on-data" text-anchor="middle">5</text>
+<rect x="40" y="186" width="38" height="34" rx="4" class="data"/>
+<text x="59.0" y="208.0" class="on-data" text-anchor="middle">19</text>
+<rect x="80" y="186" width="38" height="34" rx="4" class="data"/>
+<text x="99.0" y="208.0" class="on-data" text-anchor="middle">2</text>
+<rect x="120" y="186" width="38" height="34" rx="4" class="data"/>
+<text x="139.0" y="208.0" class="on-data" text-anchor="middle">61</text>
+<rect x="160" y="186" width="38" height="34" rx="4" class="data"/>
+<text x="179.0" y="208.0" class="on-data" text-anchor="middle">88</text>
+<rect x="200" y="186" width="38" height="34" rx="4" class="data"/>
+<text x="219.0" y="208.0" class="on-data" text-anchor="middle">70</text>
+<rect x="240" y="186" width="38" height="34" rx="4" class="data"/>
+<text x="259.0" y="208.0" class="on-data" text-anchor="middle">3</text>
+<rect x="280" y="186" width="60" height="34" rx="4" class="hot"/>
+<text x="310.0" y="208.0" class="on-hot" text-anchor="middle">filter</text>
+<rect x="400" y="186" width="38" height="34" rx="4" class="data"/>
+<text x="419.0" y="208.0" class="on-data" text-anchor="middle">9</text>
+<rect x="440" y="186" width="38" height="34" rx="4" class="data"/>
+<text x="459.0" y="208.0" class="on-data" text-anchor="middle">44</text>
+<rect x="480" y="186" width="38" height="34" rx="4" class="free"/>
+<rect x="520" y="186" width="38" height="34" rx="4" class="free"/>
+<rect x="560" y="186" width="38" height="34" rx="4" class="free"/>
+<rect x="600" y="186" width="38" height="34" rx="4" class="free"/>
+<rect x="640" y="186" width="38" height="34" rx="4" class="free"/>
+<rect x="680" y="186" width="40" height="34" rx="4" class="meta"/>
+<path d="M342 203 L396 203" class="link"/>
+<polygon points="396.0,203.0 387.0,208.0 387.0,198.0" class="head-link"/>
+<text x="0" y="246" class="note" text-anchor="start">44&#x27;s own group</text>
+<text x="400" y="246" class="note" text-anchor="start">the next group to try</text>
+<text x="0" y="284" class="note" text-anchor="start">The full group notes in its filter that a key like 44 went past it. A search for some</text>
+<text x="0" y="302" class="note" text-anchor="start">other key finds no such note and stops there, although the group is full.</text>
+</svg>

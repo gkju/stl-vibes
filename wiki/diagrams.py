@@ -354,6 +354,49 @@ def hashing():
     return d
 
 
+def hash_layouts():
+    d = Drawing(720, 372, "The table of vibes::unordered_map points at elements in an arena. The fast table holds the elements itself.")
+    keys = [("data", "14"), ("data", "30"), ("free", ""), ("data", "7"), ("free", ""), ("meta", "marks")]
+    d.title(0, 14, "unordered: a table of pointers, and elements that never move")
+    d.row(0, 28, 50, 32, keys)
+    d.row(0, 62, 50, 32, [("ptr", "•"), ("ptr", "•"), ("free", ""), ("ptr", "•"), ("free", "")])
+    d.box(0, 150, 90, 40, "meta", "block", "1 1 1 0")
+    d.row(94, 150, 62, 40, [("data", "14"), ("data", "30"), ("data", "7"), ("free", "")])
+    d.arrow([(25, 94), (25, 126), (125, 126), (125, 146)])
+    d.arrow([(77, 94), (77, 116), (189, 116), (189, 146)])
+    d.arrow([(181, 94), (181, 106), (253, 106), (253, 146)])
+    d.note(370, 48, "Growing rebuilds only this part.")
+    d.note(370, 82, "A search needs just the keys.")
+    d.note(370, 166, "Blocks of up to 64 elements, with a bit for")
+    d.note(370, 184, "each one. Iterating reads only the blocks.")
+    d.title(0, 246, "fast and fastfast: the elements are in the table")
+    d.row(0, 260, 50, 32, keys)
+    d.row(0, 294, 50, 32, [("data", "a"), ("data", "b"), ("free", ""), ("data", "c"), ("free", "")])
+    d.note(370, 280, "One step through memory less.")
+    d.note(370, 314, "Growing moves every element.")
+    d.note(0, 362, "Both are drawn with integer keys. In the second drawing, the lower row is a map's values.")
+    return d
+
+
+def hash_probe():
+    d = Drawing(720, 330, "All keys of a group are compared at once. Keys that don't fit go to the next group, and the full group remembers that.")
+    d.title(0, 14, "Is 30 in this group? One cache line, one comparison")
+    d.row(0, 28, 84, 34, [("hot" if k == "30" else "data", k) for k in ("14", "93", "30", "8", "51", "77")] + [("free", ""), ("meta", "marks")])
+    d.row(0, 66, 84, 28, [("hot" if i == 2 else "meta", str(int(i == 2))) for i in range(7)])
+    d.note(0, 116, "Seven 64-bit keys or fifteen 32-bit keys. The marks say which cells are in use.")
+    d.title(0, 170, "Where does 44 go if its group is full?")
+    d.row(0, 186, 38, 34, [("data", k) for k in ("5", "19", "2", "61", "88", "70", "3")])
+    d.box(280, 186, 60, 34, "hot", "filter")
+    d.row(400, 186, 38, 34, [("data", "9"), ("data", "44")] + [("free", "")] * 5)
+    d.box(680, 186, 40, 34, "meta", "")
+    d.arrow([(342, 203), (396, 203)])
+    d.note(0, 246, "44's own group")
+    d.note(400, 246, "the next group to try")
+    d.note(0, 284, "The full group notes in its filter that a key like 44 went past it. A search for some")
+    d.note(0, 302, "other key finds no such note and stops there, although the group is full.")
+    return d
+
+
 def sorting():
     d = Drawing(720, 246, "Sort partitions like quicksort, finishes small pieces with insertion sort and falls back to heap sort")
     d.box(0, 86, 130, 56, "data", "your range")
@@ -492,7 +535,8 @@ ALL = {
     "bm-nodes": bm_nodes,
     "bm-pinned": bm_pinned,
     "one-int": one_int, "string": string, "vector": vector, "bits": bits, "deque": deque, "lists": lists,
-    "hive": hive, "heap": heap, "tree": tree, "wide": wide, "flat": flat, "hashing": hashing, "sorting": sorting,
+    "hive": hive, "heap": heap, "tree": tree, "wide": wide, "flat": flat, "hashing": hashing,
+    "hash-layouts": hash_layouts, "hash-probe": hash_probe, "sorting": sorting,
     "simd": simd, "vq-split": vq_split, "vq-partition": vq_partition, "vq-small": vq_small, "vq-pivot": vq_pivot,
     "shared": shared,
 }

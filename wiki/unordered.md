@@ -43,4 +43,4 @@ Tables such as Abseil's `flat_hash_map` keep elements directly in one array and 
 
 </details>
 
-**Ours:** Not started. For the same reason, the roadmap plans an open-addressing table as a separate, clearly named type.
+**Ours:** There are three versions, described in [our hash tables](our-hash-tables.md). `vibes::unordered_map` keeps pointers valid, by giving elements a fixed place and searching a separate table of pointers. `fast_unordered_map` and `fastfast_unordered_map` keep the elements in the table and give up that promise.

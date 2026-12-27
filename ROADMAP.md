@@ -21,7 +21,7 @@ C++20 as the oldest version, iterators decided per component, and the ordered se
 
 ## Iterators
 
-Except for `fastset` and its relatives below, every iterator we write uses the standard tags and meets the standard requirements for its category, so it also works with `std::` algorithms. Extra operations are additions with their own names, documented as non-standard. Our algorithms may use them, and code that ignores them sees a normal iterator.
+Except for `fastset`, `fast_unordered_set` and their relatives below, every iterator we write uses the standard tags and meets the standard requirements for its category, so it also works with `std::` algorithms. Extra operations are additions with their own names, documented as non-standard. Our algorithms may use them, and code that ignores them sees a normal iterator.
 
 These are candidates, each decided when work on the container starts:
 
@@ -30,7 +30,7 @@ These are candidates, each decided when work on the container starts:
 | `vector`, `inplace_vector` | A contiguous iterator is enough; algorithms get a raw pointer through `std::to_address` |
 | `deque`, `hive` | Access to one contiguous block at a time, so algorithms can run SIMD inside each block. `hive` also has to skip erased slots |
 | `flat_map` | Separate access to the key and value arrays, so a search touches only keys |
-| `unordered_map`, `unordered_set` | Depends on the node and bucket layout we choose |
+| `unordered_map`, `unordered_set` | Standard iterators in the first version, and lazy ones in its fast relatives. See [Hash tables](#hash-tables) |
 | `vector<bool>` | Access to whole words of bits |
 
 ## Ordered sets and maps
@@ -63,6 +63,18 @@ The code does steps 1 and 3 so far. Step 2 still has to be added and measured. I
 
 A plain loop is not a useful baseline for a tree. These types are compared with `std::set` and with other libraries' sets.
 
+## Hash tables
+
+A first version of the unordered containers is in `include/vibes`, and the [wiki](wiki/our-hash-tables.md) explains it. **The design is still open:** it is being compared with a tree that orders its elements by hash.
+
+| Types | Elements | Iterators | Role |
+|---|---|---|---|
+| `unordered_set`, `unordered_map` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
+| `fast_unordered_set`, `fast_unordered_map` | Inside the table, so they move | Lazy, and they return copies | When pointers to elements need not last |
+| `fastfast_unordered_set`, `fastfast_unordered_map` | Inside the table, so they move | None | When the caller needs no iterators |
+
+The lazy iterators already do all three steps above. The one difference is an erased element: there is no next one in order, so the iterator goes on from the saved position.
+
 ## Performance bar
 
 The baseline is the compiler's own auto-vectorised code. An algorithm is `tuned` only when it beats a plain loop compiled by the same compiler with `-O3 -march=znver5`, on GCC 15 and on Clang 21, on both L3 groups of the 9950X3D. The host `std::` version is a second reference, since that is what a user would be replacing.
@@ -79,7 +91,7 @@ The baseline is the compiler's own auto-vectorised code. An algorithm is `tuned`
 | 1. Core | `<vector>` and `<algorithm>`, in progress. A [vectorised `sort`](bench/sort/README.md) is in the repository | Most used, and contiguous data suits SIMD | C++20 names are `done`, hot ones `tuned` |
 | 2. Numeric | `<numeric>`, `<bitset>`, `uninitialized_*` from `<memory>` | Small and regular; `reduce` and the scans allow reordering | C++20 names are `done` |
 | 3. Text | `<string>`, `<charconv>` | Search and number parsing are hard for compilers to vectorise | C++20 names are `done` |
-| 4. Lookup | Ordered and unordered sets and maps, each in a conforming, a fast and a `fastfast` version. The ordered ones are in the repository, the unordered ones in review. Then `<flat_map>` and `<flat_set>` | Best fit for the profile-guided and distribution-aware work | The fast types beat their `std::` counterparts, and the C++23 names in these headers are `done` |
+| 4. Lookup | Ordered and unordered sets and maps, each in a conforming, a fast and a `fastfast` version. The ordered ones and a first version of the unordered ones are in the repository. Then `<flat_map>` and `<flat_set>` | Best fit for the profile-guided and distribution-aware work | The fast types beat their `std::` counterparts, and the C++23 names in these headers are `done` |
 | 5. Other containers | `<deque>`, `<list>`, `<forward_list>`, `<queue>`, `<stack>` | Mostly conformance work with little to gain from SIMD | C++20 names are `done` |
 | 6. Newer standards | Remaining C++23 names, then `<inplace_vector>`, `<hive>`, parallel `ranges::` algorithms and other C++26 names | Wait for C++26 to be published | Each version page has no `todo` left |
 
@@ -96,6 +108,6 @@ Phases 2 and 3 do not depend on each other and can run in parallel with phase 1.
 | `copy` | The output may start before the input and overlap it | Use `memmove`, not `memcpy` |
 | `remove`, `unique`, `stable_partition` | Kept elements stay in order | Compress in order |
 | `vector` growth | `push_back` leaves the vector unchanged if an exception is thrown | Copy when the move constructor may throw; copy bytes only for trivially copyable types |
-| `unordered_map`, `unordered_set` | References survive a rehash, and buckets are part of the interface | Open addressing cannot conform. Offer it as a separate, clearly named type |
+| `unordered_map`, `unordered_set` | References survive a rehash, and buckets are part of the interface | Open addressing conforms only if the table holds pointers to the elements, and buckets have to be imitated. Tables that hold the elements themselves are separate, clearly named types. See [Hash tables](#hash-tables) |
 | `map`, `set` | References and iterators survive inserts, and node handles move between containers | Elements cannot live inside B-tree nodes that split and merge. See [Ordered sets and maps](#ordered-sets-and-maps) |
 | `sort` | O(N log N) comparisons in the worst case | A tuned or profile-guided pivot choice needs a fallback |

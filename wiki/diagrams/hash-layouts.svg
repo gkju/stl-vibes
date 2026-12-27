@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 404" role="img" aria-label="The table of vibes::unordered_map points at elements in an arena. The fast table holds the elements itself." width="752" height="404">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="404" rx="10" fill="#fff"/>
+<text x="0" y="14" class="title" text-anchor="start">unordered: a table of pointers, and elements that never move</text>
+<rect x="0" y="28" width="50" height="32" rx="4" class="data"/>
+<text x="25.0" y="49.0" class="on-data" text-anchor="middle">14</text>
+<rect x="52" y="28" width="50" height="32" rx="4" class="data"/>
+<text x="77.0" y="49.0" class="on-data" text-anchor="middle">30</text>
+<rect x="104" y="28" width="50" height="32" rx="4" class="free"/>
+<rect x="156" y="28" width="50" height="32" rx="4" class="data"/>
+<text x="181.0" y="49.0" class="on-data" text-anchor="middle">7</text>
+<rect x="208" y="28" width="50" height="32" rx="4" class="free"/>
+<rect x="260" y="28" width="50" height="32" rx="4" class="meta"/>
+<text x="285.0" y="49.0" class="on-meta" text-anchor="middle">marks</text>
+<rect x="0" y="62" width="50" height="32" rx="4" class="ptr"/>
+<text x="25.0" y="83.0" class="on-ptr" text-anchor="middle">•</text>
+<rect x="52" y="62" width="50" height="32" rx="4" class="ptr"/>
+<text x="77.0" y="83.0" class="on-ptr" text-anchor="middle">•</text>
+<rect x="104" y="62" width="50" height="32" rx="4" class="free"/>
+<rect x="156" y="62" width="50" height="32" rx="4" class="ptr"/>
+<text x="181.0" y="83.0" class="on-ptr" text-anchor="middle">•</text>
+<rect x="208" y="62" width="50" height="32" rx="4" class="free"/>
+<rect x="0" y="150" width="90" height="40" rx="4" class="meta"/>
+<text x="45.0" y="167.0" class="on-meta" text-anchor="middle">block</text>
+<text x="45.0" y="184.0" class="on-meta note" text-anchor="middle">1 1 1 0</text>
+<rect x="94" y="150" width="62" height="40" rx="4" class="data"/>
+<text x="125.0" y="175.0" class="on-data" text-anchor="middle">14</text>
+<rect x="158" y="150" width="62" height="40" rx="4" class="data"/>
+<text x="189.0" y="175.0" class="on-data" text-anchor="middle">30</text>
+<rect x="222" y="150" width="62" height="40" rx="4" class="data"/>
+<text x="253.0" y="175.0" class="on-data" text-anchor="middle">7</text>
+<rect x="286" y="150" width="62" height="40" rx="4" class="free"/>
+<path d="M25 94 L25 126 L125 126 L125 146" class="link"/>
+<polygon points="125.0,146.0 120.0,137.0 130.0,137.0" class="head-link"/>
+<path d="M77 94 L77 116 L189 116 L189 146" class="link"/>
+<polygon points="189.0,146.0 184.0,137.0 194.0,137.0" class="head-link"/>
+<path d="M181 94 L181 106 L253 106 L253 146" class="link"/>
+<polygon points="253.0,146.0 248.0,137.0 258.0,137.0" class="head-link"/>
+<text x="370" y="48" class="note" text-anchor="start">Growing rebuilds only this part.</text>
+<text x="370" y="82" class="note" text-anchor="start">A search needs just the keys.</text>
+<text x="370" y="166" class="note" text-anchor="start">Blocks of up to 64 elements, with a bit for</text>
+<text x="370" y="184" class="note" text-anchor="start">each one. Iterating reads only the blocks.</text>
+<text x="0" y="246" class="title" text-anchor="start">fast and fastfast: the elements are in the table</text>
+<rect x="0" y="260" width="50" height="32" rx="4" class="data"/>
+<text x="25.0" y="281.0" class="on-data" text-anchor="middle">14</text>
+<rect x="52" y="260" width="50" height="32" rx="4" class="data"/>
+<text x="77.0" y="281.0" class="on-data" text-anchor="middle">30</text>
+<rect x="104" y="260" width="50" height="32" rx="4" class="free"/>
+<rect x="156" y="260" width="50" height="32" rx="4" class="data"/>
+<text x="181.0" y="281.0" class="on-data" text-anchor="middle">7</text>
+<rect x="208" y="260" width="50" height="32" rx="4" class="free"/>
+<rect x="260" y="260" width="50" height="32" rx="4" class="meta"/>
+<text x="285.0" y="281.0" class="on-meta" text-anchor="middle">marks</text>
+<rect x="0" y="294" width="50" height="32" rx="4" class="data"/>
+<text x="25.0" y="315.0" class="on-data" text-anchor="middle">a</text>
+<rect x="52" y="294" width="50" height="32" rx="4" class="data"/>
+<text x="77.0" y="315.0" class="on-data" text-anchor="middle">b</text>
+<rect x="104" y="294" width="50" height="32" rx="4" class="free"/>
+<rect x="156" y="294" width="50" height="32" rx="4" class="data"/>
+<text x="181.0" y="315.0" class="on-data" text-anchor="middle">c</text>
+<rect x="208" y="294" width="50" height="32" rx="4" class="free"/>
+<text x="370" y="280" class="note" text-anchor="start">One step through memory less.</text>
+<text x="370" y="314" class="note" text-anchor="start">Growing moves every element.</text>
+<text x="0" y="362" class="note" text-anchor="start">Both are drawn with integer keys. In the second drawing, the lower row is a map&#x27;s values.</text>
+</svg>
