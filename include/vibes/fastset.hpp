@@ -11,8 +11,8 @@ namespace vibes {
 //
 // Iterators are lazy. If the set changed since an iterator last looked and its
 // keys are small and plain (up to 16 bytes, no destructor), the iterator
-// searches for its key again and stands for the first key that is not before
-// it. With other keys, such as strings, a change ends every iterator.
+// stands for the first key that is not before its own. It looks near its old
+// place first, and searches the whole tree only if its key is not there. With other keys, such as strings, a change ends every iterator.
 template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
 class fastset : public detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator> {
     using core = detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator>;

@@ -236,6 +236,15 @@ protected:
         return c;
     }
 
+    // bound() for a key that was at place p of leaf l before some change.
+    template<bool Inclusive>
+    cursor bound_near(index l, int p, const Key& k) const {
+        cursor c;
+        c.leaf = l;
+        c.pos = p;
+        return tree_.template seek_nearby<Inclusive>(c, k, comp_) ? c : bound<Inclusive>(k);
+    }
+
     template<class F>
     void run(const cursor& from, const cursor& to, F& f) const {
         tree_.each_leaf(from, to, [&](index i, int p, int last) {
@@ -366,9 +375,10 @@ protected:
 };
 
 // The position of a fastset or fastmap iterator. It remembers its key if that is
-// small and plain. After a change it searches for the key again, and then means
-// the first element that is not before it. With other keys no iterator may be
-// used after a change.
+// small and plain. After a change it looks for the key where it was, then in the
+// rest of that leaf, and searches from the root only if it moved further. It then
+// means the first element that is not before the key. With other keys no iterator
+// may be used after a change.
 template<class Core, bool Const>
 class lazy_iterator {
     using Key = typename Core::key_type;
@@ -411,7 +421,8 @@ public:
             if (pos_ + 1 < core_->tree_.at(leaf_).keys.count) [[likely]] return set(leaf_, pos_ + 1);
             return set(core_->template bound<true>(here()));
         }
-        return set(core_->template bound<true>(remembered()));
+        const auto [l, p] = look<true>(core_, leaf_, pos_, remembered());
+        return set(l, p);
     }
     lazy_iterator& operator--() {
         const auto [l, p] = place();
@@ -450,7 +461,13 @@ private:
     // Where the iterator is now. Leaves it unchanged, so reading stays thread-safe.
     spot place() const {
         if (!core_ || leaf_ == nowhere || version_ == core_->version_) [[likely]] return {leaf_, pos_};
-        const auto c = core_->template bound<false>(remembered());
+        return look<false>(core_, leaf_, pos_, remembered());
+    }
+    // Not inlined, and the key is passed by value: otherwise every comparison of
+    // iterators carries a search, and loops that change nothing get slower.
+    template<bool Inclusive>
+    [[gnu::noinline]] static spot look(const Core* core, index l, int p, std::conditional_t<remembers, Key, const Key&> k) {
+        const auto c = core->template bound_near<Inclusive>(l, p, k);
         return {c.leaf, c.pos};
     }
     lazy_iterator& set(index l, int p) {

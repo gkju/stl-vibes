@@ -107,6 +107,22 @@ public:
         c.leaf = n;
         c.pos = rank_leaf<Inclusive>(n, q, code, comp);
     }
+    // seek() for a key that was at c before the tree changed. Looks only at the
+    // old place and the rest of its leaf, and returns false if they cannot tell.
+    // c may be left over from any earlier state of the tree, or of another one.
+    template<bool Inclusive, class Compare>
+    bool seek_nearby(cursor& c, const Key& k, const Compare& comp) const requires(!pinned) {
+        if (height_ == 0 || !leaves_.holds(c.leaf)) return false; // With one leaf, seek() is as short.
+        const leaf& l = leaves_[c.leaf];
+        const auto same = [&](int p) { return holds(c.leaf, p, k, code_of(k), comp); };
+        if (same(c.pos) && !comp(Layout::key(l, c.pos), k)) c.pos += Inclusive;
+        else {
+            c.pos = rank_leaf<Inclusive>(c.leaf, k, code_of(k), comp);
+            // Before all of this leaf, k may belong to the one before it.
+            if (c.pos == 0 && (Inclusive || !same(0))) return false;
+        }
+        return c.pos < l.keys.count; // Otherwise the answer is in another leaf.
+    }
     // To k, or to where it belongs. The path is complete unless the set is empty.
     template<class Compare>
     bool locate(cursor& c, const Key& k, const Compare& comp) const {

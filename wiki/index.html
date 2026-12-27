@@ -602,7 +602,7 @@ Types"><code>vibes::set</code>, <code>vibes::map</code></td>
 Types"><code>vibes::fastset</code>, <code>vibes::fastmap</code></td>
 <td data-l="Header"><code>fastset.hpp</code>, <code>fastmap.hpp</code></td>
 <td data-l="Where keys live">Inside the tree</td>
-<td data-l="What stays valid when the container changes">Iterators, but only for small plain keys, and they may search again</td>
+<td data-l="What stays valid when the container changes">Iterators, but only for small plain keys, and they search again if the key moved far</td>
 </tr>
 <tr>
 <td data-l="
@@ -642,6 +642,13 @@ Types"><code>vibes::fastfastset</code>, <code>vibes::fastfastmap</code></td>
 ">Keys in a node</td>
 <td data-l="Slotin">32 cells, one always free</td>
 <td data-l="Ours">31 keys, and the last cell holds their number. A real key can then equal the padding value</td>
+</tr>
+<tr>
+<td data-l="
+
+">Searching a node</td>
+<td data-l="Slotin">AVX2: compare in four parts, then pack the results together and move them out of the vector register</td>
+<td data-l="Ours">AVX-512: two comparisons that give one bit for each key straight away. No packing, so the keys can simply stay in order</td>
 </tr>
 <tr>
 <td data-l="
@@ -748,12 +755,13 @@ Key">Anything else</td>
 <p>It does have the later <code>contains</code>, <code>try_emplace</code>, <code>insert_or_assign</code>, <code>erase_if</code> and transparent lookup.</p>
 </details>
 <h2 id="fastset-and-fastmap"><code>fastset</code> and <code>fastmap</code></h2>
-<p class="short"> Keys lie side by side in the leaves. Iterators are lazy: they do nothing until used, and look their key up again if the container has changed.</p>
+<p class="short"> Keys lie side by side in the leaves. Iterators are lazy: they do nothing until used, and look for their key again only if it has moved far enough.</p>
 <pre><code class="language-cpp">for (auto it = s.begin(); it != s.end(); ++it)
     if (*it % 3 == 0) s.erase(*it);   // fine, ++ goes to the next key that is left
 </code></pre>
 <ul>
 <li><strong>After a change, an iterator means &quot;the first key not before mine&quot;.</strong> If its key was erased, that is the next one.</li>
+<li><strong>It looks close by first.</strong> It checks its old place, then the rest of that leaf. Only if the key has left the leaf does it search from the top. In a loop like the one above that almost never happens.</li>
 <li><strong>This works for plain keys of up to 16 bytes</strong>, because the iterator carries a copy. With other keys, such as strings, a change ends every iterator. Debug builds check for that.</li>
 <li><strong><code>*it</code> is a value, not a reference.</strong> <code>&amp;*it</code> doesn't compile, because the key may move at any time.</li>
 <li><strong><code>fastmap</code> gives <code>pair&lt;const Key&amp;, T&amp;&gt;</code></strong>, so <code>it-&gt;second = 5</code> works. Both references last until the next change.</li>
@@ -910,8 +918,14 @@ You want">Change a mapped value</td>
 <tr>
 <td data-l="
 
-Case"><code>++</code> on an iterator saved before many changes, a million keys</td>
-<td data-l="Result"><code>vibes::set</code> 105 ns, <code>std::set</code> 66</td>
+Case">Iterators used after changes, in small and medium sets</td>
+<td data-l="Result">See the next box</td>
+</tr>
+<tr>
+<td data-l="
+
+Case">Many small sets of intervals, each asked for its neighbours</td>
+<td data-l="Result">In one test program <code>fastset</code> ran at about 0.8 times the speed of <code>std::set</code> with GCC, and 0.7 with Clang</td>
 </tr>
 <tr>
 <td data-l="
@@ -957,6 +971,150 @@ Case">Walking a sorted array</td>
 </tr>
 </tbody>
 </table></div>
+</details>
+<details>
+<summary>Iterators after a change</summary>
+<p>Nanoseconds each, GCC. The first number is for 32-bit keys, the second for keys of two 32-bit numbers with their own comparison.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>Keys</th>
+<th><code>std::set</code></th>
+<th><code>eastl::set</code></th>
+<th><code>vibes::set</code></th>
+<th><code>fastset</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+"><code>++</code> after one other key was added</td>
+<td data-l="Keys">16</td>
+<td data-l="std::set">15 / 15</td>
+<td data-l="eastl::set">16 / 16</td>
+<td data-l="vibes::set">11 / 11</td>
+<td data-l="fastset">12 / 32</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">1,024</td>
+<td data-l="std::set">18 / 18</td>
+<td data-l="eastl::set">19 / 19</td>
+<td data-l="vibes::set">4.4 / 5.0</td>
+<td data-l="fastset">9.1 / 9.9</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">65,536</td>
+<td data-l="std::set">19 / 18</td>
+<td data-l="eastl::set">20 / 20</td>
+<td data-l="vibes::set">4.3 / 4.5</td>
+<td data-l="fastset">8.3 / 11</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">1,048,576</td>
+<td data-l="std::set">55 / 55</td>
+<td data-l="eastl::set">62 / 64</td>
+<td data-l="vibes::set">35 / 34</td>
+<td data-l="fastset">41 / 55</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>++</code> on an iterator saved before many changes</td>
+<td data-l="Keys">16</td>
+<td data-l="std::set">17 / 17</td>
+<td data-l="eastl::set">17 / 18</td>
+<td data-l="vibes::set">16 / 18</td>
+<td data-l="fastset">23 / 47</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">1,024</td>
+<td data-l="std::set">19 / 20</td>
+<td data-l="eastl::set">21 / 21</td>
+<td data-l="vibes::set">14 / 15</td>
+<td data-l="fastset">19 / 52</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">65,536</td>
+<td data-l="std::set">19 / 18</td>
+<td data-l="eastl::set">21 / 19</td>
+<td data-l="vibes::set">13 / 14</td>
+<td data-l="fastset">20 / 62</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">1,048,576</td>
+<td data-l="std::set">61 / 61</td>
+<td data-l="eastl::set">69 / 71</td>
+<td data-l="vibes::set">111 / 109</td>
+<td data-l="fastset">91 / 239</td>
+</tr>
+<tr>
+<td data-l="
+
+">Walk through and erase every third</td>
+<td data-l="Keys">16</td>
+<td data-l="std::set">7.0 / 7.0</td>
+<td data-l="eastl::set">6.8 / 6.8</td>
+<td data-l="vibes::set">2.8 / 2.9</td>
+<td data-l="fastset">7.9 / 7.8</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">1,024</td>
+<td data-l="std::set">11 / 12</td>
+<td data-l="eastl::set">11 / 11</td>
+<td data-l="vibes::set">8.7 / 7.7</td>
+<td data-l="fastset">17 / 28</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">65,536</td>
+<td data-l="std::set">16 / 16</td>
+<td data-l="eastl::set">16 / 15</td>
+<td data-l="vibes::set">6.8 / 5.3</td>
+<td data-l="fastset">20 / 34</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">1,048,576</td>
+<td data-l="std::set">101 / 100</td>
+<td data-l="eastl::set">104 / 101</td>
+<td data-l="vibes::set">26 / 23</td>
+<td data-l="fastset">24 / 40</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>A tree of separate nodes has it easy here.</strong> Its iterator is a pointer that stays right, so a change costs it nothing. <code>fastset</code> has to check, and sometimes search.</li>
+<li><strong>Erasing while walking</strong> pays off in <code>fastset</code> only for large sets. <code>vibes::set</code> is ahead of <code>std::set</code> at every size.</li>
+<li>With Clang, looking close by first made that walk slower for 32-bit keys: 6.6 to 12 ns with 16 keys, and 18 to 21 with 1,024. In return, <code>++</code> after one added key takes less than half as long from 1,024 keys on.</li>
+<li>All of it is in <a href="https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results/iterators-gcc.csv"><code>iterators-gcc.csv</code></a>, with maps too.</li>
+</ul>
 </details>
 <details>
 <summary>Strings</summary>
@@ -1105,6 +1263,11 @@ File in include/vibes/"><code>set.hpp</code>, <code>map.hpp</code>, <code>fastse
 <li><code>repair</code> finds the path again if it isn't.</li>
 </ol>
 <p>To store something new in the leaves, write another layout. <code>inline_layout</code> is the shorter example.</p>
+</details>
+<details>
+<summary>Why a lazy iterator may look at a leaf that was freed</summary>
+<p>An iterator keeps the number of its leaf, not a pointer. Before using it, <code>seek_nearby</code> checks that the array still has a node with that number. A leaf that was freed holds no keys, so nothing is found in it.</p>
+<p>If the leaf is now used for other keys, that is safe too. Leaves never overlap, so a key that belongs strictly inside a leaf belongs nowhere else. If the key would come first or last in the leaf, and isn't there, the iterator can't be sure and searches from the top.</p>
 </details>
 <details>
 <summary>Building the tests and the benchmark</summary>
