@@ -132,5 +132,11 @@ void heap_sort(typename O::key* keys, std::size_t n) {
     }
 }
 
+// For the last parameter of quicksort, where it is the default.
+struct vector_heapsort {
+    template<class O>
+    static void sort(typename O::key* keys, std::size_t n) { heap_sort<O>(keys, n); }
+};
+
 } // namespace vibes::detail::sorting
 #endif // VIBES_SORT_AVX512

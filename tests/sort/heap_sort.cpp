@@ -1,6 +1,8 @@
 #include <vibes/heap_sort.hpp>
+#include <vibes/sort.hpp>
 
 #include "check.hpp"
+#include "deep.hpp"
 #include "input.hpp"
 
 #include <algorithm>
@@ -36,6 +38,34 @@ void public_calls(C comp) {
 }
 
 #if VIBES_SORT_AVX512
+std::size_t fallback_calls = 0, fallback_keys = 0;
+struct counted {
+    template<class O>
+    static void sort(typename O::key* keys, std::size_t n) {
+        ++fallback_calls;
+        fallback_keys += n;
+        vibes::detail::sorting::vector_heapsort::sort<O>(keys, n);
+    }
+};
+
+template<class T>
+void as_fallback() {
+    namespace sorting = vibes::detail::sorting;
+    using O = sorting::order<T, false>;
+    std::mt19937_64 rng(31);
+    alignas(64) T buffer[sorting::buffer_size<T>];
+    for (std::size_t n = sorting::base_size<T> + 1; n < 3000; n += 1 + rng() % 40) for (int depth = 0; depth < 4; ++depth)
+        check(input<T>(n, static_cast<int>(rng() % patterns), rng), std::less<>{}, [&](T* q, std::size_t m) {
+            sorting::random_bits random;
+            sorting::quicksort<O>(q, m, depth, buffer, random);
+        }, rng());
+    if constexpr (sizeof(T) >= 4) for (std::size_t n : {5000, 100'000, 1'000'000}) {
+        fallback_calls = fallback_keys = 0;
+        check(deep_input<T>(n, n), std::less<>{}, [](T* q, std::size_t m) { sorting::vector_sort<O, counted>(q, m); });
+        CHECK(fallback_calls == 1 && fallback_keys > n / 2);
+    }
+}
+
 template<class T>
 void nan_stays_in_bounds() {
     std::mt19937_64 rng(3);
@@ -55,6 +85,7 @@ void type_cases() {
     public_calls<T>(std::less<>{});
     public_calls<T>(std::greater<T>{});
 #if VIBES_SORT_AVX512
+    if constexpr (vibes::detail::sorting::can_compress<T>) as_fallback<T>();
     if constexpr (std::is_floating_point_v<T>) nan_stays_in_bounds<T>();
 #endif
 }

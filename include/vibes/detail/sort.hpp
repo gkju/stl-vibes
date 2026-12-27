@@ -1,6 +1,6 @@
 #pragma once
 
-#include "sort_base.hpp"
+#include "vector_heap.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -157,17 +157,14 @@ std::pair<typename O::key, typename O::key> scan_bounds(const typename O::key* k
     return {*std::min_element(a, a + O::lanes, O::before), *std::max_element(b, b + O::lanes, O::before)};
 }
 
-// Needs n > base_size.
-template<class O>
+// Needs n > base_size. 'Fallback' takes over when the pivots were so bad that
+// quadratic time threatens.
+template<class O, class Fallback = vector_heapsort>
 void quicksort(typename O::key* keys, std::size_t n, int depth, typename O::key* buffer, random_bits& random) {
     using T = typename O::key;
     auto pivot = choose_pivot<O>(keys, n, random);
     for (;;) {
-        if (depth-- <= 0) {
-            std::make_heap(keys, keys + n, O::before);
-            std::sort_heap(keys, keys + n, O::before);
-            return;
-        }
+        if (depth-- <= 0) return Fallback::template sort<O>(keys, n);
         const auto front = partition<O>(keys, n, pivot, buffer);
         if (front == n) {
             // The pivot was the last key in sort order, perhaps the only one.
@@ -177,7 +174,7 @@ void quicksort(typename O::key* keys, std::size_t n, int depth, typename O::key*
             continue;
         }
         if (front <= base_size<T>) sort_base<O>(keys, front);
-        else quicksort<O>(keys, front, depth, buffer, random);
+        else quicksort<O, Fallback>(keys, front, depth, buffer, random);
         keys += front;
         n -= front;
         if (n <= base_size<T>) return sort_base<O>(keys, n);
@@ -185,18 +182,18 @@ void quicksort(typename O::key* keys, std::size_t n, int depth, typename O::key*
     }
 }
 
-template<class O>
+template<class O, class Fallback = vector_heapsort>
 VIBES_SORT_APART void sort_long(typename O::key* keys, std::size_t n) {
     using T = typename O::key;
     if (finish_ordered<O>(keys, n)) return;
     alignas(64) T buffer[buffer_size<T>];
     random_bits random;
-    quicksort<O>(keys, n, 2 * static_cast<int>(std::bit_width(n) - 1) + 4, buffer, random);
+    quicksort<O, Fallback>(keys, n, 2 * static_cast<int>(std::bit_width(n) - 1) + 4, buffer, random);
 }
 
 // Compiled into the caller, so that sorting a fixed number of keys, as in
 // sort(a, a + 3), comes down to the comparators.
-template<class O>
+template<class O, class Fallback = vector_heapsort>
 VIBES_SORT_INLINE void vector_sort(typename O::key* keys, std::size_t n) {
 #if defined(__GNUC__)
     if (__builtin_constant_p(n)) {
@@ -211,7 +208,7 @@ VIBES_SORT_INLINE void vector_sort(typename O::key* keys, std::size_t n) {
     }
 #endif
     if (n <= base_size<typename O::key>) sort_base<O>(keys, n);
-    else sort_long<O>(keys, n);
+    else sort_long<O, Fallback>(keys, n);
 }
 
 } // namespace vibes::detail::sorting
