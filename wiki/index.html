@@ -980,6 +980,74 @@ Watch out for"><strong>Reading can move keys</strong></td>
 </tbody>
 </table></div>
 <p>With 1,024 keys the changes gain more: 5.8 ns against 22.</p>
+<p>With 16 million keys the set no longer fits in the L3 cache, and each call mostly waits for the memory:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th><code>fastfastset</code></th>
+<th><code>fastwriteset</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+">Add in random order</td>
+<td data-l="fastfastset">145</td>
+<td data-l="fastwriteset">113</td>
+</tr>
+<tr>
+<td data-l="
+
+">Add or remove one</td>
+<td data-l="fastfastset">180</td>
+<td data-l="fastwriteset">158</td>
+</tr>
+<tr>
+<td data-l="
+
+">The same, with 10% short walks</td>
+<td data-l="fastfastset">182</td>
+<td data-l="fastwriteset">135</td>
+</tr>
+<tr>
+<td data-l="
+
+">Half changes, half short walks</td>
+<td data-l="fastfastset">186</td>
+<td data-l="fastwriteset">188</td>
+</tr>
+<tr>
+<td data-l="
+
+">Is it there, many separate lookups</td>
+<td data-l="fastfastset">137</td>
+<td data-l="fastwriteset">118</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>lower_bound</code></td>
+<td data-l="fastfastset">144</td>
+<td data-l="fastwriteset">224</td>
+</tr>
+<tr>
+<td data-l="
+
+">Walk through all again</td>
+<td data-l="fastfastset">2.9</td>
+<td data-l="fastwriteset">1.5</td>
+</tr>
+<tr>
+<td data-l="
+
+">Walk through all after many random changes</td>
+<td data-l="fastfastset">2.6</td>
+<td data-l="fastwriteset">4.2</td>
+</tr>
+</tbody>
+</table></div>
 <details>
 <summary>Where it loses to <code>fastfastset</code></summary>
 <p>GCC, nanoseconds each, <code>fastfastset</code> → <code>fastwriteset</code>:</p>
@@ -1001,7 +1069,7 @@ Case">Taking out the first key and adding one, 16 keys</td>
 <td data-l="
 
 Case"><code>lower_bound</code></td>
-<td data-l="Result">Up to 6.3 against 4.0 with 16 keys, and 23 against 18 with a million</td>
+<td data-l="Result">Up to 6.3 against 4.0 with 16 keys, 23 against 18 with a million, and 224 against 144 with 16 million</td>
 </tr>
 <tr>
 <td data-l="
@@ -1696,7 +1764,7 @@ Case">Walking a sorted array</td>
 <li><strong>Maps</strong> from 32-bit keys to 64-bit values behave like sets. With a million entries, adding takes 371 ns in <code>std::map</code>, 73 in <code>vibes::map</code> and 67 in <code>fastmap</code>. Dependent lookups take 595, 282 and 119.</li>
 <li><strong>Clang 21</strong> gives similar numbers for our types. The big difference is that its <code>std::set</code> answers separate lookups in 233 ns instead of 601, so the gain there is 10 to 12 times, not about 30.</li>
 <li><strong>An arena alone doesn't explain it.</strong> <code>std::set</code> with a simple arena allocator adds random keys in 219 ns instead of 288, and looks them up only slightly faster.</li>
-<li><strong>Measured</strong> on one core of a Ryzen 9 9950X3D under WSL with 96 MB of L3 cache, on 27 December 2026. Each number is the median of three separate runs, taken while the rest of the machine was nearly idle. Some of the fast lookup times at a million keys vary by more than 30% between runs.</li>
+<li><strong>Measured</strong> on one core of a Ryzen 9 9950X3D under WSL with 96 MB of L3 cache, on 27 December 2026. Each number is the median of three separate runs, taken while the rest of the machine was nearly idle. Those with 16 million keys are the mean of two runs. Some of the fast lookup times at a million keys vary by more than 30% between runs.</li>
 <li><strong>All results</strong>, with more sizes and key types, are in <a href="https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results"><code>bench/ordered/results</code></a>.</li>
 <li>Both are compared as they come: <code>std::set</code> from libstdc++ 15.2 with the normal <code>malloc</code>, and EASTL 3.27.01.</li>
 </ul>

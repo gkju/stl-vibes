@@ -157,6 +157,19 @@ A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a
 
 With 1,024 keys the changes gain more: 5.8 ns against 22.
 
+With 16 million keys the set no longer fits in the L3 cache, and each call mostly waits for the memory:
+
+| | `fastfastset` | `fastwriteset` |
+|---|---|---|
+| Add in random order | 145 | 113 |
+| Add or remove one | 180 | 158 |
+| The same, with 10% short walks | 182 | 135 |
+| Half changes, half short walks | 186 | 188 |
+| Is it there, many separate lookups | 137 | 118 |
+| `lower_bound` | 144 | 224 |
+| Walk through all again | 2.9 | 1.5 |
+| Walk through all after many random changes | 2.6 | 4.2 |
+
 <details>
 <summary>Where it loses to <code>fastfastset</code></summary>
 
@@ -165,7 +178,7 @@ GCC, nanoseconds each, `fastfastset` → `fastwriteset`:
 | Case | Result |
 |---|---|
 | Taking out the first key and adding one, 16 keys | 22 → 36, because each `first` sorts the leaf again. With 65,536 keys 44 → 49 |
-| `lower_bound` | Up to 6.3 against 4.0 with 16 keys, and 23 against 18 with a million |
+| `lower_bound` | Up to 6.3 against 4.0 with 16 keys, 23 against 18 with a million, and 224 against 144 with 16 million |
 | First walk with 16 or 1,024 keys, for each key | 0.3 → 0.6 and 0.8 → 1.2 |
 | 32-bit keys with 64-bit values, walking after many changes, a million keys | 1.5 → 5.3 |
 | The same map, half changes and half short walks | 37 → 47 with 65,536 keys, 89 → 105 with a million |
@@ -356,7 +369,7 @@ A million random strings of 12 letters, GCC, nanoseconds each. They are short en
 - **Maps** from 32-bit keys to 64-bit values behave like sets. With a million entries, adding takes 371 ns in `std::map`, 73 in `vibes::map` and 67 in `fastmap`. Dependent lookups take 595, 282 and 119.
 - **Clang 21** gives similar numbers for our types. The big difference is that its `std::set` answers separate lookups in 233 ns instead of 601, so the gain there is 10 to 12 times, not about 30.
 - **An arena alone doesn't explain it.** `std::set` with a simple arena allocator adds random keys in 219 ns instead of 288, and looks them up only slightly faster.
-- **Measured** on one core of a Ryzen 9 9950X3D under WSL with 96 MB of L3 cache, on 27 December 2026. Each number is the median of three separate runs, taken while the rest of the machine was nearly idle. Some of the fast lookup times at a million keys vary by more than 30% between runs.
+- **Measured** on one core of a Ryzen 9 9950X3D under WSL with 96 MB of L3 cache, on 27 December 2026. Each number is the median of three separate runs, taken while the rest of the machine was nearly idle. Those with 16 million keys are the mean of two runs. Some of the fast lookup times at a million keys vary by more than 30% between runs.
 - **All results**, with more sizes and key types, are in [`bench/ordered/results`](https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results).
 - Both are compared as they come: `std::set` from libstdc++ 15.2 with the normal `malloc`, and EASTL 3.27.01.
 
