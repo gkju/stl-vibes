@@ -189,6 +189,7 @@ void maps(shape from, std::uint64_t seed, int steps = 6000) {
     CHECK(thrown);
 }
 
+#if VIBES_TEST_PART == 2
 struct cuts { // Made for keys nobody inserts.
     static constexpr std::size_t expected = 500;
     static constexpr auto knots = [] {
@@ -197,6 +198,7 @@ struct cuts { // Made for keys nobody inserts.
         return a;
     }();
 };
+#endif
 
 template<class K, class Dist>
 void every_shape() {

@@ -120,6 +120,9 @@ struct profile {
     sorted inserted, looked_up, early, late; // Samples. early and late are the halves of inserted.
     sorted live;                          // All keys of the largest container when it was fullest.
     double hot = 0;                       // Share of the lookups that go to the 1% most wanted keys.
+    std::vector<std::pair<u64, double>> atoms[3]; // Keys with 2% or more of the insertions, lookups and erasures, and their share.
+    struct range { u64 lo, hi; double keys, lookups; };
+    std::vector<range> filled;            // Where whole numbers are close together, with the share of the live keys and of the lookups.
     double uniform = 1, shift = 0, drift = 0, density = 0;
     double piled = 0, piled_quantiles = 0; // Share of live keys that do not fit in their buckets.
 };
@@ -137,13 +140,45 @@ double overflow(const sorted& live, Place place) {
     return static_cast<double>(over) / static_cast<double>(live.size());
 }
 
+// Exact counts for up to a million keys, and nothing for keys that come after those.
+struct counts {
+    std::unordered_map<u64, u32> of;
+    std::size_t all = 0;
+    void add(u64 k) {
+        ++all;
+        if (of.size() < 1 << 20) ++of[k];
+        else if (const auto at = of.find(k); at != of.end()) ++at->second;
+    }
+    std::vector<std::pair<u64, double>> atoms() const {
+        std::vector<std::pair<u64, double>> a;
+        for (const auto& [k, n] : of) if (n >= 32 && n * 50.0 >= static_cast<double>(all)) a.emplace_back(k, n / static_cast<double>(all));
+        std::sort(a.begin(), a.end(), [](const auto& x, const auto& y) { return x.second > y.second; });
+        return a;
+    }
+};
+
+// Runs of at least 64 keys with at most 32 numbers for each.
+std::vector<profile::range> filled(const sorted& live, const sorted& looked_up) {
+    std::vector<profile::range> all;
+    for (std::size_t from = 0, to; from < live.size(); from = to) {
+        for (to = from + 1; to < live.size() && live[to] - live[to - 1] <= 256; ++to) {}
+        const u64 lo = live[from], hi = live[to - 1];
+        if (to - from < 64 || (hi - lo) / 32 > to - from) continue;
+        const auto found = std::upper_bound(looked_up.begin(), looked_up.end(), hi) - std::lower_bound(looked_up.begin(), looked_up.end(), lo);
+        all.push_back({lo, hi, static_cast<double>(to - from) / static_cast<double>(live.size()), static_cast<double>(found) / static_cast<double>(std::max<std::size_t>(1, looked_up.size()))});
+    }
+    std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.keys > b.keys; });
+    return all;
+}
+
 profile study(const recording& r, const site& s) {
     profile p;
     p.containers = s.containers.size();
     sample in, out;
     std::vector<std::pair<std::size_t, std::size_t>> sizes; // Largest size, calls.
     std::size_t fullest = 0, when = 0;
-    std::unordered_map<u64, u32> wanted;
+    counts of[3]; // Insertions, lookups and erasures.
+    const auto& wanted = of[1].of;
     for (const auto c : s.containers) {
         const auto& log = r.containers[c].calls;
         std::size_t n = 0, most = 0, at = 0;
@@ -154,6 +189,8 @@ profile study(const recording& r, const site& s) {
             if (trace::has_count(e.what)) { p.steps += e.key; continue; }
             ++p.calls[what];
             p.hits[what] += e.hit;
+            if (e.what == call::insert) of[0].add(e.key);
+            else if (e.what == call::erase) of[2].add(e.key);
             if (e.what == call::insert || e.what == call::load) {
                 if (!e.hit) continue;
                 in.add(e.key);
@@ -166,7 +203,7 @@ profile study(const recording& r, const site& s) {
             else if (e.what == call::clear) n = 0;
             else if (e.what == call::find || e.what == call::bound) {
                 out.add(e.key);
-                if (wanted.size() < 1 << 20 || wanted.count(e.key)) ++wanted[e.key];
+                of[1].add(e.key);
             }
         }
         p.total += log.size();
@@ -201,7 +238,9 @@ profile study(const recording& r, const site& s) {
         const double all = std::accumulate(counts.begin(), counts.end(), 0.0);
         p.hot = std::accumulate(counts.begin(), counts.begin() + static_cast<std::ptrdiff_t>((counts.size() + 99) / 100), 0.0) / all;
     }
+    for (int i = 0; i < 3; ++i) p.atoms[i] = of[i].atoms();
     if (p.live.empty() || p.inserted.empty()) return p;
+    if (s.kind[0] != 'f' && s.kind.find(',') == s.kind.npos) p.filled = filled(p.live, p.looked_up);
     p.uniform = from_uniform(s, p.inserted);
     if (!p.looked_up.empty()) p.shift = between(p.inserted, p.looked_up);
     if (p.early.size() > 32) p.drift = between(p.early, p.late);
@@ -371,6 +410,18 @@ int main(int argc, char** argv) try {
         std::printf("  Keys are %s.\n", describe(*s, p).c_str());
         std::printf("  distance from uniform %.3f, looked up from inserted %.3f, later from earlier %.3f\n", p.uniform, p.shift, p.drift);
         std::printf("  when fullest: 1 key in %.3g numbers, %.1f%% do not fit in uniform buckets, %.1f%% in quantile buckets\n", 1 / p.density, 100 * p.piled, 100 * p.piled_quantiles);
+        const char* const ops[] = {"insertions", "lookups", "erasures"};
+        for (int i = 0; i < 3; ++i) if (!p.atoms[i].empty()) {
+            double all = 0;
+            for (const auto& [k, share] : p.atoms[i]) all += share;
+            std::printf("  atoms: %.0f%% of the %s are of %zu keys:", 100 * all, ops[i], p.atoms[i].size());
+            for (std::size_t j = 0; j < std::min<std::size_t>(5, p.atoms[i].size()); ++j) std::printf(" %s (%.0f%%)", show(*s, p.atoms[i][j].first).c_str(), 100 * p.atoms[i][j].second);
+            std::puts(p.atoms[i].size() > 5 ? " ..." : "");
+        }
+        if (p.filled.size() > 1 || (p.filled.size() == 1 && p.filled[0].keys < 0.999)) for (std::size_t j = 0; j < std::min<std::size_t>(3, p.filled.size()); ++j) {
+            const auto& f = p.filled[j];
+            std::printf("  dense range %s to %s: %.0f%% of the keys, %.0f%% of the lookups\n", show(*s, f.lo).c_str(), show(*s, f.hi).c_str(), 100 * f.keys, 100 * f.lookups);
+        }
         if (p.hot > 0.1) std::printf("  %.0f%% of the lookups go to the 1%% most wanted keys\n", 100 * p.hot);
         if (r.sample > 1 || other.sample > 1) continue;
 
