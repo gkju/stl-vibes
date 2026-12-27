@@ -27,17 +27,17 @@ A B-tree keeps many elements in each node, which causes far fewer cache misses. 
 
 </details>
 
-**Ours:** Planned, not started. The standard promises that pointers to elements stay valid while the tree changes. We think few programs need that, so our default will drop the promise and use wide, B-tree-like nodes.
+**Ours:** Three versions, all on the same [B-tree](bminus.md). One keeps the promise about pointers by storing each element in its own fixed place and sorting pointers to them. The other two keep elements inside wide nodes and drop the promise, because we think few programs need it.
 
 ![A red-black tree with one value per node compared with wide nodes](diagrams/wide.svg)
 
-| Planned type | Iterators | Follows the standard |
+| Type | Iterators | Follows the standard |
 |---|---|---|
-| `fastset`, the default | Lazy ones, with looser rules than the standard's | No |
-| `fastfastset` | None | No |
-| A B-tree that fits the standard | The usual ones | Yes, as an experiment |
+| `vibes::set`, `vibes::map` | The usual ones | Yes, with the rules of C++11 |
+| `fastset`, `fastmap` | Lazy ones, with looser rules than the standard's | No |
+| `fastfastset`, `fastfastmap` | None | No |
 
-How the lazy iterators will behave, and what the `map` versions will be called, is still open.
+[Our sets and maps](bminus.md) explains how they work, how fast they are and what is missing.
 
 ## `std::flat_map` and `std::flat_set`
 

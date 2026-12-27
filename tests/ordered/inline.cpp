@@ -1,0 +1,300 @@
+// fastset, fastmap, fastfastset and fastfastmap against std::set and std::map.
+#include <vibes/fastmap.hpp>
+#include <vibes/fastset.hpp>
+
+#include "keys.hpp"
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <random>
+#include <set>
+#include <stdexcept>
+#include <vector>
+
+namespace {
+
+// An iterator that outlives changes stands for the first key not before its own.
+template<class It, class Model>
+void follow(const It& it, const It& end, const typename Model::key_type& key, const Model& model) {
+    const auto m = model.lower_bound(key);
+    CHECK((it == end) == (m == model.end()));
+    if (m == model.end()) return;
+    CHECK(*it == *m);
+    const auto after = model.upper_bound(key);
+    auto next = it;
+    ++next;
+    CHECK((next == end) == (after == model.end()));
+    if (after != model.end()) CHECK(*next == *after);
+    if (m != model.begin()) {
+        auto back = it;
+        CHECK(*--back == *std::prev(m));
+    }
+}
+
+template<class K, class C>
+void sets(std::uint64_t seed, C comp = {}, int steps = 40000) {
+    using fast = vibes::fastset<K, C>;
+    fast s(comp);
+    vibes::fastfastset<K, C> f(comp);
+    std::set<K, C> model(comp);
+    std::vector<std::pair<typename fast::iterator, K>> old; // Never refreshed.
+    std::mt19937_64 rng(seed);
+    const auto agree = [&](const auto& it, const K* p, const auto& m) {
+        CHECK((it == s.end()) == (m == model.end()) && (p == nullptr) == (m == model.end()));
+        if (p) CHECK(*it == *m && *p == *m);
+    };
+    for (int step = 0; step < steps; ++step) {
+        const bool growing = step / (steps / 6 + 1) % 2 == 0;
+        const K k = make_key<K>(rng());
+        const int op = static_cast<int>(rng() % 100);
+        if (op < (growing ? 60 : 15)) {
+            const auto m = model.insert(k);
+            const auto r = s.insert(k);
+            CHECK(r.second == m.second && *r.first == *m.first && f.insert(K(k)) == m.second);
+            if (rng() % 64 == 0) old.emplace_back(r.first, *m.first);
+        } else if (op < (growing ? 70 : 60)) {
+            const auto n = model.erase(k);
+            CHECK(s.erase(k) == n && f.erase(k) == (n != 0));
+        } else if (op < (growing ? 75 : 85)) {
+            const auto m = model.lower_bound(k);
+            if (m == model.end()) continue;
+            f.erase(*m);
+            const auto next = s.erase(s.lower_bound(k));
+            const auto n = model.erase(m);
+            agree(next, f.lower_bound(k), n);
+        } else if (op == 90 && !growing) {
+            const K other = make_key<K>(rng());
+            const K &lo = comp(other, k) ? other : k, &hi = comp(other, k) ? k : other;
+            auto to = model.lower_bound(lo);
+            for (int i = static_cast<int>(rng() % 200); i > 0 && to != model.lower_bound(hi); --i) ++to;
+            const auto end = to == model.end() ? s.end() : s.find(*to);
+            for (auto i = model.lower_bound(lo); i != to; ++i) f.erase(*i);
+            const auto next = s.erase(s.lower_bound(lo), end);
+            const auto n = model.erase(model.lower_bound(lo), to);
+            CHECK((next == s.end()) == (n == model.end()) && (next == s.end() || *next == *n));
+        } else {
+            agree(s.find(k), f.find(k), model.find(k));
+            agree(s.lower_bound(k), f.lower_bound(k), model.lower_bound(k));
+            agree(s.upper_bound(k), f.upper_bound(k), model.upper_bound(k));
+            CHECK(s.contains(k) == (model.count(k) != 0) && f.contains(k) == s.contains(k) && s.count(k) == model.count(k));
+        }
+        CHECK(s.size() == model.size() && f.size() == model.size());
+        if constexpr (fast::iterator::remembers) if (step % 41 == 0) for (const auto& [it, key] : old) follow(it, s.end(), key, model);
+        if (step % 97 == 0 || step + 1 == steps) {
+            check_tree(s);
+            check_tree(f);
+            same(s, model);
+            auto m = model.begin();
+            f.for_each([&](const K& x) { CHECK(x == *m++); });
+            CHECK(m == model.end());
+            const K other = make_key<K>(rng());
+            m = model.lower_bound(k);
+            f.for_each(k, other, [&](const K& x) { CHECK(x == *m++); });
+            CHECK(m == (comp(k, other) ? model.lower_bound(other) : model.lower_bound(k)));
+            int left = 40;
+            f.for_each([&](const K&) { return --left > 0; });
+            CHECK(left == std::max(0, 40 - static_cast<int>(model.size())));
+            if (!model.empty()) {
+                CHECK(*f.first() == *model.begin() && *f.last() == *model.rbegin());
+                auto it = s.end();
+                for (auto r = model.rbegin(); r != model.rend(); ++r) CHECK(*--it == *r);
+                CHECK(it == s.begin());
+            }
+        }
+    }
+    fast copy(s), taken(std::move(s));
+    CHECK(copy == taken && s.empty() && s.begin() == s.end());
+    check_tree(copy);
+    s = copy;
+    int turn = 0;
+    const std::size_t half = (copy.size() + 1) / 2;
+    CHECK(erase_if(copy, [&](const K&) { return turn++ % 2 == 0; }) == half && copy.size() == taken.size() - half);
+    check_tree(copy);
+    CHECK(erase_if(f, [](const K&) { return true; }) == model.size() && f.empty() && !f.first() && !f.lower_bound(make_key<K>(1)));
+    check_tree(f);
+    swap(copy, taken);
+    CHECK(copy == s && !(taken == s));
+    const auto none_left = s.erase(s.begin(), s.end());
+    CHECK(none_left == s.end() && s.empty());
+    check_tree(s);
+}
+
+template<class K, class C>
+void maps(std::uint64_t seed, C comp = {}, int steps = 20000) {
+    vibes::fastmap<K, std::string, C> s(comp);
+    vibes::fastfastmap<K, std::string, C> f(comp);
+    std::map<K, std::string, C> model(comp);
+    std::mt19937_64 rng(seed);
+    for (int step = 0; step < steps; ++step) {
+        const bool growing = step / (steps / 6 + 1) % 2 == 0;
+        const K k = make_key<K>(rng());
+        const std::string v = std::to_string(rng() % 1000) + (rng() % 2 ? " and more than fits in place" : "");
+        if (static_cast<int>(rng() % 100) < (growing ? 70 : 25)) {
+            const bool fresh = !model.count(k);
+            switch (rng() % 4) {
+            case 0: s[k] = v; f[k] = v; model[k] = v; break;
+            case 1: CHECK(s.insert({k, v}).second == fresh && f.try_emplace(k, v) == fresh); model.insert({k, v}); break;
+            case 2: CHECK(s.try_emplace(k, 3, 'x').second == fresh && f.try_emplace(K(k), 3, 'x') == fresh); model.try_emplace(k, 3, 'x'); break;
+            default: CHECK(s.insert_or_assign(k, v).second == fresh && f.insert_or_assign(k, v) == fresh); model.insert_or_assign(k, v);
+            }
+        } else {
+            const auto n = model.erase(k);
+            CHECK(s.erase(k) == n && f.erase(k) == (n != 0));
+        }
+        const auto m = model.lower_bound(k);
+        const auto it = s.lower_bound(k);
+        const auto e = f.lower_bound(k);
+        CHECK((it == s.end()) == (m == model.end()) && !!e == (m != model.end()));
+        if (e) {
+            CHECK(it->first == m->first && it->second == m->second && *e.key == m->first && *e.value == m->second);
+            it->second += "!";
+            *e.value += "!";
+            m->second += "!";
+            CHECK(s.at(m->first) == m->second && *f.find(m->first) == m->second);
+        }
+        if (step % 97 == 0) {
+            check_tree(s);
+            check_tree(f);
+            CHECK(s.size() == model.size());
+            auto i = model.begin();
+            for (auto [key, value] : std::as_const(s)) {
+                CHECK(key == i->first && value == i->second);
+                ++i;
+            }
+            i = model.begin();
+            f.for_each([&](const K& key, std::string& value) { CHECK(key == i->first && value == i->second); ++i; });
+            CHECK(i == model.end());
+        }
+    }
+    auto copy = f;
+    CHECK(copy == f);
+    copy.for_each([](const K&, std::string& value) { value += "?"; });
+    CHECK(model.empty() || !(copy == f));
+    CHECK(erase_if(s, [](const K&, const std::string& value) { return value.size() % 2; }) == static_cast<std::size_t>(std::count_if(model.begin(), model.end(), [](auto& p) { return p.second.size() % 2; })));
+    check_tree(s);
+    bool threw = false;
+    try { decltype(f)().at(make_key<K>(1)); } catch (const std::out_of_range&) { threw = true; }
+    CHECK(threw);
+}
+
+// Loops that change the set they walk over, which is what lazy iterators are for.
+void loops() {
+    vibes::fastset<int> s;
+    for (int i = 0; i < 10000; ++i) s.insert(i);
+    int seen = 0;
+    for (auto it = s.begin(); it != s.end(); ++it, ++seen) if (*it % 3 == 0) s.erase(*it);
+    CHECK(seen == 10000 && s.size() == 6666);
+    seen = 0;
+    for (auto it = s.begin(); it != s.end(); ++it, ++seen) if (*it < 10000) s.insert(*it + 20000);
+    CHECK(seen == 2 * 6666 && s.size() == 2 * 6666);
+    while (!s.empty()) s.erase(s.begin());
+    check_tree(s);
+    const auto end = s.end();
+    s.insert(1);
+    CHECK(end == s.end() && s.begin() != end);
+}
+
+int budget = -1, live = 0;
+void spend() { if (budget >= 0 && budget-- == 0) throw std::runtime_error("injected"); }
+struct fragile { // Moves cannot throw. Everything else can.
+    std::string v;
+    explicit fragile(int x) : v(std::to_string(x)) { spend(); ++live; }
+    fragile(const fragile& o) : v(o.v) { spend(); ++live; }
+    fragile(fragile&& o) noexcept : v(std::move(o.v)) { ++live; }
+    fragile& operator=(const fragile&) = default;
+    ~fragile() { --live; }
+    friend bool operator==(const fragile&, const fragile&) = default;
+    friend bool operator<(const fragile& a, const fragile& b) { spend(); return a.v < b.v; }
+};
+void exceptions() {
+    {
+        vibes::fastmap<fragile, fragile> s;
+        std::set<std::string> model;
+        std::mt19937 rng(5);
+        int failures = 0;
+        for (int i = 0; i < 6000; ++i) {
+            budget = -1;
+            const fragile k(static_cast<int>(rng() % 5000));
+            budget = static_cast<int>(rng() % 24);
+            try {
+                s.try_emplace(k, 7);
+                budget = -1;
+                model.insert(k.v);
+            } catch (const std::runtime_error&) {
+                budget = -1;
+                ++failures;
+            }
+            if (i % 50 == 0) check_tree(s);
+            CHECK(s.size() == model.size() && live == 2 * static_cast<int>(model.size()) + 1);
+        }
+        CHECK(failures > 500);
+        for (int limit = 0; limit < 400; limit += 13) {
+            budget = limit;
+            try { auto copy(s); CHECK(false); } catch (const std::runtime_error&) {}
+            budget = -1;
+            CHECK(live == 2 * static_cast<int>(model.size()));
+        }
+    }
+    CHECK(live == 0);
+}
+
+void element_requirements() {
+    vibes::fastfastmap<int, std::unique_ptr<int>> m;
+    for (int i = 0; i < 1000; ++i) CHECK(m.try_emplace(i * 7 % 1000, std::make_unique<int>(i)));
+    CHECK(**m.find(7) == 1);
+    auto owned = std::make_unique<int>(1);
+    CHECK(!m.try_emplace(7, std::move(owned)) && owned);
+    vibes::fastset<std::unique_ptr<int>> s;
+    CHECK(s.insert(std::make_unique<int>(3)).second && **s.begin() == 3);
+    vibes::fastset<std::string, std::less<>> t{"b", "a", "b"};
+    CHECK(t.size() == 2 && t.contains("a") && *t.find(std::string_view("b")) == "b" && t.find("c") == t.end());
+    std::vector<int> v{3, 1, 2, 3};
+    vibes::fastset<int> d(v.begin(), v.end());
+    CHECK(d.size() == 3 && *d.begin() == 1 && d.begin().operator->().value == 1);
+    std::copy(v.begin(), v.end(), std::inserter(d, d.end()));
+    CHECK(d.size() == 3 && *std::ranges::find(d, 2) == 2 && std::ranges::distance(d) == 3);
+}
+
+// Taking the address of a key must not compile, for small keys or large ones.
+template<class S>
+concept gives_address = requires(S s) { &*s.begin(); };
+static_assert(!gives_address<vibes::fastset<int>> && !gives_address<vibes::fastset<std::string>> && !gives_address<vibes::fastmap<int, int>>);
+static_assert(std::is_same_v<decltype(*vibes::fastset<int>().begin()), int>);
+static_assert(std::bidirectional_iterator<vibes::fastset<int>::iterator> && std::bidirectional_iterator<vibes::fastset<std::string>::iterator>);
+template<class S>
+concept has_iterators = requires(S s) { s.begin(); };
+static_assert(!has_iterators<vibes::fastfastset<int>> && !has_iterators<vibes::fastfastmap<int, int>>);
+
+} // namespace
+
+int main() {
+    if constexpr (in_part(0)) {
+        sets<int, std::less<int>>(1);
+        sets<int, std::greater<int>>(11);
+        sets<signed char, std::less<>>(21);
+        sets<std::uint64_t, std::less<std::uint64_t>>(31);
+        sets<std::int64_t, std::greater<>>(41);
+        sets<unsigned short, std::greater<>>(45);
+    }
+    if constexpr (in_part(1)) {
+        sets<float, std::less<float>>(51);
+        sets<double, std::greater<double>>(61);
+        sets<std::string, std::less<std::string>>(71);
+        sets<std::string, std::greater<>>(81);
+        sets<pair_key, by_b_then_a>(91);
+        sets<large_key, std::less<large_key>>(101);
+        sets<int, stateful>(111, stateful{1009});
+    }
+    if constexpr (in_part(2)) {
+        maps<int, std::less<int>>(1);
+        maps<std::string, std::less<>>(2);
+        maps<large_key, std::less<large_key>>(3);
+        maps<pair_key, by_b_then_a>(4);
+    }
+    if constexpr (in_part(3)) {
+        loops();
+        exceptions();
+        element_requirements();
+    }
+}
