@@ -316,6 +316,7 @@ void all_kinds() {
     sizes<vibes::set<K, C>, K, C>();
     sizes<vibes::fastset<K, C>, K, C>();
     sizes<vibes::fastfastset<K, C>, K, C>();
+    sizes<vibes::fastwriteset<K, C>, K, C>();
     stable<K, C>();
 }
 

@@ -248,6 +248,48 @@ struct bench {
     }
     void fill(std::vector<Set>& v) const { for (std::size_t s = 0; s < sets; ++s) for (std::size_t i = 0; i < n; ++i) insert(v[s], in[s * n + i]); }
 
+    // One set that changes at random, with short walks in between. Every call counts the
+    // same: adding a key, removing one, or searching and walking about 10 keys.
+    void mixes() {
+        std::vector<Set> v(sets);
+        fill(v);
+        time("iterate_first", static_cast<double>(total), [&] { // Nothing has asked for the order before.
+            std::uint64_t sum = 0;
+            for (const auto& s : v) sum += sum_all(s);
+            sink = sum;
+        });
+        if (n < 256) return;
+        Set& s = v[0];
+        typename less_for<key>::type less;
+        std::vector<key> keys(in.begin(), in.begin() + static_cast<std::ptrdiff_t>(n)), sorted = keys;
+        std::sort(sorted.begin(), sorted.end(), less);
+        std::vector<key> away(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(n));
+        struct call { key k, hi; int what; }; // 0 adds, 1 removes, 2 walks from k to hi.
+        for (unsigned walks : {0u, 1u, 10u, 50u, 90u}) {
+            const std::size_t count = 1 << 19;
+            std::vector<call> calls;
+            while (calls.size() < count) {
+                if (const std::size_t from = rng() % (n - 10); rng() % 100 < walks) calls.push_back({sorted[from], sorted[from + 10], 2});
+                else { // A random key makes way for a fresh one.
+                    key &old = keys[rng() % n], &fresh = away[rng() % n];
+                    calls.push_back({fresh, fresh, 0});
+                    calls.push_back({old, old, 1});
+                    std::swap(old, fresh);
+                }
+            }
+            const std::string name = "change_with_" + std::to_string(walks) + "%_walks";
+            time(name.c_str(), static_cast<double>(calls.size()), [&] {
+                std::uint64_t sum = 0;
+                for (const call& c : calls) {
+                    if (c.what == 0) insert(s, c.k);
+                    else if (c.what == 1) s.erase(c.k);
+                    else sum += sum_range(s, c.k, c.hi);
+                }
+                sink = sum;
+            });
+        }
+    }
+
     void run() {
         in.reserve(total);
         out.reserve(total);
@@ -347,6 +389,7 @@ struct bench {
         if constexpr (has_iterators<Set>) time("erase_all_forward", each, [&] { for (auto& s : a) for (auto it = s.begin(); it != s.end();) it = s.erase(it); });
 
         std::shuffle(in.begin(), in.end(), rng);
+        mixes();
         std::vector<Set> b;
         counting_bytes = true;
         b.resize(sets);
@@ -391,6 +434,7 @@ int sets(std::string_view impl, std::string_view type, std::size_t n, std::size_
     else if (impl == "vibes") go<K, vibes::set<K, less>>(impl, type, n, least);
     else if (impl == "fast") go<K, vibes::fastset<K, less>>(impl, type, n, least);
     else if (impl == "fastfast") go<K, vibes::fastfastset<K, less>>(impl, type, n, least);
+    else if (impl == "fastwrite") go<K, vibes::fastwriteset<K, less>>(impl, type, n, least);
     else return 2;
     return 0;
 }
@@ -404,6 +448,7 @@ int maps(std::string_view impl, std::string_view type, std::size_t n, std::size_
     else if (impl == "vibes") go<K, vibes::map<K, payload, less>>(impl, type, n, least);
     else if (impl == "fast") go<K, vibes::fastmap<K, payload, less>>(impl, type, n, least);
     else if (impl == "fastfast") go<K, vibes::fastfastmap<K, payload, less>>(impl, type, n, least);
+    else if (impl == "fastwrite") go<K, vibes::fastwritemap<K, payload, less>>(impl, type, n, least);
     else return 2;
     return 0;
 }

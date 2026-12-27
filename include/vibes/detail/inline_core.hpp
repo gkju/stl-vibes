@@ -97,13 +97,13 @@ struct inline_layout {
     }
 };
 
-template<class Key, class Mapped, class Compare, class Allocator>
+template<class Key, class Mapped, class Compare, class Allocator, class Layout = inline_layout<Key, Mapped, Compare>>
 class inline_core {
     static_assert(std::is_nothrow_move_constructible_v<Key> && std::is_nothrow_destructible_v<Key>, "Keys move inside the tree. Use vibes::set or vibes::map if they cannot.");
     static_assert(std::is_nothrow_move_constructible_v<Mapped> && std::is_nothrow_destructible_v<Mapped>, "Values move inside the tree. Use vibes::map if they cannot.");
 
 protected:
-    using layout = inline_layout<Key, Mapped, Compare>;
+    using layout = Layout;
     using tree = bminus::tree<layout>;
     using leaf = typename layout::leaf;
     using cursor = typename tree::cursor;
@@ -181,6 +181,13 @@ public:
     void for_each(const Key& lo, const Key& hi, F f) const { run_between(lo, hi, f); }
     template<class F> requires is_map
     void for_each(const Key& lo, const Key& hi, F f) { run_between(lo, hi, f); }
+
+    // Put every leaf in order now. After this, any number of threads may read at the
+    // same time until the next change.
+    void sort_leaves() const noexcept requires(tree::lazy) {
+        cursor c;
+        for (bool more = tree_.first(c); more; more = tree_.next_leaf(c)) {}
+    }
 
     void clear() noexcept {
         if constexpr (!std::is_trivially_destructible_v<Key> || !std::is_trivially_destructible_v<Mapped>) {
