@@ -22,7 +22,7 @@ In every diagram, amber is your data, blue is a pointer, grey is bookkeeping and
 | [`map`, `set`](ordered.md) | A red-black tree, one heap node per element | Written, three versions on one [B-tree](bminus.md) |
 | [`flat_map`, `flat_set`](ordered.md#stdflat_map-and-stdflat_set) | Sorted arrays | Not started |
 | [`unordered_map`, `unordered_set`](unordered.md) | Buckets pointing into one linked list of heap nodes | Written, three versions on one [open-addressing table](our-hash-tables.md) |
-| [`sort`](algorithms.md#sorting) | Quicksort, with insertion sort and heap sort as helpers | First version written with AVX-512, based on [vqsort](vqsort.md) |
+| [`sort`](algorithms.md#sorting) | Quicksort, with insertion sort and heap sort as helpers | First version written with AVX-512, starting from [vqsort](vqsort.md) |
 | [`find`, `count`, `remove`](algorithms.md#searching-counting-and-filtering) and friends | Plain loops, sometimes a C library call | Written with AVX-512 |
 | [`bitset`](text-and-bits.md#stdbitset) | An array of 64-bit words | Not started |
 | [`to_chars`, `from_chars`](text-and-bits.md#stdto_chars-and-stdfrom_chars) | Digit tables and exact float algorithms | Not started |
