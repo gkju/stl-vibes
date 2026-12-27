@@ -32,8 +32,8 @@ Names in the headers we build, counted in the standard that introduced them.
 | `<bitset>` | C++98/03 | 30 | 0 | 0 | 0 |  |
 | `<deque>` | C++98/03 | 56 | 0 | 0 | 0 |  |
 | `<list>` | C++98/03 | 60 | 0 | 0 | 0 |  |
-| `<map>` | C++98/03 | 112 | 0 | 0 | 0 |  |
-| `<set>` | C++98/03 | 105 | 0 | 0 | 0 |  |
+| `<map>` | C++98/03 | 112 | 0 | 0 | 0 | In review (pull request 2, C++11 guarantees) |
+| `<set>` | C++98/03 | 105 | 0 | 0 | 0 | In review (pull request 2, C++11 guarantees) |
 | `<queue>` | C++98/03 | 40 | 0 | 0 | 0 |  |
 | `<stack>` | C++98/03 | 23 | 0 | 0 | 0 |  |
 | `<forward_list>` | C++11 | 50 | 0 | 0 | 0 |  |
@@ -51,13 +51,12 @@ Overloads share one entry, so a name counts as finished only when every overload
 
 ### Types outside the standard
 
-These trade conformance for speed on purpose, so they have no entries in `api.csv` and do not count above. The names listed for `<map>` and `<set>` track only the conforming B-tree experiment. The [roadmap](../ROADMAP.md#ordered-sets-and-maps) has the reasoning.
+These trade conformance for speed on purpose, so they have no entries in `api.csv` and do not count above. The names listed for `<map>` and `<set>` track only the conforming versions. The [roadmap](../ROADMAP.md#ordered-sets-and-maps) has the reasoning.
 
-| Type | Stands in for | Gives up | Status |
+| Types | Stand in for | Give up | Status |
 |---|---|---|---|
-| `fastset` | `std::set`, by default | Pointer stability, standard iterators (they are lazy instead), node handles | `todo` |
-| `fastfastset` | `std::set`, when no iterators are needed | All of the above, and iterators altogether | `todo` |
-| Map versions, names open | `std::map` | Assumed to be the same | `todo` |
+| `fastset`, `fastmap` | `std::set` and `std::map`, by default | Pointer stability, standard iterators (they are lazy instead), node handles | In review, [pull request 2](https://github.com/gkju/stl-vibes/pull/2) |
+| `fastfastset`, `fastfastmap` | The same, when no iterators are needed | All of the above, and iterators altogether | In review, [pull request 2](https://github.com/gkju/stl-vibes/pull/2) |
 
 ## Updating it
 

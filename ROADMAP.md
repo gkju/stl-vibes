@@ -35,29 +35,33 @@ These are candidates, each decided when work on the container starts:
 
 ## Ordered sets and maps
 
-`std::set` and `std::map` promise that iterators and pointers to elements survive inserts and erases of other elements. Few programs rely on that, and it rules out packing elements together inside B-tree nodes. So we drop the promise by default and keep conformance as an experiment.
+`std::set` and `std::map` promise that iterators and pointers to elements survive inserts and erases of other elements. Few programs rely on that, and it rules out packing elements together inside B-tree nodes. So the default types drop the promise, and a separate version keeps it.
 
-| Type | Layout | Iterators | Role |
+All three versions use one B-tree that follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/). They are written and under review in [pull request 2](https://github.com/gkju/stl-vibes/pull/2).
+
+| Types | Elements | Iterators | Role |
 |---|---|---|---|
-| `fastset` | B-tree-like | Lazy, not standard iterators | The default |
-| `fastfastset` | B-tree-like | None | When the caller needs no iterators at all |
-| Conforming `set` | B-tree that meets the standard | Standard | Experiment |
+| `fastset`, `fastmap` | Inside the tree, so they move | Lazy, not standard iterators | The default |
+| `fastfastset`, `fastfastmap` | Inside the tree, so they move | None | When the caller needs no iterators |
+| `set`, `map` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
 
-The map versions are assumed to split the same way. That and their names are still open.
+`fastset`, `fastfastset` and their map versions are not drop-in replacements and must not be documented as if they were. Pointers and references to their elements may break on any insert or erase, and they have no node handles (`extract`, or `merge` by node).
 
-What follows from this:
+### Lazy iterators
 
-- `fastset` and `fastfastset` are not drop-in replacements and must not be named or documented as if they were.
-- Pointers and references to their elements may break on any insert or erase. Node handles (`extract` and `merge` by node) go too, because elements no longer own a node.
-- Without iterators, `fastfastset` has no range-`for` and does not work with `std::` algorithms. Lookups have to return something else.
-- The conforming B-tree has to keep each element at a fixed address, for example by storing pointers to elements in the tree. That extra memory access is the cost the experiment should measure.
+After a change, an iterator searches for its element again only if the element has moved away:
 
-Still to decide:
+1. If the container has not changed since the iterator last looked, use the saved position.
+2. If it has changed, look at the saved position first. If the element is still there, carry on from it.
+3. Otherwise search for the key from the top of the tree. If the element was erased, the iterator stands for the next one in order.
 
-- What a lazy iterator does: when it finds its element, and what happens if the set changed in between.
-- What `fastfastset` returns from a lookup, and how a caller visits all elements or a range in order.
+Pull request 2 does steps 1 and 3 so far. Step 2 still has to be added and measured. It needs the iterator to remember its key, which for now works only for plain keys of up to 16 bytes. With other keys, such as strings, a change ends every iterator.
 
-A plain loop is not a useful baseline for a tree. The proposed comparison is all three types against `std::set` and a sorted array such as `flat_set`.
+### Without iterators
+
+`fastfastset` offers `contains` and a `for_each` that covers everything or a range of keys. It has no range-`for` and does not work with `std::` algorithms.
+
+A plain loop is not a useful baseline for a tree. These types are compared with `std::set` and with other libraries' sets.
 
 ## Performance bar
 
@@ -75,7 +79,7 @@ The baseline is the compiler's own auto-vectorised code. An algorithm is `tuned`
 | 1. Core | `<vector>` and `<algorithm>`, in progress | Most used, and contiguous data suits SIMD | C++20 names are `done`, hot ones `tuned` |
 | 2. Numeric | `<numeric>`, `<bitset>`, `uninitialized_*` from `<memory>` | Small and regular; `reduce` and the scans allow reordering | C++20 names are `done` |
 | 3. Text | `<string>`, `<charconv>` | Search and number parsing are hard for compilers to vectorise | C++20 names are `done` |
-| 4. Lookup | `fastset`, `fastfastset` and their map versions, then `<flat_map>`, `<flat_set>`, `<unordered_map>`, `<unordered_set>`. The conforming `<map>` and `<set>` run alongside as an experiment | Best fit for the profile-guided and distribution-aware work | The fast types beat `std::set` and `std::map`, C++23 names of the flat and unordered headers are `done`, and the experiment has a result |
+| 4. Lookup | Ordered and unordered sets and maps, each in a conforming, a fast and a `fastfast` version, both in progress. Then `<flat_map>` and `<flat_set>` | Best fit for the profile-guided and distribution-aware work | The fast types beat their `std::` counterparts, and the C++23 names in these headers are `done` |
 | 5. Other containers | `<deque>`, `<list>`, `<forward_list>`, `<queue>`, `<stack>` | Mostly conformance work with little to gain from SIMD | C++20 names are `done` |
 | 6. Newer standards | Remaining C++23 names, then `<inplace_vector>`, `<hive>`, parallel `ranges::` algorithms and other C++26 names | Wait for C++26 to be published | Each version page has no `todo` left |
 
