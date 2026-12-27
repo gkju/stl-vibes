@@ -195,6 +195,58 @@ void loops() {
     CHECK(end == s.end() && s.begin() != end);
 }
 
+// How far an iterator looks for its key after a change, in comparisons.
+long comparisons = 0;
+struct tallied {
+    bool operator()(int a, int b) const { ++comparisons; return a < b; }
+};
+void nearby() {
+    vibes::fastset<int, tallied> s;
+    for (int i = 0; i < 100000; ++i) s.insert(i * 7919 % 100000 * 4);
+    const auto cost = [](auto f) {
+        comparisons = 0;
+        f();
+        return comparisons;
+    };
+    auto it = s.find(200000);
+    const auto far = s.begin();
+    s.erase(399996);
+    CHECK(cost([&] { CHECK(*it == 200000); }) <= 2); // Still in its place.
+    s.insert(199999);
+    CHECK(cost([&] { CHECK(*it == 200000); }) <= 9); // Moved inside its leaf.
+    s.erase(200000);
+    CHECK(cost([&] { CHECK(*it == 200004); }) <= 9); // Gone, and the next one is in the same leaf.
+    for (int i = 1; i < 60; ++i) s.insert(200000 - i); // Splits the leaf, maybe more than once.
+    CHECK(*it == 200004 && *far == 0);
+    check_tree(s);
+
+    // The old leaf can be free, in use for other keys, or not exist any more.
+    std::vector<vibes::fastset<int, tallied>::iterator> old;
+    for (int i = 0; i < 100000; i += 7) old.push_back(s.lower_bound(i * 4));
+    std::vector<int> keys;
+    for (const auto& o : old) keys.push_back(*o);
+    const auto all = [&](const auto& model) { for (std::size_t i = 0; i < old.size(); ++i) follow(old[i], s.end(), keys[i], model); };
+    std::set<int> model(s.begin(), s.end());
+    for (int i = 0; i < 100000; ++i) if (i % 50) s.erase(i * 4), model.erase(i * 4);
+    all(model);
+    s.clear();
+    all(std::set<int>());
+    s.insert(12);
+    all(std::set<int>{12});
+    model = {12};
+    for (int i = 0; i < 30000; ++i) s.insert(i * 13), model.insert(i * 13);
+    all(model);
+    vibes::fastset<int, tallied> other;
+    for (int i = 0; i < 500; ++i) other.insert(i * 801);
+    swap(s, other);
+    all(std::set<int>(s.begin(), s.end()));
+    s = std::move(other);
+    all(model);
+    const auto copy = s;
+    s = copy;
+    all(model);
+}
+
 int budget = -1, live = 0;
 void spend() { if (budget >= 0 && budget-- == 0) throw std::runtime_error("injected"); }
 struct fragile { // Moves cannot throw. Everything else can.
@@ -294,6 +346,7 @@ int main() {
     }
     if constexpr (in_part(3)) {
         loops();
+        nearby();
         exceptions();
         element_requirements();
     }

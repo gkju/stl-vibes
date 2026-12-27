@@ -150,9 +150,12 @@ template<class S> constexpr bool has_iterators = requires(S s) { s.begin(); };
 template<class S> constexpr bool is_array = false; // Its iterators do not survive changes.
 template<class... A> constexpr bool is_array<eastl::vector_set<A...>> = true;
 template<class... A> constexpr bool is_array<eastl::vector_map<A...>> = true;
-template<class S> constexpr bool is_lazy = false; // Iterators work after changes, but are not for keeping.
+template<class S> constexpr bool is_lazy = false; // ++ works after erasing the key itself.
 template<class... A> constexpr bool is_lazy<vibes::fastset<A...>> = true;
 template<class... A> constexpr bool is_lazy<vibes::fastmap<A...>> = true;
+template<class S> constexpr bool keeps_iterators = has_iterators<S> && !is_array<S>;
+template<class K, class... A> constexpr bool keeps_iterators<vibes::fastset<K, A...>> = vibes::fastset<K, A...>::iterator::remembers;
+template<class K, class... A> constexpr bool keeps_iterators<vibes::fastmap<K, A...>> = vibes::fastmap<K, A...>::iterator::remembers;
 
 // The same few operations on every interface.
 template<class S, class K>
@@ -226,10 +229,13 @@ struct bench {
     void row(const char* op, double value) const {
         std::printf("%.*s,%.*s,%zu,%s,%.4f\n", static_cast<int>(impl.size()), impl.data(), static_cast<int>(type.size()), type.data(), n, op, value);
     }
+    // Compiled apart from the other cases, so that they don't decide what gets inlined here.
+    template<class F>
+    [[gnu::noinline]] static void alone(F& f) { f(); }
     template<class F>
     void time(const char* op, double count, F f) {
         const double start = now();
-        f();
+        alone(f);
         row(op, (now() - start) / count);
     }
     template<class F>
@@ -304,10 +310,15 @@ struct bench {
             }
         });
         iterate("iterate_churned");
-        if constexpr (has_iterators<Set> && !is_array<Set> && !is_lazy<Set>) {
+        if constexpr (keeps_iterators<Set>) {
             std::vector<typename Set::iterator> its;
             for (std::size_t i = 0; i < total; ++i) its.push_back(v[i / n].find(out[i]));
             // Put the first set of keys back, so that saved positions go stale.
+            for (std::size_t s = 0; s < sets; ++s) insert(v[s], in[s * n]);
+            probe("next_unmoved", [&](auto o) { // After one change, somewhere else.
+                auto it = its[o];
+                return ++it != v[of(o)].end() ? read<Set>(*it) : 0;
+            });
             for (std::size_t i = 0; i < total; ++i) insert(v[i / n], in[i]);
             probe("next_from_old", [&](auto o) {
                 auto it = its[o];
@@ -344,6 +355,23 @@ struct bench {
         double bytes = static_cast<double>(heap_bytes) + static_cast<double>(sets * sizeof(Set)); // Without what vectors freed as they grew.
         bytes -= static_cast<double>(freed_bytes);
         row("bytes", bytes / each);
+
+        // Last, because the fastest version has no iterators and the others should not run on a different heap.
+        if constexpr (has_iterators<Set> && (!is_lazy<Set> || keeps_iterators<Set>)) time("walk_and_erase", each, [&] { // Every third key goes on the way.
+            std::uint64_t sum = 0;
+            for (auto& s : b) {
+                int turn = 0;
+                for (auto it = s.begin(); it != s.end();) {
+                    sum += read<Set>(*it);
+                    if (++turn % 3) ++it;
+                    else if constexpr (is_lazy<Set>) {
+                        if constexpr (is_map<Set>) s.erase(it->first);
+                        else s.erase(*it);
+                    } else it = s.erase(it);
+                }
+            }
+            sink = sum;
+        });
     }
 };
 

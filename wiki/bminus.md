@@ -7,7 +7,7 @@ The tree follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/dat
 | Types | Header | Where keys live | What stays valid when the container changes |
 |---|---|---|---|
 | `vibes::set`, `vibes::map` | `set.hpp`, `map.hpp` | Each in its own place, which never moves | Pointers, references and iterators, as the standard asks |
-| `vibes::fastset`, `vibes::fastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Iterators, but only for small plain keys, and they may search again |
+| `vibes::fastset`, `vibes::fastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Iterators, but only for small plain keys, and they search again if the key moved far |
 | `vibes::fastfastset`, `vibes::fastfastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Nothing. There are no iterators |
 
 ## The tree
@@ -30,6 +30,7 @@ His tree holds 32-bit integers and can add and look up. Ours has to work as a co
 | | Slotin | Ours |
 |---|---|---|
 | Keys in a node | 32 cells, one always free | 31 keys, and the last cell holds their number. A real key can then equal the padding value |
+| Searching a node | AVX2: compare in four parts, then pack the results together and move them out of the vector register | AVX-512: two comparisons that give one bit for each key straight away. No packing, so the keys can simply stay in order |
 | Removing | Described, not written | Borrow or merge, as he suggests |
 | Walking in order | Described, not written | `for_each` keeps the path from the root, as he suggests. The iterators differ, see below |
 | Memory | One big array set aside at the start | An array that grows by half when it is full |
@@ -82,7 +83,7 @@ It does have the later `contains`, `try_emplace`, `insert_or_assign`, `erase_if`
 
 ## `fastset` and `fastmap`
 
-**In short:** Keys lie side by side in the leaves. Iterators are lazy: they do nothing until used, and look their key up again if the container has changed.
+**In short:** Keys lie side by side in the leaves. Iterators are lazy: they do nothing until used, and look for their key again only if it has moved far enough.
 
 ```cpp
 for (auto it = s.begin(); it != s.end(); ++it)
@@ -90,6 +91,7 @@ for (auto it = s.begin(); it != s.end(); ++it)
 ```
 
 - **After a change, an iterator means "the first key not before mine".** If its key was erased, that is the next one.
+- **It looks close by first.** It checks its old place, then the rest of that leaf. Only if the key has left the leaf does it search from the top. In a loop like the one above that almost never happens.
 - **This works for plain keys of up to 16 bytes**, because the iterator carries a copy. With other keys, such as strings, a change ends every iterator. Debug builds check for that.
 - **`*it` is a value, not a reference.** `&*it` doesn't compile, because the key may move at any time.
 - **`fastmap` gives `pair<const Key&, T&>`**, so `it->second = 5` works. Both references last until the next change.
@@ -195,6 +197,15 @@ A million random strings of 12 letters, GCC, nanoseconds each. They are short en
 4. `repair` finds the path again if it isn't.
 
 To store something new in the leaves, write another layout. `inline_layout` is the shorter example.
+
+</details>
+
+<details>
+<summary>Why a lazy iterator may look at a leaf that was freed</summary>
+
+An iterator keeps the number of its leaf, not a pointer. Before using it, `seek_nearby` checks that the array still has a node with that number. A leaf that was freed holds no keys, so nothing is found in it.
+
+If the leaf is now used for other keys, that is safe too. Leaves never overlap, so a key that belongs strictly inside a leaf belongs nowhere else. If the key would come first or last in the leaf, and isn't there, the iterator can't be sure and searches from the top.
 
 </details>
 
