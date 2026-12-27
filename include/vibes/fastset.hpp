@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/found.hpp"
 #include "detail/inline_core.hpp"
 
 namespace vibes {
@@ -73,22 +74,27 @@ public:
     // Whether k was there.
     bool erase(const Key& k) { return this->remove(k) != 0; }
 
-    const Key* find(const Key& k) const {
+    // The searches return something to test and follow, which has no ++.
+    found<const Key> find(const Key& k) const {
         int p;
         const auto l = this->tree_.lookup(k, this->comp_, p);
-        return l == detail::bminus::nowhere ? nullptr : std::addressof(core::layout::key(this->tree_.at(l), p));
+        if (l == detail::bminus::nowhere) return {};
+        return found<const Key>(core::layout::key(this->tree_.at(l), p));
     }
-    const Key* lower_bound(const Key& k) const { return at(this->template bound<false>(k)); }
-    const Key* upper_bound(const Key& k) const { return at(this->template bound<true>(k)); }
-    const Key* first() const { cursor c; this->tree_.first(c); return at(c); }
-    const Key* last() const { cursor c; this->tree_.last(c); return at(c); }
+    found<const Key> lower_bound(const Key& k) const { return at(this->template bound<false>(k)); }
+    found<const Key> upper_bound(const Key& k) const { return at(this->template bound<true>(k)); }
+    found<const Key> first() const { cursor c; this->tree_.first(c); return at(c); }
+    found<const Key> last() const { cursor c; this->tree_.last(c); return at(c); }
 
     template<class P>
     friend std::size_t erase_if(fastfastset& s, P pred) { return s.remove_if([&](const auto& c) { return pred(s.tree_.key(c)); }); }
     friend void swap(fastfastset& a, fastfastset& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
 private:
-    const Key* at(const cursor& c) const { return c.leaf == detail::bminus::nowhere ? nullptr : std::addressof(this->tree_.key(c)); }
+    found<const Key> at(const cursor& c) const {
+        if (c.leaf == detail::bminus::nowhere) return {};
+        return found<const Key>(this->tree_.key(c));
+    }
 };
 
 } // namespace vibes

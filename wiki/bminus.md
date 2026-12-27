@@ -105,8 +105,10 @@ for (auto it = s.begin(); it != s.end(); ++it)
 | Every key in order | `s.for_each([](int k) { ... })` |
 | Keys from `lo` up to, but not including, `hi` | `s.for_each(lo, hi, [](int k) { ... })` |
 | Stop early | Return `false` from the function |
-| One key | `find`, `lower_bound`, `upper_bound`, `first` and `last` return a pointer, or null |
+| One key | `find`, `lower_bound`, `upper_bound`, `first` and `last`. Test the result with `if (auto p = s.find(k))` and read it with `*p` |
 | Change a mapped value | `m[k] = v`, `*m.find(k) = v`, or take `T&` in `for_each` |
+
+The result of a search has no `++`, because the next key in memory is often not the next key in order. Use `for_each` to go on from a key.
 
 Lookups cost the same as in `fastset` today. Walking is faster, because one loop knows the whole path. The other point is freedom: with no iterators to keep working, the layout can change later.
 
@@ -184,6 +186,7 @@ A million random strings of 12 letters, GCC, nanoseconds each. They are short en
 | `detail/bminus_tree.hpp` | Search, insert, split, erase and merge, for any kind of leaf |
 | `detail/pinned_core.hpp` | Leaves that point to elements, and everything `set` and `map` share |
 | `detail/inline_core.hpp` | Leaves that hold keys, everything the fast types share, and lazy iterators |
+| `detail/found.hpp` | What searches return when there are no iterators |
 | `set.hpp`, `map.hpp`, `fastset.hpp`, `fastmap.hpp` | The public types, thin on purpose |
 
 <details>
