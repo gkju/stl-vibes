@@ -5,6 +5,9 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include <algorithm>
+#include <vector>
+
 #define CHECK(...) \
     do { \
         if (!(__VA_ARGS__)) { \
@@ -52,8 +55,21 @@ private:
             const auto& l = t.leaves_[n];
             CHECK(!first || n == t.front_);
             first = false;
-            CHECK(l.keys.count >= (root || last ? 1 : half) && l.keys.count <= capacity);
-            padded(l.keys);
+            CHECK(l.keys.count >= (root || last ? 1 : tree::leaf_least) && l.keys.count <= tree::leaf_capacity);
+            if constexpr (tree::lazy) {
+                static std::vector<Key> keys, old; // before can point into the leaf that came earlier.
+                old.swap(keys);
+                keys.assign(l.keys.at, l.keys.at + l.keys.count);
+                const bool sorted = std::is_sorted(keys.begin(), keys.end(), comp);
+                CHECK(sorted || !l.keys.sorted);
+                std::sort(keys.begin(), keys.end(), comp);
+                for (const Key& k : keys) {
+                    if (before) CHECK(comp(*before, k));
+                    before = &k;
+                }
+                size += l.keys.count;
+                return;
+            } else padded(l.keys);
             for (int i = 0; i < l.keys.count; ++i) {
                 const Key& k = Layout::key(l, i);
                 if (before) CHECK(comp(*before, k));
@@ -79,7 +95,7 @@ private:
                 if constexpr (Layout::pinned) CHECK(!comp(*before, s));
                 handle next = in.children[i + 1];
                 for (int d = h - 1; d > 0; --d) next = t.inners_[next].children[0];
-                CHECK(comp(s, Layout::key(t.leaves_[next], 0)));
+                for (int j = 0; j < (tree::lazy ? t.leaves_[next].keys.count : 1); ++j) CHECK(comp(s, Layout::key(t.leaves_[next], j)));
             } else {
                 CHECK(&Layout::item_key(t, in.items[i]) == before);
                 if constexpr (Layout::inner_guide == guide::prefix) CHECK(Layout::pinned || Layout::dir == direction::unknown ? s == exact : Layout::dir == direction::up ? s >= exact : s <= exact);

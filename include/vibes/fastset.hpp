@@ -1,6 +1,6 @@
 #pragma once
 
-#include "detail/inline_core.hpp"
+#include "detail/lazy_leaves.hpp"
 
 namespace vibes {
 
@@ -50,9 +50,9 @@ public:
 
 // fastset without iterators. Lookups return a pointer to the key, or null, which
 // is valid until the next change.
-template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
-class fastfastset : public detail::bminus::inline_core<Key, detail::bminus::none, Compare, Allocator> {
-    using core = detail::bminus::inline_core<Key, detail::bminus::none, Compare, Allocator>;
+template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>, class Layout = detail::bminus::inline_layout<Key, detail::bminus::none, Compare>>
+class fastfastset : public detail::bminus::inline_core<Key, detail::bminus::none, Compare, Allocator, Layout> {
+    using core = detail::bminus::inline_core<Key, detail::bminus::none, Compare, Allocator, Layout>;
     using typename core::cursor;
 
 public:
@@ -90,5 +90,18 @@ public:
 private:
     const Key* at(const cursor& c) const { return c.leaf == detail::bminus::nowhere ? nullptr : std::addressof(this->tree_.key(c)); }
 };
+
+// fastfastset for sets that change far more often than they are walked in order.
+// Leaves keep new keys in the order they come, and are sorted when for_each, a bound,
+// first or last gets to them. That makes two things different:
+//
+// - Those functions can move keys, so they end pointers from earlier lookups.
+// - They also write when the set is const, so they need a lock if other threads read
+//   it too. After sort_leaves() they don't, until the next change.
+//
+// This needs AVX-512 and integers, pointers or floats of 4 or 8 bytes with std::less
+// or std::greater. With anything else it works like fastfastset.
+template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
+using fastwriteset = fastfastset<Key, Compare, Allocator, detail::bminus::write_layout<Key, detail::bminus::none, Compare>>;
 
 } // namespace vibes

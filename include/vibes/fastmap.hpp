@@ -1,6 +1,6 @@
 #pragma once
 
-#include "detail/inline_core.hpp"
+#include "detail/lazy_leaves.hpp"
 
 #include <stdexcept>
 
@@ -106,9 +106,10 @@ private:
 
 // fastmap without iterators. Everything it returns is valid until the next
 // change of the map.
-template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
-class fastfastmap : public detail::bminus::map_part<detail::bminus::inline_core<Key, T, Compare, Allocator>, Key, T> {
-    using core = detail::bminus::map_part<detail::bminus::inline_core<Key, T, Compare, Allocator>, Key, T>;
+template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>,
+         class Layout = detail::bminus::inline_layout<Key, T, Compare>>
+class fastfastmap : public detail::bminus::map_part<detail::bminus::inline_core<Key, T, Compare, Allocator, Layout>, Key, T> {
+    using core = detail::bminus::map_part<detail::bminus::inline_core<Key, T, Compare, Allocator, Layout>, Key, T>;
     using typename core::cursor;
 
 public:
@@ -178,5 +179,10 @@ private:
         return {std::addressof(this->tree_.key(c)), this->value_at(c.leaf, c.pos)};
     }
 };
+
+// fastfastmap for maps that change far more often than they are walked in order. The
+// rules are those of fastwriteset, for pointers to values too.
+template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
+using fastwritemap = fastfastmap<Key, T, Compare, Allocator, detail::bminus::write_layout<Key, T, Compare>>;
 
 } // namespace vibes

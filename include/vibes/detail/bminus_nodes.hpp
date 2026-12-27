@@ -118,9 +118,9 @@ concept transparent = requires { typename C::is_transparent; };
 
 // Room for one node's worth of S. The owner tracks which are alive. Moving a
 // value ends the old one.
-template<class S>
+template<class S, int N = capacity>
 struct cells {
-    union { S at[capacity]; };
+    union { S at[N]; };
     cells() noexcept {}
     cells(const cells&) = delete;
     ~cells() {}
@@ -151,8 +151,8 @@ private:
         std::destroy_at(from);
     }
 };
-template<int I>
-struct cells<absent<I>> {
+template<int I, int N>
+struct cells<absent<I>, N> {
     absent<I> operator[](int) const noexcept { return {}; }
     template<class... Args>
     void make(int, Args&&...) noexcept {}

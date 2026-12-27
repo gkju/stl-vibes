@@ -16,6 +16,9 @@
 // - Layout::pinned: separator i equals the last key under child i, every node
 //   knows its parent, and the parent of the root is the tree, with bit 0 set.
 //   Otherwise erasing may leave a separator too high.
+// - Lazy layouts choose their own size of leaf and may leave its keys in any order.
+//   Whatever takes a cursor to a place in the order puts that leaf in order first,
+//   even in a const function. Only locate() and lookup() leave it alone.
 // - The first leaf stays the same node until the tree is empty. Splits and
 //   merges always keep the left node.
 //
@@ -49,6 +52,9 @@ public:
     static constexpr handle null = [] { if constexpr (pinned) return nullptr; else return nowhere; }();
     static constexpr guide inner_guide = Layout::inner_guide;
     static constexpr direction dir = Layout::dir;
+    static constexpr bool lazy = requires { typename Layout::lazy_leaves; };
+    static constexpr int leaf_capacity = [] { if constexpr (lazy) return Layout::leaf_capacity; else return capacity; }();
+    static constexpr int leaf_least = [] { if constexpr (lazy) return Layout::leaf_least; else return half; }();
     static constexpr bool padded_inner = inner_guide == guide::number || inner_guide == guide::prefix;
 
     // For 32-bit keys this is four cache lines, of which a search reads three.
@@ -96,23 +102,23 @@ public:
     template<bool Inclusive, class Q, class Compare>
     void seek(cursor& c, const Q& q, const Compare& comp) const {
         const auto code = code_of(q);
-        handle n = root_;
-        for (int h = height_; h-- > 0;) {
-            const inner& in = inners_[n];
-            const int i = rank<inner_guide, Inclusive>(in.keys, q, code, comp, [&](int s) -> const Key& { return separator(in, s); });
-            c.node[h] = n;
-            c.slot[h] = static_cast<std::uint8_t>(i);
-            n = in.children[i];
-        }
-        c.leaf = n;
-        c.pos = rank_leaf<Inclusive>(n, q, code, comp);
+        walk_down<Inclusive>(c, q, code, comp);
+        c.pos = rank_leaf<Inclusive>(c.leaf, q, code, comp);
     }
-    // To k, or to where it belongs. The path is complete unless the set is empty.
+    // To k, or to where insert() wants it. The path is complete unless the set is empty.
     template<class Compare>
     bool locate(cursor& c, const Key& k, const Compare& comp) const {
         c.leaf = null;
         c.pos = 0;
         if (root_ == null) return false;
+        if constexpr (lazy) {
+            walk_down<false>(c, k, code_of(k), comp);
+            const leaf& l = leaves_[c.leaf];
+            c.pos = Layout::find(l, k);
+            if (c.pos >= 0) return true;
+            c.pos = full(c.leaf) ? rank_leaf<false>(c.leaf, k, code_of(k), comp) : l.keys.count;
+            return false;
+        }
         seek<false>(c, k, comp);
         return holds(c.leaf, c.pos, k, code_of(k), comp);
     }
@@ -126,6 +132,7 @@ public:
             const inner& in = inners_[n];
             n = in.children[rank<inner_guide, false>(in.keys, k, code, comp, [&](int s) -> const Key& { return separator(in, s); })];
         }
+        if constexpr (lazy) return (pos = Layout::find(leaves_[n], k)) >= 0 ? n : null;
         pos = rank_leaf<false>(n, k, code, comp);
         return holds(n, pos, k, code, comp) ? n : null;
     }
@@ -250,7 +257,7 @@ public:
 
     // --------------------------------------------------------- inserting
 
-    bool full(handle l) const noexcept { return leaves_[l].keys.count == capacity; }
+    bool full(handle l) const noexcept { return leaves_[l].keys.count == leaf_capacity; }
 
     // Reserve all memory that insert(c) could need. Only this can throw.
     template<class Allocator>
@@ -291,10 +298,11 @@ public:
         }
         // Halve the leaf, except that ascending input leaves full leaves behind.
         const handle left = c.leaf, right = leaves_.take();
-        const bool ascending = c.pos == capacity && in_last_leaf(c);
-        const bool goes_left = c.pos < slots / 2;
-        const int keep = ascending ? capacity : goes_left ? slots / 2 - 1 : slots / 2;
-        shift(right, 0, left, keep, capacity - keep);
+        const bool ascending = c.pos == leaf_capacity && in_last_leaf(c);
+        constexpr int middle = (leaf_capacity + 1) / 2;
+        const bool goes_left = c.pos < middle;
+        const int keep = ascending ? leaf_capacity : goes_left ? middle - 1 : middle;
+        shift(right, 0, left, keep, leaf_capacity - keep);
         if (goes_left) add(left, c.pos);
         else add(right, c.pos - keep);
         // What pointed at the old leaf as the last one below it now means the right half.
@@ -309,7 +317,7 @@ public:
     // does not need a path.
     bool stays_local(const cursor& c, int n) const noexcept {
         const int count = leaves_[c.leaf].keys.count;
-        return height_ == 0 || (count - n >= half && !(pinned && c.pos + n == count));
+        return height_ == 0 || (count - n >= leaf_least && !(pinned && c.pos + n == count));
     }
     // Close the gap that n destroyed elements left at c, which then refers to
     // the element after them. Returns whether the path in c still holds.
@@ -327,7 +335,7 @@ public:
             }
             return true;
         }
-        if (count >= half) [[likely]] {
+        if (count >= leaf_least) [[likely]] {
             if constexpr (pinned) if (c.pos == count) set_separator(c, 0, c.slot[0], c.leaf);
             return true;
         }
@@ -386,8 +394,25 @@ private:
         else return rank_compare<Inclusive>(0, g.count, q, comp, stored);
     }
     template<bool Inclusive, class Q, class Code, class Compare>
+    void walk_down(cursor& c, const Q& q, const Code& code, const Compare& comp) const {
+        handle n = root_;
+        for (int h = height_; h-- > 0;) {
+            const inner& in = inners_[n];
+            const int i = rank<inner_guide, Inclusive>(in.keys, q, code, comp, [&](int s) -> const Key& { return separator(in, s); });
+            c.node[h] = n;
+            c.slot[h] = static_cast<std::uint8_t>(i);
+            n = in.children[i];
+        }
+        c.leaf = n;
+    }
+    template<bool Inclusive, class Q, class Code, class Compare>
     int rank_leaf(handle n, const Q& q, const Code& code, const Compare& comp) const {
         const leaf& l = leaves_[n];
+        if constexpr (lazy) {
+            Layout::order(l);
+            if constexpr (coded<Q>) return Layout::template rank<Inclusive>(l, code);
+            else return rank_compare<Inclusive>(0, l.keys.count, q, comp, [&](int i) -> const Key& { return l.keys[i]; });
+        } else
         return rank<Layout::leaf_guide, Inclusive>(l.keys, q, code, comp, [&](int i) -> const Key& { return Layout::key(l, i); });
     }
     template<class Code, class Compare>
@@ -417,6 +442,7 @@ private:
             c.slot[h] = static_cast<std::uint8_t>(i);
             n = in.children[i];
         }
+        if constexpr (lazy) Layout::order(leaves_[n]);
         c.leaf = n;
         c.pos = 0;
     }
@@ -530,8 +556,12 @@ private:
         inner& in = inners_[c.node[0]];
         const int i = c.slot[0] < in.keys.count ? c.slot[0] : c.slot[0] - 1;
         const handle left = in.children[i], right = in.children[i + 1];
+        if constexpr (lazy) {
+            Layout::order(leaves_[left]);
+            Layout::order(leaves_[right]);
+        }
         const int a = leaves_[left].keys.count, b = leaves_[right].keys.count;
-        if (a + b <= capacity) {
+        if (a + b <= leaf_capacity) {
             shift(left, a, right, 0, b);
             leaves_.give(right);
             if (c.leaf == right) {
