@@ -2,6 +2,9 @@
 
 #include "detail/scan.hpp"
 
+#if __has_include(<execution>)
+#include <execution>
+#endif
 #include <functional>
 #include <memory>
 #include <numeric>
@@ -39,6 +42,11 @@ constexpr T accumulate(I first, I last, T init, F op = {}) {
         if (detail::use_blocks(first, last))
             return detail::accumulate_integer(std::to_address(first), last - first, init);
     }
+    if constexpr (detail::integer_range<I> && detail::word<T> && std::same_as<T, std::iter_value_t<I>> &&
+                  detail::bit_operation<T, F>) {
+        if (detail::use_blocks(first, last))
+            return detail::reduce_words<F, std::identity>(std::to_address(first), last - first, init);
+    }
 #endif
     // Preserve the ordered recurrence for floats, user operations and conversions
     // outside the integer kernel's domain.
@@ -49,9 +57,7 @@ constexpr T accumulate(I first, I last, T init, F op = {}) {
 template<class I, class J, class T, class Sum = std::plus<>, class Product = std::multiplies<>>
 constexpr T inner_product(I first, I last, J second, T init, Sum add = {}, Product mul = {}) {
 #if VIBES_AVX512
-    if constexpr (detail::same_integers<I, J> && detail::word<T> &&
-                  std::same_as<T, std::iter_value_t<I>> && detail::standard_op<Sum, std::plus, T> &&
-                  detail::standard_op<Product, std::multiplies, T> && detail::lane_operation<T, Product>) {
+    if constexpr (detail::integer_dot<I, J, T, Sum, Product>) {
         if (detail::use_blocks(first, last))
             return detail::dot_product(std::to_address(first), std::to_address(second), last - first, init);
     }
@@ -68,6 +74,15 @@ constexpr T reduce(I first, I last, T init = {}, Op op = {}) {
         if (detail::use_blocks(first, last))
             return detail::accumulate_integer(std::to_address(first), last - first, init);
     }
+    if constexpr (detail::integer_range<I> && detail::word<T> && std::same_as<T, std::iter_value_t<I>> &&
+                  detail::bit_operation<T, Op>) {
+        if (detail::use_blocks(first, last))
+            return detail::reduce_words<Op, std::identity>(std::to_address(first), last - first, init);
+    }
+    if constexpr (detail::real_accumulator<I, T> && detail::standard_op<Op, std::plus, T>) {
+        if (detail::use_blocks(first, last))
+            return detail::reduce_real<false, T>(std::to_address(first), nullptr, last - first, init);
+    }
 #endif
     return std::reduce(first, last, std::move(init), op);
 }
@@ -75,11 +90,14 @@ constexpr T reduce(I first, I last, T init = {}, Op op = {}) {
 template<class I, class J, class T, class Sum, class Product>
 constexpr T transform_reduce(I first, I last, J second, T init, Sum add, Product mul) {
 #if VIBES_AVX512
-    if constexpr (detail::same_integers<I, J> && detail::word<T> &&
-                  std::same_as<T, std::iter_value_t<I>> && detail::standard_op<Sum, std::plus, T> &&
-                  detail::standard_op<Product, std::multiplies, T> && detail::lane_operation<T, Product>) {
+    if constexpr (detail::integer_dot<I, J, T, Sum, Product>) {
         if (detail::use_blocks(first, last))
             return detail::dot_product(std::to_address(first), std::to_address(second), last - first, init);
+    }
+    if constexpr (detail::real_accumulator<I, T> && detail::real_accumulator<J, T> &&
+                  detail::standard_op<Sum, std::plus, T> && detail::standard_op<Product, std::multiplies, T>) {
+        if (detail::use_blocks(first, last))
+            return detail::reduce_real<true>(std::to_address(first), std::to_address(second), last - first, init);
     }
 #endif
     return std::transform_reduce(first, last, second, std::move(init), add, mul);
@@ -92,6 +110,14 @@ constexpr T transform_reduce(I first, I last, J second, T init) {
 
 template<class I, class T, class Sum, class Unary>
 constexpr T transform_reduce(I first, I last, T init, Sum add, Unary fn) {
+#if VIBES_AVX512
+    if constexpr (detail::integer_range<I> && detail::word<T> && std::same_as<T, std::iter_value_t<I>> &&
+                  detail::unary_operation<T, Unary> && (detail::standard_op<Sum, std::plus, T> ||
+                                                       detail::bit_operation<T, Sum>)) {
+        if (detail::use_blocks(first, last))
+            return detail::reduce_words<Sum, Unary>(std::to_address(first), last - first, init);
+    }
+#endif
     return std::transform_reduce(first, last, std::move(init), add, fn);
 }
 
@@ -111,26 +137,36 @@ constexpr O adjacent_difference(I first, I last, O out, Op op = {}) {
 }
 
 namespace detail {
-template<bool Exclusive, class I, class O, class Op, class T>
+template<bool Exclusive, class Unary = std::identity, class I, class O, class Op, class T>
 constexpr bool try_scan(I first, I last, O out, const Op&, const T& init) {
 #if VIBES_AVX512
     if constexpr (same_integers<I, O> && word<T> && std::same_as<T, std::iter_value_t<I>> &&
-                  standard_op<Op, std::plus, T>) {
+                  unary_operation<T, Unary> && (standard_op<Op, std::plus, T> || bit_operation<T, Op>)) {
         if (use_blocks(first, last) &&
             !writes_ahead(std::to_address(first), std::to_address(out), last - first)) {
-            prefix_sum<Exclusive>(std::to_address(first), std::to_address(out), last - first, init);
+            prefix_scan<Exclusive, Op, Unary>(std::to_address(first), std::to_address(out), last - first, init);
             return true;
         }
     }
 #endif
     return false;
 }
+
+template<class Unary = std::identity, class I, class O, class Op>
+constexpr bool scan_without_init(I first, I last, O out, const Op& op) {
+#if VIBES_AVX512
+    using T = std::iter_value_t<I>;
+    return try_scan<false, Unary>(first, last, out, op, identity_value<T, Op>());
+#else
+    return false;
+#endif
+}
 } // namespace detail
 
 template<class I, class O, class Op = std::plus<>>
 constexpr O partial_sum(I first, I last, O out, Op op = {}) {
     if constexpr (detail::same_integers<I, O>) {
-        if (detail::try_scan<false>(first, last, out, op, std::iter_value_t<I>{}))
+        if (detail::scan_without_init(first, last, out, op))
             return out + (last - first);
     }
     return std::partial_sum(first, last, out, op);
@@ -147,7 +183,7 @@ constexpr O inclusive_scan(I first, I last, O out, Op op, T init) {
 template<class I, class O, class Op = std::plus<>>
 constexpr O inclusive_scan(I first, I last, O out, Op op = {}) {
     if constexpr (detail::same_integers<I, O>) {
-        if (detail::try_scan<false>(first, last, out, op, std::iter_value_t<I>{}))
+        if (detail::scan_without_init(first, last, out, op))
             return out + (last - first);
     }
     return std::inclusive_scan(first, last, out, op);
@@ -161,10 +197,62 @@ constexpr O exclusive_scan(I first, I last, O out, T init, Op op = {}) {
     return std::exclusive_scan(first, last, out, std::move(init), op);
 }
 
-using std::transform_exclusive_scan;
-using std::transform_inclusive_scan;
+template<class I, class O, class T, class Op, class Unary>
+constexpr O transform_exclusive_scan(I first, I last, O out, T init, Op op, Unary fn) {
+    if constexpr (detail::same_integers<I, O>) {
+        if (detail::try_scan<true, Unary>(first, last, out, op, init)) return out + (last - first);
+    }
+    return std::transform_exclusive_scan(first, last, out, std::move(init), op, fn);
+}
+
+template<class I, class O, class Op, class Unary, class T>
+constexpr O transform_inclusive_scan(I first, I last, O out, Op op, Unary fn, T init) {
+    if constexpr (detail::same_integers<I, O>) {
+        if (detail::try_scan<false, Unary>(first, last, out, op, init)) return out + (last - first);
+    }
+    return std::transform_inclusive_scan(first, last, out, op, fn, std::move(init));
+}
+
+template<class I, class O, class Op, class Unary>
+constexpr O transform_inclusive_scan(I first, I last, O out, Op op, Unary fn) {
+    if constexpr (detail::same_integers<I, O>) {
+        if (detail::scan_without_init<Unary>(first, last, out, op)) return out + (last - first);
+    }
+    return std::transform_inclusive_scan(first, last, out, op, fn);
+}
+
 using std::gcd;
 using std::lcm;
 using std::midpoint;
 
+// Delegate the host's scheduling and exception rules for explicit policies.
+// Constrain the leading argument so the iterator overloads remain unambiguous.
+#if defined(__cpp_lib_execution)
+#define VIBES_POLICY_OVERLOAD(name) \
+    template<class Policy, class... Args> \
+        requires std::is_execution_policy_v<std::remove_cvref_t<Policy>> \
+    auto name(Policy&& policy, Args&&... args) \
+        -> decltype(std::name(std::forward<Policy>(policy), std::forward<Args>(args)...)) { \
+        return std::name(std::forward<Policy>(policy), std::forward<Args>(args)...); \
+    }
+
+VIBES_POLICY_OVERLOAD(adjacent_difference)
+VIBES_POLICY_OVERLOAD(exclusive_scan)
+VIBES_POLICY_OVERLOAD(inclusive_scan)
+VIBES_POLICY_OVERLOAD(reduce)
+VIBES_POLICY_OVERLOAD(transform_exclusive_scan)
+VIBES_POLICY_OVERLOAD(transform_inclusive_scan)
+VIBES_POLICY_OVERLOAD(transform_reduce)
+
+#undef VIBES_POLICY_OVERLOAD
+#endif
+
 } // namespace vibes
+
+#ifdef __cpp_lib_ranges_iota
+namespace vibes::ranges {
+using std::ranges::iota;
+using std::ranges::iota_result;
+using std::ranges::out_value_result;
+}
+#endif

@@ -1,8 +1,8 @@
 header,name,status,where,notes
 vector,,wip,In progress,not in this repository yet
-algorithm,,wip,include/vibes/algorithm.hpp,classic algorithms with host fallbacks and no execution policies for custom implementations
-numeric,,wip,include/vibes/numeric.hpp,integer scans and reductions with scalar fallbacks
-algorithm,sort,wip,include/vibes/sort.hpp,no execution policy overloads
+algorithm,,wip,include/vibes/algorithm.hpp,classic and ranges calls with host policy support and SIMD specialisations
+numeric,,wip,include/vibes/numeric.hpp,integer scans and integer and floating-point reductions with host policy support
+algorithm,sort,wip,include/vibes/sort.hpp,policy overload in include/vibes/algorithm.hpp
 map,,wip,First version in include/vibes/map.hpp,"C++11 guarantees, no multimap"
 set,,wip,First version in include/vibes/set.hpp,"C++11 guarantees, no multiset"
 unordered_map,,wip,First version in include/vibes/unordered.hpp,"C++11 guarantees, no multimap, design still open"

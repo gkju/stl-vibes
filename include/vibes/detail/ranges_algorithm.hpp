@@ -1,0 +1,450 @@
+#pragma once
+
+#include <ranges>
+
+// Included at the end of algorithm.hpp, after the classic entry points.
+namespace vibes::ranges {
+namespace impl {
+
+// Check the host constraints and result type for every call. Use a classic
+// kernel only for a common contiguous range with the same result. Projections,
+// non-common sentinels, and temporary ranges needing dangling stay with the host.
+template<auto& Standard, auto Kernel, bool Middle = false>
+struct algorithm {
+private:
+    template<class First, detail::lane_range I, class... A>
+        requires std::same_as<std::remove_cvref_t<First>, I> && (!Middle && std::invocable<decltype(Kernel), I, I, A...>)
+    static constexpr auto run(First&& a, I b, A&&... args) {
+        return Kernel(a, b, std::forward<A>(args)...);
+    }
+
+    // partial_sort and nth_element put the middle before the sentinel.
+    template<class First, detail::lane_range I, class... A>
+        requires Middle && std::same_as<std::remove_cvref_t<First>, I> &&
+                 std::invocable<decltype(Kernel), I, I, I, A...>
+    static constexpr auto run(First&& a, I middle, I b, A&&... args) {
+        return Kernel(a, b, middle, std::forward<A>(args)...);
+    }
+
+    template<std::ranges::contiguous_range R, class... A>
+        requires std::ranges::common_range<R> && detail::lane_range<std::ranges::iterator_t<R>> &&
+                 std::invocable<decltype(Kernel), std::ranges::iterator_t<R>, std::ranges::iterator_t<R>, A...>
+    static constexpr auto run(R&& r, A&&... args) {
+        return Kernel(std::ranges::begin(r), std::ranges::end(r), std::forward<A>(args)...);
+    }
+
+public:
+    template<class... A>
+        requires std::invocable<decltype(Standard), A...>
+    constexpr auto operator()(A&&... args) const -> std::invoke_result_t<decltype(Standard), A...> {
+        using result = std::invoke_result_t<decltype(Standard), A...>;
+        if constexpr (requires { { run(std::forward<A>(args)...) } -> std::same_as<result>; })
+            return run(std::forward<A>(args)...);
+        else
+            return Standard(std::forward<A>(args)...);
+    }
+};
+} // namespace impl
+
+inline constexpr impl::algorithm<std::ranges::find,
+    [](auto a, auto b, const auto& x) { return vibes::find(a, b, x); }> find{};
+inline constexpr impl::algorithm<std::ranges::count,
+    [](auto a, auto b, const auto& x) { return vibes::count(a, b, x); }> count{};
+
+#define VIBES_RANGE_PREDICATE(name) \
+    inline constexpr impl::algorithm<std::ranges::name, \
+        []<class I, class P>(I a, I b, P p) requires detail::bound_comparison<I, P> { \
+            return vibes::name(a, b, p); \
+        }> name{};
+
+VIBES_RANGE_PREDICATE(find_if)
+VIBES_RANGE_PREDICATE(find_if_not)
+VIBES_RANGE_PREDICATE(all_of)
+VIBES_RANGE_PREDICATE(any_of)
+VIBES_RANGE_PREDICATE(none_of)
+VIBES_RANGE_PREDICATE(count_if)
+VIBES_RANGE_PREDICATE(is_partitioned)
+VIBES_RANGE_PREDICATE(partition_point)
+#undef VIBES_RANGE_PREDICATE
+
+#define VIBES_RANGE_DEFAULT(name) \
+    inline constexpr impl::algorithm<std::ranges::name, \
+        [](auto a, auto b) { return vibes::name(a, b); }> name{};
+
+VIBES_RANGE_DEFAULT(min_element)
+VIBES_RANGE_DEFAULT(max_element)
+VIBES_RANGE_DEFAULT(adjacent_find)
+VIBES_RANGE_DEFAULT(is_sorted)
+VIBES_RANGE_DEFAULT(is_sorted_until)
+VIBES_RANGE_DEFAULT(is_heap)
+VIBES_RANGE_DEFAULT(is_heap_until)
+#undef VIBES_RANGE_DEFAULT
+
+inline constexpr impl::algorithm<std::ranges::minmax_element,
+    []<class I>(I a, I b) {
+        auto [lo, hi] = vibes::minmax_element(a, b);
+        return std::ranges::minmax_element_result<I>{lo, hi};
+    }> minmax_element{};
+
+inline constexpr impl::algorithm<std::ranges::lower_bound,
+    [](auto a, auto b, const auto& key) { return vibes::lower_bound(a, b, key); }> lower_bound{};
+inline constexpr impl::algorithm<std::ranges::upper_bound,
+    [](auto a, auto b, const auto& key) { return vibes::upper_bound(a, b, key); }> upper_bound{};
+inline constexpr impl::algorithm<std::ranges::equal_range,
+    [](auto a, auto b, const auto& key) {
+        const auto [lo, hi] = vibes::equal_range(a, b, key);
+        return std::ranges::subrange(lo, hi);
+    }> equal_range{};
+inline constexpr impl::algorithm<std::ranges::binary_search,
+    [](auto a, auto b, const auto& key) { return vibes::binary_search(a, b, key); }> binary_search{};
+
+inline constexpr impl::algorithm<std::ranges::copy_if,
+    []<class I, class O, class P>(I a, I b, O out, P p)
+        requires detail::bound_comparison<I, P> && detail::same_lanes<I, O> {
+        return std::ranges::copy_if_result<I, O>{b, vibes::copy_if(a, b, out, p)};
+    }> copy_if{};
+
+inline constexpr impl::algorithm<std::ranges::remove_copy_if,
+    []<class I, class O, class P>(I a, I b, O out, P p)
+        requires detail::bound_comparison<I, P> && detail::same_lanes<I, O> {
+        return std::ranges::remove_copy_if_result<I, O>{b, vibes::remove_copy_if(a, b, out, p)};
+    }> remove_copy_if{};
+inline constexpr impl::algorithm<std::ranges::remove_copy,
+    []<class I, class O>(I a, I b, O out, const auto& x) requires detail::same_lanes<I, O> {
+        return std::ranges::remove_copy_result<I, O>{b, vibes::remove_copy(a, b, out, x)};
+    }> remove_copy{};
+
+inline constexpr impl::algorithm<std::ranges::replace,
+    []<class I, class T>(I a, I b, const T& x, const T& y) {
+        vibes::replace(a, b, x, y);
+        return b;
+    }> replace{};
+inline constexpr impl::algorithm<std::ranges::replace_if,
+    []<class I, class P>(I a, I b, P p, const auto& x) requires detail::bound_comparison<I, P> {
+        vibes::replace_if(a, b, p, x);
+        return b;
+    }> replace_if{};
+inline constexpr impl::algorithm<std::ranges::replace_copy,
+    []<class I, class O, class T>(I a, I b, O out, const T& x, const T& y) requires detail::same_lanes<I, O> {
+        return std::ranges::replace_copy_result<I, O>{b, vibes::replace_copy(a, b, out, x, y)};
+    }> replace_copy{};
+inline constexpr impl::algorithm<std::ranges::replace_copy_if,
+    []<class I, class O, class P>(I a, I b, O out, P p, const auto& x)
+        requires detail::same_lanes<I, O> && detail::bound_comparison<I, P> {
+        return std::ranges::replace_copy_if_result<I, O>{b, vibes::replace_copy_if(a, b, out, p, x)};
+    }> replace_copy_if{};
+inline constexpr impl::algorithm<std::ranges::unique_copy,
+    []<class I, class O>(I a, I b, O out) requires detail::same_lanes<I, O> {
+        return std::ranges::unique_copy_result<I, O>{b, vibes::unique_copy(a, b, out)};
+    }> unique_copy{};
+inline constexpr impl::algorithm<std::ranges::reverse_copy,
+    []<class I, class O>(I a, I b, O out) requires detail::same_lanes<I, O> {
+        return std::ranges::reverse_copy_result<I, O>{b, vibes::reverse_copy(a, b, out)};
+    }> reverse_copy{};
+inline constexpr impl::algorithm<std::ranges::inplace_merge,
+    []<class I>(I a, I b, I m) { vibes::inplace_merge(a, m, b); return b; }, true> inplace_merge{};
+inline constexpr impl::algorithm<std::ranges::rotate,
+    []<class I>(I a, I b, I m) { return std::ranges::subrange(vibes::rotate(a, m, b), b); }, true> rotate{};
+inline constexpr impl::algorithm<std::ranges::rotate_copy,
+    []<class I, class O>(I a, I b, I m, O out) requires detail::same_lanes<I, O> {
+        return std::ranges::rotate_copy_result<I, O>{b, vibes::rotate_copy(a, m, b, out)};
+    }, true> rotate_copy{};
+
+inline constexpr impl::algorithm<std::ranges::partition_copy,
+    []<class I, class O, class J, class P>(I a, I b, O yes, J no, P p)
+        requires detail::bound_comparison<I, P> && detail::same_lanes<I, O> && detail::same_lanes<I, J> {
+        auto [y, n] = vibes::partition_copy(a, b, yes, no, p);
+        return std::ranges::partition_copy_result<I, O, J>{b, y, n};
+    }> partition_copy{};
+
+#define VIBES_RANGE_SPLIT(name) \
+    inline constexpr impl::algorithm<std::ranges::name, \
+        []<class I, class P>(I a, I b, P p) requires detail::bound_comparison<I, P> { \
+            return std::ranges::subrange(vibes::name(a, b, p), b); \
+        }> name{};
+
+VIBES_RANGE_SPLIT(partition)
+VIBES_RANGE_SPLIT(stable_partition)
+VIBES_RANGE_SPLIT(remove_if)
+#undef VIBES_RANGE_SPLIT
+
+inline constexpr impl::algorithm<std::ranges::remove,
+    [](auto a, auto b, const auto& x) {
+        return std::ranges::subrange(vibes::remove(a, b, x), b);
+    }> remove{};
+inline constexpr impl::algorithm<std::ranges::unique,
+    [](auto a, auto b) { return std::ranges::subrange(vibes::unique(a, b), b); }> unique{};
+inline constexpr impl::algorithm<std::ranges::reverse,
+    [](auto a, auto b) { vibes::reverse(a, b); return b; }> reverse{};
+inline constexpr impl::algorithm<std::ranges::fill,
+    [](auto a, auto b, const auto& x) { vibes::fill(a, b, x); return b; }> fill{};
+inline constexpr impl::algorithm<std::ranges::sort,
+    [](auto a, auto b) { vibes::sort(a, b); return b; }> sort{};
+inline constexpr impl::algorithm<std::ranges::stable_sort,
+    [](auto a, auto b) { vibes::stable_sort(a, b); return b; }> stable_sort{};
+inline constexpr impl::algorithm<std::ranges::partial_sort,
+    []<class I>(I a, I b, I middle) { vibes::partial_sort(a, middle, b); return b; }, true> partial_sort{};
+inline constexpr impl::algorithm<std::ranges::nth_element,
+    []<class I>(I a, I b, I nth) { vibes::nth_element(a, nth, b); return b; }, true> nth_element{};
+
+inline constexpr impl::algorithm<std::ranges::search_n,
+    []<class I>(I a, I b, std::iter_difference_t<I> n, const auto& key) {
+        auto i = vibes::search_n(a, b, n, key);
+        return std::ranges::subrange(i, i == b || n <= 0 ? i : i + n);
+    }> search_n{};
+
+namespace impl {
+// Normalise the second input as well. The last argument of a binary
+// algorithm can be an output iterator or a projection on the host path.
+template<auto Kernel>
+struct two_inputs {
+    template<class I, class J, class... A>
+        requires detail::same_lanes<I, J> && std::invocable<decltype(Kernel), I, I, J, J, A...>
+    constexpr auto operator()(I a, I ae, J b, J be, A&&... args) const {
+        return Kernel(a, ae, b, be, std::forward<A>(args)...);
+    }
+    template<class I, std::ranges::contiguous_range S, class... A>
+        requires std::ranges::common_range<S> && detail::same_lanes<I, std::ranges::iterator_t<S>> &&
+                 std::invocable<decltype(Kernel), I, I, std::ranges::iterator_t<S>, std::ranges::iterator_t<S>, A...>
+    constexpr auto operator()(I a, I ae, S&& s, A&&... args) const {
+        return Kernel(a, ae, std::ranges::begin(s), std::ranges::end(s), std::forward<A>(args)...);
+    }
+};
+} // namespace impl
+
+inline constexpr impl::algorithm<std::ranges::search, impl::two_inputs<
+    [](auto a, auto ae, auto b, auto be) {
+        auto i = vibes::search(a, ae, b, be);
+        return std::ranges::subrange(i, i == ae ? i : i + (be - b));
+    }>{}> search{};
+inline constexpr impl::algorithm<std::ranges::find_end, impl::two_inputs<
+    [](auto a, auto ae, auto b, auto be) {
+        auto i = vibes::find_end(a, ae, b, be);
+        return std::ranges::subrange(i, i == ae ? i : i + (be - b));
+    }>{}> find_end{};
+
+#define VIBES_RANGE_BINARY(name) \
+    inline constexpr impl::algorithm<std::ranges::name, impl::two_inputs< \
+        [](auto a, auto ae, auto b, auto be) { return vibes::name(a, ae, b, be); }>{}> name{};
+
+VIBES_RANGE_BINARY(find_first_of)
+VIBES_RANGE_BINARY(equal)
+VIBES_RANGE_BINARY(includes)
+VIBES_RANGE_BINARY(lexicographical_compare)
+#undef VIBES_RANGE_BINARY
+
+inline constexpr impl::algorithm<std::ranges::mismatch, impl::two_inputs<
+    []<class I, class J>(I a, I ae, J b, J be) {
+        auto [x, y] = vibes::mismatch(a, ae, b, be);
+        return std::ranges::mismatch_result<I, J>{x, y};
+    }>{}> mismatch{};
+
+#define VIBES_RANGE_MERGE(name) \
+    inline constexpr impl::algorithm<std::ranges::name, impl::two_inputs< \
+        []<class I, class J, class O>(I a, I ae, J b, J be, O out) requires detail::same_lanes<I, O> { \
+            return std::ranges::name##_result<I, J, O>{ae, be, vibes::name(a, ae, b, be, out)}; \
+        }>{}> name{};
+
+VIBES_RANGE_MERGE(merge)
+VIBES_RANGE_MERGE(set_union)
+VIBES_RANGE_MERGE(set_intersection)
+VIBES_RANGE_MERGE(set_symmetric_difference)
+#undef VIBES_RANGE_MERGE
+
+inline constexpr impl::algorithm<std::ranges::set_difference, impl::two_inputs<
+    []<class I, class J, class O>(I a, I ae, J b, J be, O out) requires detail::same_lanes<I, O> {
+        return std::ranges::set_difference_result<I, O>{ae, vibes::set_difference(a, ae, b, be, out)};
+    }>{}> set_difference{};
+
+inline constexpr impl::algorithm<std::ranges::swap_ranges, impl::two_inputs<
+    []<class I, class J>(I a, I ae, J b, J be) {
+        const auto n = std::min<std::ptrdiff_t>(ae - a, be - b);
+        return std::ranges::swap_ranges_result<I, J>{a + n, vibes::swap_ranges(a, a + n, b)};
+    }>{}> swap_ranges{};
+inline constexpr impl::algorithm<std::ranges::partial_sort_copy, impl::two_inputs<
+    []<class I, class J>(I a, I ae, J b, J be) {
+        return std::ranges::partial_sort_copy_result<I, J>{ae, vibes::partial_sort_copy(a, ae, b, be)};
+    }>{}> partial_sort_copy{};
+
+namespace impl {
+struct binary_transform_kernel {
+    template<class I, class J, class O, class F> requires detail::same_lanes<I, O>
+    constexpr auto operator()(I a, I ae, J b, J be, O out, F f) const {
+        const auto n = std::min<std::ptrdiff_t>(ae - a, be - b);
+        return std::ranges::binary_transform_result<I, J, O>{
+            a + n, b + n, vibes::transform(a, a + n, b, out, f)};
+    }
+};
+using binary_transform = two_inputs<binary_transform_kernel{}>;
+struct transform : binary_transform {
+    using binary_transform::operator();
+    template<class I, class O, class F> requires detail::same_lanes<I, O> && std::invocable<F&, std::iter_reference_t<I>>
+    constexpr auto operator()(I a, I b, O out, F f) const {
+        return std::ranges::unary_transform_result<I, O>{b, vibes::transform(a, b, out, f)};
+    }
+};
+} // namespace impl
+inline constexpr impl::algorithm<std::ranges::transform, impl::transform{}> transform{};
+
+// Preserve host result types, including borrowed iterators and conversions.
+using std::ranges::binary_transform_result;
+using std::ranges::clamp;
+using std::ranges::copy;
+using std::ranges::copy_backward;
+using std::ranges::copy_backward_result;
+using std::ranges::copy_if_result;
+using std::ranges::copy_n;
+using std::ranges::copy_n_result;
+using std::ranges::copy_result;
+using std::ranges::fill_n;
+using std::ranges::for_each;
+using std::ranges::for_each_n;
+using std::ranges::for_each_n_result;
+using std::ranges::for_each_result;
+using std::ranges::generate;
+using std::ranges::generate_n;
+using std::ranges::in_found_result;
+using std::ranges::in_fun_result;
+using std::ranges::in_in_out_result;
+using std::ranges::in_in_result;
+using std::ranges::in_out_out_result;
+using std::ranges::in_out_result;
+using std::ranges::is_permutation;
+using std::ranges::make_heap;
+using std::ranges::max;
+using std::ranges::merge_result;
+using std::ranges::min;
+using std::ranges::min_max_result;
+using std::ranges::minmax;
+using std::ranges::minmax_element_result;
+using std::ranges::minmax_result;
+using std::ranges::mismatch_result;
+using std::ranges::move;
+using std::ranges::move_backward;
+using std::ranges::move_backward_result;
+using std::ranges::move_result;
+using std::ranges::next_permutation;
+using std::ranges::next_permutation_result;
+using std::ranges::partial_sort_copy_result;
+using std::ranges::partition_copy_result;
+using std::ranges::pop_heap;
+using std::ranges::prev_permutation;
+using std::ranges::prev_permutation_result;
+using std::ranges::push_heap;
+using std::ranges::remove_copy_if_result;
+using std::ranges::remove_copy_result;
+using std::ranges::replace_copy_if_result;
+using std::ranges::replace_copy_result;
+using std::ranges::reverse_copy_result;
+using std::ranges::rotate_copy_result;
+using std::ranges::sample;
+using std::ranges::set_difference_result;
+using std::ranges::set_intersection_result;
+using std::ranges::set_symmetric_difference_result;
+using std::ranges::set_union_result;
+using std::ranges::shuffle;
+using std::ranges::sort_heap;
+using std::ranges::swap_ranges_result;
+using std::ranges::unary_transform_result;
+using std::ranges::unique_copy_result;
+
+#ifdef __cpp_lib_ranges_contains
+using std::ranges::contains;
+using std::ranges::contains_subrange;
+#endif
+#ifdef __cpp_lib_ranges_find_last
+using std::ranges::find_last;
+using std::ranges::find_last_if;
+using std::ranges::find_last_if_not;
+#endif
+#ifdef __cpp_lib_ranges_fold
+using std::ranges::fold_left;
+using std::ranges::fold_left_first;
+using std::ranges::fold_left_first_with_iter;
+using std::ranges::fold_left_first_with_iter_result;
+using std::ranges::fold_left_with_iter;
+using std::ranges::fold_left_with_iter_result;
+using std::ranges::fold_right;
+using std::ranges::fold_right_last;
+using std::ranges::in_value_result;
+#endif
+#if __cplusplus > 202002L || (defined(_MSVC_LANG) && _MSVC_LANG > 202002L)
+#ifdef __cpp_lib_ranges_starts_ends_with
+using std::ranges::starts_with;
+using std::ranges::ends_with;
+#else
+// The C++23 prefix/suffix operations are still missing on some hosts.
+// A suffix needs the lengths, so a single-pass source must be sized.
+namespace impl {
+template<bool Suffix>
+struct boundary_match {
+    template<std::input_iterator I, std::sentinel_for<I> S, std::input_iterator J, std::sentinel_for<J> E,
+             class Pred = std::ranges::equal_to, class P = std::identity, class Q = std::identity>
+        requires std::indirectly_comparable<I, J, Pred, P, Q> &&
+                 (!Suffix || ((std::forward_iterator<I> || std::sized_sentinel_for<S, I>) &&
+                              (std::forward_iterator<J> || std::sized_sentinel_for<E, J>)))
+    constexpr bool operator()(I a, S ae, J b, E be, Pred pred = {}, P p = {}, Q q = {}) const {
+        if constexpr (Suffix) {
+            const auto n = std::ranges::distance(a, ae);
+            const auto m = std::ranges::distance(b, be);
+            if (n < m) return false;
+            std::ranges::advance(a, n - m);
+        }
+        if constexpr (std::same_as<Pred, std::ranges::equal_to> && std::same_as<P, std::identity> &&
+                      std::same_as<Q, std::identity>)
+            return vibes::ranges::mismatch(std::move(a), ae, std::move(b), be).in2 == be;
+        else
+            return std::ranges::mismatch(std::move(a), ae, std::move(b), be, std::move(pred),
+                                         std::move(p), std::move(q)).in2 == be;
+    }
+
+    template<std::ranges::input_range R, std::ranges::input_range S, class Pred = std::ranges::equal_to,
+             class P = std::identity, class Q = std::identity>
+        requires std::indirectly_comparable<std::ranges::iterator_t<R>, std::ranges::iterator_t<S>, Pred, P, Q> &&
+                 (!Suffix || ((std::ranges::forward_range<R> || std::ranges::sized_range<R>) &&
+                              (std::ranges::forward_range<S> || std::ranges::sized_range<S>)))
+    constexpr bool operator()(R&& r, S&& s, Pred pred = {}, P p = {}, Q q = {}) const {
+        if constexpr (Suffix) {
+            const auto n = std::ranges::distance(r);
+            const auto m = std::ranges::distance(s);
+            if (n < m) return false;
+            auto a = std::ranges::begin(r);
+            std::ranges::advance(a, n - m);
+            return boundary_match<false>{}(std::move(a), std::ranges::end(r), std::ranges::begin(s),
+                                           std::ranges::end(s), std::move(pred), std::move(p), std::move(q));
+        } else {
+            return (*this)(std::ranges::begin(r), std::ranges::end(r), std::ranges::begin(s),
+                           std::ranges::end(s), std::move(pred), std::move(p), std::move(q));
+        }
+    }
+};
+} // namespace impl
+inline constexpr impl::boundary_match<false> starts_with{};
+inline constexpr impl::boundary_match<true> ends_with{};
+#endif
+
+#if defined(__cpp_lib_shift) && __cpp_lib_shift >= 202202L
+using std::ranges::shift_left;
+using std::ranges::shift_right;
+#else
+namespace impl {
+template<bool Right>
+struct shift {
+    template<std::permutable I, std::sentinel_for<I> S>
+    constexpr std::ranges::subrange<I> operator()(I first, S last, std::iter_difference_t<I> n) const {
+        auto end = std::ranges::next(first, last);
+        if constexpr (Right) return {vibes::shift_right(first, end, n), end};
+        else return {first, vibes::shift_left(first, end, n)};
+    }
+
+    template<std::ranges::forward_range R> requires std::permutable<std::ranges::iterator_t<R>>
+    constexpr std::ranges::borrowed_subrange_t<R> operator()(R&& r, std::ranges::range_difference_t<R> n) const {
+        return (*this)(std::ranges::begin(r), std::ranges::end(r), n);
+    }
+};
+} // namespace impl
+inline constexpr impl::shift<false> shift_left{};
+inline constexpr impl::shift<true> shift_right{};
+#endif
+#endif
+} // namespace vibes::ranges

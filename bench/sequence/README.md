@@ -14,19 +14,39 @@ vibes::inclusive_scan(b.begin(), end, b.begin());
 
 ## Current coverage
 
+The [inventory check](../../tests/sequence/coverage.py) compares [compiled examples](../../tests/sequence/coverage.cpp) with the live function names in [api.csv](../../conformance/api.csv). For C++20 it checks 89 classic algorithms, 14 numeric functions, 85 ranges algorithms and the 74 names with execution policies. Each example checks the result type against the host library where possible. CTest also runs differential tests over data sizes, types, alignments, ties, projections, aliasing and tails.
+
+These counts describe public names. The [conformance tracker](../../conformance/README.md) keeps the stricter overload, complexity and exception guarantees separate. A name can still need work after a representative call passes.
+
+### Handwritten SIMD paths
+
+The table describes ordinary calls without an execution policy. The inputs must be contiguous. Unless stated otherwise, input and output element types must match. Known predicates are `vibes::equal_to{value}` and `vibes::less_than{value}`.
+
 | Operation | Accelerated cases |
 | --- | --- |
-| `find`, `count`, predicate scans, `all_of`, `any_of`, `none_of`, `is_partitioned` | Contiguous 8/16/32/64-bit integers. Use `vibes::equal_to{value}` or `vibes::less_than{value}` for known predicates |
-| `equal`, `mismatch`, `adjacent_find`, `lexicographical_compare`, `is_sorted[_until]`, extrema | Integer ranges with standard comparisons. Sortedness checks support both directions |
-| Filtering, removal, `unique[_copy]`, `partition_copy` | Stable compression. 8/16-bit lanes require VBMI2 |
-| Replacement, `fill[_n]`, `iota`, `reverse[_copy]`, `swap_ranges` | Integer blocks with scalar or masked tails |
-| Binary `transform` | Matching integer types and standard plus, minus or bitwise operations. Multiplication for 32-bit and, with DQ, 64-bit inputs |
-| `accumulate`, `reduce` | Integer addition. `accumulate` also handles widening sums |
-| `inner_product`, binary `transform_reduce` | Matching 32-bit integers or 64-bit with DQ, plus and multiply |
-| `partial_sum`, `inclusive_scan`, `exclusive_scan`, `adjacent_difference` | Matching 32/64-bit integer inputs and outputs, plus or minus as appropriate. Exact in-place operation supported |
-| `sort` | See the [sort benchmarks](../sort/README.md) |
+| `find`, `count`, predicate scans, `all_of`, `any_of`, `none_of`, `is_partitioned` | 8/16/32/64-bit integers, `float` and `double`. Floating comparisons preserve equal signed zeros and unordered NaNs |
+| `search`, `find_end`, `search_n`, `find_first_of` | Default equality on the same types. Subsequence search screens both ends, then verifies candidates. `find_first_of` compares up to eight needles |
+| `equal`, `mismatch`, `adjacent_find`, `is_sorted[_until]` | Integers and floating point. Sortedness checks support both directions |
+| `min_element`, `max_element`, `minmax_element`, lexicographic comparisons | Integer reductions and mask scans. Extrema preserve first minimum, first maximum and the last maximum for `minmax_element` |
+| `lower_bound`, `upper_bound`, `equal_range`, `binary_search`, `partition_point` | Integer binary search ending in a masked vector. Use `vibes::less_than` for `partition_point` |
+| Filtering, removal, `unique[_copy]`, `partition_copy` | Stable compression of integers and floating point. 8/16-bit lanes require VBMI2 |
+| `partition`, `stable_partition` | Known predicates. The two-ended partitioner handles 16/32/64-bit keys. The stable version keeps the rejected stream in scratch space |
+| Replacement, `fill[_n]`, `reverse[_copy]`, `swap_ranges`, `rotate` | Integer and floating-point blocks. Large rotations reuse reversal, equal halves use a swap |
+| `merge`, `inplace_merge`, `includes`, sorted set operations | 32/64-bit integers, ascending and descending. Merge uses bitonic networks. Intersection, difference and inclusion can use VP2INTERSECT. Repeated keys in overlapping blocks switch to the host multiset logic. Without VP2INTERSECT, overlapping difference uses the host |
+| `sort`, `stable_sort`, `nth_element`, `partial_sort[_copy]`, `is_heap[_until]` | Selection reuses [sort](../sort/README.md) partitioning with a work limit. Stable sorting accelerates plain integer keys. Partial sort copy uses the full sort path if all keys fit. Heap checks compare 32/64-bit integer children with permuted parents |
+| Unary and binary `transform` | Identity, negation, plus, minus and multiplication on integers and floating point. Also integer bitwise operations. Integer multiply needs 32-bit lanes or 64-bit lanes with DQ |
+| `iota`, `accumulate`, `reduce` | Integer generation and sums, including widening `accumulate`. Also 32/64-bit integer AND, OR and XOR. Floating-point addition only for `reduce` |
+| `inner_product`, `transform_reduce` | Integer products in the input width, with 32-bit or 64-bit accumulation. Unary reductions combine a known integer transform with sum or bitwise reduction. Floating-point dot products only for `transform_reduce` |
+| `partial_sum`, inclusive and exclusive scans and their transform forms, `adjacent_difference` | 32/64-bit integer sums, bitwise prefixes and adjacent subtraction. Scans can fuse identity, negation or bitwise complement. Exact in-place operation supported |
+| `uninitialized_fill[_n]`, `uninitialized_value_construct[_n]` | Include `<vibes/memory.hpp>`. Start scalar lifetimes before vector stores. The host handles copying, moving, destruction and constructor rollback for general objects |
 
-Other types, custom operations and non-contiguous iterators use scalar loops or the standard library. The remaining classic C++20 algorithm names are imported from the host library. Custom algorithms currently omit execution policies and ranges overloads. This is work in progress in the [conformance tracker](../../conformance/README.md).
+### Dispatch and remaining work
+
+- `vibes::ranges` accepts both range and iterator calls. Common contiguous ranges can reuse the kernels. The host handles projections, non-common sentinels, borrowed results that need `dangling`, and algorithms without a specialisation. Result types come from `std::ranges`.
+- Explicit execution policies use the host scheduler when available. The two shifts run sequentially if the library supplies only that form. Include `<vibes/algorithm.hpp>` for the policy overload of `sort`. A libstdc++ installation using TBB may need the TBB library at link time.
+- The [C++23 test](../../tests/sequence/newer.cpp) covers 16 new names. Folds, last-match searches, containment and ranges iota follow the host feature macros. Prefix, suffix and ranges shifts have local fallbacks on C++23 hosts that lack them.
+- General iterators, user operations, small sizes and constant evaluation take scalar or standard-library paths. Bulk copies, sampling, shuffling, heap mutation and permutations use the host. Floating-point `accumulate` and `inner_product` keep the ordered recurrence. Use strict floating-point compilation when testing those semantics.
+- C++26 parallel ranges algorithms remain future work.
 
 ## Where the standard library is faster
 
@@ -52,10 +72,10 @@ for pair in gcc:g++ clang:clang++; do
 done
 python3 bench/sequence/run.py --list
 flock /tmp/stl-vibes-bench.lock python3 bench/sequence/run.py --built --build-dir build-seq \
-  --filter '^(inclusive_scan|exclusive_scan|inner_product|iota|adjacent_difference|reverse_copy|transform_plus|fill|copy_if_half|partition_copy_half|replace_copy_if_half|is_sorted_until|accumulate)/u32/.*/4096/' --out runs/seq
+  --filter '^(set_intersection|merge|transform_scan_xor|search_n_miss|find_first_of_miss|inner_product_u64)/u32/.*/4096/' --out runs/seq
 python3 bench/sequence/table.py runs/seq/summary.csv --n 4096
 ```
 
 The runner can also configure and build both compilers if `--built` is omitted. On Windows, use an x64 Visual Studio developer environment with Ninja, Python and clang-cl. For a shared WSL host, invoke the native Python runner from WSL under the same lock. Use `--list` to see the physical L3 groups. WSL guest CPU numbers alone cannot select a physical CCD reliably.
 
-Each compiler uses the same optimisation settings for every implementation, including autovectorisation. The primary metric is the ratio of median times against the faster of the plain loop and the standard algorithm where both exist. The table counts logical bytes per visited input position. The default inputs are 64-byte aligned. `--suite offset-sums` explicitly tests one-element offsets. Seven repetitions are randomly interleaved. The runner retries whole sweeps on excess load. Keep the scope of each filter short enough to find a quiet window.
+Each compiler uses the same optimisation settings for every implementation, including autovectorisation. The primary metric is the ratio of median times against the faster of the plain loop and the standard algorithm where both exist. The table counts logical bytes per visited input position. Merge and set cases count the two input lengths and generate strictly increasing keys with independent random gaps from one to three. Use `--type f32` or `--type f64` with `table.py` for floating reductions. The default inputs are 64-byte aligned. `--suite offset-sums` explicitly tests one-element offsets. Seven repetitions are randomly interleaved. The runner retries whole sweeps on excess load. Keep the scope of each filter short enough to find a quiet window.

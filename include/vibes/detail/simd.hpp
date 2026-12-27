@@ -46,8 +46,19 @@ template<class I, class J>
 concept same_integers = integer_range<I> && integer_range<J> &&
     std::same_as<std::iter_value_t<I>, std::iter_value_t<J>>;
 
+template<class I>
+concept real_range = std::contiguous_iterator<I> &&
+    (std::same_as<std::iter_value_t<I>, float> || std::same_as<std::iter_value_t<I>, double>) &&
+    !std::is_volatile_v<std::remove_reference_t<std::iter_reference_t<I>>>;
+
+template<class I>
+concept lane_range = integer_range<I> || real_range<I>;
+
+template<class I, class J>
+concept same_lanes = lane_range<I> && lane_range<J> && std::same_as<std::iter_value_t<I>, std::iter_value_t<J>>;
+
 template<class I, class P>
-concept bound_comparison = integer_range<I> &&
+concept bound_comparison = lane_range<I> &&
     (std::same_as<P, equal_to<std::iter_value_t<I>>> ||
      std::same_as<P, less_than<std::iter_value_t<I>>>);
 
@@ -68,6 +79,8 @@ inline bits active(std::size_t n) { return ~bits{0} >> (64 - n); }
 
 template<class T>
 __m512i broadcast(T x) {
+    if constexpr (std::same_as<T, float>) return _mm512_castps_si512(_mm512_set1_ps(x));
+    if constexpr (std::same_as<T, double>) return _mm512_castpd_si512(_mm512_set1_pd(x));
     if constexpr (sizeof(T) == 1) return _mm512_set1_epi8(static_cast<char>(x));
     if constexpr (sizeof(T) == 2) return _mm512_set1_epi16(static_cast<short>(x));
     if constexpr (sizeof(T) == 4) return _mm512_set1_epi32(static_cast<int>(x));
@@ -84,6 +97,10 @@ __m512i load_tail(const T* p, bits mask) {
 
 template<class T>
 bits matches(__m512i a, __m512i b) {
+    if constexpr (std::same_as<T, float>)
+        return _mm512_cmp_ps_mask(_mm512_castsi512_ps(a), _mm512_castsi512_ps(b), _CMP_EQ_OQ);
+    if constexpr (std::same_as<T, double>)
+        return _mm512_cmp_pd_mask(_mm512_castsi512_pd(a), _mm512_castsi512_pd(b), _CMP_EQ_OQ);
     if constexpr (sizeof(T) == 1) return _mm512_cmpeq_epi8_mask(a, b);
     if constexpr (sizeof(T) == 2) return _mm512_cmpeq_epi16_mask(a, b);
     if constexpr (sizeof(T) == 4) return _mm512_cmpeq_epi32_mask(a, b);
@@ -92,6 +109,10 @@ bits matches(__m512i a, __m512i b) {
 
 template<class T>
 bits below(__m512i a, __m512i b) {
+    if constexpr (std::same_as<T, float>)
+        return _mm512_cmp_ps_mask(_mm512_castsi512_ps(a), _mm512_castsi512_ps(b), _CMP_LT_OQ);
+    if constexpr (std::same_as<T, double>)
+        return _mm512_cmp_pd_mask(_mm512_castsi512_pd(a), _mm512_castsi512_pd(b), _CMP_LT_OQ);
     if constexpr (std::is_signed_v<T>) {
         if constexpr (sizeof(T) == 1) return _mm512_cmplt_epi8_mask(a, b);
         if constexpr (sizeof(T) == 2) return _mm512_cmplt_epi16_mask(a, b);
