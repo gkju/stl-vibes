@@ -16,8 +16,8 @@
 // - Layout::pinned: separator i equals the last key under child i, every node
 //   knows its parent, and the parent of the root is the tree, with bit 0 set.
 //   Otherwise erasing may leave a separator too high.
-// - Layout::pinned: a container with few elements has no tree. height_ is then -1
-//   and root_ is a block that pinned_core looks after.
+// - A container with few elements has no tree but a block, see few_layout and
+//   row_layout. height_ is then -1. So a tree has a root, except while it is made.
 // - The first leaf stays the same node until the tree is empty. Splits and
 //   merges always keep the left node.
 //
@@ -49,7 +49,7 @@ public:
     using handle = std::conditional_t<pinned, void*, index>;
     using cursor = path<handle>;
     using link = typename Layout::end_type;
-    using few = few_layout<Layout>;
+    using few = std::conditional_t<pinned, few_layout<Layout>, row_layout<Layout>>;
     static constexpr handle null = [] { if constexpr (pinned) return nullptr; else return nowhere; }();
     static constexpr guide inner_guide = Layout::inner_guide;
     static constexpr direction dir = Layout::dir;
@@ -78,6 +78,8 @@ public:
     tree& operator=(tree&& o) noexcept {
         rest_ = o.rest_;
         room_ = o.room_;
+        nodes_ = o.nodes_;
+        inners_ = o.inners_;
         root_ = o.root_;
         height_ = o.height_;
         size_ = o.size_;
@@ -91,30 +93,33 @@ public:
         return *this;
     }
 
-    // Whether searches can meet an empty tree. Pinned containers have none then.
-    static constexpr bool may_lack_root() noexcept {
-        if constexpr (pinned) return !few::fits;
-        else return true;
-    }
-
     bool empty() const noexcept { return size_ == 0; }
     std::size_t size() const noexcept { return size_; }
     // Whether there is no tree, because the elements are few.
-    bool small() const noexcept {
-        if constexpr (pinned) return height_ < 0;
-        else return false;
-    }
+    bool small() const noexcept { return height_ < 0; }
     leaf& at(handle i) noexcept {
         if constexpr (pinned) return *static_cast<leaf*>(i);
-        else return rest_.leaves[i];
+        else return static_cast<leaf*>(nodes_)[i];
     }
     const leaf& at(handle i) const noexcept { return const_cast<tree*>(this)->at(i); }
     inner& inner_at(handle i) noexcept {
         if constexpr (pinned) return *static_cast<inner*>(i);
-        else return rest_.inners[i];
+        else return inners_[i];
     }
     const inner& inner_at(handle i) const noexcept { return const_cast<tree*>(this)->inner_at(i); }
-    const Key& key(const cursor& c) const noexcept { return Layout::key(at(c.leaf), c.pos); }
+
+    // Leaf 0 of an inline container without a tree is its block, so that cursors
+    // and iterators need not know the difference.
+    int count(handle l) const noexcept {
+        if constexpr (!pinned) if (small()) return static_cast<int>(size_);
+        return at(l).keys.count;
+    }
+    const Key* keys(handle l) const noexcept requires(!pinned) { return small() ? few::keys(nodes_, room_) : std::addressof(Layout::key(at(l), 0)); }
+    auto* mapped(handle l) const noexcept requires(!pinned) { return small() ? few::mapped(nodes_, room_) : std::addressof(const_cast<tree*>(this)->at(l).mapped[0]); }
+    const Key& key(const cursor& c) const noexcept {
+        if constexpr (pinned) return Layout::key(at(c.leaf), c.pos);
+        else return keys(c.leaf)[c.pos];
+    }
 
     // --------------------------------------------------------- searching
 
@@ -122,6 +127,11 @@ public:
     // The position can be one past the end of a leaf. The tree is not empty.
     template<bool Inclusive, class Q, class Compare>
     void seek(cursor& c, const Q& q, const Compare& comp) const {
+        if constexpr (!pinned) if (small()) {
+            c.leaf = 0;
+            c.pos = rank_few<Inclusive>(q, comp);
+            return;
+        }
         const auto code = code_of(q);
         handle n = root_;
         for (int h = height_; h-- > 0;) {
@@ -139,7 +149,7 @@ public:
     // c may be left over from any earlier state of the tree, or of another one.
     template<bool Inclusive, class Compare>
     bool seek_nearby(cursor& c, const Key& k, const Compare& comp) const requires(!pinned) {
-        if (height_ == 0 || !rest().leaves.holds(c.leaf)) return false; // With one leaf, seek() is as short.
+        if (height_ <= 0 || !rest().leaves.holds(c.leaf)) return false; // With one leaf, seek() is as short.
         const leaf& l = at(c.leaf);
         const auto same = [&](int p) { return holds(c.leaf, p, k, code_of(k), comp); };
         if (same(c.pos) && !comp(Layout::key(l, c.pos), k)) c.pos += Inclusive;
@@ -150,19 +160,22 @@ public:
         }
         return c.pos < l.keys.count; // Otherwise the answer is in another leaf.
     }
-    // To k, or to where it belongs. The path is complete unless the set is empty.
+    // To k, or to where it belongs, in a tree. The path is complete unless it is empty.
     template<class Compare>
     bool locate(cursor& c, const Key& k, const Compare& comp) const {
-        c.leaf = null;
-        c.pos = 0;
-        if constexpr (may_lack_root()) if (root_ == null) return false;
+        if constexpr (!few::fits) if (root_ == null) {
+            c.leaf = null;
+            c.pos = 0;
+            return false;
+        }
         seek<false>(c, k, comp);
         return holds(c.leaf, c.pos, k, code_of(k), comp);
     }
     // The same without keeping the path. Returns the leaf, or null on a miss.
     template<class Compare>
     handle lookup(const Key& k, const Compare& comp, int& pos) const {
-        if constexpr (may_lack_root()) if (root_ == null) return null;
+        if constexpr (!pinned) if (small()) [[unlikely]] return lookup_few(pos, k, comp) ? handle{0} : null;
+        if constexpr (!few::fits) if (root_ == null) return null;
         const auto code = code_of(k);
         handle n = root_;
         for (int h = height_; h-- > 0;) {
@@ -178,14 +191,20 @@ public:
     bool first(cursor& c) const noexcept {
         c.leaf = null;
         c.pos = 0;
-        if (root_ == null) return false;
+        if (size_ == 0) return false;
+        if constexpr (!pinned) if (small()) return c.leaf = 0, true;
         down<false>(c, height_, root_);
         return true;
     }
     bool last(cursor& c) const noexcept {
         c.leaf = null;
         c.pos = 0;
-        if (root_ == null) return false;
+        if (size_ == 0) return false;
+        if constexpr (!pinned) if (small()) {
+            c.leaf = 0;
+            c.pos = static_cast<int>(size_) - 1;
+            return true;
+        }
         down<true>(c, height_, root_);
         c.pos = at(c.leaf).keys.count - 1;
         return true;
@@ -195,7 +214,7 @@ public:
         int h = 0;
         while (h < height_ && c.slot[h] == inner_at(c.node[h]).keys.count) ++h;
         c.pos = 0;
-        if (h == height_ || h == max_height) { // The second is for the compiler's benefit.
+        if (h >= height_ || h == max_height) { // The second is for the compiler's benefit.
             c.leaf = null;
             return false;
         }
@@ -221,7 +240,7 @@ public:
     }
     // Turn a position one past the end of a leaf into a real one.
     void settle(cursor& c) const noexcept {
-        if (c.leaf != null && c.pos == at(c.leaf).keys.count) next_leaf(c);
+        if (c.leaf != null && c.pos == count(c.leaf)) next_leaf(c);
     }
     bool in_last_leaf(const cursor& c) const noexcept {
         for (int h = 0; h < height_; ++h) if (c.slot[h] != inner_at(c.node[h]).keys.count) return false;
@@ -243,7 +262,7 @@ public:
     template<class Compare>
     void repair(cursor& c, const Compare& comp) const {
         if constexpr (pinned) climb(c);
-        else if (c.leaf != null) {
+        else if (c.leaf != null && height_ > 0) {
             const leaf& l = at(c.leaf);
             const bool past = c.pos == l.keys.count;
             seek<false>(c, Layout::key(l, past ? c.pos - 1 : c.pos), comp);
@@ -284,13 +303,17 @@ public:
     static bool tagged(void* p) noexcept { return reinterpret_cast<std::uintptr_t>(p) & 1; }
     static const tree* untag(void* p) noexcept { return reinterpret_cast<const tree*>(reinterpret_cast<std::uintptr_t>(p) - 1); }
     void* tag() const noexcept { return reinterpret_cast<void*>(reinterpret_cast<std::uintptr_t>(this) + 1); }
-    handle front() const noexcept { return rest().front; }
+    // The first leaf.
+    handle front() const noexcept {
+        if constexpr (!pinned) if (small()) return size_ ? 0 : null;
+        return rest().front;
+    }
 
     // Call f(leaf, begin, end) for each leaf in [from, to). Both are settled.
     template<class F>
     void each_leaf(cursor from, const cursor& to, F f) const {
         while (from.leaf != to.leaf) {
-            if (!f(from.leaf, from.pos, at(from.leaf).keys.count)) return;
+            if (!f(from.leaf, from.pos, count(from.leaf))) return;
             next_leaf(from);
         }
         if (from.leaf != null) f(from.leaf, from.pos, to.pos);
@@ -303,13 +326,15 @@ public:
     // Reserve all memory that insert(c) could need. Only this can throw.
     template<class Allocator>
     void prepare(const Allocator& alloc, const cursor& c) {
-        if (root_ == null) return rest().leaves.reserve(alloc, 1);
+        if (root_ == null) return reserve_leaf(alloc);
         if (!full(c.leaf)) [[likely]] return;
-        rest().leaves.reserve(alloc, 1);
+        reserve_leaf(alloc);
         int h = 0;
         while (h < height_ && inner_at(c.node[h]).keys.count == capacity - 1) ++h;
         const int inners = h + (h == height_);
-        if (inners) rest().inners.reserve(alloc, static_cast<index>(inners));
+        if (!inners) return;
+        rest().inners.reserve(alloc, static_cast<index>(inners));
+        if constexpr (!pinned) inners_ = rest().inners.data();
     }
 
     // Add an element at c. fill(leaf, pos, handle) writes it into a free place.
@@ -356,6 +381,7 @@ public:
     // Whether erasing n elements at c changes nothing but its leaf, so that c
     // does not need a path.
     bool stays_local(const cursor& c, int n) const noexcept {
+        if (small()) return true;
         const int count = at(c.leaf).keys.count;
         return height_ == 0 || (count - n >= half && !(pinned && c.pos + n == count));
     }
@@ -369,10 +395,10 @@ public:
         l.keys.count = static_cast<std::uint8_t>(count);
         l.keys.pad(count);
         if constexpr (pinned) l.wipe(count, count + n);
-        if (height_ == 0) {
+        if (height_ == 0) { // The container goes back to the small form if this was the last element.
             if (count == 0) {
                 rest().leaves.give(root_);
-                root_ = rest().front = c.leaf = null; // A pinned container then goes back to the small form.
+                root_ = rest().front = c.leaf = null;
             }
             return true;
         }
@@ -386,13 +412,27 @@ public:
 
     // ------------------------------------------------------- whole trees
 
-    // Become a copy. This tree is empty and its nodes hold plain data.
+    // Become a copy. This container is new and its elements are plain data. If this
+    // throws, release() has to follow.
     template<class Allocator>
     void copy(const Allocator& alloc, const tree& o) requires(!pinned) {
-        rest().leaves.copy(alloc, o.rest_.leaves);
-        rest().inners.copy(alloc, o.rest_.inners);
+        if (o.size_ == 0) return;
+        if (o.small()) {
+            const int n = static_cast<int>(o.size_);
+            grow_few(alloc, few::room_for(n));
+            std::uninitialized_copy_n(few::keys(o.nodes_, o.room_), n, few::keys(nodes_, room_));
+            if constexpr (few::with_slots) std::uninitialized_copy_n(few::slots_of(o.nodes_), n, few::slots_of(nodes_));
+            if constexpr (few::with_mapped) std::uninitialized_copy_n(few::mapped(o.nodes_, o.room_), n, few::mapped(nodes_, room_));
+            size_ = o.size_;
+            return;
+        }
+        plant(alloc);
+        rest().leaves.copy(alloc, o.rest().leaves);
+        rest().inners.copy(alloc, o.rest().inners);
+        nodes_ = rest().leaves.data();
+        inners_ = rest().inners.data();
         root_ = o.root_;
-        rest_.front = o.rest_.front;
+        rest().front = o.rest().front;
         height_ = o.height_;
         size_ = o.size_;
     }
@@ -417,54 +457,84 @@ public:
                 blocks = next;
                 room = before;
             }
-        } else {
+        } else if (small()) few::deallocate(alloc, nodes_, room_);
+        else {
             rest().leaves.release(alloc);
             rest().inners.release(alloc);
+            remainder_block(rest_).deallocate(alloc);
         }
         forget();
     }
 
-    // ---------------------------------------- pinned: without a tree
+    // ------------------------------------------------- without a tree
 
-    // Up to 31 elements need no tree. A block then holds the first few of them and
-    // a list of all in order, which is searched like a leaf. When it is full, a
-    // block with a longer list and more places follows. The old one stays, because
-    // elements never move, and iterators may still look at its list.
+    // Up to 31 elements need no tree, only a block that is searched like a leaf.
+    // Inline containers have the elements in it. When it is full they move to a
+    // larger one. In a pinned container the block has the first few elements and a
+    // list of all in order. A block with a longer list and more places can follow.
+    // The old one stays, because elements never move, and iterators may still look
+    // at its list.
 
-    int room() const noexcept requires(pinned) { return room_; }
+    int room() const noexcept { return room_; }
     static link* no_element() noexcept requires(pinned) { return Layout::no_element(); }
     link** list() const noexcept requires(pinned) { return few::list(root_); }
 
     template<bool Inclusive, class Q, class Compare>
-    int rank_few(const Q& q, const Compare& comp) const requires(pinned) {
+    int rank_few(const Q& q, const Compare& comp) const {
         constexpr guide g = Layout::leaf_guide;
         const int n = static_cast<int>(size_);
-        const auto* keys = few::keys(root_, room_);
-        const auto stored = [&](int i) -> const Key& { return Layout::key_of(list()[i]); };
+        const auto* keys = few_slots();
+        const auto stored = [&](int i) -> const Key& { return few_key(i); };
         if constexpr (coded<Q> && g == guide::number) return rank_some<Inclusive, dir>(keys, n, q);
         else if constexpr (coded<Q> && g == guide::prefix) {
             const auto code = code_of(q);
             const int lo = rank_some<false, dir>(keys, n, code);
             if (lo == n || keys[lo] != code) return lo;
-            return rank_compare<Inclusive>(lo, rank_some<true, dir>(keys, n, code), q, comp, stored);
+            return rank_compare_few<Inclusive>(lo, rank_some<true, dir>(keys, n, code), q, comp, stored);
         }
-        else if constexpr (g == guide::number || g == guide::copy) return rank_compare<Inclusive>(0, n, q, comp, [&](int i) -> const Key& { return keys[i]; });
-        else return rank_compare<Inclusive>(0, n, q, comp, stored);
+        else if constexpr (g == guide::number || g == guide::copy) return rank_compare_few<Inclusive>(0, n, q, comp, [&](int i) -> const Key& { return keys[i]; });
+        else return rank_compare_few<Inclusive>(0, n, q, comp, stored);
     }
-    // Whether k is there. Otherwise p is where it belongs.
+    // Whether k is there. Otherwise p is where it belongs, for an insertion.
     template<class Compare>
-    bool find_few(int& p, const Key& k, const Compare& comp) const requires(pinned) {
-        p = rank_few<false>(k, comp);
-        if (p == static_cast<int>(size_)) return false;
-        if constexpr (Layout::leaf_guide == guide::number) return few::keys(root_, room_)[p] == k;
-        else if constexpr (Layout::leaf_guide == guide::copy) return !comp(k, few::keys(root_, room_)[p]);
-        else return !comp(k, Layout::key_of(list()[p]));
+    bool find_few(int& p, const Key& k, const Compare& comp) const {
+        const int n = static_cast<int>(size_);
+        p = 0;
+        if (n == 0) return false;
+        if constexpr (Layout::leaf_guide == guide::number) {
+            p = rank_fresh<false, dir>(few_slots(), n, k);
+            return p < n && few_slots()[p] == k;
+        } else if constexpr (Layout::leaf_guide == guide::prefix) {
+            const auto code = code_of(k);
+            const auto* codes = few_slots();
+            p = rank_fresh<false, dir>(codes, n, code);
+            if (p == n || codes[p] != code) return false;
+            p = rank_compare_few<false>(p, rank_fresh<true, dir>(codes, n, code), k, comp, [&](int i) -> const Key& { return few_key(i); });
+        } else p = rank_few<false>(k, comp);
+        return p < n && !comp(k, few_key(p));
+    }
+    // Whether k is there. p is its place, if so.
+    template<class Compare>
+    bool lookup_few(int& p, const Key& k, const Compare& comp) const {
+        const int n = static_cast<int>(size_);
+        if (n == 0) return false;
+        if constexpr (Layout::leaf_guide == guide::number) p = find_some(few_slots(), n, k);
+        else if constexpr (Layout::leaf_guide == guide::prefix) {
+            const auto code = code_of(k);
+            const auto* codes = few_slots();
+            p = find_some(codes, n, code); // The first of those with the same prefix.
+            if (p >= n) return false;
+            if (p + 1 < n && codes[p + 1] == code) return find_few(p, k, comp);
+            if constexpr (std::is_same_v<Compare, std::less<Key>> || std::is_same_v<Compare, std::greater<Key>>) return k == few_key(p);
+            else return !comp(k, few_key(p)) && !comp(few_key(p), k);
+        } else return find_few(p, k, comp);
+        return p < n;
     }
 
     // Make room for one more. Returns whether there is a tree now, whose only leaf
     // has every element at its old position. Changes nothing if it throws.
     template<class Allocator>
-    bool prepare_few(const Allocator& alloc) requires(pinned) {
+    bool prepare_few(const Allocator& alloc) {
         if (size_ < room_) [[likely]] return false;
         if (few::fits && room_ < capacity) {
             grow_few(alloc, few::room_after(room_));
@@ -472,6 +542,19 @@ public:
         }
         plant(alloc);
         return true;
+    }
+    template<class Allocator>
+    void grow_few(const Allocator& alloc, int room) requires(!pinned) {
+        void* b = few::allocate(alloc, room);
+        const int n = static_cast<int>(size_);
+        if (nodes_) {
+            if constexpr (few::with_slots) few::transfer(few::slots_of(b), few::slots_of(nodes_), n);
+            few::transfer(few::keys(b, room), few::keys(nodes_, room_), n);
+            few::transfer(few::mapped(b, room), few::mapped(nodes_, room_), n);
+            few::deallocate(alloc, nodes_, room_);
+        }
+        nodes_ = b;
+        room_ = static_cast<std::uint8_t>(room);
     }
     template<class Allocator>
     void grow_few(const Allocator& alloc, int room) requires(pinned) {
@@ -492,7 +575,7 @@ public:
     }
     // Turn the small form into a tree.
     template<class Allocator>
-    void plant(const Allocator& alloc) requires(pinned) {
+    void plant(const Allocator& alloc) {
         auto block = raw_block<alignof(std::max_align_t)>::allocate(alloc, sizeof(remainder));
         auto* r = ::new (static_cast<void*>(block.start)) remainder;
         if (size_) {
@@ -505,20 +588,55 @@ public:
             undo.made = nullptr;
             const int n = static_cast<int>(size_);
             const handle h = r->leaves.take();
-            leaf& l = at(h);
-            link** from = list();
-            for (int i = 0; i < n; ++i) {
-                Layout::put(l, i, h, from[i]);
-                from[i] = no_element();
+            if constexpr (pinned) {
+                leaf& l = at(h);
+                link** from = list();
+                for (int i = 0; i < n; ++i) {
+                    Layout::put(l, i, h, from[i]);
+                    from[i] = no_element();
+                }
+                l.keys.count = static_cast<std::uint8_t>(n);
+                r->more.blocks = root_;
+                r->more.room = room_;
+            } else {
+                leaf& l = r->leaves[h];
+                if constexpr (few::with_slots) few::transfer(std::addressof(l.whole[0]), few::keys(nodes_, room_), n);
+                few::transfer(std::addressof(l.keys[0]), few::slots_of(nodes_), n);
+                if constexpr (few::with_mapped) few::transfer(std::addressof(l.mapped[0]), few::mapped(nodes_, room_), n);
+                l.keys.count = static_cast<std::uint8_t>(n);
             }
-            l.keys.count = static_cast<std::uint8_t>(n);
-            r->front = h;
-            r->more.blocks = std::exchange(root_, h);
-            r->more.room = std::exchange(room_, std::uint8_t{0});
+            r->front = root_ = h;
         }
+        if constexpr (!pinned) {
+            few::deallocate(alloc, nodes_, room_);
+            nodes_ = r->leaves.data();
+        }
+        room_ = 0;
         rest_ = r;
         height_ = 0;
-        if (root_) set_root(root_, 0);
+        if (size_) set_root(root_, 0);
+    }
+    void erase_few(int p, int k) noexcept requires(!pinned) {
+        const int n = static_cast<int>(size_);
+        if constexpr (few::with_slots) few::close(few::slots_of(nodes_), p, n, k);
+        few::close(few::keys(nodes_, room_), p, n, k);
+        few::close(few::mapped(nodes_, room_), p, n, k);
+        size_ -= static_cast<std::size_t>(k);
+    }
+    void insert_few(int p, Key&& k, auto&& m) noexcept requires(!pinned) {
+        const int n = static_cast<int>(size_++);
+        Key* keys = few::keys(nodes_, room_);
+        if constexpr (few::with_slots) {
+            shift_up_some(few::slots_of(nodes_), p, n);
+            ::new (static_cast<void*>(few::slots_of(nodes_) + p)) typename few::slot(Layout::slot_of(k));
+        }
+        shift_up_some(keys, p, n);
+        ::new (static_cast<void*>(keys + p)) Key(std::move(k));
+        if constexpr (few::with_mapped) {
+            auto* mapped = few::mapped(nodes_, room_);
+            shift_up_some(mapped, p, n);
+            ::new (static_cast<void*>(mapped + p)) typename few::Mapped(std::move(m));
+        }
     }
     void insert_few(int p, link* e) noexcept requires(pinned) {
         const int n = static_cast<int>(size_++);
@@ -549,14 +667,32 @@ public:
         if (!small()) rest().more.elements.give(p);
         else rest_ = ::new (p) free_place{static_cast<free_place*>(rest_)};
     }
+    // For n elements that come in order.
     template<class Allocator>
-    void reserve_elements(const Allocator& alloc, std::size_t n) requires(pinned) { rest().more.elements.reserve_all(alloc, n); }
+    void reserve_elements(const Allocator& alloc, std::size_t n) requires(pinned) {
+        rest().more.elements.reserve_all(alloc, n);
+        rest().leaves.reserve(alloc, (n + capacity - 1) / capacity); // Ascending input fills them.
+    }
 
     // The end of a pinned container. It refers to the tree, not the last leaf.
     auto* end_link() const noexcept requires(pinned) { return const_cast<typename Layout::end_type*>(&end_); }
 
 private:
     template<class> friend struct inspect; // Defined by the tests.
+
+    const auto* few_slots() const noexcept {
+        if constexpr (pinned) return few::keys(root_, room_);
+        else return few::slots_of(nodes_);
+    }
+    const Key& few_key(int i) const noexcept {
+        if constexpr (pinned) return Layout::key_of(list()[i]);
+        else return few::keys(nodes_, room_)[i];
+    }
+    template<class Allocator>
+    void reserve_leaf(const Allocator& alloc) {
+        rest().leaves.reserve(alloc, 1);
+        if constexpr (!pinned) nodes_ = rest().leaves.data();
+    }
 
     // -------------------------------------------------- inside one node
 
@@ -832,7 +968,7 @@ private:
     // The list ends with what the parent of a lone leaf would be.
     void seal() noexcept requires(pinned) { list()[size_] = static_cast<link*>(tag()); }
 
-    static raw_block<alignof(std::max_align_t)> remainder_block(void* r) noexcept requires(pinned) {
+    static raw_block<alignof(std::max_align_t)> remainder_block(void* r) noexcept {
         using block = raw_block<alignof(std::max_align_t)>;
         static_assert(alignof(remainder) <= sizeof(typename block::unit));
         return {static_cast<typename block::unit*>(r), (sizeof(remainder) + sizeof(typename block::unit) - 1) / sizeof(typename block::unit)};
@@ -843,10 +979,12 @@ private:
         else return none{};
     }
     void forget() noexcept {
-        rest_ = {};
+        rest_ = nullptr;
         room_ = 0;
+        nodes_ = {};
+        inners_ = {};
         root_ = null;
-        height_ = pinned ? -1 : 0;
+        height_ = -1;
         size_ = 0;
     }
 
@@ -859,19 +997,18 @@ private:
         handle front = null; // The first leaf.
         [[no_unique_address]] typename Layout::storage more;
     };
-    remainder& rest() noexcept {
-        if constexpr (pinned) return *static_cast<remainder*>(rest_);
-        else return rest_;
-    }
+    remainder& rest() noexcept { return *static_cast<remainder*>(rest_); }
     const remainder& rest() const noexcept { return const_cast<tree*>(this)->rest(); }
 
-    handle root_ = null;
-    // Pinned containers are often tiny, so they keep this elsewhere. Without a
-    // tree it is the list of free places for elements.
-    std::conditional_t<pinned, void*, remainder> rest_{};
+    // Inline containers: the array of leaves or the block, and the array of inner nodes.
+    [[no_unique_address]] std::conditional_t<pinned, absent<4>, void*> nodes_{};
+    [[no_unique_address]] std::conditional_t<pinned, absent<5>, inner*> inners_{};
+    // The remainder of a tree. In pinned containers without one, the free places.
+    void* rest_ = nullptr;
     std::size_t size_ = 0;
-    int height_ = pinned ? -1 : 0; // Levels of inner nodes.
-    std::uint8_t room_ = 0;        // Elements that fit in the small form.
+    handle root_ = null;       // Of pinned containers without a tree: the block.
+    std::int8_t height_ = -1;  // Levels of inner nodes.
+    std::uint8_t room_ = 0;    // How many elements fit without a tree.
     [[no_unique_address]] typename Layout::end_type end_ = make_end();
 };
 

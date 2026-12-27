@@ -15,6 +15,7 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <random>
 #include <set>
 #include <string>
 #include <string_view>
@@ -69,7 +70,7 @@ double timed(F f) {
 }
 
 template<class C, class K>
-void run(const char* kind, const char* impl, int n, const std::vector<K>& keys, const std::vector<K>& gone) {
+void run(const char* kind, const char* impl, int n, std::vector<K> keys, const std::vector<K>& gone) {
     const auto fill = [&](C& c, int which) {
         for (int i = 0; i < n; ++i) {
             const K& k = keys[static_cast<std::size_t>(which * n + i)];
@@ -81,13 +82,18 @@ void run(const char* kind, const char* impl, int n, const std::vector<K>& keys, 
     const auto pool = std::make_unique<std::optional<C>[]>(containers);
     const auto other = std::make_unique<std::optional<C>[]>(containers);
     const auto each = [&](auto f) { for (int i = 0; i < containers; ++i) f(i); };
-    // Random order, so that the branch predictor cannot learn it.
-    std::vector<std::pair<int, int>> asked;
-    std::uint64_t x = 88172645463325252;
-    for (int i = 0; i < 8 * containers; ++i) {
-        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
-        asked.emplace_back(static_cast<int>(x >> 40) % containers, static_cast<int>(x % static_cast<unsigned>(std::max(n, 1))));
-    }
+    // Every round has other keys in each container and asks in another order.
+    // Branch predictors can learn thousands of repeated outcomes by heart.
+    std::mt19937_64 random(1);
+    const auto mix = [&] { std::shuffle(keys.begin(), keys.end(), random); };
+    std::vector<std::pair<int, int>> asked(8 * containers);
+    const auto choose = [&] {
+        for (auto& [c, k] : asked) {
+            const std::uint64_t x = random();
+            c = static_cast<int>(x >> 40) % containers;
+            k = static_cast<int>((x & 0xffffff) % static_cast<unsigned>(std::max(n, 1)));
+        }
+    };
     {
         const long before = live;
         each([&](int i) { pool[i].emplace(); fill(*pool[i], i); });
@@ -99,6 +105,7 @@ void run(const char* kind, const char* impl, int n, const std::vector<K>& keys, 
     double t[4];
     std::fill(t, t + 4, 1e18);
     for (int r = 0; r < 25; ++r) {
+        mix();
         t[0] = std::min(t[0], timed([&] { each([&](int i) { pool[i].emplace(); fill(*pool[i], i); }); }));
         t[1] = std::min(t[1], timed([&] { each([&](int i) { other[i].emplace(*pool[i]); }); }));
         t[2] = std::min(t[2], timed([&] { each([&](int i) { other[i].reset(); }); }));
@@ -109,10 +116,10 @@ void run(const char* kind, const char* impl, int n, const std::vector<K>& keys, 
     row("copy", t[1] / containers);
     row("destroy", t[2] / containers);
     if (n) row("erase_all", t[3] / containers);
-    row("fill_destroy", best([&] { return timed([&] { each([&](int i) { C c; fill(c, i); keep(&c); }); }); }));
+    row("fill_destroy", best([&] { mix(); return timed([&] { each([&](int i) { C c; fill(c, i); keep(&c); }); }); }));
     each([&](int i) { pool[i].emplace(); fill(*pool[i], i); });
     const auto ask = [&](const std::vector<K>& from) {
-        return best([&] { return timed([&] {
+        return best([&] { choose(); return timed([&] {
             long sum = 0;
             for (const auto& [c, k] : asked) sum += pool[c]->contains(from[static_cast<std::size_t>(c * n + k)]);
             keep(sum);

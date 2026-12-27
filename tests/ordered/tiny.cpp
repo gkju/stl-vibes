@@ -1,0 +1,354 @@
+// Containers around the sizes where they change form: every step from empty to a
+// tree and back, for all five kinds of container.
+#include <vibes/fastmap.hpp>
+#include <vibes/fastset.hpp>
+#include <vibes/map.hpp>
+#include <vibes/set.hpp>
+
+#include "keys.hpp"
+
+#include <map>
+#include <memory>
+#include <random>
+#include <set>
+#include <stdexcept>
+#include <vector>
+
+namespace {
+
+struct alignas(64) wide {
+    int v;
+    friend bool operator<(const wide& a, const wide& b) { return a.v < b.v; }
+    friend bool operator==(const wide& a, const wide& b) { return a.v == b.v; }
+};
+
+// Counts what is allocated, and can refuse.
+struct account {
+    long bytes = 0, blocks = 0, allowed = -1;
+};
+template<class T>
+struct counting {
+    using value_type = T;
+    using propagate_on_container_move_assignment = std::true_type;
+    using propagate_on_container_swap = std::true_type;
+    account* to;
+    explicit counting(account& a) : to(&a) {}
+    template<class U> counting(const counting<U>& o) : to(o.to) {}
+    T* allocate(std::size_t n) {
+        if (to->allowed == 0) throw std::bad_alloc();
+        if (to->allowed > 0) --to->allowed;
+        to->bytes += static_cast<long>(n * sizeof(T));
+        ++to->blocks;
+        return std::allocator<T>().allocate(n);
+    }
+    void deallocate(T* p, std::size_t n) {
+        to->bytes -= static_cast<long>(n * sizeof(T));
+        --to->blocks;
+        std::allocator<T>().deallocate(p, n);
+    }
+    friend bool operator==(const counting& a, const counting& b) { return a.to == b.to; }
+};
+
+template<class K>
+K key(int i) {
+    if constexpr (std::is_same_v<K, std::string>) return (i % 3 ? "shared prefix " : "") + std::to_string(i * 7919 % 10007);
+    else if constexpr (std::is_same_v<K, wide>) return {i * 7919 % 10007};
+    else if constexpr (std::is_same_v<K, pair_key>) return {i % 5, i};
+    else if constexpr (std::is_same_v<K, large_key>) return {i * 7919 % 10007, 1, 2, 3, 4};
+    else return static_cast<K>(i * 7919 % 10007);
+}
+
+template<class Set, class Model>
+void equal(const Set& s, const Model& m) {
+    check_tree(s);
+    CHECK(s.size() == m.size() && s.empty() == m.empty());
+    auto i = m.begin();
+    if constexpr (requires { s.begin(); }) {
+        for (auto it = s.begin(); it != s.end(); ++it, ++i) CHECK(*it == *i);
+        CHECK(i == m.end());
+        auto it = s.end();
+        while (i != m.begin()) CHECK(*--it == *--i);
+        CHECK(it == s.begin());
+    } else {
+        s.for_each([&](const auto& k) { CHECK(k == *i++); });
+        CHECK(i == m.end());
+    }
+}
+
+// Every size up to 100: fill, copy, move, swap, compare, erase in several orders.
+template<class Set, class K, class C>
+void sizes() {
+    std::mt19937 rng(7);
+    for (int n = 0; n <= 100; n += n < 36 ? 1 : 13) {
+        Set s;
+        std::set<K, C> m;
+        for (int i = 0; i < n; ++i) {
+            CHECK(!s.contains(key<K>(i)));
+            s.insert(key<K>(i));
+            s.insert(key<K>(i / 2)); // Already there.
+            m.insert(key<K>(i));
+            equal(s, m);
+        }
+        for (int i = 0; i < 2 * n + 2; ++i) {
+            const K k = key<K>(i);
+            CHECK(s.contains(k) == (m.count(k) != 0));
+            const auto lo = m.lower_bound(k), hi = m.upper_bound(k);
+            const auto same_place = [&](auto found, auto model) {
+                if constexpr (requires { s.end(); }) CHECK(model == m.end() ? found == s.end() : *found == *model);
+                else CHECK(model == m.end() ? !found : *found == *model);
+            };
+            same_place(s.find(k), m.find(k));
+            same_place(s.lower_bound(k), lo);
+            same_place(s.upper_bound(k), hi);
+        }
+        Set copy(s);
+        equal(copy, m);
+        CHECK(copy == s);
+        copy.insert(key<K>(500));
+        CHECK(!(copy == s));
+        equal(s, m);
+        Set moved(std::move(s));
+        equal(moved, m);
+        equal(s, std::set<K, C>());
+        s.insert(key<K>(3)); // Still usable.
+        CHECK(s.size() == 1 && s.contains(key<K>(3)));
+        s.swap(moved);
+        equal(s, m);
+        CHECK(moved.size() == 1);
+        moved = s;
+        equal(moved, m);
+        Set all(m.begin(), m.end());
+        equal(all, m);
+        std::vector<K> order(m.begin(), m.end());
+        for (int way = 0; way < 3; ++way) {
+            if (way == 1) std::reverse(order.begin(), order.end());
+            if (way == 2) std::shuffle(order.begin(), order.end(), rng);
+            Set t(s);
+            auto left = m;
+            for (const K& k : order) {
+                CHECK(t.erase(k));
+                CHECK(!t.erase(k));
+                left.erase(k);
+                equal(t, left);
+            }
+            for (const K& k : order) t.insert(k); // Fill what was emptied.
+            equal(t, m);
+        }
+        if constexpr (requires { s.begin(); }) for (int from = 0; from < n; from += 1 + n / 12) for (int to = from; to <= n; to += 1 + n / 9) {
+            Set t(s);
+            auto left = m;
+            const auto next = t.erase(std::next(t.begin(), from), std::next(t.begin(), to));
+            const auto model = left.erase(std::next(left.begin(), from), std::next(left.begin(), to));
+            CHECK(model == left.end() ? next == t.end() : *next == *model);
+            equal(t, left);
+            for (int i = 0; i < 3; ++i) { t.insert(key<K>(600 + i)); left.insert(key<K>(600 + i)); }
+            equal(t, left);
+        }
+        s.clear();
+        equal(s, std::set<K, C>());
+    }
+}
+
+// Elements and iterators of vibes::set stay while the container changes form.
+template<class K, class C>
+void stable() {
+    vibes::set<K, C> s;
+    std::vector<std::pair<const K*, typename vibes::set<K, C>::iterator>> kept;
+    const auto check = [&](const vibes::set<K, C>& owner) {
+        for (auto& [address, it] : kept) {
+            CHECK(&*it == address);
+            CHECK(owner.find(*address) == it);
+            auto next = it, before = it;
+            CHECK(++next == owner.upper_bound(*address));
+            if (it != owner.begin()) CHECK(--before == std::prev(owner.lower_bound(*address)));
+        }
+    };
+    for (int i = 0; i < 80; ++i) {
+        const auto [it, added] = s.insert(key<K>(i));
+        CHECK(added);
+        kept.emplace_back(&*it, it);
+        check(s);
+        vibes::set<K, C> other(std::move(s));
+        check(other);
+        s.swap(other);
+        check(s);
+        if (i % 7 == 6) { // Erase through an old iterator.
+            const auto gone = kept[static_cast<std::size_t>(i / 2)];
+            const auto next = std::next(gone.second);
+            CHECK(s.erase(gone.second) == next);
+            kept.erase(kept.begin() + i / 2 % static_cast<int>(kept.size()));
+            kept.erase(std::remove_if(kept.begin(), kept.end(), [&](const auto& x) { return x.first == gone.first; }), kept.end());
+            kept.clear();
+            for (auto j = s.begin(); j != s.end(); ++j) kept.emplace_back(&*j, j);
+        }
+    }
+    while (kept.size() > 1) { // Back down, always through iterators from the tree.
+        s.erase(kept.back().second);
+        kept.pop_back();
+        check(s);
+        check_tree(s);
+    }
+    s.erase(kept.back().second);
+    kept.clear();
+    check_tree(s);
+    CHECK(s.empty() && s.begin() == s.end());
+}
+
+// Running out of memory at any point changes nothing, and nothing leaks.
+template<template<class, class, class> class Set, class K>
+void refused() {
+    using alloc = counting<K>;
+    using set = Set<K, std::less<K>, alloc>;
+    account a;
+    for (int n = 0; n <= 70; ++n) {
+        {
+            set s{alloc(a)};
+            for (int i = 0; i < n; ++i) s.insert(key<K>(i));
+            std::set<K> m;
+            for (int i = 0; i < n; ++i) m.insert(key<K>(i));
+            for (int allowed = 0;; ++allowed) {
+                a.allowed = allowed;
+                bool threw = false;
+                try { s.insert(key<K>(n)); } catch (const std::bad_alloc&) { threw = true; }
+                a.allowed = -1;
+                if (!threw) break;
+                equal(s, m);
+                CHECK(!s.contains(key<K>(n)));
+            }
+            m.insert(key<K>(n));
+            equal(s, m);
+            for (int allowed = 0;; ++allowed) {
+                set t{alloc(a)};
+                t.insert(key<K>(1));
+                a.allowed = allowed;
+                bool threw = false;
+                try { set c(s); } catch (const std::bad_alloc&) { threw = true; }
+                try { t = s; } catch (const std::bad_alloc&) { threw = true; }
+                a.allowed = -1;
+                check_tree(t);
+                for (int i = 0; i <= n; ++i) if (t.contains(key<K>(i))) CHECK(!t.empty());
+                t.insert(key<K>(900));
+                CHECK(t.contains(key<K>(900)));
+                check_tree(t);
+                if (!threw) break;
+            }
+        }
+        CHECK(a.bytes == 0 && a.blocks == 0);
+    }
+}
+
+// Constructors that throw, at every size.
+struct moody {
+    static inline int left = -1;
+    std::string v;
+    moody(const std::string& s) : v(s) {}
+    moody(const moody& o) : v(o.v) { if (left >= 0 && left-- == 0) throw std::runtime_error("no"); }
+    moody(moody&&) noexcept = default;
+    moody& operator=(const moody&) = default;
+    friend bool operator<(const moody& a, const moody& b) { return a.v < b.v; }
+    friend bool operator==(const moody& a, const moody& b) { return a.v == b.v; }
+};
+template<class Set>
+void throwing() {
+    for (int n = 0; n <= 70; ++n) {
+        Set s;
+        std::set<moody> m;
+        for (int i = 0; i < n; ++i) { s.insert(moody(key<std::string>(i))); m.insert(moody(key<std::string>(i))); }
+        const moody extra(key<std::string>(n));
+        moody::left = 0;
+        try { s.insert(extra); CHECK(false); } catch (const std::runtime_error&) {}
+        moody::left = -1;
+        equal(s, m);
+        for (int after = 0; after < n; after += 1 + after / 3) {
+            moody::left = after;
+            try { Set c(s); CHECK(false); } catch (const std::runtime_error&) {}
+            Set t;
+            moody::left = after;
+            try { t = s; CHECK(false); } catch (const std::runtime_error&) {}
+            moody::left = -1;
+            check_tree(t);
+            t.insert(extra);
+            CHECK(t.contains(extra));
+        }
+    }
+}
+
+template<class Map>
+void maps() {
+    for (int n = 0; n <= 70; ++n) {
+        Map a;
+        std::map<std::string, std::unique_ptr<int>> m;
+        for (int i = 0; i < n; ++i) {
+            a[key<std::string>(i)] = std::make_unique<int>(i);
+            m[key<std::string>(i)] = std::make_unique<int>(i);
+            check_tree(a);
+        }
+        for (int i = 0; i < n; ++i) CHECK(*a.at(key<std::string>(i)) == i);
+        Map b(std::move(a));
+        for (int i = 0; i < n; i += 2) CHECK(b.erase(key<std::string>(i)));
+        check_tree(b);
+        for (int i = 0; i < n; ++i) CHECK(b.contains(key<std::string>(i)) == (i % 2 == 1));
+        for (int i = 1; i < n; i += 2) CHECK(*b.at(key<std::string>(i)) == i);
+    }
+}
+
+// Iterators of fastset find their key again after any change of form.
+void lazy() {
+    vibes::fastset<int> s;
+    std::vector<vibes::fastset<int>::iterator> kept;
+    for (int i = 0; i < 80; ++i) {
+        s.insert(key<int>(i));
+        kept.push_back(s.find(key<int>(i)));
+        for (int j = 0; j <= i; ++j) CHECK(*kept[static_cast<std::size_t>(j)] == key<int>(j));
+    }
+    for (int i = 79; i > 0; --i) {
+        s.erase(kept.back());
+        kept.pop_back();
+        check_tree(s);
+        for (int j = 0; j < i; ++j) CHECK(*kept[static_cast<std::size_t>(j)] == key<int>(j));
+    }
+    s.erase(s.begin(), s.end());
+    CHECK(s.empty() && s.begin() == s.end());
+}
+
+template<class K, class C = std::less<K>>
+void all_kinds() {
+    sizes<vibes::set<K, C>, K, C>();
+    sizes<vibes::fastset<K, C>, K, C>();
+    sizes<vibes::fastfastset<K, C>, K, C>();
+    stable<K, C>();
+}
+
+} // namespace
+
+int main() {
+    if (in_part(0)) {
+        all_kinds<int>();
+        all_kinds<std::uint64_t, std::greater<std::uint64_t>>();
+        all_kinds<short>();
+    }
+    if (in_part(1)) {
+        all_kinds<std::string>();
+        all_kinds<double>();
+        all_kinds<pair_key, by_b_then_a>();
+    }
+    if (in_part(2)) {
+        all_kinds<large_key>();
+        all_kinds<wide>();
+        lazy();
+        maps<vibes::map<std::string, std::unique_ptr<int>>>();
+        maps<vibes::fastmap<std::string, std::unique_ptr<int>>>();
+        maps<vibes::fastfastmap<std::string, std::unique_ptr<int>>>();
+    }
+    if (in_part(3)) {
+        refused<vibes::set, int>();
+        refused<vibes::fastset, int>();
+        refused<vibes::fastfastset, int>();
+        refused<vibes::set, std::string>();
+        refused<vibes::fastfastset, std::string>();
+        refused<vibes::set, wide>();
+        refused<vibes::fastset, wide>();
+        throwing<vibes::set<moody>>();
+        throwing<vibes::fastfastset<moody>>();
+    }
+}

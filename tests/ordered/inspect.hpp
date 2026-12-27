@@ -28,10 +28,11 @@ struct inspect<tree<Layout>> {
 
     template<class Compare>
     static void check(const tree& t, const Compare& comp) {
-        if constexpr (Layout::pinned) if (t.small()) return few(t, comp);
+        if (t.small()) return few(t, comp);
         CHECK((t.size_ == 0) == (t.root_ == null) && (t.rest().front == null) == (t.root_ == null));
+        CHECK(!t.room_);
         if (t.root_ == null) {
-            CHECK(t.height_ == 0);
+            CHECK(!tree::few::fits && t.height_ == 0);
             return;
         }
         if constexpr (Layout::pinned) CHECK(parent(t, t.root_, t.height_) == t.tag());
@@ -46,9 +47,18 @@ private:
     static handle parent(const tree& t, handle n, int h) {
         return h ? t.inner_at(n).children[slots - 1] : tree::above(t.at(n));
     }
-    // The small form of pinned containers.
+    // The small forms.
     template<class Compare>
-    static void few(const tree& t, const Compare& comp) {
+    static void few(const tree& t, const Compare& comp) requires(!Layout::pinned) {
+        CHECK(t.size_ <= t.room_ && (t.nodes_ == nullptr) == (t.room_ == 0) && t.root_ == null && !t.inners_ && !t.rest_);
+        for (int i = 0; i < static_cast<int>(t.size_); ++i) {
+            const Key& k = t.keys(0)[i];
+            if (i) CHECK(comp(t.keys(0)[i - 1], k));
+            if constexpr (Layout::prefixed) CHECK(tree::few::slots_of(t.nodes_)[i] == Layout::slot_of(k));
+        }
+    }
+    template<class Compare>
+    static void few(const tree& t, const Compare& comp) requires(Layout::pinned) {
         using few = few_layout<Layout>;
         CHECK(t.size_ <= t.room_ && (t.root_ == null) == (t.room_ == 0));
         if (t.root_ == null) return;

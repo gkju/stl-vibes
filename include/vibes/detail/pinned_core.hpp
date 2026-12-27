@@ -335,7 +335,7 @@ public:
     const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
     bool contains(const Key& k) const {
         int p;
-        if (tree_.small()) return tree_.find_few(p, k, comp_);
+        if (tree_.small()) return tree_.lookup_few(p, k, comp_);
         return tree_.lookup(k, comp_, p) != nullptr;
     }
     size_type count(const Key& k) const { return contains(k); }
@@ -523,7 +523,7 @@ protected:
     template<class It>
     It find_key(const Key& k) const {
         int p;
-        if (tree_.small()) return tree_.find_few(p, k, comp_) ? It(tree_.list() + p) : It(tree_.end_link());
+        if (tree_.small()) return tree_.lookup_few(p, k, comp_) ? It(tree_.list() + p) : It(tree_.end_link());
         void* l = tree_.lookup(k, comp_, p);
         return l ? It(static_cast<leaf*>(l), p) : It(tree_.end_link());
     }
