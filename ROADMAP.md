@@ -37,7 +37,7 @@ These are candidates, each decided when work on the container starts:
 
 `std::set` and `std::map` promise that iterators and pointers to elements survive inserts and erases of other elements. Few programs rely on that, and it rules out packing elements together inside B-tree nodes. So the default types drop the promise, and a separate version keeps it.
 
-All three versions use one B-tree that follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/). They are written and under review in [pull request 2](https://github.com/gkju/stl-vibes/pull/2).
+All three versions use one B-tree that follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/). They are in `include/vibes`, and the [wiki](wiki/bminus.md) explains how they work.
 
 | Types | Elements | Iterators | Role |
 |---|---|---|---|
@@ -55,7 +55,7 @@ After a change, an iterator searches for its element again only if the element h
 2. If it has changed, look at the saved position first. If the element is still there, carry on from it.
 3. Otherwise search for the key from the top of the tree. If the element was erased, the iterator stands for the next one in order.
 
-Pull request 2 does steps 1 and 3 so far. Step 2 still has to be added and measured. It needs the iterator to remember its key, which for now works only for plain keys of up to 16 bytes. With other keys, such as strings, a change ends every iterator.
+The code does steps 1 and 3 so far. Step 2 still has to be added and measured. It needs the iterator to remember its key, which for now works only for plain keys of up to 16 bytes. With other keys, such as strings, a change ends every iterator.
 
 ### Without iterators
 
@@ -76,10 +76,10 @@ The baseline is the compiler's own auto-vectorised code. An algorithm is `tuned`
 | Phase | Scope | Why here | Finished when |
 |---|---|---|---|
 | 0. Foundations | Namespace and header layout, name checks generated from `api.csv`, tests against the host library, benchmark harness with the baseline above | Every later phase reports through it | CI runs the checks on GCC and Clang |
-| 1. Core | `<vector>` and `<algorithm>`, in progress | Most used, and contiguous data suits SIMD | C++20 names are `done`, hot ones `tuned` |
+| 1. Core | `<vector>` and `<algorithm>`, in progress. A [vectorised `sort`](bench/sort/README.md) is in the repository | Most used, and contiguous data suits SIMD | C++20 names are `done`, hot ones `tuned` |
 | 2. Numeric | `<numeric>`, `<bitset>`, `uninitialized_*` from `<memory>` | Small and regular; `reduce` and the scans allow reordering | C++20 names are `done` |
 | 3. Text | `<string>`, `<charconv>` | Search and number parsing are hard for compilers to vectorise | C++20 names are `done` |
-| 4. Lookup | Ordered and unordered sets and maps, each in a conforming, a fast and a `fastfast` version, both in progress. Then `<flat_map>` and `<flat_set>` | Best fit for the profile-guided and distribution-aware work | The fast types beat their `std::` counterparts, and the C++23 names in these headers are `done` |
+| 4. Lookup | Ordered and unordered sets and maps, each in a conforming, a fast and a `fastfast` version. The ordered ones are in the repository, the unordered ones in review. Then `<flat_map>` and `<flat_set>` | Best fit for the profile-guided and distribution-aware work | The fast types beat their `std::` counterparts, and the C++23 names in these headers are `done` |
 | 5. Other containers | `<deque>`, `<list>`, `<forward_list>`, `<queue>`, `<stack>` | Mostly conformance work with little to gain from SIMD | C++20 names are `done` |
 | 6. Newer standards | Remaining C++23 names, then `<inplace_vector>`, `<hive>`, parallel `ranges::` algorithms and other C++26 names | Wait for C++26 to be published | Each version page has no `todo` left |
 

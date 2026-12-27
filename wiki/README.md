@@ -33,7 +33,7 @@ In every diagram, amber is your data, blue is a pointer, grey is bookkeeping and
 - **GCC** means libstdc++ from GCC 15.2. **Clang** means libc++ from LLVM 21.1.8. Sizes and allocations were measured by compiling and running a small program on 64-bit Linux.
 - **MSVC** means Microsoft's STL, read from its source in December 2026. It was not run.
 - **Ours** describes the `vibes` headers as they were on 26 December 2026, and `sort` a day later. They are still changing and are not in this repository yet, except for the [sets and maps](bminus.md), which were added on 27 December 2026.
-- The order we plan to build things in is in the [roadmap](https://github.com/gkju/stl-vibes/blob/claude/project-thread-enwqsr/ROADMAP.md), and progress by C++ version is in the [conformance tracker](https://github.com/gkju/stl-vibes/blob/claude/project-thread-enwqsr/conformance/README.md).
+- The order we plan to build things in is in the [roadmap](https://github.com/gkju/stl-vibes/blob/main/ROADMAP.md), and progress by C++ version is in the [conformance tracker](https://github.com/gkju/stl-vibes/blob/main/conformance/README.md).
 
 <details>
 <summary>How to edit this wiki</summary>

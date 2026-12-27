@@ -25,15 +25,15 @@ Names in the headers we build, counted in the standard that introduced them.
 
 | Header | Since | Names | API complete | Conforming | Of which tuned | Work under way |
 |---|---|---|---|---|---|---|
-| `<algorithm>` | C++98/03 | 262 | 0 | 0 | 0 | In progress (not in this repository yet) |
+| `<algorithm>` | C++98/03 | 262 | 0 | 0 | 0 | In progress (only the sorts are in this repository) |
 | `<numeric>` | C++98/03 | 27 | 0 | 0 | 0 |  |
 | `<vector>` | C++98/03 | 104 | 0 | 0 | 0 | In progress (not in this repository yet) |
 | `<string>` | C++98/03 | 121 | 0 | 0 | 0 |  |
 | `<bitset>` | C++98/03 | 30 | 0 | 0 | 0 |  |
 | `<deque>` | C++98/03 | 56 | 0 | 0 | 0 |  |
 | `<list>` | C++98/03 | 60 | 0 | 0 | 0 |  |
-| `<map>` | C++98/03 | 112 | 0 | 0 | 0 | In review (pull request 2, C++11 guarantees) |
-| `<set>` | C++98/03 | 105 | 0 | 0 | 0 | In review (pull request 2, C++11 guarantees) |
+| `<map>` | C++98/03 | 112 | 0 | 0 | 0 | First version in include/vibes/map.hpp (C++11 guarantees, no multimap) |
+| `<set>` | C++98/03 | 105 | 0 | 0 | 0 | First version in include/vibes/set.hpp (C++11 guarantees, no multiset) |
 | `<queue>` | C++98/03 | 40 | 0 | 0 | 0 |  |
 | `<stack>` | C++98/03 | 23 | 0 | 0 | 0 |  |
 | `<forward_list>` | C++11 | 50 | 0 | 0 | 0 |  |
@@ -55,8 +55,8 @@ These trade conformance for speed on purpose, so they have no entries in `api.cs
 
 | Types | Stand in for | Give up | Status |
 |---|---|---|---|
-| `fastset`, `fastmap` | `std::set` and `std::map`, by default | Pointer stability, standard iterators (they are lazy instead), node handles | In review, [pull request 2](https://github.com/gkju/stl-vibes/pull/2) |
-| `fastfastset`, `fastfastmap` | The same, when no iterators are needed | All of the above, and iterators altogether | In review, [pull request 2](https://github.com/gkju/stl-vibes/pull/2) |
+| `fastset`, `fastmap` | `std::set` and `std::map`, by default | Pointer stability, standard iterators (they are lazy instead), node handles | First version in `include/vibes` |
+| `fastfastset`, `fastfastmap` | The same, when no iterators are needed | All of the above, and iterators altogether | First version in `include/vibes` |
 
 ## Updating it
 
