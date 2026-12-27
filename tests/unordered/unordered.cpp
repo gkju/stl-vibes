@@ -22,6 +22,9 @@
 // Structural invariants, independent of the public interface.
 namespace vibes::detail::hashing {
 struct inspect {
+    template<class T>
+    static std::size_t limit(const T& t) { return t.index_.limit(); }
+
     // Every key is reachable from its home group: each group before its own on
     // the probe sequence has recorded that it overflowed.
     template<class Index, class HashAt>
@@ -628,11 +631,102 @@ void failed_allocations() {
     }
 }
 
+// The standard keeps local iterators valid as long as an insertion leaves
+// size() <= max_load_factor() * bucket_count(). Ours survive even longer, also
+// when erasures force a rebuild or make the table grow below that size.
+template<class K, class H, class E>
+void local_iterators(std::size_t largest = 3000) {
+    using set = vibes::unordered_set<K, H, E>;
+    std::mt19937_64 rng(5);
+    const auto fresh = [&](const set& s) {
+        for (;;) if (K k = make<K>(rng() >> 1); !s.contains(k)) return k;
+    };
+    int rebuilt = 0, grown_early = 0;
+    for (const std::size_t buckets : {1, 3, 7, 15, 20, 100, 700, 3000}) {
+        if (buckets > largest) break;
+        for (const bool churn : {false, true}) {
+            set s;
+            s.rehash(buckets);
+            const std::size_t count = s.bucket_count();
+            CHECK(count >= buckets && s.max_load_factor() == 1.0f);
+            while (s.size() < (count + 1) / 2) s.insert(fresh(s));
+
+            struct saved { typename set::const_local_iterator at, end; std::vector<const K*> rest; };
+            std::vector<saved> all;
+            std::unordered_set<const K*> kept;
+            for (std::size_t b = 0; b < count; ++b) {
+                std::vector<const K*> in;
+                for (auto it = s.cbegin(b); it != s.cend(b); ++it) in.push_back(std::addressof(*it));
+                CHECK(in.size() == s.bucket_size(b));
+                kept.insert(in.begin(), in.end());
+                auto it = s.cbegin(b);
+                for (std::size_t i = 0; i < in.size(); ++i, ++it) all.push_back({it, s.cend(b), {in.begin() + static_cast<std::ptrdiff_t>(i), in.end()}});
+            }
+            CHECK(kept.size() == s.size());
+            const auto check = [&] {
+                for (const saved& v : all) {
+                    std::size_t found = 0;
+                    std::set<const K*> seen;
+                    for (auto it = v.at; it != v.end; ++it) {
+                        CHECK(seen.insert(std::addressof(*it)).second);
+                        if (found < v.rest.size() && v.rest[found] == std::addressof(*it)) ++found;
+                        else CHECK(!kept.count(std::addressof(*it))); // Added since then.
+                    }
+                    CHECK(found == v.rest.size());
+                }
+            };
+
+            if (!churn) {
+                while (s.size() < count) s.insert(fresh(s));
+                CHECK(s.bucket_count() == count && s.load_factor() == 1.0f);
+                check();
+                s.insert(fresh(s));
+                CHECK(s.bucket_count() > count && s.load_factor() <= 1.0f);
+                check();
+                continue;
+            }
+            // Erase and insert others, first at a low size and then near the limit.
+            for (const std::size_t most : {count * 5 / 8, count}) {
+                std::vector<K> others;
+                for (const K& k : s) if (!kept.count(std::addressof(k))) others.push_back(k);
+                for (std::size_t step = 0; step < 6 * count; ++step) {
+                    if (s.size() >= most && !others.empty()) {
+                        const std::size_t i = rng() % others.size();
+                        CHECK(s.erase(others[i]) == 1);
+                        others[i] = others.back();
+                        others.pop_back();
+                    }
+                    if (s.size() >= most) break;
+                    others.push_back(fresh(s));
+                    const std::size_t limit = inspect::limit(s), before = s.bucket_count();
+                    s.insert(others.back());
+                    CHECK(s.size() <= count);
+                    if (s.bucket_count() != before) { ++grown_early; check(); }
+                    else if (inspect::limit(s) > limit) { if (rebuilt++ % 8 == 0) check(); }
+                }
+                check();
+            }
+        }
+    }
+    CHECK(rebuilt > 0 && grown_early > 0); // Otherwise this tested too little.
+
+    set s;
+    CHECK(s.bucket_count() == 1 && s.load_factor() == 0 && s.begin(0) == s.end(0) && s.bucket_size(0) == 0);
+    s.reserve(1000);
+    const std::size_t count = s.bucket_count();
+    while (s.size() < 1000) s.insert(fresh(s));
+    CHECK(count >= 1000 && s.bucket_count() == count);
+}
+
 [[maybe_unused]] void basics() {
     interface();
     stability<vibes::unordered_set<std::uint64_t>>();
     stability<vibes::unordered_set<std::string>>();
     stability<vibes::unordered_set<pair_key, pair_hash>>();
+    local_iterators<std::uint64_t, std::hash<std::uint64_t>, std::equal_to<>>();
+    local_iterators<std::uint32_t, std::hash<std::uint32_t>, std::equal_to<>>();
+    local_iterators<std::string, std::hash<std::string>, std::equal_to<>>();
+    local_iterators<std::uint64_t, few_hashes, std::equal_to<>>(100);
     lazy();
     fastfast();
     allocators<stable_ints, true>();
