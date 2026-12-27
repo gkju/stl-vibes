@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 208" role="img" aria-label="A hive stores elements in blocks, with a second row that says how many erased slots to jump over" width="752" height="208">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="208" rx="10" fill="#fff"/>
+<text x="0" y="14" class="" text-anchor="start">Elements</text>
+<text x="0" y="90" class="" text-anchor="start">Jump counts</text>
+<rect x="110" y="0" width="38" height="36" rx="4" class="data"/>
+<text x="129.0" y="23.0" class="on-data" text-anchor="middle">A</text>
+<rect x="110" y="68" width="38" height="32" rx="4" class="meta"/>
+<text x="129.0" y="89.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="150" y="0" width="38" height="36" rx="4" class="data"/>
+<text x="169.0" y="23.0" class="on-data" text-anchor="middle">B</text>
+<rect x="150" y="68" width="38" height="32" rx="4" class="meta"/>
+<text x="169.0" y="89.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="190" y="0" width="38" height="36" rx="4" class="free"/>
+<text x="209.0" y="23.0" class="on-free" text-anchor="middle">×</text>
+<rect x="190" y="68" width="38" height="32" rx="4" class="hot"/>
+<text x="209.0" y="89.0" class="on-hot" text-anchor="middle">3</text>
+<rect x="230" y="0" width="38" height="36" rx="4" class="free"/>
+<text x="249.0" y="23.0" class="on-free" text-anchor="middle">×</text>
+<rect x="230" y="68" width="38" height="32" rx="4" class="meta"/>
+<text x="249.0" y="89.0" class="on-meta" text-anchor="middle">–</text>
+<rect x="270" y="0" width="38" height="36" rx="4" class="free"/>
+<text x="289.0" y="23.0" class="on-free" text-anchor="middle">×</text>
+<rect x="270" y="68" width="38" height="32" rx="4" class="meta"/>
+<text x="289.0" y="89.0" class="on-meta" text-anchor="middle">3</text>
+<rect x="310" y="0" width="38" height="36" rx="4" class="data"/>
+<text x="329.0" y="23.0" class="on-data" text-anchor="middle">F</text>
+<rect x="310" y="68" width="38" height="32" rx="4" class="meta"/>
+<text x="329.0" y="89.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="350" y="0" width="38" height="36" rx="4" class="data"/>
+<text x="369.0" y="23.0" class="on-data" text-anchor="middle">G</text>
+<rect x="350" y="68" width="38" height="32" rx="4" class="meta"/>
+<text x="369.0" y="89.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="390" y="0" width="38" height="36" rx="4" class="data"/>
+<text x="409.0" y="23.0" class="on-data" text-anchor="middle">H</text>
+<rect x="390" y="68" width="38" height="32" rx="4" class="meta"/>
+<text x="409.0" y="89.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="450" y="0" width="38" height="36" rx="4" class="data"/>
+<text x="469.0" y="23.0" class="on-data" text-anchor="middle">J</text>
+<rect x="450" y="68" width="38" height="32" rx="4" class="meta"/>
+<text x="469.0" y="89.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="490" y="0" width="38" height="36" rx="4" class="data"/>
+<text x="509.0" y="23.0" class="on-data" text-anchor="middle">K</text>
+<rect x="490" y="68" width="38" height="32" rx="4" class="meta"/>
+<text x="509.0" y="89.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="530" y="0" width="38" height="36" rx="4" class="free"/>
+<rect x="530" y="68" width="38" height="32" rx="4" class="meta"/>
+<text x="549.0" y="89.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="570" y="0" width="38" height="36" rx="4" class="free"/>
+<rect x="570" y="68" width="38" height="32" rx="4" class="meta"/>
+<text x="589.0" y="89.0" class="on-meta" text-anchor="middle">0</text>
+<rect x="610" y="0" width="38" height="36" rx="4" class="free"/>
+<rect x="610" y="68" width="38" height="32" rx="4" class="meta"/>
+<text x="629.0" y="89.0" class="on-meta" text-anchor="middle">0</text>
+<path d="M209 66 L209 50 L329 50 L329 39" class="warn"/>
+<polygon points="329.0,39.0 334.0,48.0 324.0,48.0" class="head-warn"/>
+<text x="110" y="126" class="note" text-anchor="start">block 1: three slots erased</text>
+<text x="450" y="126" class="note" text-anchor="start">block 2: still filling</text>
+<text x="0" y="166" class="note" text-anchor="start">Iteration reads the 3 and jumps straight to F. Erased slots are reused by later inserts.</text>
+</svg>

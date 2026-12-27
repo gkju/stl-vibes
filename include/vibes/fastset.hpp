@@ -1,0 +1,94 @@
+#pragma once
+
+#include "detail/inline_core.hpp"
+
+namespace vibes {
+
+// Sorted unique keys, stored inside the nodes of a B- tree. Not a drop-in for
+// std::set: any insertion or erasure moves other keys, so the iterators return
+// keys by value and pointers to keys do not last.
+//
+// Iterators are lazy. If the set changed since an iterator last looked and its
+// keys are small and plain (up to 16 bytes, no destructor), the iterator
+// searches for its key again and stands for the first key that is not before
+// it. With other keys, such as strings, a change ends every iterator.
+template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
+class fastset : public detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator> {
+    using core = detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator>;
+
+public:
+    using typename core::iterator;
+    using typename core::const_iterator;
+
+    using core::core;
+    fastset() = default;
+    template<detail::bminus::input_iterator I>
+    fastset(I first, I last, const Compare& comp = Compare(), const Allocator& alloc = Allocator()) : core(comp, alloc) { insert(first, last); }
+    fastset(std::initializer_list<Key> keys, const Compare& comp = Compare(), const Allocator& alloc = Allocator())
+        : fastset(keys.begin(), keys.end(), comp, alloc) {}
+
+    std::pair<iterator, bool> insert(const Key& k) { return emplace(k); }
+    std::pair<iterator, bool> insert(Key&& k) { return emplace(std::move(k)); }
+    iterator insert(const_iterator, const Key& k) { return emplace(k).first; } // For std::inserter. The hint is not used.
+    iterator insert(const_iterator, Key&& k) { return emplace(std::move(k)).first; }
+    template<detail::bminus::input_iterator I>
+    void insert(I first, I last) { for (; first != last; ++first) emplace(*first); }
+
+    template<class... Args>
+    std::pair<iterator, bool> emplace(Args&&... args) {
+        typename core::cursor c;
+        bool added;
+        if constexpr ((std::is_same_v<std::remove_cvref_t<Args>, Key> && ...) && sizeof...(Args) == 1) added = this->add(c, std::forward<Args>(args)...);
+        else added = this->add(c, Key(std::forward<Args>(args)...));
+        return {this->template at_cursor<iterator>(c), added};
+    }
+
+    template<class P>
+    friend std::size_t erase_if(fastset& s, P pred) { return s.remove_if([&](const auto& c) { return pred(s.tree_.key(c)); }); }
+    friend void swap(fastset& a, fastset& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
+};
+
+// fastset without iterators. Lookups return a pointer to the key, or null, which
+// is valid until the next change.
+template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
+class fastfastset : public detail::bminus::inline_core<Key, detail::bminus::none, Compare, Allocator> {
+    using core = detail::bminus::inline_core<Key, detail::bminus::none, Compare, Allocator>;
+    using typename core::cursor;
+
+public:
+    using value_type = Key;
+
+    using core::core;
+    fastfastset() = default;
+    template<detail::bminus::input_iterator I>
+    fastfastset(I first, I last, const Compare& comp = Compare(), const Allocator& alloc = Allocator()) : core(comp, alloc) { insert(first, last); }
+    fastfastset(std::initializer_list<Key> keys, const Compare& comp = Compare(), const Allocator& alloc = Allocator())
+        : fastfastset(keys.begin(), keys.end(), comp, alloc) {}
+
+    // Whether k was added.
+    bool insert(const Key& k) { cursor c; return this->add(c, k); }
+    bool insert(Key&& k) { cursor c; return this->add(c, std::move(k)); }
+    template<detail::bminus::input_iterator I>
+    void insert(I first, I last) { for (; first != last; ++first) insert(*first); }
+    // Whether k was there.
+    bool erase(const Key& k) { return this->remove(k) != 0; }
+
+    const Key* find(const Key& k) const {
+        int p;
+        const auto l = this->tree_.lookup(k, this->comp_, p);
+        return l == detail::bminus::nowhere ? nullptr : std::addressof(core::layout::key(this->tree_.at(l), p));
+    }
+    const Key* lower_bound(const Key& k) const { return at(this->template bound<false>(k)); }
+    const Key* upper_bound(const Key& k) const { return at(this->template bound<true>(k)); }
+    const Key* first() const { cursor c; this->tree_.first(c); return at(c); }
+    const Key* last() const { cursor c; this->tree_.last(c); return at(c); }
+
+    template<class P>
+    friend std::size_t erase_if(fastfastset& s, P pred) { return s.remove_if([&](const auto& c) { return pred(s.tree_.key(c)); }); }
+    friend void swap(fastfastset& a, fastfastset& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
+
+private:
+    const Key* at(const cursor& c) const { return c.leaf == detail::bminus::nowhere ? nullptr : std::addressof(this->tree_.key(c)); }
+};
+
+} // namespace vibes

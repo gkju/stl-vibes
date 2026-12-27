@@ -1,0 +1,32 @@
+# cmake -S tests/ordered -B build -G Ninja && cmake --build build && ctest --test-dir build -j8
+cmake_minimum_required(VERSION 3.20)
+project(vibes_ordered_tests CXX)
+
+option(VIBES_SANITIZE "Build with address and undefined behaviour sanitizers" OFF)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+string(REPLACE "-DNDEBUG" "" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+
+enable_testing()
+function(ordered_test file part suffix)
+  set(name ordered_${file}_${part}${suffix})
+  add_executable(${name} ${file}.cpp)
+  target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
+  target_compile_definitions(${name} PRIVATE VIBES_TEST_PART=${part})
+  target_compile_options(${name} PRIVATE -Wall -Wextra -Wno-unused-function ${ARGN})
+  if(VIBES_SANITIZE)
+    target_compile_options(${name} PRIVATE -fsanitize=address,undefined -g)
+    target_link_options(${name} PRIVATE -fsanitize=address,undefined)
+  endif()
+  add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+foreach(file pinned inline)
+  foreach(part 0 1 2 3) # Parts only spread the compile time.
+    ordered_test(${file} ${part} "" -march=native)
+    ordered_test(${file} ${part} "_scalar" -DVIBES_DISABLE_SIMD)
+  endforeach()
+endforeach()

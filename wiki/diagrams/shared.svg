@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 216" role="img" aria-label="make_shared puts the counts and the object in one allocation. Passing a new pointer makes two." width="752" height="216">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="216" rx="10" fill="#fff"/>
+<text x="0" y="14" class="" text-anchor="start">make_shared&lt;T&gt;(): one allocation</text>
+<rect x="0" y="34" width="70" height="36" rx="4" class="ptr"/>
+<text x="35.0" y="57.0" class="on-ptr" text-anchor="middle">object</text>
+<rect x="72" y="34" width="70" height="36" rx="4" class="ptr"/>
+<text x="107.0" y="57.0" class="on-ptr" text-anchor="middle">counts</text>
+<rect x="250" y="34" width="120" height="36" rx="4" class="meta"/>
+<text x="310.0" y="57.0" class="on-meta" text-anchor="middle">use, weak counts</text>
+<rect x="372" y="34" width="120" height="36" rx="4" class="data"/>
+<text x="432.0" y="57.0" class="on-data" text-anchor="middle">your object</text>
+<path d="M107 72 L107 88 L310 88 L310 74" class="link"/>
+<polygon points="310.0,74.0 315.0,83.0 305.0,83.0" class="head-link"/>
+<path d="M35 32 L35 22 L432 22 L432 31" class="link"/>
+<polygon points="432.0,31.0 427.0,22.0 437.0,22.0" class="head-link"/>
+<text x="0" y="126" class="" text-anchor="start">shared_ptr&lt;T&gt;(new T): two allocations</text>
+<rect x="0" y="146" width="70" height="36" rx="4" class="ptr"/>
+<text x="35.0" y="169.0" class="on-ptr" text-anchor="middle">object</text>
+<rect x="72" y="146" width="70" height="36" rx="4" class="ptr"/>
+<text x="107.0" y="169.0" class="on-ptr" text-anchor="middle">counts</text>
+<rect x="250" y="146" width="120" height="36" rx="4" class="meta"/>
+<text x="310.0" y="169.0" class="on-meta" text-anchor="middle">use, weak counts</text>
+<rect x="480" y="146" width="120" height="36" rx="4" class="data"/>
+<text x="540.0" y="169.0" class="on-data" text-anchor="middle">your object</text>
+<path d="M144 164 L246 164" class="link"/>
+<polygon points="246.0,164.0 237.0,169.0 237.0,159.0" class="head-link"/>
+<path d="M35 144 L35 134 L540 134 L540 143" class="link"/>
+<polygon points="540.0,143.0 535.0,134.0 545.0,134.0" class="head-link"/>
+<path d="M372 164 L476 164" class="link"/>
+<polygon points="476.0,164.0 467.0,169.0 467.0,159.0" class="head-link"/>
+</svg>

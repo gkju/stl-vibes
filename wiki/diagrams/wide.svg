@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 300" role="img" aria-label="Finding 11 visits four scattered nodes in a red-black tree and two wide nodes in a B-tree" width="752" height="300">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="300" rx="10" fill="#fff"/>
+<text x="0" y="14" class="title" text-anchor="start">std::set: one value per node</text>
+<path d="M160 48 L80 106" class="line"/>
+<path d="M160 48 L240 106" class="line"/>
+<path d="M80 106 L40 164" class="line"/>
+<path d="M80 106 L120 164" class="line"/>
+<path d="M240 106 L200 164" class="line"/>
+<path d="M240 106 L280 164" class="line"/>
+<path d="M200 164 L180 222" class="line"/>
+<path d="M200 164 L220 222" class="line"/>
+<circle cx="160" cy="48" r="18" class="hot"/>
+<text x="160" y="53" class="on-hot" text-anchor="middle">8</text>
+<circle cx="80" cy="106" r="18" class="meta"/>
+<text x="80" y="111" class="on-meta" text-anchor="middle">4</text>
+<circle cx="240" cy="106" r="18" class="hot"/>
+<text x="240" y="111" class="on-hot" text-anchor="middle">12</text>
+<circle cx="40" cy="164" r="18" class="meta"/>
+<text x="40" y="169" class="on-meta" text-anchor="middle">2</text>
+<circle cx="120" cy="164" r="18" class="meta"/>
+<text x="120" y="169" class="on-meta" text-anchor="middle">6</text>
+<circle cx="200" cy="164" r="18" class="hot"/>
+<text x="200" y="169" class="on-hot" text-anchor="middle">10</text>
+<circle cx="280" cy="164" r="18" class="meta"/>
+<text x="280" y="169" class="on-meta" text-anchor="middle">14</text>
+<circle cx="180" cy="222" r="18" class="meta"/>
+<text x="180" y="227" class="on-meta" text-anchor="middle">9</text>
+<circle cx="220" cy="222" r="18" class="hot"/>
+<text x="220" y="227" class="on-hot" text-anchor="middle">11</text>
+<text x="0" y="262" class="note" text-anchor="start">Finding 11 visits four nodes.</text>
+<text x="360" y="14" class="title" text-anchor="start">fastset: many values per node</text>
+<rect x="464" y="40" width="36" height="34" rx="4" class="hot"/>
+<text x="482.0" y="62.0" class="on-hot" text-anchor="middle">6</text>
+<rect x="502" y="40" width="36" height="34" rx="4" class="hot"/>
+<text x="520.0" y="62.0" class="on-hot" text-anchor="middle">10</text>
+<rect x="360" y="134" width="36" height="34" rx="4" class="meta"/>
+<text x="378.0" y="156.0" class="on-meta" text-anchor="middle">2</text>
+<rect x="398" y="134" width="36" height="34" rx="4" class="meta"/>
+<text x="416.0" y="156.0" class="on-meta" text-anchor="middle">4</text>
+<path d="M464 74 L464 100 L397 100 L397 130" class="link"/>
+<polygon points="397.0,130.0 392.0,121.0 402.0,121.0" class="head-link"/>
+<rect x="472" y="134" width="36" height="34" rx="4" class="meta"/>
+<text x="490.0" y="156.0" class="on-meta" text-anchor="middle">8</text>
+<rect x="510" y="134" width="36" height="34" rx="4" class="meta"/>
+<text x="528.0" y="156.0" class="on-meta" text-anchor="middle">9</text>
+<path d="M501 74 L501 100 L509 100 L509 130" class="link"/>
+<polygon points="509.0,130.0 504.0,121.0 514.0,121.0" class="head-link"/>
+<rect x="584" y="134" width="36" height="34" rx="4" class="hot"/>
+<text x="602.0" y="156.0" class="on-hot" text-anchor="middle">11</text>
+<rect x="622" y="134" width="36" height="34" rx="4" class="hot"/>
+<text x="640.0" y="156.0" class="on-hot" text-anchor="middle">12</text>
+<rect x="660" y="134" width="36" height="34" rx="4" class="hot"/>
+<text x="678.0" y="156.0" class="on-hot" text-anchor="middle">14</text>
+<path d="M538 74 L538 100 L621 100 L621 130" class="link"/>
+<polygon points="621.0,130.0 616.0,121.0 626.0,121.0" class="head-link"/>
+<text x="360" y="200" class="note" text-anchor="start">Finding 11 visits two nodes. Real nodes would</text>
+<text x="360" y="218" class="note" text-anchor="start">hold far more values, side by side in memory.</text>
+</svg>
