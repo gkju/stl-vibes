@@ -135,7 +135,8 @@ The CPU can work on several separate lookups at once if it doesn't have to guess
 
 | Case | Result |
 |---|---|
-| `++` on an iterator saved before many changes, a million keys | `vibes::set` 105 ns, `std::set` 66 |
+| Iterators used after changes, in small and medium sets | See the next box |
+| Many small sets of intervals, each asked for its neighbours | In one test program `fastset` ran at about 0.8 times the speed of `std::set` with GCC, and 0.7 with Clang |
 | Copying small sets, for each of 16 numbers | `std::set` 8 ns, `fastset` 14, `vibes::set` 24. With 32-byte keys `fastset` takes 7 times as long as `std::set` |
 | Adding 16 numbers in ascending order, for each | `std::set` 9 ns, `fastset` 10, `vibes::set` 24 |
 | Memory with 16 numbers, for each | `std::set` 54 bytes, `vibes::set` 83, `fastset` 26 |
@@ -143,6 +144,33 @@ The CPU can work on several separate lookups at once if it doesn't have to guess
 | Strings, taking out the first key over and over | `fastset` takes up to 2.5 times as long as the standard one, because the rest of the leaf moves each time |
 | Small sorted arrays (`eastl::vector_set`) | With 16 numbers they add about as fast as `fastset` and use 8 bytes for each |
 | Walking a sorted array | More than 4 times faster than `fastfastset`. But adding gets slow: 371 ns with 65,536 keys, where `std::set` needs 90 |
+
+</details>
+
+<details>
+<summary>Iterators after a change</summary>
+
+Nanoseconds each, GCC. The first number is for 32-bit keys, the second for keys of two 32-bit numbers with their own comparison.
+
+| | Keys | `std::set` | `eastl::set` | `vibes::set` | `fastset` |
+|---|---|---|---|---|---|
+| `++` after one other key was added | 16 | 15 / 15 | 16 / 16 | 11 / 11 | 12 / 32 |
+| | 1,024 | 18 / 18 | 19 / 19 | 4.4 / 5.0 | 9.1 / 9.9 |
+| | 65,536 | 19 / 18 | 20 / 20 | 4.3 / 4.5 | 8.3 / 11 |
+| | 1,048,576 | 55 / 55 | 62 / 64 | 35 / 34 | 41 / 55 |
+| `++` on an iterator saved before many changes | 16 | 17 / 17 | 17 / 18 | 16 / 18 | 23 / 47 |
+| | 1,024 | 19 / 20 | 21 / 21 | 14 / 15 | 19 / 52 |
+| | 65,536 | 19 / 18 | 21 / 19 | 13 / 14 | 20 / 62 |
+| | 1,048,576 | 61 / 61 | 69 / 71 | 111 / 109 | 91 / 239 |
+| Walk through and erase every third | 16 | 7.0 / 7.0 | 6.8 / 6.8 | 2.8 / 2.9 | 7.9 / 7.8 |
+| | 1,024 | 11 / 12 | 11 / 11 | 8.7 / 7.7 | 17 / 28 |
+| | 65,536 | 16 / 16 | 16 / 15 | 6.8 / 5.3 | 20 / 34 |
+| | 1,048,576 | 101 / 100 | 104 / 101 | 26 / 23 | 24 / 40 |
+
+- **A tree of separate nodes has it easy here.** Its iterator is a pointer that stays right, so a change costs it nothing. `fastset` has to check, and sometimes search.
+- **Erasing while walking** pays off in `fastset` only for large sets. `vibes::set` is ahead of `std::set` at every size.
+- With Clang, looking close by first made that walk slower for 32-bit keys: 6.6 to 12 ns with 16 keys, and 18 to 21 with 1,024. In return, `++` after one added key takes less than half as long from 1,024 keys on.
+- All of it is in [`iterators-gcc.csv`](https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results/iterators-gcc.csv), with maps too.
 
 </details>
 
