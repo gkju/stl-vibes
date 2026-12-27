@@ -35,7 +35,7 @@ private:
     Mapped* values_ = nullptr;
     bits low_ = 0;
     std::size_t inside_ = 0;
-    std::size_t next_try_ = 0; // Look for a better window when rest_ has this many keys.
+    std::size_t next_try_ = 32; // Look for a better window when rest_ has this many keys.
     block block_;
     rest rest_;
     [[no_unique_address]] Allocator alloc_;
@@ -175,7 +175,7 @@ public:
         values_ = std::exchange(o.values_, nullptr);
         low_ = std::exchange(o.low_, bits{0});
         inside_ = std::exchange(o.inside_, 0);
-        next_try_ = std::exchange(o.next_try_, 0);
+        next_try_ = std::exchange(o.next_try_, 32);
         block_ = std::exchange(o.block_, block());
     }
     void set_allocator(const Allocator& alloc) {
@@ -234,17 +234,17 @@ private:
 
     template<class... Args>
     [[gnu::noinline]] std::pair<spot, bool> add_outside(bits k, Args&&... args) {
-        if (const spot s = in_rest(rest_.find(k)); !s.at_end()) return {s, false};
-        Mapped m(std::forward<Args>(args)...);
-        if (move_window(k)) return add(k, std::move(m));
-        return {in_rest(rest_.insert(k, std::move(m)).first), true};
+        const auto [p, added] = rest_.insert(k, std::forward<Args>(args)...);
+        if (added && move_window(k)) return {find(k), true};
+        return {in_rest(p), added};
     }
     void drop_window() noexcept {
         here_.release(alloc_);
         block_.deallocate(alloc_);
         values_ = nullptr;
         low_ = 0;
-        inside_ = next_try_ = 0;
+        inside_ = 0;
+        next_try_ = 32;
     }
     void make_window(bits low, std::size_t places) {
         here_.allocate(alloc_, places);
@@ -254,51 +254,46 @@ private:
         }
         low_ = low;
     }
-    // Look for a window that has room for k. Returns false if k should go to rest_.
+    // k has just gone to rest_. Make the window larger if k is near it, and look for a
+    // better one if many keys are outside. Returns whether anything moved.
     bool move_window(bits k) {
-        const std::size_t n = size() + 1, allowed = std::max(least, n * sparsest);
-        if (inside_ == 0 && rest_.empty()) {
-            if constexpr (given::known) {
-                bits lo = code::to(key_from<Key>(given::lo, false)), hi = code::to(key_from<Key>(given::hi, true));
-                if (hi < lo) std::swap(lo, hi);
-                if (k >= lo && k <= hi) { replace(lo, hi, 0, 0); return true; }
-            }
-            replace(k, k, least - 1, 0);
-            return true;
-        }
-        // All keys, or at least the window and k.
+        const std::size_t n = size(), allowed = std::max(least, n * sparsest);
         // Some slack, so that a window at the limit does not grow a little at a time.
         const auto fits = [&](bits lo, bits hi) { return hi - lo < allowed - allowed / 5; };
-        bits lo = std::min(k, key(first())), hi = std::max(k, key(last()));
-        if (!fits(lo, hi)) {
-            const bits old_lo = low_, old_hi = static_cast<bits>(low_ + static_cast<bits>(here_.places() - 1));
-            lo = std::min(k, old_lo);
-            hi = std::max(k, old_hi);
-            if (!here_.places() || !fits(lo, hi)) return recentre(k, allowed);
+        const auto spare = [&](bits lo, bits hi) { return std::min(allowed, 2 * static_cast<std::size_t>(hi - lo)) - static_cast<std::size_t>(hi - lo); };
+        if (n == 1) {
+            bits lo = k, hi = k;
+            if constexpr (given::known) {
+                const bits a = code::to(key_from<Key>(given::lo, false)), b = code::to(key_from<Key>(given::hi, true));
+                if (k >= std::min(a, b) && k <= std::max(a, b)) { lo = std::min(a, b); hi = std::max(a, b); }
+            }
+            replace(lo, hi, lo == hi ? least - 1 : 0, 0);
+            return true;
         }
-        const std::size_t span = static_cast<std::size_t>(hi - lo) + 1, spare = std::min(allowed, span * 2) - span;
-        const bool upwards = k == hi;
-        replace(lo, hi, upwards ? spare : 0, upwards ? 0 : spare);
+        if (here_.places()) {
+            const bits lo = std::min(k, low_), hi = std::max(k, static_cast<bits>(low_ + static_cast<bits>(here_.places() - 1)));
+            if (fits(lo, hi)) {
+                replace(lo, hi, k == hi ? spare(lo, hi) : 0, k == hi ? 0 : spare(lo, hi));
+                return true;
+            }
+        }
+        if (rest_.size() < next_try_) return false;
+        next_try_ = 2 * rest_.size();
+        // All keys, or else the middle half of them.
+        bits lo = key(first()), hi = key(last());
+        if (!fits(lo, hi)) {
+            std::size_t at = 0;
+            walk(first(), nullptr, [&](bits x, auto&...) {
+                if (at == n / 4) lo = x;
+                if (at == n - 1 - n / 4) hi = x;
+                ++at;
+            });
+            if (hi - lo >= allowed / 2) return false;
+        }
+        const std::size_t more = spare(lo, hi) / 2;
+        replace(lo, hi, more, more);
+        next_try_ = std::max<std::size_t>(32, size() / 4);
         return true;
-    }
-    // The keys have moved away from the window, or there are outliers on both sides. Once
-    // rest_ has more keys than the window, put the window around the middle half of all keys.
-    bool recentre(bits k, std::size_t allowed) {
-        if (rest_.size() < std::max({next_try_, inside_, std::size_t{32}})) return false;
-        const std::size_t n = size();
-        next_try_ = rest_.size() * 2;
-        std::size_t at = 0;
-        bits lo = 0, hi = 0;
-        walk(first(), nullptr, [&](bits x, auto&...) {
-            if (at == n / 4) lo = x;
-            if (at == n - 1 - n / 4) hi = x;
-            ++at;
-        });
-        if (hi - lo >= allowed / 2) return false;
-        const std::size_t span = static_cast<std::size_t>(hi - lo) + 1, spare = (allowed - span) / 2;
-        replace(lo, hi, spare, spare);
-        next_try_ = 0;
-        return offset(k) < here_.places();
     }
     // A window from lo to hi, wider by the two amounts, and everything in its place.
     void replace(bits lo, bits hi, std::size_t more_above, std::size_t more_below) {

@@ -35,10 +35,11 @@ inline constexpr char magic[8] = {'v', 'i', 'b', 'e', 's', 't', '0', '1'};
 enum class block : std::uint32_t { site = 1, calls = 2 };
 enum class call : std::uint8_t { insert, erase, find, bound, load, begin, last, clear, forward, back };
 inline constexpr std::uint8_t hit = 16;
+enum class order : std::uint32_t { hashed, less, greater, other };
 constexpr bool has_key(call c) noexcept { return c <= call::load; }
 constexpr bool has_count(call c) noexcept { return c == call::forward || c == call::back; }
 
-struct site_header { std::uint32_t site, key_bytes, mapped_bytes, line, name_bytes, kind_bytes; }; // Then the two texts.
+struct site_header { std::uint32_t site, key_bytes, mapped_bytes, order, name_bytes, kind_bytes; }; // Then the two texts.
 struct calls_header { std::uint32_t site, bytes; std::uint64_t container; };
 
 // The kinds of key that tools/profile can read back.
@@ -83,11 +84,11 @@ public:
     std::uint64_t sample() const noexcept { return sample_; }
     std::uint64_t new_container() noexcept { return containers_++; }
 
-    std::uint32_t site(const std::string& name, const std::string& kind, std::uint32_t line, std::uint32_t key_bytes, std::uint32_t mapped_bytes) {
+    std::uint32_t site(const std::string& name, const std::string& kind, order way, std::uint32_t key_bytes, std::uint32_t mapped_bytes) {
         const std::lock_guard hold(lock_);
-        const auto [at, added] = sites_.try_emplace(name + "|" + kind, static_cast<std::uint32_t>(sites_.size()));
+        const auto [at, added] = sites_.try_emplace(name + "|" + kind + "|" + std::to_string(mapped_bytes) + "|" + std::to_string(static_cast<int>(way)), static_cast<std::uint32_t>(sites_.size()));
         if (added) {
-            const site_header h{at->second, key_bytes, mapped_bytes, line, static_cast<std::uint32_t>(name.size()), static_cast<std::uint32_t>(kind.size())};
+            const site_header h{at->second, key_bytes, mapped_bytes, static_cast<std::uint32_t>(way), static_cast<std::uint32_t>(name.size()), static_cast<std::uint32_t>(kind.size())};
             put(block::site);
             put(h);
             std::fwrite(name.data(), 1, name.size(), to_);
@@ -130,11 +131,11 @@ class log {
 
 public:
     log() = default;
-    log(const std::string& name, std::uint32_t line) {
+    log(const std::string& name, order way) {
         file& f = file::get();
         on_ = f.on();
         if (!on_) return;
-        site_ = f.site(name, kind_of<Key>(), line, coded || text ? sizeof(bits(std::declval<const Key&>())) : 0, MappedBytes);
+        site_ = f.site(name, kind_of<Key>(), way, coded || text ? sizeof(bits(std::declval<const Key&>())) : 0, MappedBytes);
         container_ = f.new_container();
     }
     // Another container made at the same place.
@@ -252,6 +253,12 @@ public:
     using typename Base::size_type;
     static constexpr std::size_t mapped_bytes = trace::mapped_bytes<Base>;
     static constexpr bool ordered = requires(Base b, key_type k) { b.lower_bound(k); };
+    static constexpr trace::order way = [] {
+        if constexpr (!ordered) return trace::order::hashed;
+        else if constexpr (detail::sorts_up<typename Base::key_compare, key_type>) return trace::order::less;
+        else if constexpr (detail::sorts_down<typename Base::key_compare, key_type>) return trace::order::greater;
+        else return trace::order::other;
+    }();
     using iterator = trace::stepper<recorded, typename Base::iterator>;
     using const_iterator = trace::stepper<recorded, typename Base::const_iterator>;
     using reverse_iterator = std::reverse_iterator<iterator>;
@@ -273,15 +280,15 @@ private:
     void load() { if (log_.on()) for (const auto& v : static_cast<const Base&>(*this)) log_(call::load, true, key_of(v)); }
 
 public:
-    recorded(where at = where::current()) : log_(trace::place(at), at.line()) {}
+    recorded(where at = where::current()) : log_(trace::place(at), way) {}
     // name replaces the place in the source.
     recorded(trace::log<key, mapped_bytes>&& l) : log_(std::move(l)) {}
-    explicit recorded(const typename Base::allocator_type& a, where at = where::current()) : Base(a), log_(trace::place(at), at.line()) {}
+    explicit recorded(const typename Base::allocator_type& a, where at = where::current()) : Base(a), log_(trace::place(at), way) {}
     template<class C> requires(ordered && std::is_convertible_v<C, typename Base::key_compare>)
-    explicit recorded(const C& c, where at = where::current()) : Base(c), log_(trace::place(at), at.line()) {}
+    explicit recorded(const C& c, where at = where::current()) : Base(c), log_(trace::place(at), way) {}
     template<detail::bminus::input_iterator I>
-    recorded(I first, I last, where at = where::current()) : Base(first, last), log_(trace::place(at), at.line()) { load(); }
-    recorded(std::initializer_list<value_type> l, where at = where::current()) : Base(l), log_(trace::place(at), at.line()) { load(); }
+    recorded(I first, I last, where at = where::current()) : Base(first, last), log_(trace::place(at), way) { load(); }
+    recorded(std::initializer_list<value_type> l, where at = where::current()) : Base(l), log_(trace::place(at), way) { load(); }
     recorded(const recorded& o) : Base(o), log_(o.log_.another()) { load(); }
     recorded(recorded&& o) : Base(static_cast<Base&&>(o)), log_(std::move(o.log_)) { o.log_ = log_.another(); }
     recorded& operator=(const recorded& o) {
@@ -359,7 +366,7 @@ public:
     }
     friend void swap(recorded& a, recorded& b) { a.swap(b); }
 
-    static trace::log<key, mapped_bytes> named(const char* name) { return {name, 0}; }
+    static trace::log<key, mapped_bytes> named(const char* name) { return {name, way}; }
 
 private:
     std::pair<iterator, bool> added(const std::pair<base_iterator, bool>& r, const key& k) {

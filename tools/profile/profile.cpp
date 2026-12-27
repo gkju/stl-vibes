@@ -1,0 +1,404 @@
+// Finds out how the keys of a program are spread, and which container suits them.
+//
+//   profile app.trace                        what the program does, fits and timings
+//   profile app.trace --header choices.hpp   also write the choices for tuned.hpp
+//   profile app.trace --test other.trace     fit on one run, time on another
+//
+// Traces come from vibes/record.hpp. The timings replay the recorded calls, so they leave
+// out what the program does in between, and its effect on the caches.
+#include "candidates.hpp"
+
+#include <vibes/fastset.hpp>
+
+#include <algorithm>
+#include <cinttypes>
+#include <cmath>
+#include <cstdio>
+#include <numeric>
+#include <sstream>
+#include <unordered_map>
+
+#ifdef WITH_EASTL
+// EASTL's default allocator calls these two overloads.
+void* operator new[](std::size_t n, const char*, int, unsigned, const char*, int) { return ::operator new[](n); }
+void* operator new[](std::size_t n, std::size_t, std::size_t, const char*, int, unsigned, const char*, int) { return ::operator new[](n); }
+#endif
+
+namespace profile {
+namespace {
+
+using sorted = std::vector<u64>;
+
+// ------------------------------------------------------------------ keys
+
+// A key as C++ source, and as a number to measure distances with.
+std::string half(const std::string& kind, u32 bits, bool source) {
+    if (kind[0] == 'f') {
+        std::ostringstream o;
+        o.precision(9);
+        o << vibes::detail::order_code<float>::from(bits);
+        std::string s = o.str();
+        if (source && s.find_first_of(".e") == s.npos) s += ".0";
+        return source ? s + "f" : s;
+    }
+    if (kind[0] == 'u') return std::to_string(bits) + (source ? "u" : "");
+    const int v = vibes::detail::order_code<int>::from(bits);
+    return source && v == std::numeric_limits<int>::min() ? "-2147483647 - 1" : std::to_string(v);
+}
+std::string show(const site& s, u64 bits, bool source = false) {
+    if (s.order == trace::order::greater) bits = s.key_bytes == 8 ? ~bits : ~bits & 0xffffffffu;
+    if (const auto comma = s.kind.find(','); comma != s.kind.npos)
+        return "{" + half(s.kind.substr(0, comma), static_cast<u32>(bits >> 32), source) + ", " + half(s.kind.substr(comma + 1), static_cast<u32>(bits), source) + "}";
+    if (s.key_bytes == 4) return half(s.kind, static_cast<u32>(bits), source);
+    if (s.kind == "f64") {
+        std::ostringstream o;
+        o.precision(source ? 17 : 6);
+        o << vibes::detail::order_code<double>::from(bits);
+        const std::string v = o.str();
+        return source && v.find_first_of(".en") == v.npos ? v + ".0" : v;
+    }
+    if (s.kind == "i64") {
+        const auto v = vibes::detail::order_code<std::int64_t>::from(bits);
+        return source && v == std::numeric_limits<std::int64_t>::min() ? "-9223372036854775807 - 1" : std::to_string(v);
+    }
+    return std::to_string(bits) + (source ? "u" : "");
+}
+double number(const site& s, u64 bits) {
+    if (s.kind == "f64") return vibes::detail::order_code<double>::from(bits);
+    if (s.kind == "f32") return static_cast<double>(vibes::detail::order_code<float>::from(static_cast<u32>(bits)));
+    return static_cast<double>(bits);
+}
+bool fits(const site& s) { return s.key_bytes != 0 && s.kind != "text" && s.kind != "other" && s.order != trace::order::other; }
+
+// ----------------------------------------------------- empirical distributions
+
+u64 quantile(const sorted& v, double q) { return v[static_cast<std::size_t>(q * static_cast<double>(v.size() - 1))]; }
+
+// Largest distance between the empirical distribution function of v and the straight
+// line from its smallest to its largest key. 0 is perfectly uniform.
+double from_uniform(const site& s, const sorted& v) {
+    const double lo = number(s, v.front()), width = number(s, v.back()) - lo, n = static_cast<double>(v.size());
+    if (!(width > 0)) return 1;
+    double most = 0;
+    for (std::size_t i = 0; i < v.size(); ++i) {
+        const double x = (number(s, v[i]) - lo) / width;
+        most = std::max({most, std::abs(x - static_cast<double>(i) / n), std::abs(x - static_cast<double>(i + 1) / n)});
+    }
+    return most;
+}
+// The same distance between two samples.
+double between(const sorted& a, const sorted& b) {
+    double most = 0;
+    for (std::size_t i = 0, j = 0; i < a.size() && j < b.size();) {
+        const u64 k = std::min(a[i], b[j]);
+        while (i < a.size() && a[i] <= k) ++i;
+        while (j < b.size() && b[j] <= k) ++j;
+        most = std::max(most, std::abs(static_cast<double>(i) / static_cast<double>(a.size()) - static_cast<double>(j) / static_cast<double>(b.size())));
+    }
+    return most;
+}
+
+// Every k-th value of a stream, with k doubling so that at most 2^20 remain.
+struct sample {
+    sorted keys;
+    std::size_t every = 1, turn = 0;
+    void add(u64 k) {
+        if (turn++ % every) return;
+        keys.push_back(k);
+        if (keys.size() < std::size_t{1} << 20) return;
+        std::size_t to = 0;
+        for (std::size_t i = 0; i < keys.size(); i += 2) keys[to++] = keys[i];
+        keys.resize(to);
+        every *= 2;
+    }
+};
+
+struct profile {
+    std::size_t calls[10] = {}, hits[10] = {}, steps = 0, total = 0, containers = 0;
+    std::size_t largest = 0, typical = 0; // Keys. Half of the calls are to containers at least as large as typical.
+    std::size_t up = 0, down = 0;         // Insertions after, and before, all keys inserted earlier.
+    sorted inserted, looked_up, early, late; // Samples. early and late are the halves of inserted.
+    sorted live;                          // All keys of the largest container when it was fullest.
+    double hot = 0;                       // Share of the lookups that go to the 1% most wanted keys.
+    double uniform = 1, shift = 0, drift = 0, density = 0;
+    double piled = 0, piled_quantiles = 0; // Share of live keys that do not fit in their buckets.
+};
+
+// Share of the keys beyond 15 in a bucket, at 4.5 keys a bucket, if place says where they go.
+template<class Place>
+double overflow(const sorted& live, Place place) {
+    std::size_t over = 0, in = 0, last = ~std::size_t{0};
+    for (const u64 k : live) {
+        const std::size_t b = place(k);
+        in = b == last ? in + 1 : 1;
+        last = b;
+        over += in > 15;
+    }
+    return static_cast<double>(over) / static_cast<double>(live.size());
+}
+
+profile study(const recording& r, const site& s) {
+    profile p;
+    p.containers = s.containers.size();
+    sample in, out;
+    std::vector<std::pair<std::size_t, std::size_t>> sizes; // Largest size, calls.
+    std::size_t fullest = 0, when = 0;
+    std::unordered_map<u64, u32> wanted;
+    for (const auto c : s.containers) {
+        const auto& log = r.containers[c].calls;
+        std::size_t n = 0, most = 0, at = 0;
+        u64 lowest = ~u64{0}, highest = 0;
+        for (std::size_t i = 0; i < log.size(); ++i) {
+            const entry& e = log[i];
+            const int what = static_cast<int>(e.what);
+            if (trace::has_count(e.what)) { p.steps += e.key; continue; }
+            ++p.calls[what];
+            p.hits[what] += e.hit;
+            if (e.what == call::insert || e.what == call::load) {
+                if (!e.hit) continue;
+                in.add(e.key);
+                p.up += e.key > highest || highest < lowest;
+                p.down += e.key < lowest && lowest <= highest;
+                lowest = std::min(lowest, e.key);
+                highest = std::max(highest, e.key);
+                if (++n > most) { most = n; at = i; }
+            } else if (e.what == call::erase) n -= e.hit && n;
+            else if (e.what == call::clear) n = 0;
+            else if (e.what == call::find || e.what == call::bound) {
+                out.add(e.key);
+                if (wanted.size() < 1 << 20 || wanted.count(e.key)) ++wanted[e.key];
+            }
+        }
+        p.total += log.size();
+        sizes.emplace_back(most, log.size());
+        if (most > p.largest) { p.largest = most; fullest = c; when = at; }
+    }
+    std::sort(sizes.rbegin(), sizes.rend());
+    std::size_t covered = 0;
+    for (const auto& [most, calls] : sizes) {
+        p.typical = most;
+        if ((covered += calls) * 2 >= p.total) break;
+    }
+    p.early.assign(in.keys.begin(), in.keys.begin() + static_cast<std::ptrdiff_t>(in.keys.size() / 2));
+    p.late.assign(in.keys.begin() + static_cast<std::ptrdiff_t>(in.keys.size() / 2), in.keys.end());
+    p.inserted = std::move(in.keys);
+    p.looked_up = std::move(out.keys);
+    for (sorted* v : {&p.early, &p.late, &p.inserted, &p.looked_up}) std::sort(v->begin(), v->end());
+    if (p.largest) {
+        vibes::fastset<u64> live;
+        const auto& log = r.containers[fullest].calls;
+        for (std::size_t i = 0; i <= when; ++i) {
+            if (log[i].what == call::insert || log[i].what == call::load) live.insert(log[i].key);
+            else if (log[i].what == call::erase) live.erase(log[i].key);
+            else if (log[i].what == call::clear) live.clear();
+        }
+        for (const u64 k : live) p.live.push_back(k);
+    }
+    if (!wanted.empty()) {
+        std::vector<u32> counts;
+        for (const auto& [k, n] : wanted) counts.push_back(n);
+        std::sort(counts.rbegin(), counts.rend());
+        const double all = std::accumulate(counts.begin(), counts.end(), 0.0);
+        p.hot = std::accumulate(counts.begin(), counts.begin() + static_cast<std::ptrdiff_t>((counts.size() + 99) / 100), 0.0) / all;
+    }
+    if (p.live.empty() || p.inserted.empty()) return p;
+    p.uniform = from_uniform(s, p.inserted);
+    if (!p.looked_up.empty()) p.shift = between(p.inserted, p.looked_up);
+    if (p.early.size() > 32) p.drift = between(p.early, p.late);
+    const auto& l = p.live;
+    p.density = static_cast<double>(l.size()) / (static_cast<double>(l.back() - l.front()) + 1);
+    const double buckets = static_cast<double>((l.size() * 2 + 8) / 9);
+    const double lo = number(s, l.front()), width = number(s, l.back()) - lo;
+    p.piled = width > 0 ? overflow(l, [&](u64 k) { return static_cast<std::size_t>((number(s, k) - lo) / width * buckets); }) : 1;
+    p.piled_quantiles = overflow(l, [&](u64 k) {
+        const auto rank = [&](int i) { return static_cast<std::size_t>(i) * (l.size() - 1) / 32; };
+        int part = 0;
+        for (int step = 16; step; step /= 2) if (k >= l[rank(part + step)]) part += step;
+        const double a = static_cast<double>(l[rank(part)]), b = static_cast<double>(l[rank(part + 1)]);
+        return static_cast<std::size_t>((part + (b > a ? std::min((static_cast<double>(k) - a) / (b - a), 0.999999) : 0)) * buckets / 32);
+    });
+    return p;
+}
+
+// In words. The numbers behind them are printed too.
+std::string describe(const site& s, const profile& p) {
+    if (p.inserted.empty()) return "nothing inserted";
+    std::vector<std::string> words;
+    const double inserts = static_cast<double>(p.calls[static_cast<int>(call::insert)] + p.calls[static_cast<int>(call::load)]);
+    const bool whole = s.kind[0] != 'f' && s.kind.find(',') == s.kind.npos;
+    if (whole && p.density > 1.0 / 32) words.push_back("dense whole numbers");
+    if (static_cast<double>(p.up) > 0.9 * inserts) words.push_back("ascending");
+    else if (static_cast<double>(p.down) > 0.9 * inserts) words.push_back("descending");
+    if (p.uniform < 0.03 + 1.6 / std::sqrt(static_cast<double>(p.inserted.size()))) words.push_back("uniform");
+    else if (p.piled < 0.02) words.push_back("nearly uniform");
+    else if (p.piled_quantiles < 0.05) words.push_back("a smooth curve");
+    else words.push_back("clustered");
+    if (p.drift > 0.2) words.push_back("moving over time");
+    std::string all;
+    for (const auto& w : words) all += (all.empty() ? "" : ", ") + w;
+    return all;
+}
+
+fit fit_of(const profile& p) {
+    fit f;
+    if (p.inserted.empty()) return f;
+    f.lo = p.inserted.front();
+    f.hi = p.inserted.back();
+    for (int i = 0; i <= 32; ++i) f.knots[i] = quantile(p.inserted, i / 32.0);
+    f.expected = p.typical;
+    return f;
+}
+
+std::vector<timing> replay(const recording& r, const site& s, const fit& f, int rounds) {
+    if (s.kind == "f32") return replay_as<float>(r, s, f, rounds);
+    if (s.kind == "f64") return replay_as<double>(r, s, f, rounds);
+    if (s.kind == "i32,i32") return replay_as<int_pair>(r, s, f, rounds);
+    if (s.key_bytes == 4) return s.kind[0] == 'i' ? replay_as<int>(r, s, f, rounds) : replay_as<unsigned>(r, s, f, rounds);
+    return s.kind == "i64" ? replay_as<long>(r, s, f, rounds) : replay_as<unsigned long>(r, s, f, rounds);
+}
+
+// The fastest type, but only one that is clearly faster than the tree. A distribution
+// that the container finds by itself cannot go out of date, so it wins ties.
+int choose(const std::vector<timing>& t) {
+    int best = fast_;
+    double limit = 0.9 * t[fast_].ns;
+    for (const int id : {uniform_, dense_, quantiles_, uniform_fit, dense_fit, quantiles_fit}) {
+        const bool fixed = id == uniform_fit || id == dense_fit || id == quantiles_fit;
+        if (t[static_cast<std::size_t>(id)].ns == 0 || t[static_cast<std::size_t>(id)].ns >= limit * (fixed && best != fast_ ? 0.95 : 1)) continue;
+        best = id;
+        limit = t[static_cast<std::size_t>(id)].ns;
+    }
+    return best;
+}
+
+std::string identifier(const std::string& name) {
+    std::string s = "keys_of_";
+    for (const char c : name) s += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
+    return s;
+}
+std::string key_type(const std::string& kind) {
+    static const std::map<std::string, std::string> names{{"i8", "std::int8_t"}, {"i16", "std::int16_t"}, {"i32", "std::int32_t"}, {"i64", "std::int64_t"},
+        {"u8", "std::uint8_t"}, {"u16", "std::uint16_t"}, {"u32", "std::uint32_t"}, {"u64", "std::uint64_t"}, {"f32", "float"}, {"f64", "double"}};
+    if (const auto comma = kind.find(','); comma != kind.npos) return "std::pair<" + key_type(kind.substr(0, comma)) + ", " + key_type(kind.substr(comma + 1)) + ">";
+    const auto at = names.find(kind);
+    return at == names.end() ? "std::uint64_t" : at->second;
+}
+// The distribution as C++, and what has to be defined before it.
+std::pair<std::string, std::string> source(const site& s, const fit& f, int id) {
+    const bool pair = s.kind.find(',') != s.kind.npos;
+    fit g = f;
+    if (s.order == trace::order::greater) { // show() turns keys back, so put them in ascending order again.
+        std::swap(g.lo, g.hi);
+        std::reverse(std::begin(g.knots), std::end(g.knots));
+    }
+    const auto end = [&](u64 b) {
+        const std::string v = show(s, b, true);
+        return pair ? v.substr(1, v.find(',') - 1) : v;
+    };
+    const std::string range = end(g.lo) + ", " + end(g.hi);
+    const bool point = end(g.lo) == end(g.hi);
+    if (id == uniform_ || (id == uniform_fit && point)) return {"vibes::dist::uniform<>", ""};
+    if (id == quantiles_) return {"vibes::dist::quantiles<>", ""};
+    if (id == dense_ || (id == dense_fit && point)) return {"vibes::dist::dense<>", ""};
+    if (id == uniform_fit) return {"vibes::dist::uniform<" + range + ", " + std::to_string(f.expected) + ">", ""};
+    if (id == dense_fit) return {"vibes::dist::dense<" + range + ">", ""};
+    if (id != quantiles_fit) return {"void", ""};
+    const std::string name = identifier(s.name);
+    std::string table = "struct " + name + " {\n    static constexpr std::size_t expected = " + std::to_string(f.expected) + ";\n    static constexpr " + key_type(s.kind) + " knots[33] = {";
+    for (int i = 0; i <= 32; ++i) table += (i % 8 ? " " : "\n        ") + show(s, g.knots[i], true) + ",";
+    return {"vibes::dist::quantiles<" + name + ">", table + "\n    };\n};\n"};
+}
+
+void print_quantiles(const site& s, const char* what, const sorted& v) {
+    std::printf("  %-10s", what);
+    for (const double q : {0.0, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0}) std::printf(" %14s", show(s, quantile(v, q)).c_str());
+    std::puts("");
+}
+
+} // namespace
+} // namespace profile
+
+int main(int argc, char** argv) try {
+    using namespace profile;
+    std::string path, header, test;
+    int rounds = 3;
+    std::size_t least = 1000;
+    for (int i = 1; i < argc; ++i) {
+        const std::string a = argv[i];
+        if (a == "--header" && i + 1 < argc) header = argv[++i];
+        else if (a == "--test" && i + 1 < argc) test = argv[++i];
+        else if (a == "--rounds" && i + 1 < argc) rounds = std::atoi(argv[++i]);
+        else if (a == "--least" && i + 1 < argc) least = static_cast<std::size_t>(std::atoll(argv[++i]));
+        else if (path.empty() && a[0] != '-') path = a;
+        else path = "", i = argc;
+    }
+    if (path.empty()) {
+        std::fputs("usage: profile app.trace [--header choices.hpp] [--test other.trace] [--rounds 3] [--least 1000 calls]\n", stderr);
+        return 2;
+    }
+    const recording r = read(path);
+    recording other;
+    if (!test.empty()) other = read(test);
+    if (r.sample > 1) std::printf("One key in %" PRIu64 " was recorded. Counts are for those keys only, and nothing can be timed.\n", r.sample);
+
+    std::string tables, choices;
+    std::vector<const site*> sites;
+    for (const site& s : r.sites) sites.push_back(&s);
+    const auto weight = [&](const site* s) {
+        std::size_t n = 0;
+        for (const auto c : s->containers) n += r.containers[c].calls.size();
+        return n;
+    };
+    std::sort(sites.begin(), sites.end(), [&](auto* a, auto* b) { return weight(a) > weight(b); });
+    for (const site* s : sites) {
+        if (weight(s) < least) continue;
+        const auto p = study(r, *s);
+        const auto percent = [&](call c) { return 100.0 * static_cast<double>(p.calls[static_cast<int>(c)]) / static_cast<double>(p.total); };
+        const auto hit = [&](call c) { return 100.0 * static_cast<double>(p.hits[static_cast<int>(c)]) / static_cast<double>(std::max<std::size_t>(1, p.calls[static_cast<int>(c)])); };
+        std::printf("\n%s: %s of %s%s\n", s->name.c_str(), s->order == trace::order::hashed ? "hash container" : s->mapped_bytes ? "map" : "set", s->kind.c_str(),
+                    s->mapped_bytes ? (" to " + std::to_string(s->mapped_bytes) + " bytes").c_str() : "");
+        std::printf("  %zu containers, %zu calls, largest %zu keys, typical %zu\n", p.containers, p.total, p.largest, p.typical);
+        std::printf("  insert %.0f%% (%.0f%% new), erase %.0f%% (%.0f%% there), find %.0f%% (%.0f%% there), bound %.0f%%, begin %.0f%%, %.1f steps a call\n",
+                    percent(call::insert) + percent(call::load), hit(call::insert), percent(call::erase), hit(call::erase), percent(call::find), hit(call::find),
+                    percent(call::bound), percent(call::begin), static_cast<double>(p.steps) / static_cast<double>(p.total));
+        if (!p.calls[static_cast<int>(call::bound)] && !p.calls[static_cast<int>(call::begin)] && !p.steps && s->order != trace::order::hashed) std::puts("  The order of the keys is never used, so a hash container would also do.");
+        if (!fits(*s)) { std::puts("  No distribution can be used with this key type or comparator."); continue; }
+        if (p.inserted.empty()) continue;
+        std::printf("  %-10s %14s %14s %14s %14s %14s %14s %14s\n", "", "least", "1%", "25%", "50%", "75%", "99%", "most");
+        print_quantiles(*s, "inserted", p.inserted);
+        if (!p.looked_up.empty()) print_quantiles(*s, "looked up", p.looked_up);
+        std::printf("  Keys are %s.\n", describe(*s, p).c_str());
+        std::printf("  distance from uniform %.3f, looked up from inserted %.3f, later from earlier %.3f\n", p.uniform, p.shift, p.drift);
+        std::printf("  when fullest: 1 key in %.3g numbers, %.1f%% do not fit in uniform buckets, %.1f%% in quantile buckets\n", 1 / p.density, 100 * p.piled, 100 * p.piled_quantiles);
+        if (p.hot > 0.1) std::printf("  %.0f%% of the lookups go to the 1%% most wanted keys\n", 100 * p.hot);
+        if (r.sample > 1 || other.sample > 1) continue;
+
+        const fit f = fit_of(p);
+        auto t = replay(r, *s, f, rounds);
+        const int best = choose(t);
+        const auto print = [&](const char* what) {
+            std::printf("  %-10s", what);
+            for (const timing& x : t) if (x.ns) std::printf(" %s %.1f", x.type, x.ns);
+            std::puts("  (ns a call)");
+        };
+        print("replay");
+        const auto [d, table] = source(*s, f, best);
+        std::printf("  -> %s, %.2f times the speed of fastset and %.2f of std\n", d == "void" ? "keep the tree" : d.c_str(), t[fast_].ns / t[static_cast<std::size_t>(best)].ns, t[std_].ns / t[static_cast<std::size_t>(best)].ns);
+        if (!test.empty()) for (const site& o : other.sites) if (o.name == s->name && o.kind == s->kind && o.mapped_bytes == s->mapped_bytes) {
+            t = replay(other, o, f, rounds);
+            print("other run");
+            std::printf("     the choice has %.2f times the speed of fastset there and %.2f of std\n", t[fast_].ns / t[static_cast<std::size_t>(best)].ns, t[std_].ns / t[static_cast<std::size_t>(best)].ns);
+        }
+        if (s->name.find(':') != s->name.npos) continue; // Not from tuned.hpp.
+        tables += table;
+        choices += "template<> struct vibes::choice<\"" + s->name + "\"> { using distribution = " + d + "; };\n";
+    }
+    if (!header.empty()) {
+        std::ofstream out(header);
+        out << "// Written by tools/profile. Include it before anything that names the containers,\n// for example with -include.\n#pragma once\n#include <vibes/tuned.hpp>\n\n" << tables << choices;
+        if (!out.flush()) throw std::runtime_error("cannot write " + header);
+    }
+} catch (const std::exception& e) {
+    std::fprintf(stderr, "profile: %s\n", e.what());
+    return 1;
+}

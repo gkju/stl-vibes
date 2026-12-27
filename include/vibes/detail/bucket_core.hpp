@@ -17,7 +17,7 @@
 //
 // Growing makes new buckets in one pass over all keys. The same happens, with the
 // distribution fitted again to the present keys, when too many keys have spilled.
-// If that does not help, one bucket is left and rest_ is an ordinary tree.
+// If that does not help, there are no buckets and rest_ is an ordinary tree with all keys.
 namespace vibes::detail {
 
 // Up to 15 keys and their count, in one cache line for 32-bit keys and two for 64-bit.
@@ -162,13 +162,9 @@ private:
     struct bucket : key_bucket<bits> { [[no_unique_address]] values mapped; };
     using block = bminus::raw_block<64>;
 
-    // What an empty container points to. It is only read.
-    alignas(64) static inline const std::byte nothing[sizeof(bucket)] = {};
-    static bucket* no_buckets() noexcept { return reinterpret_cast<bucket*>(const_cast<std::byte*>(nothing)); }
-
-    bucket* buckets_ = no_buckets();
+    bucket* buckets_ = nullptr;
     [[no_unique_address]] mapper places_;
-    std::size_t count_ = 0;       // Buckets.
+    std::size_t count_ = 0;       // Buckets, or 0 if every key is in rest_.
     std::size_t inside_ = 0;      // Keys in buckets.
     std::size_t limit_ = 0;       // Grow before inside_ gets past this.
     std::size_t spills_ = 0;      // Insertions into rest_ since the buckets were made.
@@ -195,12 +191,14 @@ public:
     // -------------------------------------------------------- searching
 
     bool contains(bits k) const {
+        if (!count_) [[unlikely]] return rest_.contains(k);
         const bucket& b = buckets_[places_.place(k)];
         const bool here = b.match(k) != 0;
         if (b.spilled) [[unlikely]] return here || (k > b.keys[b.count - 1] && rest_.contains(k));
         return here;
     }
     spot find(bits k) const {
+        if (!count_) [[unlikely]] return anywhere(rest_.find(k));
         const std::size_t i = places_.place(k);
         const bucket& b = buckets_[i];
         if (const std::uint32_t m = b.match(k)) return {i, std::countr_zero(m)};
@@ -209,6 +207,7 @@ public:
     }
     template<bool Inclusive>
     spot bound(bits k) const {
+        if (!count_) [[unlikely]] return anywhere(rest_.template bound<Inclusive>(k));
         const std::size_t i = places_.place(k);
         const bucket& b = buckets_[i];
         const int r = b.template rank<Inclusive>(k);
@@ -216,8 +215,9 @@ public:
         if (b.spilled) [[unlikely]] if (const spot s = in_rest(i, rest_.template bound<Inclusive>(k)); !s.at_end()) return s;
         return first_from(i + 1);
     }
-    spot first() const { return first_from(0); }
+    spot first() const { return count_ ? first_from(0) : anywhere(rest_.first()); }
     spot next(spot s) const {
+        if (!count_) [[unlikely]] return anywhere(rest_.next({s.leaf, s.pos}));
         const bucket& b = buckets_[s.where];
         if (s.leaf == bminus::nowhere) {
             if (s.pos + 1 < b.count) [[likely]] return {s.where, s.pos + 1};
@@ -227,13 +227,14 @@ public:
     }
     // The last key before k, and the last of all.
     spot before(bits k) const {
+        if (!count_) [[unlikely]] return anywhere(rest_.before(k));
         const std::size_t i = places_.place(k);
         const bucket& b = buckets_[i];
         if (b.spilled) if (const spot s = in_rest(i, rest_.before(k)); !s.at_end()) return s;
         if (const int r = b.template rank<false>(k)) return {i, r - 1};
         return last_before(i);
     }
-    spot last() const { return last_before(count_); }
+    spot last() const { return count_ ? last_before(count_) : anywhere(rest_.last()); }
 
     bits key(const spot& s) const noexcept { return s.leaf == bminus::nowhere ? buckets_[s.where].keys[s.pos] : rest_.key({s.leaf, s.pos}); }
     Mapped& value(const spot& s) const noexcept requires is_map {
@@ -245,30 +246,55 @@ public:
     template<class F>
     void walk(const spot& s, const bits* hi, F f) const {
         if (s.at_end()) return;
+        if (!count_) {
+            for (auto c = rest_.start(rest_.key({s.leaf, s.pos})); c.leaf != bminus::nowhere; rest_.step(c)) {
+                const bits k = rest_.key({c.leaf, c.pos});
+                if ((hi && k >= *hi) || !call_rest(f, k, c)) return;
+            }
+            return;
+        }
         const std::size_t last = hi ? places_.place(*hi) : count_ - 1;
         typename rest::cursor c;
         bool started = s.leaf != bminus::nowhere;
         if (started) c = rest_.start(rest_.key({s.leaf, s.pos}));
         int p = started ? room : s.pos;
+        // Buckets differ in size, so a loop over each would mispredict its end every
+        // time. Sets copy keys from several buckets first, more as the walk gets longer.
+        static constexpr int most = is_map ? 1 : 256;
+        bits batch[most + 16];
+        int have = 0, enough = 1;
+        const auto hand_over = [&] {
+            if constexpr (!is_map) for (int i = 0; i < have; ++i) if (!call(f, batch[i], [] { return bminus::none{}; })) return false;
+            have = 0;
+            enough = std::min(enough * 4, most);
+            return true;
+        };
         for (std::size_t i = s.where; i <= last; ) { // bit_tree::none is larger than last.
             const bucket& b = buckets_[i];
             const int n = hi && i == last ? b.template rank<false>(*hi) : b.count;
-            for (; p < n; ++p) if (!call(f, b.keys[p], [&]() -> decltype(auto) { return b.mapped[p]; })) return;
+            if constexpr (is_map) {
+                for (; p < n; ++p) if (!call(f, b.keys[p], [&]() -> decltype(auto) { return b.mapped[p]; })) return;
+            } else if (p == 0) {
+                std::memcpy(batch + have, b.keys, sizeof b.keys);
+                have += n;
+            } else for (; p < n; ++p) batch[have++] = b.keys[p];
+            if (have >= enough && !hand_over()) return;
             if (b.spilled) [[unlikely]] {
+                if (!hand_over()) return;
                 if (!started) c = rest_.start(b.keys[b.count - 1]);
                 started = true;
                 for (; c.leaf != bminus::nowhere; rest_.step(c)) {
                     const bits k = rest_.key({c.leaf, c.pos});
                     if ((hi && k >= *hi) || places_.place(k) != i) break;
-                    if (!call(f, k, [&]() -> decltype(auto) {
-                            if constexpr (is_map) return *rest_.value({c.leaf, c.pos});
-                            else return bminus::none{};
-                        })) return;
+                    if (!call_rest(f, k, c)) return;
                 }
             }
             p = 0;
-            i = occupied_.next(i + 1);
+            ++i;
+            if (i > last) break;
+            if (!buckets_[i].count) [[unlikely]] i = occupied_.next(i);
         }
+        hand_over();
     }
 
     // --------------------------------------------------------- changing
@@ -276,16 +302,21 @@ public:
     // Insert k unless it is there.
     template<class... Args>
     std::pair<spot, bool> add(bits k, Args&&... args) {
-        std::size_t i = places_.place(k);
-        bucket* b = buckets_ + i;
-        int r = b->template rank<false>(k);
-        if (r < b->count && b->keys[r] == k) return {spot{i, r}, false};
-        if (inside_ >= limit_ || b->count == room || b->spilled) [[unlikely]] return add_slowly(k, std::forward<Args>(args)...);
-        Mapped m(std::forward<Args>(args)...);
-        put(i, r, k, std::move(m));
-        return {spot{i, r}, true};
+        if (inside_ < limit_) [[likely]] { // So there are buckets.
+            const std::size_t i = places_.place(k);
+            bucket& b = buckets_[i];
+            const int r = b.template rank<false>(k);
+            if (r < b.count && b.keys[r] == k) return {spot{i, r}, false};
+            if (b.count < room && !b.spilled) [[likely]] {
+                Mapped m(std::forward<Args>(args)...);
+                put(i, r, k, std::move(m));
+                return {spot{i, r}, true};
+            }
+        }
+        return add_slowly(k, std::forward<Args>(args)...);
     }
     bool remove(bits k) {
+        if (!count_) [[unlikely]] return rest_.erase(k);
         const std::size_t i = places_.place(k);
         bucket& b = buckets_[i];
         const std::uint32_t m = b.match(k);
@@ -307,9 +338,10 @@ public:
     }
     // This container is empty.
     void copy(const bucket_core& o) {
-        if (!o.count_) return;
-        make_buckets(o.count_);
-        places_.copy(alloc_, o.places_);
+        if (o.count_) {
+            make_buckets(o.count_);
+            places_.copy(alloc_, o.places_);
+        }
         for (std::size_t i = o.occupied_.next(0); i != bit_tree::none; i = o.occupied_.next(i + 1)) {
             const bucket& from = o.buckets_[i];
             bucket& to = buckets_[i];
@@ -336,7 +368,7 @@ public:
     void steal(bucket_core& o) noexcept {
         drop_buckets();
         rest_ = std::move(o.rest_);
-        buckets_ = std::exchange(o.buckets_, no_buckets());
+        buckets_ = std::exchange(o.buckets_, nullptr);
         places_ = std::exchange(o.places_, mapper());
         count_ = std::exchange(o.count_, 0);
         inside_ = std::exchange(o.inside_, 0);
@@ -376,6 +408,7 @@ public:
                 last = k;
             }
         }
+        if (!count_) return inside_ == 0 && limit_ == 0;
         return c.leaf == bminus::nowhere && inside == inside_ && outside == rest_.size() && inside_ <= std::max<std::size_t>(limit_, room);
     }
 
@@ -389,6 +422,14 @@ private:
         if constexpr (std::is_same_v<decltype(go()), bool>) return go();
         else { go(); return true; }
     }
+    template<class F, class Cursor>
+    bool call_rest(F& f, bits k, const Cursor& c) const {
+        return call(f, k, [&]() -> decltype(auto) {
+            if constexpr (is_map) return *rest_.value({c.leaf, c.pos});
+            else return bminus::none{};
+        });
+    }
+    static spot anywhere(typename rest::place p) { return p ? spot{0, p.pos, p.leaf} : spot{}; }
     // A place in rest_, if it belongs to bucket i.
     spot in_rest(std::size_t i, typename rest::place p) const {
         if (!p || places_.place(rest_.key(p)) != i) return {};
@@ -435,33 +476,39 @@ private:
 
     template<class... Args>
     [[gnu::noinline]] std::pair<spot, bool> add_slowly(bits k, Args&&... args) {
-        if (const spot s = find(k); !s.at_end()) return {s, false};
-        Mapped m(std::forward<Args>(args)...);
-        if (inside_ >= limit_) rebuild(size() + 1, false);
-        else if (spills_ >= patience_) rebuild(size() + 1, true);
+        if (inside_ >= limit_ && count_) { // Full, unless k is there already.
+            if (const spot s = find(k); !s.at_end()) return {s, false};
+            rebuild(size() + 1, false);
+        } else if (spills_ >= patience_) {
+            if (const spot s = find(k); !s.at_end()) return {s, false};
+            rebuild(size() + 1, count_ || !rest_.empty());
+        }
+        if (!count_) {
+            const auto [p, added] = rest_.insert(k, std::forward<Args>(args)...);
+            spills_ += added;
+            return {anywhere(p), added};
+        }
         const std::size_t i = places_.place(k);
         bucket& b = buckets_[i];
         const int r = b.template rank<false>(k);
-        if (r < b.count || !b.spilled) {
-            if (b.count < room) {
-                put(i, r, k, std::move(m));
-                return {spot{i, r}, true};
-            }
-            if (r < room) { // The largest key makes way.
-                const int end = room - 1;
-                if constexpr (is_map) rest_.insert(b.keys[end], std::move(b.mapped[end]));
-                else rest_.insert(b.keys[end]);
-                b.spilled = 1;
-                ++spills_;
-                drop(i, end);
-                put(i, r, k, std::move(m));
-                return {spot{i, r}, true};
-            }
+        if (r < b.count && b.keys[r] == k) return {spot{i, r}, false};
+        if (r == b.count && (b.spilled || r == room)) {
+            const auto [p, added] = rest_.insert(k, std::forward<Args>(args)...);
+            b.spilled = 1;
+            spills_ += added;
+            return {spot{i, p.pos, p.leaf}, added};
         }
-        const auto p = rest_.insert(k, std::move(m)).first;
-        b.spilled = 1;
-        ++spills_;
-        return {spot{i, p.pos, p.leaf}, true};
+        Mapped m(std::forward<Args>(args)...);
+        if (b.count == room) { // The largest key makes way.
+            const int end = room - 1;
+            if constexpr (is_map) rest_.insert(b.keys[end], std::move(b.mapped[end]));
+            else rest_.insert(b.keys[end]);
+            b.spilled = 1;
+            ++spills_;
+            drop(i, end);
+        }
+        put(i, r, k, std::move(m));
+        return {spot{i, r}, true};
     }
     // Bucket i lost k, its last key. What it has in rest_ comes after k.
     [[gnu::noinline]] void refill(std::size_t i, bits k) {
@@ -486,7 +533,7 @@ private:
         block_.deallocate(alloc_);
         occupied_.release(alloc_);
         places_.release(alloc_);
-        buckets_ = no_buckets();
+        buckets_ = nullptr;
         places_ = mapper();
         count_ = inside_ = limit_ = spills_ = patience_ = 0;
         failures_ = 0;
@@ -512,18 +559,36 @@ private:
         if (refit) fitted_ = true;
         std::size_t count = n <= room ? 1 : (n * 2 + 8) / 9;
         if (!fitted_ && n > room) count = std::max(count, places::expected / 6);
-        rebuild_as(count);
         if (refit) {
-            failures_ = rest_.size() > before / 4 ? std::min(failures_ + 1, 20u) : 0;
-            if (rest_.size() > before / 2) rebuild_as(1); // Not worth reading a bucket first.
+            const std::size_t over = overflow(count);
+            failures_ = over > before / 4 ? std::min(failures_ + 1, 20u) : 0;
+            if (over > before / 2) count = 0; // Not worth reading a bucket first.
         }
+        if (count || count_) rebuild_as(count);
         patience_ = std::max<std::size_t>(32, size() / 2) << std::min(2 * failures_, 20u);
         spills_ = 0;
+    }
+    // How many of the present keys would not fit in count buckets.
+    std::size_t overflow(std::size_t count) const {
+        if (count <= 1) return 0;
+        bits knots[mapper::samples];
+        sample(knots);
+        mapper to;
+        to.fit(alloc_, knots, mapper::samples, count);
+        std::size_t over = 0, in = 0, last = ~std::size_t{0};
+        walk(first(), nullptr, [&](bits k, auto&...) {
+            const std::size_t i = to.place(k);
+            in = i == last ? in + 1 : 1;
+            last = i;
+            over += in > room;
+        });
+        to.release(alloc_);
+        return over;
     }
     void rebuild_as(std::size_t count) {
         bucket_core next(alloc_);
         bits knots[mapper::samples];
-        next.make_buckets(count);
+        if (count) next.make_buckets(count);
         if (count > 1) {
             if (places::known && !fitted_) places::knots(knots);
             else sample(knots);
@@ -533,22 +598,23 @@ private:
         bool known = false;
         std::size_t i = ~std::size_t{0};
         walk(first(), nullptr, [&](bits k, auto&... value) {
-            const std::size_t to = next.places_.place(k);
-            bucket& b = next.buckets_[to];
-            if (to != i) next.occupied_.set(i = to);
-            if (b.count < room) {
-                b.keys[b.count] = k;
-                if constexpr (is_map) b.mapped.make(b.count, std::move(value...));
-                ++b.count;
-                ++next.inside_;
-            } else {
+            if (count) {
+                const std::size_t to = next.places_.place(k);
+                bucket& b = next.buckets_[to];
+                if (to != i) next.occupied_.set(i = to);
+                if (b.count < room) {
+                    b.keys[b.count] = k;
+                    if constexpr (is_map) b.mapped.make(b.count, std::move(value...));
+                    ++b.count;
+                    ++next.inside_;
+                    return;
+                }
                 b.spilled = 1;
-                if constexpr (is_map) next.rest_.append(end, known, k, std::move(value...));
-                else next.rest_.append(end, known, k, Mapped());
             }
+            if constexpr (is_map) next.rest_.append(end, known, k, std::move(value...));
+            else next.rest_.append(end, known, k, Mapped());
         });
-        next.limit_ = count == 1 ? room : count * 17 / 2;
-        if (count == 1 && next.inside_ == room && next.rest_.size()) next.limit_ = room + 1; // Never reached.
+        next.limit_ = count <= 1 ? count * room : count * 17 / 2;
         next.failures_ = failures_;
         next.fitted_ = fitted_;
         clear();

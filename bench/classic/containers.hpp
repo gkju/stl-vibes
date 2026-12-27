@@ -6,6 +6,8 @@
 //   3 fast       lazy iterators, and vibes::sort
 //   4 fastfast   no iterators, and vibes::sort
 //   5 sort only  std containers and vibes::sort
+//   6 recorded   std containers that write a trace for tools/profile, and vibes::sort
+//   7 fitted     distset and distmap with the distribution DISTRIBUTION, and vibes::sort
 #ifndef LIBRARY
 #define LIBRARY 0
 #endif
@@ -36,6 +38,15 @@ void* operator new[](std::size_t n, std::size_t align, std::size_t, const char*,
 #include <vibes/set.hpp>
 #include <vibes/sort.hpp>
 #include <vibes/unordered.hpp>
+#if LIBRARY == 6
+#include <vibes/record.hpp>
+#elif LIBRARY == 7
+#include <vibes/distmap.hpp>
+#include <vibes/distset.hpp>
+#ifndef DISTRIBUTION
+#define DISTRIBUTION vibes::dist::uniform<>
+#endif
+#endif
 #endif
 
 namespace dsa {
@@ -65,6 +76,16 @@ template<class K, class C = std::less<K>> using set = vibes::fastfastset<K, C>;
 template<class K, class T, class C = std::less<K>> using map = vibes::fastfastmap<K, T, C>;
 template<class K, class H = std::hash<K>> using unordered_set = vibes::fastfast_unordered_set<K, H>;
 template<class K, class T, class H = std::hash<K>> using unordered_map = vibes::fastfast_unordered_map<K, T, H>;
+#elif LIBRARY == 6
+template<class K, class C = std::less<K>> using set = vibes::recorded_set<K, C>;
+template<class K, class T, class C = std::less<K>> using map = vibes::recorded_map<K, T, C>;
+using std::unordered_map;
+using std::unordered_set;
+#elif LIBRARY == 7
+template<class K, class C = std::less<K>> using set = vibes::distset<K, DISTRIBUTION, C>;
+template<class K, class T, class C = std::less<K>> using map = vibes::distmap<K, T, DISTRIBUTION, C>;
+using std::unordered_map;
+using std::unordered_set;
 #endif
 
 #if LIBRARY == 0

@@ -71,6 +71,10 @@ inline std::uint64_t multiply_high(std::uint64_t a, std::uint64_t b) noexcept {
 }
 // a * 2^64 / b for a < b.
 inline std::uint64_t divide_high(std::uint64_t a, std::uint64_t b) noexcept {
+#if !defined(_MSC_VER) || defined(__clang__)
+    __extension__ using wide = unsigned __int128;
+    return static_cast<std::uint64_t>((static_cast<wide>(a) << 64) / b);
+#else
     std::uint64_t q = 0;
     for (int i = 0; i < 64; ++i) {
         const bool carry = a >> 63;
@@ -79,6 +83,7 @@ inline std::uint64_t divide_high(std::uint64_t a, std::uint64_t b) noexcept {
         if (carry || a >= b) { a -= b; q |= 1; }
     }
     return q;
+#endif
 }
 
 // A straight line from [lo, hi] to [0, 2^64), clamped at both ends. Never decreases.
