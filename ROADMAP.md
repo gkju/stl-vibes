@@ -37,12 +37,13 @@ These are candidates, each decided when work on the container starts:
 
 `std::set` and `std::map` promise that iterators and pointers to elements survive inserts and erases of other elements. Few programs rely on that, and it rules out packing elements together inside B-tree nodes. So the default types drop the promise, and a separate version keeps it.
 
-All three versions use one B-tree that follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/). They are in `include/vibes`, and the [wiki](wiki/bminus.md) explains how they work.
+All versions use one B-tree that follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/). They are in `include/vibes`, and the [wiki](wiki/bminus.md) explains how they work.
 
 | Types | Elements | Iterators | Role |
 |---|---|---|---|
 | `fastset`, `fastmap` | Inside the tree, so they move | Lazy, not standard iterators | The default |
 | `fastfastset`, `fastfastmap` | Inside the tree, so they move | None | When the caller needs no iterators |
+| `fastwriteset`, `fastwritemap` | Inside the tree, and also moved by walks | None | When changes are far more common than walks in order |
 | `set`, `map` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
 
 `fastset`, `fastfastset` and their map versions are not drop-in replacements and must not be documented as if they were. Pointers and references to their elements may break on any insert or erase, and they have no node handles (`extract`, or `merge` by node).

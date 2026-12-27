@@ -25,5 +25,6 @@ python3 bench/ordered/run.py gcc=./build-bench --out results.csv
 | `vibes` | `vibes::set` or `vibes::map` |
 | `fast` | `vibes::fastset` or `vibes::fastmap` |
 | `fastfast` | `vibes::fastfastset` or `vibes::fastfastmap` |
+| `fastwrite` | `vibes::fastwriteset` or `vibes::fastwritemap` |
 
-Times are nanoseconds per element or per lookup, except `range_of_100`, which is per range. `bytes` is heap memory per element with `malloc`'s own overhead, plus the container object. Small sizes use many containers with 65,536 elements in total, so they also measure cache misses between containers.
+Times are nanoseconds per element or per lookup, except `range_of_100`, which is per range. `iterate_first` walks a set that nothing has read in order yet. `change_with_10%_walks` is the mean over random calls to one set, of which 10% search for a key and walk 10 keys from there, and the others add or remove one. `bytes` is heap memory per element with `malloc`'s own overhead, plus the container object. Small sizes use many containers with 65,536 elements in total, so they also measure cache misses between containers.

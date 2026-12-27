@@ -97,7 +97,7 @@ private:
 //
 // - Those functions can move keys, so they end pointers from earlier lookups.
 // - They also write when the set is const, so they need a lock if other threads read
-//   it too. After sort_leaves() they don't, until the next change.
+//   it too. So do == and copying. After sort_leaves() they don't, until the next change.
 //
 // This needs AVX-512 and integers, pointers or floats of 4 or 8 bytes with std::less
 // or std::greater. With anything else it works like fastfastset.

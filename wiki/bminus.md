@@ -1,6 +1,6 @@
 # Our sets and maps
 
-**In short:** One B-tree with wide nodes, in three versions. The first keeps every promise `std::set` made in C++11. The other two give up promises that few programs use, and get faster for it.
+**In short:** One B-tree with wide nodes, in three versions. The first keeps every promise `std::set` made in C++11. The other two give up promises that few programs use, and get faster for it. A variant of the last one is made for sets that mostly change.
 
 The tree follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/) ("B minus tree"), from his book on fast algorithms. It is the default layout for now. Other layouts and cache tuning come later.
 
@@ -9,6 +9,7 @@ The tree follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/dat
 | `vibes::set`, `vibes::map` | `set.hpp`, `map.hpp` | Each in its own place, which never moves | Pointers, references and iterators, as the standard asks |
 | `vibes::fastset`, `vibes::fastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Iterators, but only for small plain keys, and they may search again |
 | `vibes::fastfastset`, `vibes::fastfastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Nothing. There are no iterators |
+| `vibes::fastwriteset`, `vibes::fastwritemap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree, in any order within a leaf | Nothing, and walking in order moves keys too |
 
 ## The tree
 
@@ -110,6 +111,74 @@ for (auto it = s.begin(); it != s.end(); ++it)
 
 Lookups cost the same as in `fastset` today. Walking is faster, because one loop knows the whole path. The other point is freedom: with no iterators to keep working, the layout can change later.
 
+## `fastwriteset` and `fastwritemap`
+
+**In short:** `fastfastset` for sets that change far more often than they are walked in order. New keys go to the end of a leaf, and a leaf is sorted only when something needs its order.
+
+```cpp
+vibes::fastwriteset<int> s;
+for (int k : incoming) s.insert(k);          // nothing is sorted yet
+s.for_each([](int k) { ... });               // sorts each leaf on the way, once
+```
+
+- **Adding is one write.** `fastfastset` moves all larger keys in the leaf along by one. Here the leaf only grows at its end. Removing puts the last key into the gap.
+- **Looking up compares with all keys in the leaf at once**, so it doesn't need them in order. Leaves have room for 63 keys instead of 31.
+- **The first walk that reaches a leaf sorts it**, with a fixed series of compare-and-swap steps on whole vectors (a bitonic sorting network). Sorting 63 keys of 32 bits takes about 30 ns, and the leaf then stays sorted until the next key arrives.
+- **In a map the values move too.** Sorting a full leaf takes about 40 ns with 32-bit values and 60 ns with 64-bit ones.
+
+Two rules differ from `fastfastset`:
+
+| Watch out for | Why | What to do |
+|---|---|---|
+| **Two threads that only read can clash** | `for_each`, `lower_bound`, `upper_bound`, `first`, `last` and `==` may sort leaves, even in a `const` set. So can copying a map whose values are not plain data | Call `sort_leaves()` once after the last change. Then any number of threads can read. `contains` and `find` never sort |
+| **Reading can move keys** | The same functions change where keys lie in a leaf | Don't keep a pointer from `find` or `lower_bound` across them |
+
+It needs AVX-512 and numbers or pointers of 4 or 8 bytes with `std::less` or `std::greater`. With other keys, such as strings, it is the same as `fastfastset`.
+
+A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there:
+
+| | `std::set` | `fastfastset` | `fastwriteset` |
+|---|---|---|---|
+| Add in random order | 313 | 44 | 29 |
+| Add or remove one | 455 | 49 | 26 |
+| The same, with 10% short walks | 574 | 51 | 31 |
+| Half changes, half short walks | 910 | 58 | 54 |
+| 90% short walks | 1,585 | 62 | 62 |
+| Is it there, many separate lookups | 633 | 19 | 19 |
+| `lower_bound` | 637 | 18 | 23 |
+| Walk through all, for the first time | 105 | 1.2 | 1.0 |
+| Walk through all again | 106 | 1.1 | 0.4 |
+| Walk through all after many random changes | 107 | 1.0 | 1.6 |
+
+With 1,024 keys the changes gain more: 5.8 ns against 22.
+
+<details>
+<summary>Where it loses to <code>fastfastset</code></summary>
+
+GCC, nanoseconds each, `fastfastset` → `fastwriteset`:
+
+| Case | Result |
+|---|---|
+| Taking out the first key and adding one, 16 keys | 22 → 36, because each `first` sorts the leaf again. With 65,536 keys 44 → 49 |
+| `lower_bound` | Up to 6.3 against 4.0 with 16 keys, and 23 against 18 with a million |
+| First walk with 16 or 1,024 keys, for each key | 0.3 → 0.6 and 0.8 → 1.2 |
+| 32-bit keys with 64-bit values, walking after many changes, a million keys | 1.5 → 5.3 |
+| The same map, half changes and half short walks | 37 → 47 with 65,536 keys, 89 → 105 with a million |
+| 64-bit keys, lookups | 5.4 → 8.5 with 16 keys, 13 → 16 with 65,536 |
+| 64-bit keys, half short walks, 65,536 keys | 38 → 43 |
+| Adding 16 keys in ascending order, for each | 11 → 13, and 15 → 23 in the map |
+| Memory with 16 keys, for each | 26 → 34 bytes, and 42 → 66 in the map. From 1,024 keys on it needs about 15% less |
+
+</details>
+
+<details>
+<summary>What else was tried</summary>
+
+- **Sorting a copy on every walk** keeps reads free of writes. In a prototype it was as fast while at most 10% of the calls were short walks, and up to twice as slow when most were.
+- **A small buffer of waiting changes in front of the tree** paid off in a prototype once the set no longer fit in the cache. It is not part of these types.
+
+</details>
+
 ## How fast they are
 
 **In short:** For a million numbers, the fast versions look things up 7 to 9 times faster than `std::set` when each lookup waits for the last, and about 30 times faster when they don't. `vibes::set` gains 2 times and 27 times. Sets of about 16 elements gain less, and some operations on them get slower.
@@ -184,6 +253,7 @@ A million random strings of 12 letters, GCC, nanoseconds each. They are short en
 | `detail/bminus_tree.hpp` | Search, insert, split, erase and merge, for any kind of leaf |
 | `detail/pinned_core.hpp` | Leaves that point to elements, and everything `set` and `map` share |
 | `detail/inline_core.hpp` | Leaves that hold keys, everything the fast types share, and lazy iterators |
+| `detail/lazy_leaves.hpp` | Leaves that are sorted only when needed, and the sorting network |
 | `set.hpp`, `map.hpp`, `fastset.hpp`, `fastmap.hpp` | The public types, thin on purpose |
 
 <details>
@@ -194,7 +264,7 @@ A million random strings of 12 letters, GCC, nanoseconds each. They are short en
 3. `insert` or `erase` changes the leaf, then goes up the path as far as needed. It returns whether the path in the cursor is still right.
 4. `repair` finds the path again if it isn't.
 
-To store something new in the leaves, write another layout. `inline_layout` is the shorter example.
+To store something new in the leaves, write another layout. `inline_layout` is the shortest example.
 
 </details>
 
