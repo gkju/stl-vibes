@@ -347,6 +347,91 @@ def simd():
     return d
 
 
+def vq_split():
+    d = Drawing(720, 250, "One vector of eight keys is compared with the pivot, then packed into a small group and a large group")
+    keys, pivot = [7, 2, 9, 4, 1, 8, 3, 6], 4
+    d.text(0, 14, "Load 8 keys and compare them all with the pivot, 4")
+    d.row(0, 26, 60, 34, [("data" if k <= pivot else "ink", str(k)) for k in keys])
+    d.row(0, 66, 60, 28, [("meta", str(int(k <= pivot))) for k in keys])
+    d.note(506, 48, "one vector register")
+    d.note(506, 85, "1 means 4 or less")
+    d.arrow([(118, 102), (118, 148)], "line")
+    d.arrow([(368, 102), (368, 148)], "line")
+    d.note(132, 130, "pack the 1s")
+    d.note(382, 130, "pack the 0s")
+    d.row(0, 154, 56, 34, [("data", str(k)) for k in keys if k <= pivot])
+    d.row(250, 154, 56, 34, [("ink", str(k)) for k in keys if k > pivot])
+    d.note(0, 210, "goes to the left end")
+    d.note(250, 210, "goes to the right end")
+    d.note(0, 244, "No branch for each key, so there is nothing for the CPU to guess wrong.")
+    return d
+
+
+def vq_partition():
+    d = Drawing(720, 372, "Partitioning in place: lifting one vector from each end leaves gaps that the sorted-out keys are written into")
+    unit = 90
+    def strip(y, parts):
+        x = 0
+        for kind, size, s in parts:
+            d.box(x + 1, y, size * unit - 2, 36, kind, s)
+            x += size * unit
+    d.title(0, 14, "1. Lift the first and last vector out, to make two gaps")
+    strip(26, [("free", 1, "gap"), ("meta", 6, "not looked at yet"), ("free", 1, "gap")])
+    d.note(0, 82, "The two lifted vectors wait in registers.")
+    d.title(0, 124, "2. Read a vector, split it, write each part into its gap")
+    strip(136, [("data", 1.75, "small"), ("free", 1.25, "gap"), ("meta", 3, "not looked at yet"),
+                ("free", 0.75, "gap"), ("ink", 1.25, "large")])
+    d.arrow([(496, 204), (496, 178)], "warn")
+    d.text(0, 222, "The next read comes from here, the side with the smaller gap.")
+    d.note(0, 242, "That keeps both gaps big enough for a whole vector, so no unread key is overwritten.")
+    d.title(0, 288, "3. Split the two lifted vectors last, which fills the gaps")
+    strip(300, [("data", 4.75, "small, or equal to the pivot"), ("ink", 3.25, "large")])
+    d.note(0, 360, "No second array was needed.")
+    return d
+
+
+def vq_small():
+    d = Drawing(720, 424, "Sorting sixteen keys as a grid: every column is sorted at once, then the columns are merged")
+    grid = [[9, 3, 14, 6], [1, 12, 7, 10], [15, 5, 2, 8], [4, 11, 16, 13]]
+    columns = [sorted(c) for c in zip(*grid)]
+    kinds = ["data", "ink"] * 2
+    d.title(0, 14, "Four vectors, seen as a grid")
+    d.title(400, 14, "Every column sorted")
+    for y, row in enumerate(grid):
+        d.row(0, 28 + y * 38, 56, 34, [(kinds[x], str(v)) for x, v in enumerate(row)])
+        d.row(400, 28 + y * 38, 56, 34, [(kinds[x], str(c[y])) for x, c in enumerate(columns)])
+    d.arrow([(244, 102), (386, 102)], "line")
+    d.note(315, 70, "compare and swap", "middle")
+    d.note(315, 88, "whole rows", "middle")
+    d.title(0, 222, "Merge neighbouring columns")
+    pairs = [sorted((v, kinds[x + i]) for i in (0, 1) for v in columns[x + i]) for x in (0, 2)]
+    for i, pair in enumerate(pairs):
+        d.row(i * 364, 236, 42, 34, [(kind, str(v)) for v, kind in pair])
+    d.title(0, 312, "Merge again")
+    d.row(0, 326, 43, 34, [("data", str(v)) for v, _ in sorted(pairs[0] + pairs[1])])
+    d.note(0, 388, "Shown with 4 rows of 4. The real one uses up to 16 rows of 16 ints, 256 in one go.")
+    d.note(0, 410, "Amber and black show which column a key came from.")
+    return d
+
+
+def vq_pivot():
+    d = Drawing(720, 220, "The pivot is a median of medians taken from nine random cache lines")
+    d.text(0, 14, "Your range, with nine random cache lines picked out")
+    d.box(0, 26, 720, 36, "meta")
+    for x in (34, 118, 171, 262, 340, 402, 489, 590, 668):
+        d.box(x, 26, 20, 36, "data")
+    steps = [("data", 0, "9 cache lines", "144 ints"), ("data", 202, "3 cache lines", "48 ints"),
+             ("data", 404, "1 cache line", "16 ints"), ("hot", 606, "pivot", "1 int")]
+    d.arrow([(57, 68), (57, 106)], "line")
+    for i, (kind, x, name, sub) in enumerate(steps):
+        d.box(x, 112, 114, 56, kind, name, sub)
+        if i:
+            d.arrow([(x - 84, 140), (x - 4, 140)], "line")
+            d.note(x - 44, 130, "median", "middle")
+    d.note(0, 206, "Each arrow keeps the middle one of every three keys, many at a time. The last repeats until one is left.")
+    return d
+
+
 def shared():
     d = Drawing(720, 184, "make_shared puts the counts and the object in one allocation. Passing a new pointer makes two.")
     d.text(0, 14, "make_shared<T>(): one allocation")
@@ -368,5 +453,6 @@ def shared():
 ALL = {
     "one-int": one_int, "string": string, "vector": vector, "bits": bits, "deque": deque, "lists": lists,
     "hive": hive, "heap": heap, "tree": tree, "wide": wide, "flat": flat, "hashing": hashing, "sorting": sorting,
-    "simd": simd, "shared": shared,
+    "simd": simd, "vq-split": vq_split, "vq-partition": vq_partition, "vq-small": vq_small, "vq-pivot": vq_pivot,
+    "shared": shared,
 }

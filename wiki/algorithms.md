@@ -31,7 +31,7 @@
 
 </details>
 
-**Ours:** Not started.
+**Ours:** In progress. It follows [vqsort](vqsort.md), which does the same job with SIMD.
 
 ## Searching, counting and filtering
 
