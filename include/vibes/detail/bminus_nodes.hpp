@@ -80,17 +80,38 @@ consteval guide pick_guide(std::size_t largest_copy) {
     return guide::follow;
 }
 
-// Ordered like the text itself wherever the first 8 bytes differ.
+// Ordered like the text itself wherever the first 8 bytes differ. Shorter text
+// is filled up with zeros.
 inline std::uint64_t prefix_of(std::string_view s) noexcept {
-    unsigned char bytes[8] = {};
-    if (!s.empty()) std::memcpy(bytes, s.data(), std::min<std::size_t>(s.size(), 8));
-    std::uint64_t v = std::bit_cast<std::uint64_t>(bytes);
+    std::uint64_t v = 0;
+    const std::size_t n = s.size();
     if constexpr (std::endian::native == std::endian::little) {
+        // Copying n bytes to a buffer first would be simpler, but reading 8 bytes
+        // back right after a shorter write makes the CPU wait for the write.
+        const auto byte = [&](std::size_t i) { return std::uint64_t{static_cast<unsigned char>(s[i])} << (8 * i); };
+        if (n >= 8) std::memcpy(&v, s.data(), 8);
+        else if (n >= 4) {
+            std::uint32_t first, last;
+            std::memcpy(&first, s.data(), 4);
+            std::memcpy(&last, s.data() + n - 4, 4);
+            v = first | std::uint64_t{last} << (8 * (n - 4));
+        } else if (n) v = byte(0) | byte(n / 2) | byte(n - 1);
         v = (v & 0x00ff00ff00ff00ffu) << 8 | (v >> 8 & 0x00ff00ff00ff00ffu);
         v = (v & 0x0000ffff0000ffffu) << 16 | (v >> 16 & 0x0000ffff0000ffffu);
         v = v << 32 | v >> 32;
-    }
+    } else if (n) std::memcpy(&v, s.data(), std::min<std::size_t>(n, 8));
     return v;
+}
+// For two texts that start with the same 8 bytes.
+inline bool same_text(std::string_view a, std::string_view b) noexcept {
+    const std::size_t n = a.size();
+    if (n != b.size()) return false;
+    if (n <= 8) return true;
+    if (n > 16) return std::memcmp(a.data() + 8, b.data() + 8, n - 8) == 0;
+    std::uint64_t x, y; // The last 8 bytes, which may overlap the first.
+    std::memcpy(&x, a.data() + n - 8, 8);
+    std::memcpy(&y, b.data() + n - 8, 8);
+    return x == y;
 }
 
 // The value that no key comes after. Unused cells hold it, so counting the keys
@@ -239,6 +260,18 @@ int rank_number(const guides<K, true, D>& g, K q) noexcept {
 #endif
     if constexpr (Inclusive) return std::min<int>(n, g.count);
     return n;
+}
+
+// How many come before the first 8 bytes of a text. Up to eight texts in one
+// node are common enough to skip the rest of it. A tree of several nodes has at
+// least 15 in each, so the CPU guesses the branch right.
+template<direction D>
+int rank_prefix(const guides<std::uint64_t, true, D>& g, std::uint64_t q) noexcept {
+#if VIBES_BMINUS_AVX512
+    constexpr auto op = D == direction::up ? _MM_CMPINT_LT : _MM_CMPINT_NLE;
+    if (g.count <= 8) return std::popcount(static_cast<unsigned>(_mm512_cmp_epu64_mask(_mm512_loadu_si512(g.at), _mm512_set1_epi64(std::bit_cast<long long>(q)), op)));
+#endif
+    return rank_number<false>(g, q);
 }
 
 // The same through a comparator, over positions [lo, hi) of a node.

@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <iterator>
 #include <limits>
+#include <random>
+#include <set>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -56,6 +58,52 @@ template<class A, class B>
 void same(const A& a, const B& b) {
     CHECK(a.size() == b.size() && a.empty() == b.empty());
     CHECK(std::equal(a.begin(), a.end(), b.begin(), b.end()));
+}
+
+// Texts of 0 to 20 bytes that agree in the first few, mostly in sets that fit in
+// one leaf, so that many share their first 8 bytes.
+template<template<class...> class Set, class Compare>
+void short_texts() {
+    std::mt19937_64 rng(7);
+    const auto text = [&](std::size_t same) {
+        if (same == 17) { // Many keys that differ only in how many zeros they end with.
+            std::string s(rng() % 9, '\0');
+            for (std::size_t i = 0; i < std::min<std::size_t>(2, s.size()); ++i) s[i] = static_cast<char>('a' + rng() % 5);
+            return s;
+        }
+        std::string s(rng() % 21, 'x');
+        for (std::size_t i = std::min(same, s.size()); i < s.size(); ++i) s[i] = "\0ab\xff"[rng() % 4];
+        return s;
+    };
+    for (int round = 0; round < 600; ++round) {
+        const std::size_t shared = round % 8 ? rng() % 17 : 17, n = rng() % (round % 8 ? 10 : 200);
+        Set<std::string, Compare> s;
+        std::set<std::string, Compare> model;
+        for (std::size_t i = 0; i < n; ++i) {
+            const std::string k = text(shared);
+            CHECK(static_cast<bool>(s.insert(k).second) == model.insert(k).second);
+        }
+        CHECK(s.size() == model.size());
+        const auto ask = [&](const std::string& k) {
+            CHECK(s.contains(k) == model.contains(k));
+            const auto f = s.find(k);
+            CHECK((f != s.end()) == model.contains(k) && (f == s.end() || *f == k));
+            const auto l = s.lower_bound(k), u = s.upper_bound(k);
+            const auto ml = model.lower_bound(k), mu = model.upper_bound(k);
+            CHECK((l == s.end()) == (ml == model.end()) && (l == s.end() || *l == *ml));
+            CHECK((u == s.end()) == (mu == model.end()) && (u == s.end() || *u == *mu));
+        };
+        for (int i = 0; i < 30; ++i) ask(text(shared));
+        for (const auto& k : model) ask(k);
+        while (!model.empty()) {
+            const std::string k = *std::next(model.begin(), static_cast<long>(rng() % model.size()));
+            CHECK(s.erase(k) == 1 && s.erase(k) == 0);
+            model.erase(k);
+            ask(k); // Erasing may leave the prefix of the old key above the leaves.
+            if (model.size() % 16 == 0) for (const auto& other : model) ask(other);
+        }
+        CHECK(s.empty());
+    }
 }
 
 // The cases multiply compile time, so the build splits them into parts.
