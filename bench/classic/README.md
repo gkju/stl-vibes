@@ -45,7 +45,7 @@ Speed relative to std, large inputs first, then small. Above 1 is faster. Each c
 - **No program is more than 2% slower with `vibes`.** The geometric mean over programs and sizes is 1.64 with GCC and 1.57 with Clang.
 - **`fast` is slower than std in some programs.** `window_median` runs at 0.67 to 0.75 of std's speed and small `intervals` at 0.72 to 0.82. Small `anagrams`, and `closest_pair` with Clang, lose 2 to 3%.
 - **EASTL's sort beats ours** in `suffix_array` and small `kruskal`, where ours hands the work to `std::sort`.
-- `fastfast` runs only `discrete_log` (2.5 to 2.6 small, 1.5 to 1.6 large). `closest_pair` compiles with it but **gives wrong answers**: `lower_bound` returns a plain pointer, so `++` walks off the end of a node.
+- `fastfast` runs only `discrete_log` (2.5 to 2.6 small, 1.5 to 1.6 large). It cannot run `closest_pair`, which steps from the element that `lower_bound` finds to the next one. That needs an iterator.
 
 All libraries and both compilers printed the same answers. [results/9950x3d.csv](results/9950x3d.csv) has every median with its 95% interval.
 
