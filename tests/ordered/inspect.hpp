@@ -16,6 +16,18 @@
         } \
     } while (0)
 
+#if defined(__SANITIZE_ADDRESS__)
+inline constexpr bool sanitized = true;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+inline constexpr bool sanitized = true;
+#else
+inline constexpr bool sanitized = false;
+#endif
+#else
+inline constexpr bool sanitized = false;
+#endif
+
 // The invariants listed in bminus_tree.hpp, checked from outside.
 namespace vibes::detail::bminus {
 
@@ -74,7 +86,9 @@ private:
             if constexpr (Layout::leaf_guide == guide::prefix) CHECK(few::keys(t.root_, t.room_)[i] == Layout::slot_of(k));
         }
         CHECK(static_cast<void*>(t.list()[n]) == t.tag());
-        for (int i = n + 1; i <= t.room_; ++i) CHECK(!Layout::is_element(t.list()[i]));
+        // Cells that were never used hold anything. No iterator can refer to them. The
+        // address sanitizer fills new memory with something that is not an element.
+        if constexpr (sanitized) for (int i = n + 1; i <= t.room_; ++i) CHECK(!Layout::is_element(t.list()[i]));
         int places = 0;
         for (auto* p = static_cast<free_place*>(t.rest_); p; p = p->next) ++places;
         CHECK(places == t.room_ - n);
