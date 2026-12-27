@@ -476,7 +476,7 @@ public:
 
     // ------------------------------------------------- without a tree
 
-    // Up to 31 elements need no tree, only a block that is searched like a leaf.
+    // Few elements need no tree, only a block that is searched like a leaf.
     // Inline containers have the elements in it. When it is full they move to a
     // larger one. In a pinned container the block has the first few elements and a
     // list of all in order. A block with a longer list and more places can follow.
@@ -539,12 +539,12 @@ public:
         return p < n;
     }
 
-    // Make room for one more. Returns whether there is a tree now, whose only leaf
-    // has every element at its old position. Changes nothing if it throws.
+    // Make room for one more. Returns whether there is a tree now, in which place()
+    // gives the old positions. Changes nothing if it throws.
     template<class Allocator>
     bool prepare_few(const Allocator& alloc) {
         if (size_ < room_) [[likely]] return false;
-        if (few::fits && room_ < capacity) {
+        if (few::fits && room_ < few::limit) {
             grow_few(alloc, few::room_after(room_));
             return false;
         }
@@ -581,6 +581,15 @@ public:
         room_ = static_cast<std::uint8_t>(room);
         seal();
     }
+    // To element p. With one more than there are, to where it would go.
+    void place(cursor& c, int p) const noexcept {
+        first(c);
+        while (p > count(c.leaf) || (p == count(c.leaf) && !in_last_leaf(c))) {
+            p -= count(c.leaf);
+            next_leaf(c);
+        }
+        c.pos = p;
+    }
     // Turn the small form into a tree.
     template<class Allocator>
     void plant(const Allocator& alloc) {
@@ -592,28 +601,41 @@ public:
                 const Allocator& alloc;
                 ~guard() { if (made) made->deallocate(alloc); }
             } undo{&block, alloc};
-            r->leaves.reserve(alloc, 1);
-            undo.made = nullptr;
             const int n = static_cast<int>(size_);
-            const handle h = r->leaves.take();
             if constexpr (pinned) {
-                leaf& l = at(h);
+                struct release {
+                    remainder* r;
+                    const Allocator& alloc;
+                    ~release() { if (r) r->leaves.release(alloc); }
+                } nodes{r, alloc};
+                r->leaves.reserve(alloc, static_cast<std::size_t>((n + capacity - 1) / capacity));
+                if (n > capacity) r->inners.reserve(alloc, 1);
+                nodes.r = nullptr;
+                undo.made = nullptr;
                 link** from = list();
+                r->more.blocks = std::exchange(root_, null);
+                r->more.room = std::exchange(room_, std::uint8_t{0});
+                rest_ = r;
+                height_ = 0;
+                size_ = 0;
+                cursor c;
                 for (int i = 0; i < n; ++i) {
-                    Layout::put(l, i, h, from[i]);
+                    c.pos += last(c);
+                    insert(c, [&](leaf& l, int p, handle h) { Layout::put(l, p, h, from[i]); });
                     from[i] = no_element();
                 }
-                l.keys.count = static_cast<std::uint8_t>(n);
-                r->more.blocks = root_;
-                r->more.room = room_;
+                return;
             } else {
+                r->leaves.reserve(alloc, 1);
+                undo.made = nullptr;
+                const handle h = r->leaves.take();
                 leaf& l = r->leaves[h];
                 if constexpr (few::with_slots) few::transfer(std::addressof(l.whole[0]), few::keys(nodes_, room_), n);
                 few::transfer(std::addressof(l.keys[0]), few::slots_of(nodes_), n);
                 if constexpr (few::with_mapped) few::transfer(std::addressof(l.mapped[0]), few::mapped(nodes_, room_), n);
                 l.keys.count = static_cast<std::uint8_t>(n);
+                r->front = root_ = h;
             }
-            r->front = root_ = h;
         }
         if constexpr (!pinned) {
             few::deallocate(alloc, nodes_, room_);

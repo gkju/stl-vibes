@@ -557,7 +557,7 @@ protected:
     std::pair<iterator, bool> insert_at(Find find, const Key& k, Args&&... args) {
         cursor c;
         if (find(c, k)) return {iterator(cell(c)), false};
-        if (reserve_element()) c.leaf = tree_.front();
+        if (reserve_element() && !empty()) tree_.place(c, c.pos);
         if (!tree_.small()) tree_.prepare(alloc_, c);
         put(c, create(std::forward<Args>(args)...));
         return {iterator(cell(c)), true};
@@ -613,7 +613,7 @@ protected:
     }
     // Get the right amount of memory for the first n elements at once.
     void expect(size_type n) {
-        if (few::fits && tree_.room() == 0 && n <= capacity) tree_.grow_few(alloc_, few::room_for(static_cast<int>(n)));
+        if (few::fits && tree_.room() == 0 && n <= few::limit) tree_.grow_few(alloc_, few::room_for(static_cast<int>(n)));
     }
     bool put(cursor& c, element* e) noexcept {
         if (tree_.small()) {
@@ -659,7 +659,7 @@ protected:
         cursor to;
         to.leaf = nullptr;
         to.pos = 0;
-        if (few::fits && o.size() <= capacity) {
+        if (few::fits && o.size() <= few::limit) {
             expect(o.size());
             const auto add = [&](link* e) {
                 tree_.insert_few(to.pos, create(value(static_cast<element*>(e)->value)));

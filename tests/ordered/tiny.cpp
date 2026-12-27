@@ -79,7 +79,7 @@ void equal(const Set& s, const Model& m) {
 template<class Set, class K, class C>
 void sizes() {
     std::mt19937 rng(7);
-    for (int n = 0; n <= 100; n += n < 36 ? 1 : 13) {
+    for (int n = 0; n <= 100; n += n < 36 || (n > 45 && n < 51) ? 1 : 5) {
         Set s;
         std::set<K, C> m;
         for (int i = 0; i < n; ++i) {
