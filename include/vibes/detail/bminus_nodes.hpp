@@ -1,0 +1,483 @@
+#pragma once
+
+#include <algorithm>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <functional>
+#include <iterator>
+#include <limits>
+#include <memory>
+#include <new>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+
+#ifndef VIBES_BMINUS_AVX512
+#if !defined(VIBES_DISABLE_SIMD) && defined(__AVX512F__) && defined(__AVX512BW__) && \
+    (defined(__POPCNT__) || defined(_MSC_VER))
+#define VIBES_BMINUS_AVX512 1
+#else
+#define VIBES_BMINUS_AVX512 0
+#endif
+#endif
+#if VIBES_BMINUS_AVX512
+#include <immintrin.h>
+#endif
+
+// The parts every ordered container shares: what a node compares against, the
+// arrays inside a node, the search in one node, and the memory behind nodes.
+// The layout follows Sergey Slotin's B- tree, as wiki/bminus.md explains.
+namespace vibes::detail::bminus {
+
+using index = std::uint32_t;           // Nodes are named by their place in an array.
+inline constexpr int slots = 32;       // Cells per node. 32-bit keys fill two cache lines.
+inline constexpr int capacity = slots - 1; // The last cell holds the count.
+inline constexpr int half = slots / 2 - 1; // Fewest elements or children in a node that is not the root.
+inline constexpr int max_height = 8;       // Levels of inner nodes. Enough for 5 billion leaves.
+inline constexpr index nowhere = ~index{0};
+
+template<int> struct absent {};        // Tells empty members of one node apart.
+using none = absent<0>;
+
+// ----------------------------------------------- what nodes compare against
+
+enum class guide {
+    number,  // The key itself, compared with AVX-512.
+    prefix,  // The first 8 bytes of a string. Ties need the whole key.
+    copy,    // The key itself, compared with the user's comparator.
+    follow,  // Nothing. Every comparison goes to where the key is stored.
+};
+
+enum class direction { unknown, up, down };
+
+template<class C, class K>
+constexpr direction direction_of =
+    std::is_same_v<C, std::less<K>> || std::is_same_v<C, std::less<>> || std::is_same_v<C, std::ranges::less> ? direction::up
+    : std::is_same_v<C, std::greater<K>> || std::is_same_v<C, std::greater<>> || std::is_same_v<C, std::ranges::greater> ? direction::down
+    : direction::unknown;
+
+template<class K> constexpr bool is_text = false;
+template<class A> constexpr bool is_text<std::basic_string<char, std::char_traits<char>, A>> = true;
+template<> inline constexpr bool is_text<std::string_view> = true;
+
+template<class K>
+constexpr bool is_number = sizeof(K) <= 8 && !std::is_same_v<K, bool> &&
+    (std::is_integral_v<K> || std::is_pointer_v<K> || std::is_same_v<K, float> || std::is_same_v<K, double>);
+
+// Copying needs no destructor and cannot throw.
+template<class K>
+constexpr bool plain = std::is_trivially_copy_constructible_v<K> && std::is_trivially_destructible_v<K>;
+
+template<class K, class C>
+consteval guide pick_guide(std::size_t largest_copy) {
+    if (direction_of<C, K> != direction::unknown && is_number<K>) return guide::number;
+    if (direction_of<C, K> != direction::unknown && is_text<K>) return guide::prefix;
+    if (plain<K> && sizeof(K) <= largest_copy) return guide::copy;
+    return guide::follow;
+}
+
+// Ordered like the text itself wherever the first 8 bytes differ.
+inline std::uint64_t prefix_of(std::string_view s) noexcept {
+    unsigned char bytes[8] = {};
+    if (!s.empty()) std::memcpy(bytes, s.data(), std::min<std::size_t>(s.size(), 8));
+    std::uint64_t v = std::bit_cast<std::uint64_t>(bytes);
+    if constexpr (std::endian::native == std::endian::little) {
+        v = (v & 0x00ff00ff00ff00ffu) << 8 | (v >> 8 & 0x00ff00ff00ff00ffu);
+        v = (v & 0x0000ffff0000ffffu) << 16 | (v >> 16 & 0x0000ffff0000ffffu);
+        v = v << 32 | v >> 32;
+    }
+    return v;
+}
+
+// The value that no key comes after. Unused cells hold it, so counting the keys
+// before q never counts an unused cell. It may also be a real key.
+template<class K, direction D>
+K padding() noexcept {
+    using limits = std::numeric_limits<K>;
+    if constexpr (std::is_pointer_v<K>) return std::bit_cast<K>(D == direction::up ? ~std::uintptr_t{0} : std::uintptr_t{0});
+    else if constexpr (std::is_floating_point_v<K>) return D == direction::up ? limits::infinity() : -limits::infinity();
+    else return D == direction::up ? limits::max() : limits::min();
+}
+
+template<guide G, class K> struct guide_slot { using type = K; };
+template<class K> struct guide_slot<guide::prefix, K> { using type = std::uint64_t; };
+template<class K> struct guide_slot<guide::follow, K> { using type = none; };
+
+// Any C++98 input iterator. Older ones may not model std::input_iterator.
+template<class I>
+concept input_iterator = requires { typename std::iterator_traits<I>::iterator_category; };
+
+template<class C>
+concept transparent = requires { typename C::is_transparent; };
+
+// ------------------------------------------------------ arrays inside nodes
+
+// Room for one node's worth of S. The owner tracks which are alive. Moving a
+// value ends the old one.
+template<class S>
+struct cells {
+    union { S at[capacity]; };
+    cells() noexcept {}
+    cells(const cells&) = delete;
+    ~cells() {}
+
+    S& operator[](int i) noexcept { return at[i]; }
+    const S& operator[](int i) const noexcept { return at[i]; }
+    template<class... Args>
+    void make(int i, Args&&... args) { ::new (static_cast<void*>(at + i)) S(std::forward<Args>(args)...); }
+    void destroy(int i) noexcept { std::destroy_at(at + i); }
+
+    void move_up(int from, int last, int d) noexcept {
+        if constexpr (std::is_trivially_copyable_v<S>) std::memmove(at + from + d, at + from, bytes(last - from));
+        else for (int i = last - 1; i >= from; --i) relocate(at + i + d, at + i);
+    }
+    void move_down(int from, int last, int d) noexcept {
+        if constexpr (std::is_trivially_copyable_v<S>) std::memmove(at + from - d, at + from, bytes(last - from));
+        else for (int i = from; i < last; ++i) relocate(at + i - d, at + i);
+    }
+    void take(int to, cells& o, int from, int n) noexcept {
+        if constexpr (std::is_trivially_copyable_v<S>) std::memcpy(at + to, o.at + from, bytes(n));
+        else for (int i = 0; i < n; ++i) relocate(at + to + i, o.at + from + i);
+    }
+
+private:
+    static std::size_t bytes(int n) noexcept { return static_cast<std::size_t>(n) * sizeof(S); }
+    static void relocate(S* to, S* from) noexcept {
+        ::new (static_cast<void*>(to)) S(std::move(*from));
+        std::destroy_at(from);
+    }
+};
+template<int I>
+struct cells<absent<I>> {
+    absent<I> operator[](int) const noexcept { return {}; }
+    template<class... Args>
+    void make(int, Args&&...) noexcept {}
+    void destroy(int) noexcept {}
+    void move_up(int, int, int) noexcept {}
+    void move_down(int, int, int) noexcept {}
+    void take(int, cells&, int, int) noexcept {}
+};
+
+// The cells a search reads, with the count in the byte after them. For numbers
+// that is inside the 32nd cell, so the array still fills whole cache lines.
+template<class S, bool Padded, direction D>
+struct guides : cells<S> {
+    std::uint8_t count;
+
+    void clear() noexcept {
+        count = 0;
+        pad(0);
+    }
+    void pad(int from) noexcept {
+        if constexpr (Padded) std::fill(this->at + from, this->at + capacity, padding<S, D>());
+    }
+};
+
+// ------------------------------------------------------- search in one node
+
+#if VIBES_BMINUS_AVX512
+// One bit for each cell that comes before q, or also equals it.
+template<bool Inclusive, direction D, class K>
+std::uint32_t before_mask(const K* a, K q) noexcept {
+    constexpr bool up = D == direction::up;
+    if constexpr (std::is_same_v<K, float>) {
+        constexpr int op = up ? (Inclusive ? _CMP_LE_OQ : _CMP_LT_OQ) : (Inclusive ? _CMP_GE_OQ : _CMP_GT_OQ);
+        const __m512 x = _mm512_set1_ps(q);
+        return _mm512_cmp_ps_mask(_mm512_loadu_ps(a), x, op) | static_cast<std::uint32_t>(_mm512_cmp_ps_mask(_mm512_loadu_ps(a + 16), x, op)) << 16;
+    } else if constexpr (std::is_same_v<K, double>) {
+        constexpr int op = up ? (Inclusive ? _CMP_LE_OQ : _CMP_LT_OQ) : (Inclusive ? _CMP_GE_OQ : _CMP_GT_OQ);
+        const __m512d x = _mm512_set1_pd(q);
+        std::uint32_t mask = 0;
+        for (int i = 0; i < slots; i += 8) mask |= static_cast<std::uint32_t>(_mm512_cmp_pd_mask(_mm512_loadu_pd(a + i), x, op)) << i;
+        return mask;
+    } else {
+        constexpr auto op = up ? (Inclusive ? _MM_CMPINT_LE : _MM_CMPINT_LT) : (Inclusive ? _MM_CMPINT_NLT : _MM_CMPINT_NLE);
+        if constexpr (sizeof(K) == 1) {
+            const __m512i v = _mm512_castsi256_si512(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(a)));
+            const __m512i x = _mm512_set1_epi8(static_cast<char>(q));
+            if constexpr (std::is_signed_v<K>) return static_cast<std::uint32_t>(_mm512_cmp_epi8_mask(v, x, op));
+            else return static_cast<std::uint32_t>(_mm512_cmp_epu8_mask(v, x, op));
+        } else if constexpr (sizeof(K) == 2) {
+            const __m512i v = _mm512_loadu_si512(a), x = _mm512_set1_epi16(static_cast<short>(q));
+            if constexpr (std::is_signed_v<K>) return _mm512_cmp_epi16_mask(v, x, op);
+            else return _mm512_cmp_epu16_mask(v, x, op);
+        } else if constexpr (sizeof(K) == 4) {
+            const __m512i v = _mm512_loadu_si512(a), w = _mm512_loadu_si512(a + 16), x = _mm512_set1_epi32(static_cast<int>(q));
+            if constexpr (std::is_signed_v<K>) return _mm512_cmp_epi32_mask(v, x, op) | static_cast<std::uint32_t>(_mm512_cmp_epi32_mask(w, x, op)) << 16;
+            else return _mm512_cmp_epu32_mask(v, x, op) | static_cast<std::uint32_t>(_mm512_cmp_epu32_mask(w, x, op)) << 16;
+        } else {
+            const __m512i x = _mm512_set1_epi64(std::bit_cast<long long>(q));
+            std::uint32_t mask = 0;
+            for (int i = 0; i < slots; i += 8) {
+                const __m512i v = _mm512_loadu_si512(a + i);
+                if constexpr (std::is_signed_v<K>) mask |= static_cast<std::uint32_t>(_mm512_cmp_epi64_mask(v, x, op)) << i;
+                else mask |= static_cast<std::uint32_t>(_mm512_cmp_epu64_mask(v, x, op)) << i;
+            }
+            return mask;
+        }
+    }
+}
+#endif
+
+// How many sorted keys come before q. Unused cells never do, so this needs no
+// count and has nothing to mispredict. Inclusive also counts a key equal to q.
+template<bool Inclusive, direction D, class K>
+int rank_number(const guides<K, true, D>& g, K q) noexcept {
+#if VIBES_BMINUS_AVX512
+    static_assert(sizeof(g) == slots * sizeof(K)); // The search reads the count's cell too.
+    const int n = std::popcount(before_mask<Inclusive, D>(g.at, q) & 0x7fffffffu);
+#else
+    const auto before = [](K x, K y) { return D == direction::up ? std::less<K>()(x, y) : std::less<K>()(y, x); };
+    int n = 0;
+    for (int step : {16, 8, 4, 2, 1}) if (Inclusive ? !before(q, g.at[n + step - 1]) : before(g.at[n + step - 1], q)) n += step;
+#endif
+    if constexpr (Inclusive) return std::min<int>(n, g.count);
+    return n;
+}
+
+// The same through a comparator, over positions [lo, hi) of a node.
+template<bool Inclusive, class Q, class Compare, class At>
+int rank_compare(int lo, int hi, const Q& q, const Compare& comp, At at) {
+    int n = hi - lo;
+    while (n > 0) {
+        const int middle = n / 2;
+        bool before;
+        if constexpr (Inclusive) before = !comp(q, at(lo + middle));
+        else before = comp(at(lo + middle), q);
+        if (before) { lo += middle + 1; n -= middle + 1; }
+        else n = middle;
+    }
+    return lo;
+}
+
+// Where x is among the first n of 32 readable cells, or -1. Old values can
+// remain past the first n.
+template<class T>
+int find_cell(const T* a, int n, T x) noexcept {
+#if VIBES_BMINUS_AVX512
+    std::uint32_t mask = 0;
+    if constexpr (sizeof(T) == 4) {
+        const __m512i v = _mm512_set1_epi32(std::bit_cast<int>(x));
+        mask = _mm512_cmpeq_epi32_mask(_mm512_loadu_si512(a), v) | static_cast<std::uint32_t>(_mm512_cmpeq_epi32_mask(_mm512_loadu_si512(a + 16), v)) << 16;
+    } else {
+        const __m512i v = _mm512_set1_epi64(std::bit_cast<long long>(x));
+        for (int i = 0; i < slots; i += 8) mask |= static_cast<std::uint32_t>(_mm512_cmpeq_epi64_mask(_mm512_loadu_si512(a + i), v)) << i;
+    }
+    mask &= (std::uint32_t{1} << n) - 1;
+    return mask ? std::countr_zero(mask) : -1;
+#else
+    for (int i = 0; i < n; ++i) if (a[i] == x) return i;
+    return -1;
+#endif
+}
+
+// ------------------------------------------------------------------- memory
+
+// A block from the user's allocator, aligned by hand because many allocators
+// ignore requests above 16 bytes.
+template<std::size_t Align>
+struct raw_block {
+    struct alignas(alignof(std::max_align_t)) unit { std::byte bytes[alignof(std::max_align_t)]; };
+    unit* start = nullptr;
+    std::size_t units = 0;
+
+    template<class A>
+    using rebound = typename std::allocator_traits<A>::template rebind_alloc<unit>;
+
+    template<class A>
+    static raw_block allocate(const A& alloc, std::size_t bytes) {
+        rebound<A> a(alloc);
+        const std::size_t slack = Align > sizeof(unit) ? Align - sizeof(unit) : 0;
+        raw_block b;
+        b.units = (bytes + slack + sizeof(unit) - 1) / sizeof(unit);
+        b.start = std::to_address(std::allocator_traits<rebound<A>>::allocate(a, b.units));
+        return b;
+    }
+    template<class A>
+    void deallocate(const A& alloc) noexcept {
+        if (!start) return;
+        rebound<A> a(alloc);
+        using traits = std::allocator_traits<rebound<A>>;
+        traits::deallocate(a, std::pointer_traits<typename traits::pointer>::pointer_to(*start), units);
+        start = nullptr;
+    }
+    std::byte* aligned() const noexcept {
+        const auto address = reinterpret_cast<std::uintptr_t>(start);
+        return reinterpret_cast<std::byte*>(start) + ((address + Align - 1) / Align * Align - address);
+    }
+};
+
+// All nodes of one kind, in one array that grows like a vector. Nodes are
+// named by index because growing moves them. Freed nodes are reused.
+template<class Node>
+class node_array {
+    static constexpr std::size_t align = std::max<std::size_t>(64, alignof(Node));
+    Node* data_ = nullptr;
+    index used_ = 0, room_ = 0;
+    index free_ = nowhere, free_count_ = 0;
+    raw_block<align> block_;
+
+public:
+    Node& operator[](index i) noexcept { return data_[i]; }
+    const Node& operator[](index i) const noexcept { return data_[i]; }
+
+    // After this succeeds, k calls to take() cannot fail or move nodes.
+    template<class A>
+    void reserve(const A& alloc, index k) {
+        if (free_count_ + (room_ - used_) >= k) [[likely]] return;
+        const std::size_t room = std::max<std::size_t>(std::size_t{used_} + k, std::size_t{room_} + room_ / 2);
+        if (room >= nowhere) throw std::length_error("vibes: too many elements");
+        const auto block = raw_block<align>::allocate(alloc, room * sizeof(Node));
+        Node* data = reinterpret_cast<Node*>(block.aligned());
+        for (index i = 0; i < used_; ++i) {
+            ::new (static_cast<void*>(data + i)) Node;
+            data[i].take_all(data_[i]);
+        }
+        block_.deallocate(alloc);
+        block_ = block;
+        data_ = data;
+        room_ = static_cast<index>(room);
+    }
+    index take() noexcept {
+        index i = free_;
+        if (i != nowhere) {
+            free_ = data_[i].free_link();
+            --free_count_;
+        } else {
+            i = used_++;
+            ::new (static_cast<void*>(data_ + i)) Node;
+        }
+        data_[i].clear();
+        return i;
+    }
+    void give(index i) noexcept {
+        data_[i].set_free_link(free_);
+        free_ = i;
+        ++free_count_;
+    }
+    // Become a byte for byte copy. This array is empty and nodes hold plain data.
+    template<class A>
+    void copy(const A& alloc, const node_array& o) {
+        if (!o.used_) return;
+        const auto block = raw_block<align>::allocate(alloc, std::size_t{o.used_} * sizeof(Node));
+        *this = o;
+        block_ = block;
+        data_ = reinterpret_cast<Node*>(block.aligned());
+        room_ = used_;
+        std::memcpy(static_cast<void*>(data_), static_cast<const void*>(o.data_), std::size_t{used_} * sizeof(Node));
+    }
+    template<class A>
+    void release(const A& alloc) noexcept {
+        block_.deallocate(alloc);
+        *this = node_array();
+    }
+};
+
+// Things that must never move, in blocks of growing size. Memory goes back to
+// the allocator only in release().
+template<std::size_t Size, std::size_t Align, std::size_t First, std::size_t MaxBytes>
+class fixed_blocks {
+    static constexpr std::size_t align = std::max(Align, alignof(void*));
+    static constexpr std::size_t stride = (Size + align - 1) / align * align;
+    static constexpr std::size_t header = (sizeof(raw_block<align>) + align - 1) / align * align;
+    static constexpr std::size_t largest = std::max<std::size_t>(First, MaxBytes / stride);
+
+    raw_block<align> newest_; // Each block starts with the one before it.
+    std::byte* bump_ = nullptr;
+    std::size_t left_ = 0, total_ = 0;
+
+public:
+    std::size_t left() const noexcept { return left_; }
+    void* take() noexcept {
+        --left_;
+        return std::exchange(bump_, bump_ + stride);
+    }
+    // The caller has taken everything from the block before.
+    template<class A>
+    void grow(const A& alloc, std::size_t least) {
+        // Growing by half wastes less than doubling in the many sets that stay small.
+        const std::size_t n = std::max(least, std::min(std::max(First, total_ / 2), largest));
+        const auto block = raw_block<align>::allocate(alloc, header + n * stride);
+        ::new (static_cast<void*>(block.aligned())) raw_block<align>(newest_);
+        newest_ = block;
+        bump_ = block.aligned() + header;
+        left_ = n;
+        total_ += n;
+    }
+    template<class A>
+    void release(const A& alloc) noexcept {
+        while (newest_.start) {
+            const auto before = *std::launder(reinterpret_cast<raw_block<align>*>(newest_.aligned()));
+            newest_.deallocate(alloc);
+            newest_ = before;
+        }
+        *this = fixed_blocks();
+    }
+};
+
+// The same interface as node_array for nodes that never move, named by address.
+template<class Node>
+class node_pool {
+    fixed_blocks<sizeof(Node), std::max<std::size_t>(64, alignof(Node)), 1, 16 * 1024> blocks_;
+    void* free_ = nullptr;
+    std::size_t free_count_ = 0;
+
+public:
+    Node& operator[](void* p) noexcept { return *static_cast<Node*>(p); }
+    const Node& operator[](void* p) const noexcept { return *static_cast<const Node*>(p); }
+
+    template<class A>
+    void reserve(const A& alloc, std::size_t k) {
+        if (free_count_ + blocks_.left() >= k) [[likely]] return;
+        while (blocks_.left()) give(::new (blocks_.take()) Node);
+        blocks_.grow(alloc, k - free_count_);
+    }
+    void* take() noexcept {
+        void* p = free_;
+        if (p) {
+            free_ = (*this)[p].free_link();
+            --free_count_;
+        } else p = ::new (blocks_.take()) Node;
+        (*this)[p].clear();
+        return p;
+    }
+    void give(void* p) noexcept {
+        (*this)[p].set_free_link(free_);
+        free_ = p;
+        ++free_count_;
+    }
+    template<class A>
+    void release(const A& alloc) noexcept {
+        blocks_.release(alloc);
+        *this = node_pool();
+    }
+};
+
+// Raw memory for elements that must never move.
+template<class T>
+class element_pool {
+    struct free_slot { free_slot* next; };
+    fixed_blocks<std::max(sizeof(T), sizeof(free_slot)), alignof(T), 4, 32 * 1024> blocks_;
+    free_slot* free_ = nullptr;
+
+public:
+    // After this succeeds, one call to take() cannot fail. A new pool can also
+    // ask for n places in one block.
+    template<class A>
+    void reserve_all(const A& alloc, std::size_t n) { blocks_.grow(alloc, n); }
+    template<class A>
+    void reserve(const A& alloc) { if (!free_ && !blocks_.left()) [[unlikely]] blocks_.grow(alloc, 1); }
+    void* take() noexcept { return free_ ? std::exchange(free_, free_->next) : blocks_.take(); }
+    void give(void* p) noexcept { free_ = ::new (p) free_slot{free_}; }
+    template<class A>
+    void release(const A& alloc) noexcept {
+        blocks_.release(alloc);
+        free_ = nullptr;
+    }
+};
+
+} // namespace vibes::detail::bminus
