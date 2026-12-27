@@ -24,6 +24,7 @@ struct inline_layout {
 
     using key_type = Key;
     using end_type = none;
+    using storage = absent<3>;
     using inner_slot = typename guide_slot<inner_guide, Key>::type;
     using inner_item = std::conditional_t<items_are_leaves, index, none>; // The leaf that ends with the separator.
     using leaf_slot = typename guide_slot<leaf_guide, Key>::type;
