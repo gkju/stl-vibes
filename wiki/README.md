@@ -22,7 +22,7 @@ In every diagram, amber is your data, blue is a pointer, grey is bookkeeping and
 | [`map`, `set`](ordered.md) | A red-black tree, one heap node per element | Planned: B-tree-like `fastset` |
 | [`flat_map`, `flat_set`](ordered.md#stdflat_map-and-stdflat_set) | Sorted arrays | Not started |
 | [`unordered_map`, `unordered_set`](unordered.md) | Buckets pointing into one linked list of heap nodes | Not started |
-| [`sort`](algorithms.md#sorting) | Quicksort, with insertion sort and heap sort as helpers | In progress, based on [vqsort](vqsort.md) |
+| [`sort`](algorithms.md#sorting) | Quicksort, with insertion sort and heap sort as helpers | First version written with AVX-512, based on [vqsort](vqsort.md) |
 | [`find`, `count`, `remove`](algorithms.md#searching-counting-and-filtering) and friends | Plain loops, sometimes a C library call | Written with AVX-512 |
 | [`bitset`](text-and-bits.md#stdbitset) | An array of 64-bit words | Not started |
 | [`to_chars`, `from_chars`](text-and-bits.md#stdto_chars-and-stdfrom_chars) | Digit tables and exact float algorithms | Not started |
@@ -32,7 +32,7 @@ In every diagram, amber is your data, blue is a pointer, grey is bookkeeping and
 
 - **GCC** means libstdc++ from GCC 15.2. **Clang** means libc++ from LLVM 21.1.8. Sizes and allocations were measured by compiling and running a small program on 64-bit Linux.
 - **MSVC** means Microsoft's STL, read from its source in December 2026. It was not run.
-- **Ours** describes the `vibes` headers as they were on 26 December 2026. They are still changing and are not in this repository yet.
+- **Ours** describes the `vibes` headers as they were on 26 December 2026, and `sort` a day later. They are still changing and are not in this repository yet.
 - The order we plan to build things in is in the [roadmap](https://github.com/gkju/stl-vibes/blob/claude/project-thread-enwqsr/ROADMAP.md), and progress by C++ version is in the [conformance tracker](https://github.com/gkju/stl-vibes/blob/claude/project-thread-enwqsr/conformance/README.md).
 
 <details>

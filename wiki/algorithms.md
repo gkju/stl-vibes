@@ -31,7 +31,7 @@
 
 </details>
 
-**Ours:** In progress. It follows [vqsort](vqsort.md), which does the same job with SIMD.
+**Ours:** A first version is written with AVX-512. It follows [vqsort](vqsort.md), which does the same job with SIMD. It is much faster on large random arrays, and slower on very small ones and some that are already in order.
 
 ## Searching, counting and filtering
 

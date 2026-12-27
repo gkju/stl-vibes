@@ -13,7 +13,33 @@ The plan is the same as in [`std::sort`](algorithms.md#sorting). Only the parts 
 | Finish small pieces | Insertion sort, up to about 32 keys | A sorting network, up to 256 keys |
 | Bad luck | Heap sort | Heap sort |
 
-**Ours:** In progress. We are writing a first, simple version from the paper. This page will say what it does once it works.
+**Ours:** A first version is written with AVX-512 and follows the paper closely. It is much faster on large arrays of random numbers. It is slower on very small ones, and on some that are already in order.
+
+<details>
+<summary>Where ours differs from the paper</summary>
+
+- It only knows AVX-512, and that is decided when you compile. Without it, it calls `std::sort`.
+- It has no 128-bit keys and no version for several threads.
+- It packs keys inside a register and then stores them, instead of packing straight to memory. In a quick test with GCC on our CPU this was 2 to 9% faster.
+- The "random" places for the pivot come from a fixed seed, so the same input is always sorted the same way. Someone who knows the seed could build a bad input, and then heap sort takes over.
+- It keeps `-0.0` and `0.0` as separate values. NaN is not supported, the same as `std::sort`.
+
+</details>
+
+<details>
+<summary>Where ours wins and where it loses</summary>
+
+Compared with `std::sort` from GCC and Clang, on one Ryzen 9 9950X3D under WSL. These were recorded during development and were not repeated for this wiki.
+
+| Input | Result |
+|---|---|
+| Random 16-bit and 32-bit keys, 4,096 or more | About 20 to 28 times faster |
+| Random 64-bit keys, 4,096 or more | About 10 to 13 times faster |
+| Fewer than about 16 random keys | Slower. Two 32-bit keys take about 75 ns instead of 3 to 5 |
+| Fewer than about 96 keys that are already in order | Slower |
+| Some 64-bit inputs that are already ascending or descending | Slower, down to 0.6 times the speed |
+
+</details>
 
 ## Splitting around the pivot
 
