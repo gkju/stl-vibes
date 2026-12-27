@@ -137,6 +137,57 @@ public:
         return holds(n, pos, k, code, comp) ? n : null;
     }
 
+    // ------------------------------------------- changes in several steps
+
+    // How far the search for one key has come. Other changes can happen before it goes
+    // on, so it is only a guess, and settles() says if it was right.
+    struct hint {
+        index node = nowhere;
+        int height = -1; // 0 is a leaf, 1 the parent of leaves. Below 0 there is no guess.
+    };
+    // Go down to the parent of the leaf and ask the memory for it.
+    template<class Compare>
+    hint approach(const Key& k, const Compare& comp) const noexcept requires(lazy) {
+        if (root_ == null) return {};
+        hint t{root_, height_};
+        for (; t.height > 1; --t.height) t.node = child_for(t.node, k, comp);
+        fetch(t);
+        return t;
+    }
+    // Go on to the leaf and ask for that.
+    template<class Compare>
+    void advance(hint& t, const Key& k, const Compare& comp) const noexcept requires(lazy) {
+        if (t.height != 1) return;
+        t.node = child_for(t.node, k, comp);
+        t.height = t.node < leaves_.used() ? 0 : -1;
+        fetch(t);
+    }
+    // Whether the guess holds, which the leaf itself can tell: it has k, or keys on both
+    // sides of it. pos is where k is, or -1. A leaf that was given back has no keys.
+    bool settles(const hint& t, const Key& k, int& pos) const noexcept requires(lazy) {
+        if (t.height != 0) return false;
+        const leaf& l = leaves_[t.node];
+        pos = Layout::find(l, k);
+        if (pos >= 0) return true;
+        const int before = Layout::template rank<false>(l, k);
+        return before > 0 && before < l.keys.count;
+    }
+    // Add or remove in one leaf, for which the caller has checked that no other changes.
+    template<class Fill>
+    void insert_here(handle i, Fill fill) noexcept requires(lazy) {
+        leaf& l = leaves_[i];
+        fill(l, l.keys.count);
+        ++l.keys.count;
+        ++size_;
+    }
+    bool can_erase_here(handle i) const noexcept requires(lazy) { return leaves_[i].keys.count > leaf_least; }
+    void erase_here(handle i, int p) noexcept requires(lazy) {
+        leaf& l = leaves_[i];
+        Layout::close(l, p, 1);
+        --l.keys.count;
+        --size_;
+    }
+
     // ------------------------------------------------- moving a cursor
 
     bool first(cursor& c) const noexcept {
@@ -424,6 +475,19 @@ private:
             if constexpr (Layout::leaf_guide == guide::prefix) if (l.keys[p] != code) return false;
             return !comp(k, Layout::key(l, p));
         }
+    }
+
+    template<class Compare>
+    index child_for(index n, const Key& k, const Compare& comp) const noexcept requires(lazy) {
+        const inner& in = inners_[n];
+        return in.children[rank<inner_guide, false>(in.keys, k, code_of(k), comp, [&](int s) -> const Key& { return in.keys[s]; })];
+    }
+    void fetch(const hint& t) const noexcept requires(lazy) {
+        const auto lines = [](const void* p, std::size_t bytes) {
+            for (std::size_t i = 0; i < bytes; i += 64) __builtin_prefetch(static_cast<const char*>(p) + i);
+        };
+        if (t.height == 1) lines(&inners_[t.node], sizeof(inner));
+        else if (t.height == 0) lines(&leaves_[t.node].keys, sizeof(leaves_[t.node].keys));
     }
 
     const Key& separator(const inner& in, int i) const noexcept {
