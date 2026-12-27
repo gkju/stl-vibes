@@ -19,7 +19,7 @@ In every diagram, amber is your data, blue is a pointer, grey is bookkeeping and
 | [`hive`](sequences.md#stdhive) | Growing blocks with a map of erased slots to jump over | Not started |
 | [`stack`, `queue`](sequences.md#stdstack-and-stdqueue) | A thin wrapper around a `deque` | Not started |
 | [`priority_queue`](sequences.md#stdpriority_queue) | A binary heap inside a `vector` | Research only |
-| [`map`, `set`](ordered.md) | A red-black tree, one heap node per element | Planned: B-tree-like `fastset` |
+| [`map`, `set`](ordered.md) | A red-black tree, one heap node per element | Written, three versions on one [B-tree](bminus.md) |
 | [`flat_map`, `flat_set`](ordered.md#stdflat_map-and-stdflat_set) | Sorted arrays | Not started |
 | [`unordered_map`, `unordered_set`](unordered.md) | Buckets pointing into one linked list of heap nodes | Not started |
 | [`sort`](algorithms.md#sorting) | Quicksort, with insertion sort and heap sort as helpers | First version written with AVX-512, based on [vqsort](vqsort.md) |
@@ -32,7 +32,7 @@ In every diagram, amber is your data, blue is a pointer, grey is bookkeeping and
 
 - **GCC** means libstdc++ from GCC 15.2. **Clang** means libc++ from LLVM 21.1.8. Sizes and allocations were measured by compiling and running a small program on 64-bit Linux.
 - **MSVC** means Microsoft's STL, read from its source in December 2026. It was not run.
-- **Ours** describes the `vibes` headers as they were on 26 December 2026, and `sort` a day later. They are still changing and are not in this repository yet.
+- **Ours** describes the `vibes` headers as they were on 26 December 2026, and `sort` a day later. They are still changing and are not in this repository yet, except for the [sets and maps](bminus.md), which were added on 27 December 2026.
 - The order we plan to build things in is in the [roadmap](https://github.com/gkju/stl-vibes/blob/claude/project-thread-enwqsr/ROADMAP.md), and progress by C++ version is in the [conformance tracker](https://github.com/gkju/stl-vibes/blob/claude/project-thread-enwqsr/conformance/README.md).
 
 <details>

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 368" role="img" aria-label="An inner node holds separators and child numbers, and a leaf holds keys" width="752" height="368">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="368" rx="10" fill="#fff"/>
+<text x="0" y="14" class="title" text-anchor="start">An inner node: up to 30 separators and 31 children</text>
+<rect x="0" y="28" width="44" height="34" rx="4" class="data"/>
+<text x="22.0" y="50.0" class="on-data" text-anchor="middle">20</text>
+<rect x="46" y="28" width="44" height="34" rx="4" class="data"/>
+<text x="68.0" y="50.0" class="on-data" text-anchor="middle">41</text>
+<rect x="92" y="28" width="44" height="34" rx="4" class="data"/>
+<text x="114.0" y="50.0" class="on-data" text-anchor="middle">77</text>
+<rect x="138" y="28" width="44" height="34" rx="4" class="free"/>
+<text x="160.0" y="50.0" class="on-free" text-anchor="middle">max</text>
+<rect x="184" y="28" width="44" height="34" rx="4" class="free"/>
+<text x="206.0" y="50.0" class="on-free" text-anchor="middle">max</text>
+<rect x="230" y="28" width="44" height="34" rx="4" class="free"/>
+<text x="252.0" y="50.0" class="on-free" text-anchor="middle">max</text>
+<rect x="276" y="28" width="44" height="34" rx="4" class="free"/>
+<text x="298.0" y="50.0" class="on-free" text-anchor="middle">...</text>
+<rect x="322" y="28" width="44" height="34" rx="4" class="meta"/>
+<text x="344.0" y="50.0" class="on-meta" text-anchor="middle">3</text>
+<text x="376" y="50" class="note" text-anchor="start">unused cells hold the largest number</text>
+<rect x="0" y="70" width="44" height="34" rx="4" class="ptr"/>
+<text x="22.0" y="92.0" class="on-ptr" text-anchor="middle">#4</text>
+<rect x="46" y="70" width="44" height="34" rx="4" class="ptr"/>
+<text x="68.0" y="92.0" class="on-ptr" text-anchor="middle">#9</text>
+<rect x="92" y="70" width="44" height="34" rx="4" class="ptr"/>
+<text x="114.0" y="92.0" class="on-ptr" text-anchor="middle">#2</text>
+<rect x="138" y="70" width="44" height="34" rx="4" class="ptr"/>
+<text x="160.0" y="92.0" class="on-ptr" text-anchor="middle">#7</text>
+<rect x="184" y="70" width="44" height="34" rx="4" class="free"/>
+<rect x="230" y="70" width="44" height="34" rx="4" class="free"/>
+<rect x="276" y="70" width="44" height="34" rx="4" class="free"/>
+<rect x="322" y="70" width="44" height="34" rx="4" class="free"/>
+<text x="376" y="92" class="note" text-anchor="start">children are places in one big array</text>
+<path d="M68 104 L68 132 L22 132 L22 158" class="link"/>
+<polygon points="22.0,158.0 17.0,149.0 27.0,149.0" class="head-link"/>
+<text x="80" y="137" class="note" text-anchor="start">child #9 holds the keys above 20, up to 41</text>
+<text x="0" y="186" class="title" text-anchor="start">A leaf: up to 31 keys, two cache lines for 32-bit keys</text>
+<rect x="0" y="200" width="44" height="34" rx="4" class="data"/>
+<text x="22.0" y="222.0" class="on-data" text-anchor="middle">23</text>
+<rect x="46" y="200" width="44" height="34" rx="4" class="data"/>
+<text x="68.0" y="222.0" class="on-data" text-anchor="middle">28</text>
+<rect x="92" y="200" width="44" height="34" rx="4" class="data"/>
+<text x="114.0" y="222.0" class="on-data" text-anchor="middle">35</text>
+<rect x="138" y="200" width="44" height="34" rx="4" class="data"/>
+<text x="160.0" y="222.0" class="on-data" text-anchor="middle">41</text>
+<rect x="184" y="200" width="44" height="34" rx="4" class="free"/>
+<text x="206.0" y="222.0" class="on-free" text-anchor="middle">max</text>
+<rect x="230" y="200" width="44" height="34" rx="4" class="free"/>
+<text x="252.0" y="222.0" class="on-free" text-anchor="middle">max</text>
+<rect x="276" y="200" width="44" height="34" rx="4" class="free"/>
+<text x="298.0" y="222.0" class="on-free" text-anchor="middle">...</text>
+<rect x="322" y="200" width="44" height="34" rx="4" class="meta"/>
+<text x="344.0" y="222.0" class="on-meta" text-anchor="middle">4</text>
+<text x="376" y="222" class="note" text-anchor="start">grey is the number of keys</text>
+<text x="0" y="270" class="title" text-anchor="start">Looking for 30: compare all cells at once, count the ones below it</text>
+<rect x="0" y="284" width="44" height="34" rx="4" class="hot"/>
+<text x="22.0" y="306.0" class="on-hot" text-anchor="middle">yes</text>
+<rect x="46" y="284" width="44" height="34" rx="4" class="hot"/>
+<text x="68.0" y="306.0" class="on-hot" text-anchor="middle">yes</text>
+<rect x="92" y="284" width="44" height="34" rx="4" class="meta"/>
+<text x="114.0" y="306.0" class="on-meta" text-anchor="middle">no</text>
+<rect x="138" y="284" width="44" height="34" rx="4" class="meta"/>
+<text x="160.0" y="306.0" class="on-meta" text-anchor="middle">no</text>
+<rect x="184" y="284" width="44" height="34" rx="4" class="meta"/>
+<text x="206.0" y="306.0" class="on-meta" text-anchor="middle">no</text>
+<rect x="230" y="284" width="44" height="34" rx="4" class="meta"/>
+<text x="252.0" y="306.0" class="on-meta" text-anchor="middle">no</text>
+<rect x="276" y="284" width="44" height="34" rx="4" class="meta"/>
+<text x="298.0" y="306.0" class="on-meta" text-anchor="middle">...</text>
+<rect x="322" y="284" width="44" height="34" rx="4" class="free"/>
+<text x="376" y="306" class="note" text-anchor="start">2 are smaller, so go to position 2</text>
+</svg>

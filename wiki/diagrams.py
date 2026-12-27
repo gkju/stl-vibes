@@ -277,6 +277,44 @@ def wide():
     return d
 
 
+def bm_nodes():
+    d = Drawing(720, 336, "An inner node holds separators and child numbers, and a leaf holds keys")
+    d.title(0, 14, "An inner node: up to 30 separators and 31 children")
+    d.row(0, 28, 44, 34, [("data", "20"), ("data", "41"), ("data", "77")] + [("free", "max")] * 3 + [("free", "..."), ("meta", "3")])
+    d.note(376, 50, "unused cells hold the largest number")
+    d.row(0, 70, 44, 34, [("ptr", "#4"), ("ptr", "#9"), ("ptr", "#2"), ("ptr", "#7")] + [("free", "")] * 3 + [("free", "")])
+    d.note(376, 92, "children are places in one big array")
+    d.arrow([(68, 104), (68, 132), (22, 132), (22, 158)])
+    d.note(80, 137, "child #9 holds the keys above 20, up to 41")
+    d.title(0, 186, "A leaf: up to 31 keys, two cache lines for 32-bit keys")
+    d.row(0, 200, 44, 34, [("data", "23"), ("data", "28"), ("data", "35"), ("data", "41")] + [("free", "max")] * 2 + [("free", "..."), ("meta", "4")])
+    d.note(376, 222, "grey is the number of keys")
+    d.title(0, 270, "Looking for 30: compare all cells at once, count the ones below it")
+    d.row(0, 284, 44, 34, [("hot", "yes"), ("hot", "yes"), ("meta", "no"), ("meta", "no"), ("meta", "no"), ("meta", "no"), ("meta", "..."), ("free", "")])
+    d.note(376, 306, "2 are smaller, so go to position 2")
+    return d
+
+
+def bm_pinned():
+    d = Drawing(720, 250, "The tree orders pointers to elements, and each element knows its leaf")
+    d.title(0, 14, "vibes::set: the leaf moves things around, the elements stay put")
+    d.note(0, 52, "leaf")
+    d.row(60, 32, 70, 32, [("data", "23"), ("data", "28"), ("data", "35"), ("free", "")])
+    d.note(364, 53, "copies of small keys, for searching")
+    d.row(60, 68, 70, 32, [("ptr", ""), ("ptr", ""), ("ptr", ""), ("free", "")])
+    d.note(364, 89, "pointers to the elements")
+    d.note(0, 186, "elements")
+    boxes = {"35": 60, "23": 230, "28": 400}
+    for i, k in enumerate(["23", "28", "35"]):
+        x = boxes[k]
+        y = 118 + 12 * i
+        d.arrow([(95 + 72 * i, 100), (95 + 72 * i, y), (x + 95, y), (x + 95, 162)])
+        d.box(x, 166, 58, 34, "ptr", "leaf")
+        d.box(x + 60, 166, 70, 34, "data", k)
+    d.note(60, 232, "In the order they were added. Your pointers aim here, and nothing here ever moves.")
+    return d
+
+
 def flat():
     d = Drawing(720, 218, "A flat map keeps sorted keys in one array and values in another, and an insert shifts everything after it")
     d.text(0, 27, "keys")
@@ -451,6 +489,8 @@ def shared():
 
 
 ALL = {
+    "bm-nodes": bm_nodes,
+    "bm-pinned": bm_pinned,
     "one-int": one_int, "string": string, "vector": vector, "bits": bits, "deque": deque, "lists": lists,
     "hive": hive, "heap": heap, "tree": tree, "wide": wide, "flat": flat, "hashing": hashing, "sorting": sorting,
     "simd": simd, "vq-split": vq_split, "vq-partition": vq_partition, "vq-small": vq_small, "vq-pivot": vq_pivot,
