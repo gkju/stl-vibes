@@ -20,6 +20,7 @@ In every diagram, amber is your data, blue is a pointer, grey is bookkeeping and
 | [`stack`, `queue`](sequences.md#stdstack-and-stdqueue) | A thin wrapper around a `deque` | Not started |
 | [`priority_queue`](sequences.md#stdpriority_queue) | A binary heap inside a `vector` | Research only |
 | [`map`, `set`](ordered.md) | A red-black tree, one heap node per element | Written, three versions on one [B-tree](bminus.md) |
+| [`distset`, `distmap`](profiled-sets.md), not in the standard | – | Written. Computes where a key is from how your keys are spread |
 | [`flat_map`, `flat_set`](ordered.md#stdflat_map-and-stdflat_set) | Sorted arrays | Not started |
 | [`unordered_map`, `unordered_set`](unordered.md) | Buckets pointing into one linked list of heap nodes | Written, three versions on one [open-addressing table](our-hash-tables.md) |
 | [`sort`](algorithms.md#sorting) | Quicksort, with insertion sort and heap sort as helpers | First version written with AVX-512, based on [vqsort](vqsort.md) |

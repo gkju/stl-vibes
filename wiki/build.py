@@ -14,7 +14,7 @@ from markdown_it import MarkdownIt
 import diagrams
 
 HERE = Path(__file__).parent
-PAGES = ["README", "string", "vector", "sequences", "ordered", "bminus", "unordered", "our-hash-tables", "algorithms", "vqsort", "text-and-bits", "vocabulary"]
+PAGES = ["README", "string", "vector", "sequences", "ordered", "bminus", "profiled-sets", "unordered", "our-hash-tables", "algorithms", "vqsort", "text-and-bits", "vocabulary"]
 MD = MarkdownIt("commonmark", {"html": True}).enable("table")
 
 
