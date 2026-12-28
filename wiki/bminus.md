@@ -93,7 +93,7 @@ Sets of a few `int` keys, GCC:
 <summary>What the small form does differently</summary>
 
 - With up to 8 keys, adding compares them one by one. A vector would have to wait for the key that was written just before.
-- With your own comparison, each step of the binary search is free of branches. In a large tree it guesses instead, because that starts to load the next key from memory early.
+- With your own comparison, up to 4 keys are compared from the front, and more with a binary search. Both guess, like in a large tree, so that the next key is loaded early. Only for plain numbers is each step of the binary search free of branches.
 - Types that need more than 16-byte alignment always use a tree.
 
 </details>
