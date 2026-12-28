@@ -708,11 +708,24 @@ public:
     bool prepare_few(const Allocator& alloc) {
         if (size_ < room_) [[likely]] return false;
         if (few::fits && room_ < few::limit) {
-            grow_few(alloc, few::room_after(room_));
+            if (room_ == 0) start_few(alloc);
+            else grow_few(alloc, few::room_after(room_));
             return false;
         }
         plant(alloc);
         return true;
+    }
+    // The first block. Its size is known when compiling, which makes this short.
+    template<class Allocator>
+    void start_few(const Allocator& alloc) {
+        if constexpr (pinned) {
+            root_ = few::make(alloc, few::first_room, nullptr, 0, rest_);
+            room_ = few::first_room;
+            seal();
+        } else {
+            nodes_ = few::allocate(alloc, few::first_room);
+            room_ = few::first_room;
+        }
     }
     template<class Allocator>
     void grow_few(const Allocator& alloc, int room) requires(!pinned) {
@@ -736,7 +749,7 @@ public:
             link **from = few::list(root_), **to = few::list(b);
             for (int i = 0; i < n; ++i) {
                 to[i] = from[i];
-                to[i]->home = few::tag(b);
+                to[i]->home = few::tag(b, room);
                 from[i] = no_element();
             }
         }
@@ -857,7 +870,7 @@ public:
         if constexpr (Layout::leaf_guide == guide::number) {
             link** l = list();
             slot* keys = few::keys(root_, room_);
-            void* home = few::tag(root_);
+            void* home = few::tag(root_, room_);
             seal();
             shift_pair(l, keys, p, n);
             l[p] = e;
@@ -868,7 +881,25 @@ public:
         shift_up_some(list(), p, n + 1);
         list()[p] = e;
         few::insert_key(few::keys(root_, room_), p, n, Layout::slot_of(Layout::key_of(e)));
-        e->home = few::tag(root_);
+        e->home = few::tag(root_, room_);
+    }
+    // After all others. Key and value are built in place. A temporary would be
+    // written in parts and then read as a whole, which makes the CPU wait.
+    template<class K, class M>
+    void append_few(K&& k, M&& m) requires(!pinned) {
+        const auto n = size_;
+        Key* key = few::keys(nodes_, room_) + n;
+        ::new (static_cast<void*>(key)) Key(std::forward<K>(k));
+        if constexpr (few::with_mapped) {
+            struct guard {
+                Key* made;
+                ~guard() { if (made) std::destroy_at(made); }
+            } undo{key};
+            ::new (static_cast<void*>(few::mapped(nodes_, room_) + n)) typename few::Mapped(std::forward<M>(m));
+            undo.made = nullptr;
+        }
+        if constexpr (few::with_slots) ::new (static_cast<void*>(few::slots_of(nodes_) + n)) typename few::slot(Layout::slot_of(*key));
+        ++size_;
     }
 #if defined(__clang__)
     // Otherwise even a single erase pays for a call and a variable gap.

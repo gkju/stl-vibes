@@ -490,15 +490,16 @@ private:
             auto* keys = const_cast<K*>(o.tree_.keys(from.leaf));
             Mapped* values = values_of(o.tree_, from.leaf);
             for (int i = 0, n = o.tree_.count(from.leaf); i < n; ++i) {
-                Key key(pass(keys[i]));
-                Mapped mapped([&]() -> decltype(auto) {
+                const auto value = [&]() -> decltype(auto) {
                     if constexpr (is_map) return pass(values[i]);
                     else return none{};
-                }());
+                };
                 if (small) {
-                    tree_.insert_few(static_cast<int>(size()), std::move(key), std::move(mapped));
+                    tree_.append_few(pass(keys[i]), value());
                     continue;
                 }
+                Key key(pass(keys[i]));
+                Mapped mapped(value());
                 if (!known) tree_.last(to);
                 to.pos += !empty();
                 tree_.prepare(alloc_, to);
