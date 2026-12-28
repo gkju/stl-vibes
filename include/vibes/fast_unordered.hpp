@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/found.hpp"
 #include "detail/hash_table.hpp"
 
 #include <initializer_list>
@@ -119,18 +120,19 @@ public:
     template<class Q> requires other_key<Q> bool contains(const Q& q) const { return search(q) != npos; }
     template<class Q> requires other_key<Q> size_type count(const Q& q) const { return contains(q); }
 
-    // The stored key of a set or the value of a map, or null. The pointer is
-    // good until the next insertion, erasure or reserve().
-    const Key* get(const Key& k) const requires (!is_map) { return key_or_null(search(k)); }
-    mapped* get(const Key& k) requires is_map { return value_or_null(search(k)); }
-    const mapped* get(const Key& k) const requires is_map { return value_or_null(search(k)); }
-    template<class Q> requires (other_key<Q> && !is_map) const Key* get(const Q& q) const { return key_or_null(search(q)); }
-    template<class Q> requires (other_key<Q> && is_map) mapped* get(const Q& q) { return value_or_null(search(q)); }
-    template<class Q> requires (other_key<Q> && is_map) const mapped* get(const Q& q) const { return value_or_null(search(q)); }
+    // The stored key of a set or the value of a map, or nothing. It works like a
+    // pointer that can't be moved to a neighbour, and is good until the next
+    // insertion, erasure or reserve().
+    found<const Key> get(const Key& k) const requires (!is_map) { return key_or_nothing(search(k)); }
+    found<mapped> get(const Key& k) requires is_map { return value_or_nothing(search(k)); }
+    found<const mapped> get(const Key& k) const requires is_map { return value_or_nothing(search(k)); }
+    template<class Q> requires (other_key<Q> && !is_map) found<const Key> get(const Q& q) const { return key_or_nothing(search(q)); }
+    template<class Q> requires (other_key<Q> && is_map) found<mapped> get(const Q& q) { return value_or_nothing(search(q)); }
+    template<class Q> requires (other_key<Q> && is_map) found<const mapped> get(const Q& q) const { return value_or_nothing(search(q)); }
 
-    // These references are as short-lived as the pointers from get().
-    mapped& at(const Key& k) requires is_map { return *existing(get(k)); }
-    const mapped& at(const Key& k) const requires is_map { return *existing(get(k)); }
+    // These references are as short-lived as what get() returns.
+    mapped& at(const Key& k) requires is_map { return value_at(existing(search(k))); }
+    const mapped& at(const Key& k) const requires is_map { return value_at(existing(search(k))); }
     mapped& operator[](const Key& k) requires is_map { return *index_value(put(k).first); }
     mapped& operator[](Key&& k) requires is_map { return *index_value(put(std::move(k)).first); }
 
@@ -265,13 +267,12 @@ private:
     template<class... Args> static constexpr bool starts_with_key = false;
     template<class A, class B> static constexpr bool starts_with_key<A, B> = is_key<A>;
 
-    const Key* key_or_null(std::size_t pos) const noexcept { return pos == npos ? nullptr : std::addressof(key_at(pos)); }
-    mapped* value_or_null(std::size_t pos) const noexcept requires is_map { return pos == npos ? nullptr : std::addressof(value_at(pos)); }
+    found<const Key> key_or_nothing(std::size_t pos) const noexcept { return pos == npos ? nullptr : found<const Key>(key_at(pos)); }
+    found<mapped> value_or_nothing(std::size_t pos) const noexcept requires is_map { return pos == npos ? nullptr : found<mapped>(value_at(pos)); }
     mapped* index_value(std::size_t pos) const noexcept requires is_map { return std::addressof(value_at(pos)); }
-    template<class P>
-    static P* existing(P* p) {
-        if (!p) throw std::out_of_range("vibes: no such key");
-        return p;
+    static std::size_t existing(std::size_t pos) {
+        if (pos == npos) throw std::out_of_range("vibes: no such key");
+        return pos;
     }
     template<class F, class Self>
     static decltype(auto) call(F& f, Self& self, std::size_t pos) {
@@ -395,15 +396,15 @@ public:
 
     // The value, old or new, and whether it is new. As short-lived as get().
     template<class... Args> requires is_map
-    std::pair<mapped*, bool> try_emplace(const Key& k, Args&&... args) { return found(this->put(k, std::forward<Args>(args)...)); }
+    std::pair<found<mapped>, bool> try_emplace(const Key& k, Args&&... args) { return value_and_new(this->put(k, std::forward<Args>(args)...)); }
     template<class... Args> requires is_map
-    std::pair<mapped*, bool> try_emplace(Key&& k, Args&&... args) { return found(this->put(std::move(k), std::forward<Args>(args)...)); }
+    std::pair<found<mapped>, bool> try_emplace(Key&& k, Args&&... args) { return value_and_new(this->put(std::move(k), std::forward<Args>(args)...)); }
 
     friend void swap(fastfast_table& a, fastfast_table& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
 private:
-    std::pair<mapped*, bool> found(std::pair<std::size_t, bool> at) const noexcept requires is_map {
-        return {std::addressof(this->value_at(at.first)), at.second};
+    std::pair<found<mapped>, bool> value_and_new(std::pair<std::size_t, bool> at) const noexcept requires is_map {
+        return {found<mapped>(this->value_at(at.first)), at.second};
     }
 };
 

@@ -467,6 +467,27 @@ void lazy() {
     CHECK(++next == a.end());
 }
 
+// What the searches return can be tested and followed, but it is no pointer: the
+// element next to it in memory may not exist.
+template<class P>
+concept steps = requires(P p) { ++p; } || requires(P p) { p++; } || requires(P p) { --p; } || requires(P p) { p--; } ||
+                requires(P p) { p += 1; } || requires(P p) { p + 1; } || requires(P p) { p - 1; } || requires(P p) { p - p; } ||
+                requires(P p) { p[0]; } || requires(P p) { p < p; } || std::is_convertible_v<P, const void*>;
+static_assert(steps<const int*>); // The concept does notice pointers.
+template<class P, class To>
+constexpr bool only_points = !steps<P> && std::is_same_v<decltype(*std::declval<P>()), To&> && std::is_constructible_v<bool, P> &&
+                             !std::is_convertible_v<P, bool> && requires(P p) { p == nullptr; p == p; };
+template<class T, class To, class Q>
+constexpr bool search_results = only_points<decltype(std::declval<T&>().get(std::declval<Q>())), To> && only_points<decltype(std::declval<const T&>().get(std::declval<Q>())), const To>;
+template<class T, class To, class Q>
+constexpr bool find_results = only_points<decltype(std::declval<T&>().find(std::declval<Q>())), To> && only_points<decltype(std::declval<const T&>().find(std::declval<Q>())), const To>;
+static_assert(search_results<vibes::fast_unordered_set<int>, const int, int> && search_results<vibes::fast_unordered_map<int, long>, long, int>);
+static_assert(search_results<vibes::fastfast_unordered_set<int>, const int, int> && search_results<vibes::fastfast_unordered_map<int, long>, long, int>);
+static_assert(find_results<vibes::fastfast_unordered_set<int>, const int, int> && find_results<vibes::fastfast_unordered_map<int, long>, long, int>);
+using seen_through = vibes::fastfast_unordered_map<std::string, int, text_hash, std::equal_to<>>;
+static_assert(search_results<seen_through, int, std::string_view> && find_results<seen_through, int, std::string_view>);
+static_assert(only_points<decltype(std::declval<vibes::fastfast_unordered_map<int, long>&>().try_emplace(1).first), long>);
+
 void fastfast() {
     using set = vibes::fastfast_unordered_set<int>;
     using map = vibes::fastfast_unordered_map<std::string, std::vector<int>>;
@@ -490,8 +511,8 @@ void fastfast() {
     const std::string start = "a value too long to be stored inside the string";
     self["0"] = start;
     for (int i = 1; i < 500; ++i) {
-        const std::string* last = self.get(std::to_string(i - 1));
-        CHECK(self.insert_or_assign(std::to_string(i), *last));
+        const std::string& last = *self.get(std::to_string(i - 1));
+        CHECK(self.insert_or_assign(std::to_string(i), last));
     }
     for (int i = 0; i < 500; ++i) CHECK(self.at(std::to_string(i)) == start);
     vibes::fastfast_unordered_map<int, std::string> lines;
@@ -565,8 +586,8 @@ void alignment() {
     for (std::uint64_t i = 0; i < 500; ++i) { a.insert({i}); b.insert({i}); c[i] = {i}; }
     for (std::uint64_t i = 0; i < 500; ++i) {
         CHECK(reinterpret_cast<std::uintptr_t>(&*a.find({i})) % 128 == 0 && a.find({i})->v == i);
-        CHECK(reinterpret_cast<std::uintptr_t>(b.get({i})) % 128 == 0);
-        CHECK(reinterpret_cast<std::uintptr_t>(c.get(i)) % 128 == 0 && c.get(i)->v == i);
+        CHECK(reinterpret_cast<std::uintptr_t>(&*b.get({i})) % 128 == 0);
+        CHECK(reinterpret_cast<std::uintptr_t>(&*c.get(i)) % 128 == 0 && c.get(i)->v == i);
     }
     std::pmr::monotonic_buffer_resource pool;
     vibes::unordered_set<int, std::hash<int>, std::equal_to<int>, std::pmr::polymorphic_allocator<int>> p(&pool);
