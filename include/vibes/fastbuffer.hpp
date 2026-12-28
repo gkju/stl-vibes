@@ -127,6 +127,7 @@ public:
             } else only_insert(*first);
         }
     }
+    void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
     // Make all changes that wait.
     void settle() const { settled(); }
 

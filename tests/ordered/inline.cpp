@@ -353,6 +353,18 @@ void element_requirements() {
     CHECK(s.insert(std::make_unique<int>(3)).second && **s.begin() == 3);
     vibes::fastset<std::string, std::less<>> t{"b", "a", "b"};
     CHECK(t.size() == 2 && t.contains("a") && *t.find(std::string_view("b")) == "b" && t.find("c") == t.end());
+    // Lists of elements, and not one string made from two pointers.
+    t.insert({"c", "d"});
+    CHECK(t.size() == 4 && t.contains("d"));
+    vibes::fastfastset<std::string> bare;
+    bare.insert({"c", "d"});
+    CHECK(bare.size() == 2);
+    vibes::fastmap<std::string, std::string> words;
+    words.insert({{"a", "b"}, {"c", "d"}}), words.insert({"e", "f"});
+    CHECK(words.size() == 3 && words.at("c") == "d");
+    vibes::fastfastmap<std::string, std::string> bare_words;
+    bare_words.insert({{"a", "b"}, {"c", "d"}});
+    CHECK(bare_words.size() == 2);
     std::vector<int> v{3, 1, 2, 3};
     vibes::fastset<int> d(v.begin(), v.end());
     CHECK(d.size() == 3 && *d.begin() == 1 && d.begin().operator->().value == 1);

@@ -78,6 +78,7 @@ public:
             try_emplace(v.first, v.second);
         }
     }
+    void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
 
     // Takes what a constructor of std::pair<Key, T> takes.
     template<class... Args>
@@ -153,6 +154,7 @@ public:
             try_emplace(v.first, v.second);
         }
     }
+    void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
     // These return whether k was added. try_emplace leaves an old value alone.
     template<class... Args>
     bool try_emplace(const Key& k, Args&&... args) { cursor c; return this->add(c, k, std::forward<Args>(args)...); }
