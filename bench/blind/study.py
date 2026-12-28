@@ -48,6 +48,14 @@ class Study:
         return state
 
 
+deadline = None
+
+
+def time_left():
+    """Seconds until --until, when everything has to be quiet."""
+    return max(1, deadline - time.time()) if deadline else math.inf
+
+
 # The sandbox
 
 def install(study, layer, below, command):
@@ -58,7 +66,7 @@ def install(study, layer, below, command):
     argv += ['--overlay', study.folder('layers', layer), study.folder('layers', '.work', layer), '/', '--dev', '/dev', '--proc', '/proc',
              '--tmpfs', '/tmp', '--ro-bind', os.path.realpath('/etc/resolv.conf'), '/etc/resolv.conf', '--clearenv', '--setenv', 'PATH', '/usr/sbin:/usr/bin',
              '--setenv', 'HOME', '/root', '--setenv', 'DEBIAN_FRONTEND', 'noninteractive', '--setenv', 'LC_ALL', 'C.UTF-8', 'bash', '-c', command]
-    return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=time_left() if deadline else None)
 
 
 def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limit=None, log=None, **more):
@@ -77,6 +85,10 @@ def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limi
     settings = {'PATH': '/study/cc:/usr/bin:/usr/sbin', 'HOME': '/study/home', 'LC_ALL': 'C.UTF-8', 'QT_QPA_PLATFORM': 'offscreen',
                 'CC': 'gcc', 'CXX': 'g++', 'STUDY_FLAGS': TARGETS[build.split('-')[1]] + (' -g' if build.startswith('original') else ''), 'STUDY_CXX20': '' if build.startswith('original') else '1'} | env
     argv += ['--clearenv', *(x for item in settings.items() for x in ('--setenv', *item)), *map(str, binds), '--chdir', '/study/build', 'bash', '-c', command]
+    left = time_left()
+    limited = left < (limit or math.inf)
+    if limited:
+        limit = left
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     try:
         if log:
@@ -85,6 +97,8 @@ def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limi
         else:
             done = subprocess.run(argv, capture_output=True, text=True, timeout=limit, **({} if 'input' in more else {'stdin': subprocess.DEVNULL}), **more)
     except subprocess.TimeoutExpired:
+        if limited:
+            sys.exit(f'{package} {build}: stopped at the end of the time slot, to be repeated')
         done = subprocess.CompletedProcess(argv, 124, '', 'time limit')
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
     done.cpu = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
@@ -468,8 +482,12 @@ def main():
     parser.add_argument('work', type=lambda x: pathlib.Path(x).resolve())
     parser.add_argument('rest', nargs='*')
     parser.add_argument('--rounds', type=int, default=10)
-    parser.add_argument('--until', help='start no further project after this time of day, HH:MM')
+    parser.add_argument('--until', help='time of day, HH:MM, at which everything stops')
     args = parser.parse_args()
+    if args.until:
+        global deadline
+        hour, minute = map(int, args.until.split(':'))
+        deadline = datetime.datetime.now().replace(hour=hour, minute=minute, second=0).timestamp()
     study = Study(args.work)
     if args.step == 'shell':
         package, build, command = args.rest
@@ -489,9 +507,9 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX)
             return make_root(study) if args.step == 'root' else make_tool(study, *args.rest)
         for package in args.rest:
-            if args.until and datetime.datetime.now().strftime('%H:%M') >= args.until:
-                return print('stopped before', package)
             fcntl.flock(lock, fcntl.LOCK_EX) # Taken for each project, so that others get their turn in between.
+            if time_left() < 60:
+                return print('stopped before', package)
             candidate(study, package, versions[package]) if args.step == 'candidate' else {'baseline': baseline, 'switch': switch}[args.step](study, package)
             fcntl.flock(lock, fcntl.LOCK_UN)
 

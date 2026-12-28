@@ -2,8 +2,8 @@
 """Draws the candidates of the blind study. README.md has the rule.
 
     draw.py lists DIR            download the package lists, check Ubuntu's signature, write frame.csv
-    draw.py next DIR             visit packages in the drawn order up to the next one that needs a decision
-    draw.py decide DIR yes|no A|B REASON
+    draw.py next DIR             visit packages in the drawn order up to the next ten that need a decision
+    draw.py decide DIR PACKAGE yes|no A|B|- REASON
 """
 import argparse, collections, concurrent.futures, csv, functools, gzip, hashlib, json, lzma, pathlib, re, subprocess, sys, tarfile, urllib.parse, urllib.request
 
@@ -18,7 +18,7 @@ BEACON = 'https://api.drand.sh/v2/beacons/quicknet/rounds/35225212'
 AMD64 = {'any', 'amd64', 'linux-any', 'any-amd64', 'linux-amd64'}
 CODE_HOSTS = {'github.com', 'gitlab.com', 'codeberg.org', 'bitbucket.org', 'salsa.debian.org', 'gitlab.freedesktop.org', 'sourceforge.net'}
 SHARED_DOMAINS = {'sourceforge.net', 'sourceforge.io', 'github.io', 'gitlab.io', 'readthedocs.io', 'freedesktop.org'}
-RANKED, WANTED, PER_UPSTREAM = 5000, 200, 5
+RANKED, WANTED, PER_UPSTREAM, BATCH = 5000, 200, 5, 10
 FRAME = pathlib.Path(__file__).with_name('frame.csv')
 FIELDS = ['visited', 'package', 'version', 'section', 'upstream', 'cxx_lines', 'cxx_share', 'verdict', 'workload', 'reason']
 
@@ -190,25 +190,27 @@ def main():
 
     rows = list(csv.DictReader(args.table.open())) if args.table.exists() else []
     if args.step == 'decide':
-        verdict, workload, *reason = args.decision
-        if verdict not in ('yes', 'no') or workload not in ('A', 'B', '-') or rows[-1]['verdict']:
+        package, verdict, workload, *reason = args.decision
+        row = next((row for row in rows if row['package'] == package and not row['verdict']), None)
+        if verdict not in ('yes', 'no') or workload not in ('A', 'B', '-') or not row:
             sys.exit('nothing to decide, or not a decision')
-        rows[-1] |= {'verdict': verdict, 'workload': workload, 'reason': ' '.join(reason)}
+        row |= {'verdict': verdict, 'workload': workload, 'reason': ' '.join(reason)}
     else:
         seed = json.load(urllib.request.urlopen(BEACON))['signature']
         # The popularity list changes every day, so the frame that was committed before the seed existed is what counts.
         committed = {tuple(row) for row in csv.reader(FRAME.open())}
         order = sorted((s for s in frame(lists) if (s['Package'], s['Version']) in committed), key=lambda s: hashlib.sha256(f"{seed}:{s['Package']}".encode()).digest())
         excluded = re.compile('|'.join(line for line in pathlib.Path(__file__).with_name('exclude.txt').read_text().split('\n') if line and line[0] != '#'))
-        ahead = [s for s in order[len(rows):len(rows) + 24] if not excluded.fullmatch(s['Package'])]
-        with concurrent.futures.ThreadPoolExecutor(8) as pool: # Only to save time. Nothing is looked at out of turn.
-            list(pool.map(lambda s: fetch(s, args.work / 'projects' / s['Package']), ahead))
-        while not rows or rows[-1]['verdict']:
+        if any(not row['verdict'] for row in rows):
+            sys.exit('decide first: ' + ' '.join(row['package'] for row in rows if not row['verdict']))
+        while sum(not row['verdict'] for row in rows) < BATCH:
+            if len(rows) % 24 == 0:
+                with concurrent.futures.ThreadPoolExecutor(4) as pool:
+                    list(pool.map(lambda s: excluded.fullmatch(s['Package']) or fetch(s, args.work / 'projects' / s['Package']), order[len(rows):len(rows) + 24]))
             taken = collections.Counter(row['upstream'] for row in rows if row['verdict'] == 'yes')
             if taken.total() == WANTED or len(rows) == len(order):
                 break
             rows.append({'visited': len(rows) + 1} | examine(order[len(rows)], args.work, taken, excluded))
-            print(rows[-1])
     with args.table.open('w', newline='') as file:
         writer = csv.DictWriter(file, FIELDS, lineterminator='\n')
         writer.writeheader()

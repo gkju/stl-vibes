@@ -26,7 +26,7 @@ That is a list of what people have installed. 1,208 packages meet these conditio
 | 4 | At most five candidates with the same upstream organisation | `draw.py` |
 | 5 | It has a workload, see below | `draw.py` finds candidates, and a person or an agent decides from file names and documentation, not from the code |
 
-[`draw.py`](draw.py) was tried on packages outside the frame. It writes one line for every package it visits, with the reason if it is passed over. Decisions on condition 5 are written down with their reason before the next package is looked at.
+[`draw.py`](draw.py) was tried on packages outside the frame. It writes one line for every package it visits, with the reason if it is passed over. Decisions on condition 5 are written down with their reason, ten at a time, before the next ten are looked at.
 
 **A project has a workload if**
 
@@ -133,3 +133,4 @@ Also reported for each build: peak memory, size of the project's programs and li
 ## Changes
 
 - **28 December 2026, before the seed was published and any project was drawn:** the filter was added. The first version took the first 40 candidates as they came, whatever limits them. Many of those would have had nothing that a container or a sort could change, and the question is how much programs gain that can. The denominator therefore no longer has the projects whose original does not build. The pilot moved out of the frame.
+- **28 December 2026, after the draw, with one package looked at:** decisions on condition 5 are made ten at a time instead of one at a time, to save time. Whether a package meets the condition does not depend on the others.
