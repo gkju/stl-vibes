@@ -234,6 +234,8 @@ class stable_table : public stable_types<Key, Mapped> {
     static constexpr std::size_t most_few = VIBES_MOST_WITHOUT_HASH;
     // Up to so many elements need no table either, only their block. index_ then has no memory and just counts them.
     static constexpr std::size_t most_unplaced = keeps_keys ? 0 : most_few;
+    // Otherwise a few elements are compared by hash as well.
+    static constexpr bool only_keys = keys_suffice<Key, Hash, Equal>;
     static constexpr bool saves_hash = !std::is_nothrow_invocable_v<const Hash&, const Key&> || !(keeps_keys || std::is_scalar_v<Key>);
 
     using element = hashing::element<value, saves_hash>;
@@ -654,10 +656,10 @@ private:
         return pos == npos ? place_of() : *index_.cell(pos);
     }
     // Comparing with every key takes less time than hashing one, if there are only a few and the table
-    // doesn't have them side by side.
+    // doesn't have them side by side. If the hash is needed anyway, a table is used once there is one.
     bool few() const noexcept {
         if constexpr (keeps_keys) return false;
-        else return index_.size() <= most_few && index_.groups() == 1;
+        else return index_.size() <= most_few && index_.groups() == 1 && (only_keys || !index_.allocated());
     }
     template<class Same>
     place_of look_through(Same same) const {
@@ -670,14 +672,23 @@ private:
     }
     template<class Q>
     place_of look_for(const Q& q) const {
-        return look_through([&](const element& x) { return static_cast<bool>(equal_(types::key_of(x.value), q)); });
+        if constexpr (only_keys) return look_through([&](const element& x) { return static_cast<bool>(equal_(types::key_of(x.value), q)); });
+        else return index_.size() ? look_for(q, hash_with(hash_, q)) : place_of();
+    }
+    // The same for a key whose hash is known.
+    template<class Q>
+    place_of look_for(const Q& q, std::uint64_t h) const {
+        return look_through([&](const element& x) {
+            if constexpr (saves_hash) return x.hash == h && equal_(types::key_of(x.value), q);
+            else return equal_(types::key_of(x.value), q) && hash_of(&x) == h;
+        });
     }
     // Looks for a key that is to be added, and sets h if link() will need it. If elements save their hashes, comparing
     // those first is quicker.
     place_of look_before_adding(const Key& k, std::uint64_t& h) const {
-        if constexpr (saves_hash) {
+        if constexpr (saves_hash || !only_keys) {
             h = hash_with(hash_, k);
-            return look_through([&](const element& x) { return x.hash == h && equal_(types::key_of(x.value), k); });
+            return look_for(k, h);
         } else {
             const place_of e = look_for(k);
             if (!e.get() && (!most_unplaced || index_.allocated())) h = hash_with(hash_, k);
@@ -694,7 +705,11 @@ private:
     }
     template<class Q>
     std::size_t search(const Q& q, std::uint64_t h) const {
-        return index_.find(h, q, [&](place_of e) { return equal_(types::key_of(e->value), q); });
+        return index_.find(h, q, [&](place_of e) {
+            // The table has compared only a part of the hashes.
+            if constexpr (saves_hash && !only_keys) if (e->hash != h) return false;
+            return static_cast<bool>(equal_(types::key_of(e->value), q));
+        });
     }
     template<class It>
     It find_key(const Key& k) const {
