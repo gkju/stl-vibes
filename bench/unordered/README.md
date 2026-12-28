@@ -10,7 +10,7 @@
 - Every timing is its own process, pinned to one CPU. The table has the median of three rounds, and the implementations take turns. A run is repeated if other programs kept more than half a CPU busy.
 - Every container uses the same `std::hash`. Values are 64-bit integers.
 - Sizes are 16, 256, 3,000, 65,536, 1,048,576 and 1,600,000 elements. For small sizes there are many containers, with 65,536 elements in total. 3,000 and 1,600,000 nearly fill our tables for 64-bit keys, which is their worst case for searching.
-- Lookups use random keys. "Each waiting for the last" makes the next key depend on the last result, so the CPU cannot overlap them.
+- Lookups use random keys.
 - Of the 5148 medians, 675 come from rounds that were more than 30% apart. Small differences in single rows mean little.
 
 ## Average speedup
@@ -23,7 +23,6 @@ Geometric means over all keys, sizes and both compilers. Below 1 we are slower, 
 | Find and read | 1.10× | 0.80× | 1.58× | 1.15× | 2.00× | 1.46× |
 | Check a key that is there | 2.00× | 1.96× | 2.28× | 2.23× | 2.28× | 2.23× |
 | Check a key that isn't | 2.85× | 2.07× | 3.02× | 2.19× | 3.02× | 2.18× |
-| Find, each waiting for the last | 1.14× | 0.93× | 1.79× | 1.45× | 1.93× | 1.57× |
 | `++m[key]` | 0.79× | 0.75× | 1.18× | 1.13× | 1.20× | 1.15× |
 | Iterate | 5.33× | 5.34× | 1.29× | 1.29× | 4.03× | 4.04× |
 | Copy | 1.53× | 1.45× | 3.68× | 3.49× | 3.72× | 3.53× |
@@ -34,14 +33,16 @@ Geometric means over all keys, sizes and both compilers. Below 1 we are slower, 
 | Read through an old iterator | 0.64× | 0.82× | 0.39× | 0.51× | – | – |
 | Memory | 0.94× | 0.89× | 1.98× | 1.89× | 1.98× | 1.89× |
 
+**Withdrawn:** the lookups that each wait for the last. In maps, every second one repeated the key before it, and in sets about every fourth, so they were too fast for every container. The averages by kind of key below leave them out, which raises most of them, because chained lookups gain less than the rest. They are being measured again, see the [corrections](../CORRECTIONS.md).
+
 | Container and keys | unordered / std | unordered / EASTL | fast / std | fast / EASTL | fastfast / std | fastfast / EASTL |
 |---|--:|--:|--:|--:|--:|--:|
-| `set`, random 32-bit | 3.10× | 2.61× | 5.34× | 4.51× | 6.73× | 5.67× |
-| `set`, random 64-bit | 2.58× | 2.20× | 3.48× | 2.97× | 4.16× | 3.55× |
-| `set`, 12 characters | 2.36× | 1.71× | 1.81× | 1.31× | 2.42× | 1.76× |
-| `map`, random 64-bit | 2.24× | 1.91× | 2.58× | 2.20× | 3.19× | 2.72× |
-| `map`, 0, 1, 2, … | 1.15× | 0.77× | 1.38× | 0.92× | 1.66× | 1.11× |
-| `map`, 29 characters | 1.57× | 1.31× | 1.03× | 0.86× | 1.57× | 1.32× |
+| `set`, random 32-bit | 3.37× | 2.86× | 5.56× | 4.73× | 7.14× | 6.07× |
+| `set`, random 64-bit | 2.78× | 2.40× | 3.63× | 3.12× | 4.39× | 3.78× |
+| `set`, 12 characters | 2.48× | 1.79× | 1.81× | 1.31× | 2.50× | 1.81× |
+| `map`, random 64-bit | 2.39× | 2.05× | 2.68× | 2.30× | 3.37× | 2.90× |
+| `map`, 0, 1, 2, … | 1.19× | 0.77× | 1.39× | 0.91× | 1.70× | 1.11× |
+| `map`, 29 characters | 1.63× | 1.36× | 1.02× | 0.85× | 1.59× | 1.32× |
 
 ## In nanoseconds
 
@@ -53,7 +54,6 @@ GCC, `map` with random 64-bit keys, 3,000 elements:
 | Find and read | 10.8 | 10.9 | 9.3 | 6.9 | 6.4 |
 | Check a key that is there | 10.8 | 15.1 | 4.8 | 4.9 | 4.9 |
 | Check a key that isn't | 15.5 | 13.8 | 3.5 | 3.4 | 3.5 |
-| Find, each waiting for the last | 26.0 | 21.7 | 25.2 | 18.3 | 16.7 |
 | `++m[key]` | 10.8 | 10.9 | 9.0 | 6.8 | 6.9 |
 | Iterate | 3.0 | 5.7 | 0.7 | 2.3 | 0.7 |
 | Copy | 22.3 | 24.9 | 16.9 | 6.0 | 5.7 |
@@ -73,7 +73,6 @@ GCC, `map` with random 64-bit keys, 1,048,576 elements:
 | Find and read | 52.8 | 35.9 | 57.4 | 33.8 | 29.7 |
 | Check a key that is there | 49.4 | 47.8 | 20.2 | 19.7 | 21.2 |
 | Check a key that isn't | 50.6 | 33.8 | 21.3 | 21.5 | 22.1 |
-| Find, each waiting for the last | 198 | 144 | 153 | 90.1 | 80.5 |
 | `++m[key]` | 49.7 | 55.5 | 59.2 | 32.8 | 31.7 |
 | Iterate | 39.7 | 13.1 | 0.8 | 3.6 | 1.8 |
 | Copy | 80.8 | 63.4 | 30.8 | 10.1 | 10.0 |
@@ -93,7 +92,6 @@ GCC, `map` with the keys 0, 1, 2 and so on, 1,048,576 elements:
 | Find and read | 37.5 | 23.1 | 58.2 | 33.7 | 27.9 |
 | Check a key that is there | 33.9 | 24.0 | 21.2 | 19.9 | 19.8 |
 | Check a key that isn't | 30.4 | 23.9 | 22.5 | 21.6 | 21.8 |
-| Find, each waiting for the last | 128 | 108 | 156 | 88.3 | 87.6 |
 | `++m[key]` | 35.5 | 36.4 | 65.9 | 33.4 | 31.6 |
 | Iterate | 0.9 | 0.9 | 0.8 | 3.5 | 1.7 |
 | Copy | 18.1 | 16.5 | 30.0 | 10.3 | 10.1 |
@@ -113,7 +111,6 @@ GCC, `map` with 29-character strings, 1,048,576 elements:
 | Find and read | 256 | 223 | 271 | 301 | 231 |
 | Check a key that is there | 248 | 244 | 238 | 200 | 203 |
 | Check a key that isn't | 240 | 201 | 134 | 134 | 131 |
-| Find, each waiting for the last | 335 | 282 | 269 | 269 | 208 |
 | `++m[key]` | 251 | 225 | 260 | 254 | 244 |
 | Iterate | 77.2 | 19.3 | 5.8 | 61.5 | 14.5 |
 | Copy | 151 | 162 | 63.6 | 150 | 151 |
@@ -131,6 +128,7 @@ GCC, `map` with 29-character strings, 1,048,576 elements:
 
 - `int8`, `int64` and `int256` are 64-bit keys with values of that many bytes. `int4` is a 32-bit key and value. `pair16`, `key64` and `key256` are structs of that size as keys, with 8-byte values. `text` is a 12-character string, and `long_text` a 29-character one that needs its own memory.
 - Each band has three sizes within one doubling, because a table that has just grown is half empty and fast. The best of two passes counts, each on one CPU with GCC and `-O3 -march=native`.
+- "Each waiting for the last" makes the next key depend on the last result, so the CPU cannot overlap them. This is another program than the one above, without its fault.
 - "Check for a key that is there half the time" is `contains` with a mix of keys that nobody can guess. The other finds are `get`.
 - Copies at around 30,000 elements differ by up to 20 times in both directions. Either table is at a size there where the allocator probably gets new memory from the system each time, so don't read much into them.
 

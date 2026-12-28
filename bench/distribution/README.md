@@ -44,14 +44,16 @@ How many times as fast as `fastset` with 65,536 keys. The bell curve uses `quant
 |---|--:|--:|--:|--:|--:|--:|
 | Insert into an empty one | 2.25× | 1.30× | 1.07× | 5.92× | 1.44× | 0.88× |
 | Find a key that is there | 3.95× | 1.59× | 3.74× | 10× | 1.00× | 0.96× |
-| Find another key of the same shape | 3.56× | 1.46× | 3.39× | 17× | 7.88× | 0.96× |
+| Find another key of the same shape | 3.56× | 1.46× | – | 17× | – | 0.96× |
 | Find, each waiting for the last | 1.77× | 1.10× | 1.73× | 4.55× | 1.73× | 1.00× |
-| `lower_bound` | 1.97× | 1.02× | 2.96× | 5.21× | 1.54× | 0.85× |
-| Search, then walk 10 keys | 1.17× | 0.86× | 2.90× | 1.68× | 1.04× | 0.95× |
+| `lower_bound` | 1.97× | 1.02× | – | 5.21× | – | 0.85× |
+| Search, then walk 10 keys | 1.17× | 0.86× | – | 1.68× | – | 0.95× |
 | Walk through everything | 0.99× | 0.77× | 0.51× | 0.51× | 0.75× | 0.52× |
 | Erase the oldest, insert a new one | 8.44× | 4.44× | 1.29× | 16× | 2.66× | 0.96× |
 | Erase the smallest, insert a larger one | 0.98× | 0.74× | 1.23× | 10× | 1.22× | 0.90× |
 | Memory | 0.77× | 0.68× | 0.61× | 14× | 0.73× | 1.00× |
+
+**Withdrawn:** with ascending keys, every key that `lower_bound`, the 10-key walk and "find another key" asked for was greater than all keys in the set. So the walk visited nothing, and its 17× over `std::set` was wrong. With drifting keys, half of the searches started past the end. The gaps marked – are being measured again, see the [corrections](../CORRECTIONS.md).
 
 The same against `std::set`:
 
@@ -59,10 +61,10 @@ The same against `std::set`:
 |---|--:|--:|--:|--:|--:|--:|
 | Insert into an empty one | 6.04× | 3.41× | 4.65× | 16× | 3.87× | 2.12× |
 | Find a key that is there | 61× | 24× | 62× | 149× | 16× | 14× |
-| Find another key of the same shape | 58× | 23× | 31× | 148× | 20× | 8.05× |
+| Find another key of the same shape | 58× | 23× | – | 148× | – | 8.05× |
 | Find, each waiting for the last | 9.03× | 5.51× | 9.91× | 22× | 9.02× | 4.83× |
-| `lower_bound` | 27× | 14× | 19× | 70× | 3.53× | 12× |
-| Search, then walk 10 keys | 7.30× | 5.55× | 17× | 10× | 2.87× | 5.62× |
+| `lower_bound` | 27× | 14× | – | 70× | – | 12× |
+| Search, then walk 10 keys | 7.30× | 5.55× | – | 10× | – | 5.62× |
 | Walk through everything | 42× | 32× | 10× | 20× | 27× | 21× |
 | Erase the oldest, insert a new one | 29× | 15× | 4.12× | 49× | 8.23× | 3.00× |
 | Erase the smallest, insert a larger one | 2.86× | 2.03× | 2.05× | 28× | 3.18× | 2.30× |
@@ -130,10 +132,10 @@ With 1,048,576 keys, relative to `fastset` again. This is a single round, so dif
 |---|--:|--:|--:|--:|
 | Insert into an empty one | 2.94× | 1.52× | 1.80× | 0.83× |
 | Find a key that is there | 5.29× | 1.30× | 1.89× | 0.90× |
-| Find another key of the same shape | 4.52× | 1.58× | 5.37× | 0.90× |
+| Find another key of the same shape | 4.52× | 1.58× | – | 0.90× |
 | Find, each waiting for the last | 1.56× | 1.06× | 2.14× | 0.98× |
-| `lower_bound` | 2.79× | 1.39× | 1.84× | 0.89× |
-| Search, then walk 10 keys | 1.79× | 1.16× | 1.23× | 0.94× |
+| `lower_bound` | 2.79× | 1.39× | – | 0.89× |
+| Search, then walk 10 keys | 1.79× | 1.16× | – | 0.94× |
 | Walk through everything | 2.32× | 1.62× | 2.06× | 0.92× |
 | Erase the oldest, insert a new one | 9.77× | 3.59× | 2.47× | 0.90× |
 | Erase the smallest, insert a larger one | 2.34× | 1.94× | 2.49× | 0.65× |
@@ -186,6 +188,8 @@ Some of the [classic programs](../classic/README.md) use a set or map of numbers
 | Dijkstra, a set as the queue | `uniform<>` | 2.30× / 2.30× | 2.49× / 2.45× | **2.63× / 2.77×** | 2.13× / 1.96× |
 | Spanning tree by Manhattan distance | `uniform<>` | 1.36× / 1.21× | 1.28× / 1.13× | **1.43× / 1.21×** | 1.26× / 1.12× |
 | Sparse polynomial product | `dense<>` | 7.10× / 4.95× | 7.87× / 5.25× | **30.32× / 11.21×** | 3.01× / 2.46× |
+
+**The 30.32× is a fair timing of a poor choice of container.** 97% of the exponents between the smallest and the largest occur in the product, so it is hardly sparse, and a plain `std::vector` indexed by the exponent suits it better. In an outside test on another processor that rewrite was 1.4 to 4.4 times as fast as `dense<>`. We have not timed it ourselves yet. `dense<>` gets part of the way by changing only the type.
 
 All versions print the same answers. All but std also use `vibes::sort`, so compare the last columns with `fastset` to see what the distribution adds. `closest_pair` cannot use a distribution, because its keys are two 64-bit numbers. Raw data is in [results/classic.csv](results/classic.csv).
 

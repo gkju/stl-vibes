@@ -29,7 +29,7 @@ What got slower:
 - `fastset` with 32-bit keys and GCC, by 12% with one key and 4% with 31 keys, when half of the lookups hit.
 - `fastmap` with 64-bit keys, by 6% to 9% with up to 31 keys, GCC and only misses, and by 8% with 65,536 keys, Clang and only hits.
 
-Loops where each lookup needs the key found by the one before take 61% to 78% less time in `fastset` and `fastfastset`, from 1 to 16 keys with both compilers and up to 65,536 keys with GCC. **This is not a faster search.** The compiler learns that the key it found equals the one asked for, so these lookups no longer wait for each other. Programs that need something they don't know yet, such as the value in a map, gain nothing from it. The exception is `fastset` with 32-bit keys and GCC, where main already did this.
+Loops where each lookup needs the key found by the one before take much less time than before in `fastset` and `fastfastset`, from 1 to 16 keys with both compilers and up to 65,536 keys with GCC. **This is not a faster search.** The compiler learns that the key it found equals the one asked for, so these lookups no longer wait for each other. Programs that need something they don't know yet, such as the value in a map, gain nothing from it. The exception is `fastset` with 32-bit keys and GCC, where main already did this. We withdrew the exact percentages, because about every fourth lookup in that loop repeated the one before. See the [corrections](../CORRECTIONS.md).
 
 With 65,536 keys `count_present` takes 18% to 76% less time than single lookups, and with 16,777,216 keys 67% to 78% less.
 
