@@ -185,6 +185,9 @@ void prefix_scan(const T* a, T* out, std::size_t n, T init) {
 // regroup and reorder. Four vectors' worth of plain variables, combined lane by
 // lane, turn into vector operations if the term and the operation allow it.
 template<class T, class Op, class Term>
+#if defined(__clang__) // inlined, it slows down the caller's loop for short inputs
+[[gnu::noinline]]
+#endif
 T reduce_lanes(std::size_t n, T init, Op& op, Term term) {
     constexpr auto lanes = 4 * width<T>;
     alignas(64) T acc[lanes];

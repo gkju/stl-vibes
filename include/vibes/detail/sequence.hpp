@@ -141,8 +141,9 @@ void generate_blocks(T* out, std::size_t n, T first) {
 }
 
 // Set the shorter part aside, if it is short enough, and move the longer one once.
+// Not inlined, because the buffer would cost every caller an aligned stack frame.
 template<class T>
-bool rotate_with_buffer(T* p, std::size_t left, std::size_t right) {
+[[gnu::noinline]] bool rotate_with_buffer(T* p, std::size_t left, std::size_t right) {
     alignas(64) std::byte aside[1024];
     const auto l = left * sizeof(T), r = right * sizeof(T);
     if (std::min(l, r) > sizeof(aside)) return false;

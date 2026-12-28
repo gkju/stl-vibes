@@ -51,6 +51,17 @@ bits block_mask(I first, P& pred) {
     else return _mm512_test_epi64_mask(v, v);
 }
 
+// Whether the end of a range pays off in chunks. If the predicate does not vectorise,
+// the wide load of the flags has to wait for their narrow stores. With GCC only bytes
+// gain more from the chunks than that costs.
+#if defined(__clang__)
+template<class T>
+inline constexpr bool chunked_tails = true;
+#else
+template<class T>
+inline constexpr bool chunked_tails = sizeof(T) == 1;
+#endif
+
 // The same for N elements that fill 8, 16 or 32 bytes.
 template<std::size_t N, class I, class P>
 bits chunk_mask(I first, P& pred) {
@@ -60,17 +71,9 @@ bits chunk_mask(I first, P& pred) {
     };
     alignas(32) flag<T> flags[N]{};
 #if defined(__GNUC__) && !defined(__clang__)
-    if constexpr (std::floating_point<T>) {
 #pragma GCC unroll 1
-        for (std::size_t j = 0; j < N; ++j)
-            if (test(j)) flags[j] = static_cast<flag<T>>(-1);
-    } else {
-#pragma GCC unroll 1
-        for (std::size_t j = 0; j < N; ++j) flags[j] = static_cast<flag<T>>(0 - test(j));
-    }
-#else
-    for (std::size_t j = 0; j < N; ++j) flags[j] = static_cast<flag<T>>(0 - test(j));
 #endif
+    for (std::size_t j = 0; j < N; ++j) flags[j] = static_cast<flag<T>>(0 - test(j));
     __m256i v;
     if constexpr (N * sizeof(T) == 32) v = _mm256_load_si256(reinterpret_cast<const __m256i*>(flags));
     else if constexpr (N * sizeof(T) == 16) v = _mm256_zextsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(flags)));
@@ -87,6 +90,12 @@ template<class I, class P>
 bits block_mask(I first, P& pred, std::size_t n) {
     using T = std::iter_value_t<I>;
     bits mask = 0;
+    const auto rest = [&](std::size_t j) {
+        for (; j < n; ++j)
+            mask |= bits{static_cast<bool>(pred(first[static_cast<std::iter_difference_t<I>>(j)]))} << j;
+        return mask;
+    };
+    if (!chunked_tails<T> || n < 8) return rest(0);
     std::size_t j = 0;
     const auto chunk = [&]<std::size_t N>(std::integral_constant<std::size_t, N>) {
         if (!(n & N)) return;
@@ -96,9 +105,7 @@ bits block_mask(I first, P& pred, std::size_t n) {
     if constexpr (width<T> > 32) chunk(std::integral_constant<std::size_t, 32>{});
     if constexpr (width<T> > 16) chunk(std::integral_constant<std::size_t, 16>{});
     if constexpr (width<T> > 8) chunk(std::integral_constant<std::size_t, 8>{});
-    for (; j < n; ++j)
-        mask |= bits{static_cast<bool>(pred(first[static_cast<std::iter_difference_t<I>>(j)]))} << j;
-    return mask;
+    return rest(j);
 }
 
 // Count at the width of the elements, where a plain loop would widen every

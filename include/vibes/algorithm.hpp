@@ -706,7 +706,7 @@ constexpr I rotate(I first, I middle, I last) {
             return middle;
         }
 #if VIBES_AVX512
-        if (detail::use_blocks(first, last) &&
+        if (detail::use_blocks(first, last) && last - first >= 16 &&
             detail::rotate_with_buffer(std::to_address(first), middle - first, last - middle))
             return first + (last - middle);
         if (detail::use_blocks(first, middle) && detail::use_blocks(middle, last)) {
