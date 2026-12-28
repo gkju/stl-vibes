@@ -81,7 +81,7 @@ With GCC even an empty `stack` allocates 576 bytes, because an empty `deque` doe
 - **Pop** takes the top, moves the hole down to the bottom, and fills it with the last element.
 - Both take about log n steps. With a million elements, a pop makes about 20 comparisons.
 
-**Ours:** No replacement yet. The separate `codex-eda` research branch has experimental queues for shortest-path search, where keys only ever go up. They do not follow the standard interface.
+**Ours:** No replacement yet. We tried some experimental queues for shortest-path search, where keys only ever go up. They do not follow the standard interface and are not part of the library.
 
 <details>
 <summary>The experimental queues</summary>
@@ -93,6 +93,6 @@ With GCC even an empty `stack` allocates 576 bytes, because an empty `deque` doe
 | Window | One bucket per upcoming key, a bitmap to skip empty buckets, and a normal heap for keys too far away |
 | Adaptive window | Watches the first 1,024 keys, then picks the window size |
 
-On the terrain graph the window queue made Dijkstra's algorithm 2.3 to 2.8 times faster than a binary heap. With a window trained on the wrong scale it was slower than the heap. Details are in the [report](https://github.com/gkju/stl-vibes/blob/codex-eda/REPORT.md).
+In that experiment the window queue made Dijkstra's algorithm faster than a binary heap on a terrain graph. With a window trained on the wrong scale it was slower than the heap.
 
 </details>

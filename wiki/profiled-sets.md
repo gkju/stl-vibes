@@ -2,6 +2,8 @@
 
 **In short:** Record which keys your program uses, let a tool find their pattern, and get a set built for that pattern. No code changes beyond the type's name.
 
+Picking data structures from a recorded profile is what we call **pogo++**. The compiler's profile-guided optimisation (PGO) does the same for code, and you can use both.
+
 | | `distset`, `distmap` |
 |---|---|
 | Good for | Numbers that follow a simple pattern, in sets from about a hundred keys to millions |
@@ -41,7 +43,7 @@ Give the containers you care about a name, once:
 vibes::tuned_set<"queue", std::pair<int, int>> queue;   // a fastset for now
 ```
 
-A name stands for one choice, so use it for one type of key. Then record, choose and build again:
+A name stands for one choice, so use it for one type of key. Then let pogo++ record, choose and build again:
 
 ```sh
 g++ -DVIBES_RECORD app.cpp -o app-recorded
@@ -57,7 +59,7 @@ Without the flag, nothing is recorded and nothing is slower.
 If nothing in the recording depends on the order of the keys, the tool also times our hash containers and says when one is faster. One run can't prove that the order never matters, so check the program before you switch.
 
 <details>
-<summary>What the tool prints</summary>
+<summary>What pogo++ prints</summary>
 
 ```
 queue: set of i32,i32
@@ -96,14 +98,16 @@ How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are
 |---|--:|--:|--:|--:|--:|--:|
 | Insert into an empty one | 2.25× | 1.30× | 1.07× | 5.92× | 1.44× | 0.88× |
 | Find a key that is there | 3.95× | 1.59× | 3.74× | 10× | 1.00× | 0.96× |
-| Find another key of the same shape | 3.56× | 1.46× | 3.39× | 17× | 7.88× | 0.96× |
+| Find another key of the same shape | 3.56× | 1.46× | – | 17× | – | 0.96× |
 | Find, each waiting for the last | 1.77× | 1.10× | 1.73× | 4.55× | 1.73× | 1.00× |
-| `lower_bound` | 1.97× | 1.02× | 2.96× | 5.21× | 1.54× | 0.85× |
-| Search, then walk 10 keys | 1.17× | 0.86× | 2.90× | 1.68× | 1.04× | 0.95× |
+| `lower_bound` | 1.97× | 1.02× | – | 5.21× | – | 0.85× |
+| Search, then walk 10 keys | 1.17× | 0.86× | – | 1.68× | – | 0.95× |
 | Walk through everything | 0.99× | 0.77× | 0.51× | 0.51× | 0.75× | 0.52× |
 | Erase the oldest, insert a new one | 8.44× | 4.44× | 1.29× | 16× | 2.66× | 0.96× |
 | Erase the smallest, insert a larger one | 0.98× | 0.74× | 1.23× | 10× | 1.22× | 0.90× |
 | Memory | 0.77× | 0.68× | 0.61× | 14× | 0.73× | 1.00× |
+
+**Withdrawn:** with ascending keys, every key that `lower_bound`, the 10-key walk and "find another key" asked for was greater than all keys in the set. So the walk visited nothing, and its 17× over `std::set` was wrong. With drifting keys, half of the searches started past the end. The gaps marked – are being measured again, see the [corrections](https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md).
 
 <details>
 <summary>Compared with <code>std::set</code></summary>
@@ -111,15 +115,17 @@ How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are
 | Operation | Uniform | Bell curve | Ascending | Dense | Drifting | Clustered |
 |---|--:|--:|--:|--:|--:|--:|
 | Insert into an empty one | 6.04× | 3.41× | 4.65× | 16× | 3.87× | 2.12× |
-| Find a key that is there | 61× | 24× | 62× | 149× | 16× | 14× |
-| Find another key of the same shape | 58× | 23× | 31× | 148× | 20× | 8.05× |
-| Find, each waiting for the last | 9.03× | 5.51× | 9.91× | 22× | 9.02× | 4.83× |
-| `lower_bound` | 27× | 14× | 19× | 70× | 3.53× | 12× |
-| Search, then walk 10 keys | 7.30× | 5.55× | 17× | 10× | 2.87× | 5.62× |
+| Find a key that is there, many separate lookups | 61× | 24× | 62× | 149× | 16× | 14× |
+| The same, each waiting for the last | 9.03× | 5.51× | 9.91× | 22× | 9.02× | 4.83× |
+| Find another key of the same shape | 58× | 23× | – | 148× | – | 8.05× |
+| `lower_bound` | 27× | 14× | – | 70× | – | 12× |
+| Search, then walk 10 keys | 7.30× | 5.55× | – | 10× | – | 5.62× |
 | Walk through everything | 42× | 32× | 10× | 20× | 27× | 21× |
 | Erase the oldest, insert a new one | 29× | 15× | 4.12× | 49× | 8.23× | 3.00× |
 | Erase the smallest, insert a larger one | 2.86× | 2.03× | 2.05× | 28× | 3.18× | 2.30× |
 | Memory | 4.88× | 4.33× | 5.55× | 80× | 4.46× | 5.57× |
+
+**The 61× and 149× hold only for many separate lookups**, which the processor can overlap when it doesn't have to guess the way. When each lookup needs the answer of the last, it is 9× and 22×. The other searches in the table are separate ones too.
 
 </details>
 
@@ -151,6 +157,8 @@ How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are
 
 Speed relative to std, GCC / Clang. The types were picked by the tool from the small inputs.
 
+**The 30.32× is a fair timing of a poor choice of container.** 97% of the exponents between the smallest and the largest occur in the product, so it is hardly sparse, and a plain `std::vector` indexed by the exponent suits it better. We have not timed that rewrite yet. `dense<>` gets part of the way by changing only the type.
+
 These were measured on one Ryzen 9 9950X3D under WSL, with GCC. The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/distribution/README.md) have the method and the raw data. The benchmark notes also have sets of a million keys. There are also 64-bit and `double` keys, which gain a little less when inserting. `float` keys gain about as much as `double`. Clang has only been timed in whole programs.
 
 ## Where the idea comes from
@@ -162,7 +170,7 @@ Computing a position from the key goes back to interpolation search and bucket s
 - [Hist-Tree](https://www.cidrdb.org/cidr2021/papers/cidr2021_paper20.pdf) shows how far simple counting into equal buckets goes.
 - [Are Updatable Learned Indexes Ready?](https://www.vldb.org/pvldb/vol15/p3004-wongkham.pdf) measures how such indexes fail when data changes, which is why our benchmarks include wrong and drifting patterns.
 
-Choosing a type by replaying a recording is our addition here. Picking containers from a profile has been studied before as well.
+pogo++ replays the recorded calls on each candidate, and fits the layout of a container to its recorded keys.
 
 ## Working on the fitted sets
 
@@ -177,7 +185,7 @@ Choosing a type by replaying a recording is our addition here. Picking container
 | `include/vibes/detail/rest_tree.hpp` | The tree for keys that don't fit |
 | `include/vibes/detail/fitted.hpp` | Iterators and the rest of the interface |
 | `include/vibes/record.hpp`, `tuned.hpp` | The recorder, and the types with a name |
-| `tools/profile/` | The tool that reads a trace |
+| `tools/profile/` | The part of pogo++ that reads a trace and picks |
 | `tests/distribution/` | Random calls replayed against `std::set`, mostly with the wrong distribution, allocations that fail, damaged traces, and the whole loop from recording to rebuilding |
 | `bench/distribution/` | The measurements above, and more |
 

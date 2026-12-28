@@ -792,6 +792,14 @@ struct crowded_hash {
         return h >> 40 | std::uint64_t{0xff000000} | h << 32;
     }
 };
+// Has a construct, so that the elements are outside the table.
+template<class T>
+struct with_construct : std::allocator<T> {
+    with_construct() = default;
+    template<class U> with_construct(const with_construct<U>&) {}
+    template<class U> struct rebind { using other = with_construct<U>; };
+    template<class U, class... A> void construct(U* p, A&&... a) { ::new (static_cast<void*>(p)) U(std::forward<A>(a)...); }
+};
 // Has no construct and destroy, so that the elements sit in the table.
 template<class T>
 struct limited {
@@ -824,6 +832,35 @@ void failed_splits() {
         for (int i = 0; i < n; ++i) CHECK((*all[static_cast<std::size_t>(i)]).first == i && (*all[static_cast<std::size_t>(i)]).second == -i);
     }
     CHECK(failures > 0);
+}
+
+// Erases the first element until none is left, and sometimes adds some. This must not search the empty start again
+// each time. With 200,000 elements, that would take 1000 times as long as this may.
+template<class T>
+void first_goes_first(int n) {
+    T t;
+    for (int i = 0; i < n; ++i) t.insert(i);
+    std::mt19937_64 rng(3);
+    std::vector<char> there(static_cast<std::size_t>(n), 1);
+    for (std::size_t left = there.size(); left; --left) {
+        const int k = *t.begin();
+        CHECK(there[static_cast<std::size_t>(k)]);
+        there[static_cast<std::size_t>(k)] = 0;
+        t.erase(t.begin());
+        if (rng() % 4 == 0) {
+            const auto again = static_cast<std::size_t>(rng() % there.size());
+            if (!there[again]) {
+                CHECK(t.insert(static_cast<int>(again)).second);
+                there[again] = 1;
+                ++left;
+            }
+        }
+        if (left % 4096 == 0) {
+            const T copy = t;
+            CHECK(copy.size() == left - 1 && (copy.empty() || there[static_cast<std::size_t>(*copy.begin())]));
+        }
+    }
+    CHECK(t.empty() && t.begin() == t.end());
 }
 
 // Sizes that no memory can hold, up to those that would overflow.
@@ -967,6 +1004,11 @@ void local_iterators(std::size_t largest = 3000) {
     exceptions<vibes::fastfast_unordered_map<std::uint64_t, tracked, tracked_hash>>();
     failed_allocations();
     failed_splits();
+    first_goes_first<vibes::unordered_set<int>>(200000);
+    first_goes_first<vibes::fast_unordered_set<int>>(200000);
+    first_goes_first<vibes::fast_unordered_set<int, constant_hash>>(300);
+    using counted = vibes::fast_unordered_set<int, std::hash<int>, std::equal_to<int>, with_construct<int>>;
+    first_goes_first<counted>(200000);
     impossible_sizes<vibes::unordered_set<int>>();
     impossible_sizes<vibes::unordered_map<short, std::string>>();
     impossible_sizes<vibes::fast_unordered_set<int>>();

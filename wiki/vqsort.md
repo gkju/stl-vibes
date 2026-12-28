@@ -21,7 +21,7 @@ The plan is the same as in [`std::sort`](algorithms.md#sorting). Only the parts 
 - It only knows AVX-512, and that is decided when you compile. Without it, it calls `std::sort`.
 - It has no 128-bit keys and no version for several threads.
 - It packs keys inside a register and then stores them, instead of packing straight to memory. In a quick test with GCC on our CPU this was 2 to 9% faster.
-- The "random" places for the pivot come from a fixed seed, so the same input is always sorted the same way. Someone who knows the seed could build a bad input, and then heap sort takes over.
+- The "random" places for the pivot come from a fixed seed, so the same input is always sorted the same way. Someone who knows the seed could build a bad input, and then [a slower but safe way](#equal-keys-and-bad-luck) takes over.
 - It keeps `-0.0` and `0.0` as separate values. NaN is not supported, the same as `std::sort`.
 
 </details>
@@ -37,7 +37,7 @@ Compared with `std::sort` from GCC and Clang, on one Ryzen 9 9950X3D under WSL. 
 | Random keys, 1,000 or more | About 10 to 30 times faster |
 | Keys that are already in order | Faster from 9 keys on, because it checks for that first |
 | Exactly 5 or 6 keys, always in order | Up to 1 ns slower |
-| 10 or 12 keys that were written just before | Up to 4 ns slower |
+| 12 keys that were copied into place just before | About 20 ns instead of 15 to 18. Other numbers of keys are being [measured again](https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md) |
 
 </details>
 
@@ -89,7 +89,7 @@ Most designs then turn the grid on its side, so that the sorted columns become r
 
 The grid has 16 rows, and as many columns as fit in a vector, up to 16. That gives 256 keys for 32-bit numbers with AVX-512, and 128 for 64-bit ones. Pieces that don't fill the grid are padded with a value that sorts last.
 
-Ours uses fewer rows for smaller pieces, and none at all for up to 8 keys. With the full grid, sorting 2 keys took as long as sorting 16.
+Ours uses fewer rows for smaller pieces, and none at all for up to 8 keys. Five to eight keys that are already in order are done after one look. With the full grid, sorting 2 keys took as long as sorting 16.
 
 </details>
 
@@ -117,7 +117,9 @@ Highway's code has moved on since the paper. In December 2026:
 ## Equal keys and bad luck
 
 - **Many equal keys** can leave the right side empty. vqsort then looks for the smallest and largest key. If they are the same, everything is equal and it is done. If not, it splits off the first value in the order, so each round always makes progress.
-- **Too many bad splits** switch it to heap sort, as in `std::sort`. This keeps the worst case at n log n, but heap sort is 20 to 40 times slower here, so it is only a safety net.
+- **Too many bad splits** switch it to heap sort, as in `std::sort`. This keeps the worst case at n log n, but heap sort is slower, so it is only a safety net.
+
+**Ours** adds a step. A heap reads all over the array, which is slow once the array no longer fits into the cache. So after a bad split ours reads all keys to find a pivot that can't be bad, and splits again. Only pieces of up to 1 MiB go to heap sort. Even if every ordinary pivot is as bad as it can be, sorting takes 2 to 5 times as long as usual.
 
 ## How fast it is
 
