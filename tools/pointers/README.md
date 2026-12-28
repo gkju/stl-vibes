@@ -30,7 +30,7 @@ main.cpp:6:5: note: used again here
 | `can be vibes::fastmap` | Every pointer, reference and iterator to an element was followed, and none is used after the container may have changed | A `fast` type |
 | `needs elements that stay in place` | One is, and the notes show where | `vibes::map`, `vibes::set` or the unordered versions, or change the code shown |
 | `may need elements that stay in place` | It could not be shown either way. The notes say why | The same. If you check the places in the notes, you can overrule it |
-| `uses node handles` | The program calls `extract` or `merge`, which none of our containers have | Stay with `std` |
+| `has to stay in std` | The program calls `extract` or `merge`, which none of our containers have. Or the constructor or destructor of a value changes the same container while it is being changed | Stay with `std` |
 
 "May" is common for containers that several threads use, that code from outside gets, or whose iterators are kept in members.
 
@@ -55,7 +55,8 @@ A container gets a `fast` type only if the answer is "can be". Otherwise it gets
 
 - **Types change together.** If a map is passed to a function, the parameter gets the same type, and so do the iterators, typedefs and return types that belong to it.
 - **`for (auto& p : m)` becomes `auto&& p`** for `fastmap`, whose iterators return a pair of references.
-- **Changes of meaning that would still compile** keep a container from the `fast` types: changing `p` in `for (auto p : m)`, changing `mutable` members of a key, and references to what an unordered map's iterator returned. A type that is cast to `void*`, thrown, put into `std::any` or `typeid`, or chosen by an overload or a specialisation stays in `std`, because the other side would still expect that.
+- **Copies stay copies.** With `fastmap`, `auto p = *it` would hold references to the element. So it becomes `auto p = vibes::value_of(*it)`, and `for (auto p : m)` becomes `for (auto p : vibes::values_of(m))`. Both copy the element, as `std::map` does.
+- **Changes of meaning that would still compile** keep a container from the `fast` types: other copies of a whole element, such as `std::tuple(*it)`, a parameter `const std::pair<const K, V>&`, changing `mutable` members of a key, changing an unordered map's values through its iterators, references to what those returned, and `use_count()` of a `shared_ptr` in an unordered container. A type that is cast to `void*`, thrown, put into `std::any` or `typeid`, or chosen by an overload or a specialisation stays in `std`, because the other side would still expect that.
 - **`std::sort` and other algorithms** on numbers in contiguous memory become ours, if this checkout has them.
 - **Includes** are added. The `std` ones stay.
 
@@ -110,7 +111,7 @@ A pointer that is gone before the next change is harmless, so `m[k] = v` and `fo
 
 - **A reference held over an insertion.** `auto& a = m[1]; m[2] = b; use(a);`
 - **Two lookups in one expression.** In `m[1] == m[2]`, the second `[]` may insert and move what the first one found. If both keys are always there, nothing moves, but the tool cannot know that. `at()` or `find()` makes it safe.
-- **`auto [k, v] = *it` on a map.** With `std::map` that is a copy. `fastmap`'s iterators return a pair of references, so there `k` and `v` point into the map.
+- **`auto [k, v] = *it` on a map.** With `std::map` that is a copy. `fastmap`'s iterators return a pair of references, so there `k` and `v` point into the map. If the tool makes the switch, it writes `vibes::value_of(*it)`, but it still counts `k` and `v` as references, to be safe.
 
 Iterators are judged by what ours can do. `fastset` and `fastmap` find a small key again after a change (up to 16 bytes, copied bit by bit), and `fast_unordered_*` any key. So an old iterator only counts against `fastset` and `fastmap`, and only with other keys, such as strings. If one needs a new search, a note says so, because it costs time. Iterators of `fast_unordered_*`, and those of `fastset` with small keys, return copies, so a pointer to what they return does not last either.
 
