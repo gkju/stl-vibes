@@ -926,7 +926,7 @@ private:
     static bool views(QualType t, int depth = 0) {
         const auto* r = record(t);
         if (!r || depth > 5) return false;
-        if (file::in_ranges(r) || (r->getIdentifier() && in(r->getName(), {"reference_wrapper", "span", "basic_string_view", "_Bind", "function", "any", "shared_ptr", "thread", "jthread"}))) return true;
+        if (file::in_ranges(r) || (r->getIdentifier() && in(r->getName(), {"reference_wrapper", "span", "basic_string_view", "_Bind", "function", "any", "shared_ptr", "thread", "jthread", "insert_iterator", "back_insert_iterator", "front_insert_iterator"}))) return true;
         if (r->isInStdNamespace() && !file::iterator_like(r) && !file::owner(r) && has_pointer(r)) return true; // atomic_ref, lock_guard.
         return file::any_type_arg(r, [&](QualType a) { return a->isReferenceType() || views(a, depth + 1); });
     }
@@ -1033,7 +1033,7 @@ private:
         // The standard library, by what the types allow.
         const llvm::StringRef n = d->getIdentifier() ? d->getName() : "";
         const auto op = d->getOverloadedOperator();
-        if (in(n, {"inserter", "back_inserter", "front_inserter"})) return {};
+        if (in(n, {"inserter", "back_inserter", "front_inserter"})) return c->getNumArgs() ? itself(location(c->getArg(0), s)) : loans{}; // They point to the container that they fill.
         if (!me && c->getNumArgs() == 1 && f_.container_in(c->getArg(0)->getType()) && in(n, {"begin", "cbegin", "rbegin", "crbegin", "end", "cend", "rend", "crend"})) {
             auto r = elements(which(c->getArg(0)), true, in(n, {"end", "cend"}), n.str(), c->getExprLoc());
             if (end_inside(record(c->getArg(0)->getType()))) add(r, itself(location(c->getArg(0), s)));
@@ -1625,7 +1625,7 @@ private:
                 if (!a->isPRValue()) add(during, itself(location(a, s)));
             }
             if (me && f_.carries(me->getType().getNonReferenceType())) add(during, value_or_content(me, s));
-            if (me && !own) add(during, itself(of_self(me, s))); // handlers[i](): the function that runs is an element.
+            if (me) add(during, itself(of_self(me, s))); // handlers[i](): the function that runs is an element.
             const auto& e = w_.others.of(d);
             if (!e.calls.empty() || e.indirect) {
                 if (own) add(during, elements(which(me), false, false, spelled(own), x->getExprLoc()));
