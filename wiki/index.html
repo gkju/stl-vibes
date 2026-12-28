@@ -176,7 +176,7 @@ Type"><a href="#ordered"><code>map</code>, <code>set</code></a></td>
 
 Type"><a href="#profiled-sets"><code>distset</code>, <code>distmap</code></a>, not in the standard</td>
 <td data-l="How it usually works">–</td>
-<td data-l="Ours">Written. Computes where a key is from how your keys are spread</td>
+<td data-l="Ours">Written. Computes where a key is from how your keys are spread, which pogo++ learns from a recording</td>
 </tr>
 <tr>
 <td data-l="
@@ -2491,6 +2491,7 @@ File in include/vibes/"><code>set.hpp</code>, <code>map.hpp</code>, <code>fastse
 <article id="profiled-sets">
 <h1>Sets that know your data</h1>
 <p class="short"> Record which keys your program uses, let a tool find their pattern, and get a set built for that pattern. No code changes beyond the type's name.</p>
+<p>Picking data structures from a recorded profile is what we call <strong>pogo++</strong>. The compiler's profile-guided optimisation (PGO) does the same for code, and you can use both.</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -2554,7 +2555,7 @@ File in include/vibes/"><code>set.hpp</code>, <code>map.hpp</code>, <code>fastse
 <pre><code class="language-cpp">#include &lt;vibes/tuned.hpp&gt;
 vibes::tuned_set&lt;&quot;queue&quot;, std::pair&lt;int, int&gt;&gt; queue;   // a fastset for now
 </code></pre>
-<p>A name stands for one choice, so use it for one type of key. Then record, choose and build again:</p>
+<p>A name stands for one choice, so use it for one type of key. Then let pogo++ record, choose and build again:</p>
 <pre><code class="language-sh">g++ -DVIBES_RECORD app.cpp -o app-recorded
 VIBES_TRACE=app.trace ./app-recorded
 profile app.trace --header choices.hpp
@@ -2564,7 +2565,7 @@ g++ -include choices.hpp app.cpp -o app
 <p><code>profile app.trace --json choices.json</code> writes the same findings for other tools: for each container its place in the source, what was called, the time of every type and the pick.</p>
 <p>If nothing in the recording depends on the order of the keys, the tool also times our hash containers and says when one is faster. One run can't prove that the order never matters, so check the program before you switch.</p>
 <details>
-<summary>What the tool prints</summary>
+<summary>What pogo++ prints</summary>
 <pre><code>queue: set of i32,i32
   1 containers, 797000 calls, largest 1001 keys, typical 1001
   insert 25% (100% new), erase 25% (100% there), find 0%, bound 0%, begin 50%
@@ -2939,7 +2940,15 @@ Program">Sparse polynomial product</td>
 <li><a href="https://www.cidrdb.org/cidr2021/papers/cidr2021_paper20.pdf">Hist-Tree</a> shows how far simple counting into equal buckets goes.</li>
 <li><a href="https://www.vldb.org/pvldb/vol15/p3004-wongkham.pdf">Are Updatable Learned Indexes Ready?</a> measures how such indexes fail when data changes, which is why our benchmarks include wrong and drifting patterns.</li>
 </ul>
-<p>Choosing a type by replaying a recording is our addition here. Picking containers from a profile has been studied before as well.</p>
+<p>Picking containers from a profile isn't new either:</p>
+<ul>
+<li><a href="https://doi.org/10.1109/CGO.2009.36">Perflint</a>, and libstdc++'s former <a href="https://gcc.gnu.org/onlinedocs/gcc-6.4.0/libstdc++/manual/manual/profile_mode.html">profile mode</a>, advise on the containers of a C++ program after a recorded run.</li>
+<li><a href="https://doi.org/10.1145/1993498.1993509">Brainy</a> guides the choice with learned cost models.</li>
+<li><a href="https://doi.org/10.1145/1542476.1542522">Chameleon</a>, <a href="https://doi.org/10.1145/3168825">CollectionSwitch</a> and <a href="https://arxiv.org/abs/2502.20536">Makor and others</a> pick collections for Java programs, some of them while the program runs.</li>
+<li><a href="https://arxiv.org/abs/1706.03232">Artemis</a> searches for the best choices by running a program's tests, in Java and C++.</li>
+<li><a href="https://arxiv.org/abs/2612.11649">Syndex</a> writes a whole read-only index for one data set.</li>
+</ul>
+<p>pogo++ replays the recorded calls on each candidate, and fits the layout of a container to its recorded keys.</p>
 <h2 id="working-on-the-fitted-sets">Working on the fitted sets</h2>
 <details>
 <summary>Files, tests and benchmarks</summary>
@@ -2991,7 +3000,7 @@ File"><code>include/vibes/record.hpp</code>, <code>tuned.hpp</code></td>
 <td data-l="
 
 File"><code>tools/profile/</code></td>
-<td data-l="What is in it">The tool that reads a trace</td>
+<td data-l="What is in it">The part of pogo++ that reads a trace and picks</td>
 </tr>
 <tr>
 <td data-l="

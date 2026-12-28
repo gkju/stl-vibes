@@ -2,6 +2,8 @@
 
 **In short:** Record which keys your program uses, let a tool find their pattern, and get a set built for that pattern. No code changes beyond the type's name.
 
+Picking data structures from a recorded profile is what we call **pogo++**. The compiler's profile-guided optimisation (PGO) does the same for code, and you can use both.
+
 | | `distset`, `distmap` |
 |---|---|
 | Good for | Numbers that follow a simple pattern, in sets from about a hundred keys to millions |
@@ -41,7 +43,7 @@ Give the containers you care about a name, once:
 vibes::tuned_set<"queue", std::pair<int, int>> queue;   // a fastset for now
 ```
 
-A name stands for one choice, so use it for one type of key. Then record, choose and build again:
+A name stands for one choice, so use it for one type of key. Then let pogo++ record, choose and build again:
 
 ```sh
 g++ -DVIBES_RECORD app.cpp -o app-recorded
@@ -57,7 +59,7 @@ Without the flag, nothing is recorded and nothing is slower.
 If nothing in the recording depends on the order of the keys, the tool also times our hash containers and says when one is faster. One run can't prove that the order never matters, so check the program before you switch.
 
 <details>
-<summary>What the tool prints</summary>
+<summary>What pogo++ prints</summary>
 
 ```
 queue: set of i32,i32
@@ -162,7 +164,15 @@ Computing a position from the key goes back to interpolation search and bucket s
 - [Hist-Tree](https://www.cidrdb.org/cidr2021/papers/cidr2021_paper20.pdf) shows how far simple counting into equal buckets goes.
 - [Are Updatable Learned Indexes Ready?](https://www.vldb.org/pvldb/vol15/p3004-wongkham.pdf) measures how such indexes fail when data changes, which is why our benchmarks include wrong and drifting patterns.
 
-Choosing a type by replaying a recording is our addition here. Picking containers from a profile has been studied before as well.
+Picking containers from a profile isn't new either:
+
+- [Perflint](https://doi.org/10.1109/CGO.2009.36), and libstdc++'s former [profile mode](https://gcc.gnu.org/onlinedocs/gcc-6.4.0/libstdc++/manual/manual/profile_mode.html), advise on the containers of a C++ program after a recorded run.
+- [Brainy](https://doi.org/10.1145/1993498.1993509) guides the choice with learned cost models.
+- [Chameleon](https://doi.org/10.1145/1542476.1542522), [CollectionSwitch](https://doi.org/10.1145/3168825) and [Makor and others](https://arxiv.org/abs/2502.20536) pick collections for Java programs, some of them while the program runs.
+- [Artemis](https://arxiv.org/abs/1706.03232) searches for the best choices by running a program's tests, in Java and C++.
+- [Syndex](https://arxiv.org/abs/2612.11649) writes a whole read-only index for one data set.
+
+pogo++ replays the recorded calls on each candidate, and fits the layout of a container to its recorded keys.
 
 ## Working on the fitted sets
 
@@ -177,7 +187,7 @@ Choosing a type by replaying a recording is our addition here. Picking container
 | `include/vibes/detail/rest_tree.hpp` | The tree for keys that don't fit |
 | `include/vibes/detail/fitted.hpp` | Iterators and the rest of the interface |
 | `include/vibes/record.hpp`, `tuned.hpp` | The recorder, and the types with a name |
-| `tools/profile/` | The tool that reads a trace |
+| `tools/profile/` | The part of pogo++ that reads a trace and picks |
 | `tests/distribution/` | Random calls replayed against `std::set`, mostly with the wrong distribution, allocations that fail, damaged traces, and the whole loop from recording to rebuilding |
 | `bench/distribution/` | The measurements above, and more |
 

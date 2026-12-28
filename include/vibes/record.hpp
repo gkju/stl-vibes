@@ -14,7 +14,8 @@
 #include <string>
 #include <vector>
 
-// Containers that write down what a program does with them, for tools/profile.
+// Containers that write down what a program does with them, for pogo++
+// (tools/profile).
 //
 //   vibes::recorded<std::set<int>> s;   // Otherwise used like the std::set.
 //   VIBES_TRACE=app.trace ./app
