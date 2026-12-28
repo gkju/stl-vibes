@@ -182,8 +182,10 @@ public:
         } else return find_in_leaf<true>(c.leaf, k, code, comp, c.pos);
     }
     // The same without keeping the path. Returns the leaf, or null on a miss.
+    // Inlined by force: with the part for few elements it is too long for GCC's
+    // taste, and a call costs about 1 ns.
     template<class Compare>
-    handle lookup(const Key& k, const Compare& comp, int& pos) const {
+    [[gnu::always_inline]] handle lookup(const Key& k, const Compare& comp, int& pos) const {
         if constexpr (!pinned) if (small()) [[unlikely]] return lookup_few(pos, k, comp) ? handle{0} : null;
         if constexpr (!few::fits) if (root_ == null) return null;
         const auto code = code_of(k);

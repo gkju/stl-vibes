@@ -774,17 +774,17 @@ Key">Anything else</td>
 
 ">Fill one, nanoseconds</td>
 <td data-l="Elements">1</td>
-<td data-l="std::set">8.4</td>
-<td data-l="vibes::set">13.4</td>
-<td data-l="fastset">10.2</td>
+<td data-l="std::set">8.1</td>
+<td data-l="vibes::set">12.8</td>
+<td data-l="fastset">9.8</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Fill one, nanoseconds</td>
 <td data-l="Elements">4</td>
-<td data-l="std::set">55</td>
-<td data-l="vibes::set">56</td>
+<td data-l="std::set">54</td>
+<td data-l="vibes::set">54</td>
 <td data-l="fastset">40</td>
 </tr>
 <tr>
@@ -792,27 +792,27 @@ Key">Anything else</td>
 
 ">Fill one, nanoseconds</td>
 <td data-l="Elements">16</td>
-<td data-l="std::set">375</td>
-<td data-l="vibes::set">270</td>
-<td data-l="fastset">220</td>
+<td data-l="std::set">370</td>
+<td data-l="vibes::set">268</td>
+<td data-l="fastset">221</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Fill one, nanoseconds</td>
 <td data-l="Elements">32</td>
-<td data-l="std::set">975</td>
-<td data-l="vibes::set">554</td>
-<td data-l="fastset">510</td>
+<td data-l="std::set">947</td>
+<td data-l="vibes::set">561</td>
+<td data-l="fastset">501</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Copy one</td>
 <td data-l="Elements">1</td>
-<td data-l="std::set">7.8</td>
-<td data-l="vibes::set">10.8</td>
-<td data-l="fastset">9.9</td>
+<td data-l="std::set">7.7</td>
+<td data-l="vibes::set">10.5</td>
+<td data-l="fastset">9.3</td>
 </tr>
 <tr>
 <td data-l="
@@ -820,24 +820,24 @@ Key">Anything else</td>
 ">Copy one</td>
 <td data-l="Elements">4</td>
 <td data-l="std::set">32</td>
-<td data-l="vibes::set">17.5</td>
-<td data-l="fastset">9.3</td>
+<td data-l="vibes::set">17.2</td>
+<td data-l="fastset">9.1</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Copy one</td>
 <td data-l="Elements">16</td>
-<td data-l="std::set">268</td>
-<td data-l="vibes::set">91</td>
-<td data-l="fastset">9.2</td>
+<td data-l="std::set">264</td>
+<td data-l="vibes::set">88</td>
+<td data-l="fastset">9.4</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Copy one</td>
 <td data-l="Elements">32</td>
-<td data-l="std::set">629</td>
+<td data-l="std::set">611</td>
 <td data-l="vibes::set">251</td>
 <td data-l="fastset">24</td>
 </tr>
@@ -847,7 +847,7 @@ Key">Anything else</td>
 ">Look up one key</td>
 <td data-l="Elements">1</td>
 <td data-l="std::set">0.9</td>
-<td data-l="vibes::set">2.0</td>
+<td data-l="vibes::set">1.7</td>
 <td data-l="fastset">1.4</td>
 </tr>
 <tr>
@@ -856,7 +856,7 @@ Key">Anything else</td>
 ">Look up one key</td>
 <td data-l="Elements">4</td>
 <td data-l="std::set">10.2</td>
-<td data-l="vibes::set">2.1</td>
+<td data-l="vibes::set">1.8</td>
 <td data-l="fastset">1.5</td>
 </tr>
 <tr>
@@ -864,9 +864,9 @@ Key">Anything else</td>
 
 ">Look up one key</td>
 <td data-l="Elements">16</td>
-<td data-l="std::set">18.9</td>
-<td data-l="vibes::set">2.0</td>
-<td data-l="fastset">1.7</td>
+<td data-l="std::set">18.7</td>
+<td data-l="vibes::set">1.9</td>
+<td data-l="fastset">1.6</td>
 </tr>
 <tr>
 <td data-l="
@@ -1215,7 +1215,7 @@ Case">Memory with 16 keys, for each</td>
 </ul>
 </details>
 <h2 id="how-fast-they-are">How fast they are</h2>
-<p class="short"> For a million numbers, the fast versions look things up 7 to 9 times faster than <code>std::set</code> when each lookup waits for the last, and about 30 times faster when they don't. <code>vibes::set</code> gains 2 times and 27 times. Sets of about 16 elements gain less, and some operations on them get slower.</p>
+<p class="short"> For a million numbers, the fast versions look things up 7 to 9 times faster than <code>std::set</code> when each lookup waits for the last, and about 30 times faster when they don't. <code>vibes::set</code> gains 2 times and 27 times. Small sets gain less, and a few operations on them are slower than with <code>std::set</code>.</p>
 <p>A million random 32-bit keys in a set, GCC, nanoseconds each:</p>
 <div class="scroll"><table>
 <thead>
@@ -1328,7 +1328,7 @@ Case">Many small sets of intervals, each asked for its neighbours</td>
 <td data-l="
 
 Case">Exactly one element</td>
-<td data-l="Result">Filling <code>vibes::set</code> takes 1.3 to 1.6 times as long as <code>std::set</code>, and it uses 1.25 to 1.45 times as much memory. Walking a <code>fastset</code> with iterators takes 2 to 8 times as long</td>
+<td data-l="Result">Filling <code>vibes::set</code> takes 1.3 to 1.8 times as long as <code>std::set</code>, and it uses 1.2 to 1.6 times as much memory</td>
 </tr>
 <tr>
 <td data-l="
@@ -1340,7 +1340,13 @@ Case">49 to about 128 elements in <code>set</code> and <code>map</code></td>
 <td data-l="
 
 Case">Adding 16 numbers in ascending order, for each</td>
-<td data-l="Result"><code>std::set</code> 9 ns, <code>fastset</code> 10, <code>vibes::set</code> 24</td>
+<td data-l="Result"><code>std::set</code> 9 ns, <code>fastset</code> 6, <code>vibes::set</code> 16</td>
+</tr>
+<tr>
+<td data-l="
+
+Case">Copying thousands of sets of 16 numbers at once, for each number</td>
+<td data-l="Result"><code>std::set</code> 9 ns, <code>vibes::set</code> 12, <code>fastset</code> 16. If a few hundred sets are copied into memory that was just freed, <code>vibes::set</code> is 3 times and <code>fastset</code> 29 times as fast as <code>std::set</code></td>
 </tr>
 <tr>
 <td data-l="
@@ -1357,8 +1363,8 @@ Case">Strings that all start with the same 8 letters, such as <code>chromosome_7
 <tr>
 <td data-l="
 
-Case">One or two numbers in a set</td>
-<td data-l="Result">A lookup takes 0.7 to 1.1 ns, <code>std::set</code> 0.4 to 0.7. From four keys on they are about equal, and with 16 <code>std::set</code> is slower</td>
+Case">Exactly one number in a set</td>
+<td data-l="Result">A lookup takes 1.4 to 1.7 ns, <code>std::set</code> 0.9 to 1.4. From two numbers on <code>std::set</code> is slower</td>
 </tr>
 <tr>
 <td data-l="
@@ -1403,8 +1409,8 @@ Case">Walking a sorted array</td>
 <td data-l="Keys">16</td>
 <td data-l="std::set">15 / 15</td>
 <td data-l="eastl::set">16 / 16</td>
-<td data-l="vibes::set">11 / 11</td>
-<td data-l="fastset">12 / 32</td>
+<td data-l="vibes::set">24 / 24</td>
+<td data-l="fastset">13 / 25</td>
 </tr>
 <tr>
 <td data-l="
@@ -1441,10 +1447,10 @@ Case">Walking a sorted array</td>
 
 "><code>++</code> on an iterator saved before many changes</td>
 <td data-l="Keys">16</td>
-<td data-l="std::set">17 / 17</td>
-<td data-l="eastl::set">17 / 18</td>
-<td data-l="vibes::set">16 / 18</td>
-<td data-l="fastset">23 / 47</td>
+<td data-l="std::set">17 / 18</td>
+<td data-l="eastl::set">19 / 19</td>
+<td data-l="vibes::set">32 / 35</td>
+<td data-l="fastset">24 / 47</td>
 </tr>
 <tr>
 <td data-l="
@@ -1481,10 +1487,10 @@ Case">Walking a sorted array</td>
 
 ">Walk through and erase every third</td>
 <td data-l="Keys">16</td>
-<td data-l="std::set">7.0 / 7.0</td>
-<td data-l="eastl::set">6.8 / 6.8</td>
-<td data-l="vibes::set">2.8 / 2.9</td>
-<td data-l="fastset">7.9 / 7.8</td>
+<td data-l="std::set">7.1 / 7.0</td>
+<td data-l="eastl::set">6.9 / 7.0</td>
+<td data-l="vibes::set">1.6 / 2.1</td>
+<td data-l="fastset">7.7 / 15</td>
 </tr>
 <tr>
 <td data-l="

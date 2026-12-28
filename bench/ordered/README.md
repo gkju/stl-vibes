@@ -48,4 +48,6 @@ taskset -c 2 ./build-tiny std 0 1 2 4 8 16 32 > tiny.csv
 
 With `std` as the first argument it times `std::set` and `std::map` too. The numbers after it are the elements in each container. Times are nanoseconds per container, except that a lookup counts one search. `bytes` is all memory of one container that was filled one by one, and `bytes_copy` that of its copy.
 
+`results/tiny.csv` has the medians of three rounds. `results/tiny-to-large.csv` compares `fastset` and `fastmap` before and after they got their form for few elements, with 16 to 65,536 numbers. In that file GCC skips the wait in `find_dependent` for the old `fastset`, because it knows that the key it finds is the one it searched for. So 6 ns there is not a real time, and 22 to 30 is no loss.
+
 Every round has new keys and searches for them in a new order. With the same ones each time, the processor learns the outcome of thousands of branches, and `std::set` looks several times faster than it is with keys it has not seen.
