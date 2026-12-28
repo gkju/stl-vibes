@@ -659,7 +659,8 @@ public:
         const spot p = at(number);
         return p.i < width && Line::used(p.g) >> p.i & 1;
     }
-    std::size_t first() const noexcept { return size_ ? first_from(0) : npos; }
+    // The first one that is not before from.
+    std::size_t first(std::size_t from) const noexcept { return size_ ? first_from(from >> shift) : npos; }
     std::size_t next(std::size_t number) const noexcept {
         const spot p = at(number);
         if (const unsigned m = Line::used(p.g) >> p.i >> 1) [[likely]] return number + 1 + static_cast<unsigned>(std::countr_zero(m));
@@ -691,7 +692,7 @@ private:
         std::size_t i = group / (mask_ + 1), g = group & mask_;
         while (i < std::size_t{1} << depth_) {
             std::byte* const s = segment_in(i);
-            for (; g <= mask_; ++g)
+            if (head(s).size) for (; g <= mask_; ++g)
                 if (const unsigned m = Line::used(s + g * stride)) return (i * (mask_ + 1) + g) << shift | static_cast<unsigned>(std::countr_zero(m));
             g = 0;
             i += span(s);
@@ -840,7 +841,7 @@ public:
         const std::uint64_t i = at - count(c);
         return live(c)[i / 64] >> i % 64 & 1;
     }
-    std::size_t first() const noexcept { return first_from(0); }
+    std::size_t first(std::size_t from) const noexcept { return first_from(from); }
     std::size_t next(std::size_t n) const noexcept { return first_from(n + 1); }
 
     // f(element) in the order of the numbers. If it returns a bool, false stops.
@@ -863,7 +864,7 @@ public:
     template<class A, class Make>
     void copy_all(const A& alloc, const element_store& o, Make make) {
         while (chunk_count_ < o.chunk_count_ && (chunk_count_ == 0 || count(chunk_count_) - (1u << small) < o.end_)) add_chunk(alloc);
-        for (std::size_t n = o.first(); n != npos; n = o.next(n)) {
+        for (std::size_t n = o.first(0); n != npos; n = o.next(n)) {
             const auto i = static_cast<std::uint32_t>(n);
             make(reinterpret_cast<Element*>(raw(i)), o[i]);
             flip(i);

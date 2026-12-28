@@ -4028,7 +4028,6 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 <li>Huge pages for large tables. In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.</li>
 <li><code>unordered</code> still has the older table. It could get the new one too.</li>
 <li>Faster finds of missing keys in large tables of integers. Boost needs less than half the time there.</li>
-<li>Emptying a <code>fast_unordered</code> container with <code>erase(begin())</code> takes quadratic time, because <code>begin()</code> looks for the first element from the start again: about a second for 160,000 elements.</li>
 <li>Integer keys of 1 and 2 bytes, and small structs, use tags. They could be compared directly as well.</li>
 <li>AVX2 has no special version for integer keys. The compiler gets a plain loop instead.</li>
 <li>Nothing was run on Windows or with MSVC, although the code has branches for it.</li>
