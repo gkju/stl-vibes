@@ -82,9 +82,65 @@ vibes::dense_map<int, float> c;                                 // whole numbers
 
 </details>
 
-## How fast they are
+## How fast the fitted sets are
+**In short:** With uniform keys, finding one is up to 4 times as fast as in `fastset`, and inserting twice as fast. Dense whole numbers gain more, a bell curve less. With keys in random clusters most things are up to 15% slower, and walking through all of them takes twice as long.
 
-RESULTS
+How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are slower. For memory, below 1 means we need more.
+
+| Operation | Uniform | Bell curve | Ascending | Dense | Drifting | Clustered |
+|---|--:|--:|--:|--:|--:|--:|
+| Insert into an empty one | 2.25× | 1.30× | 1.07× | 5.92× | 1.44× | 0.88× |
+| Find a key that is there | 3.95× | 1.59× | 3.74× | 10× | 1.00× | 0.96× |
+| Find another key of the same shape | 3.56× | 1.46× | 3.39× | 17× | 7.88× | 0.96× |
+| Find, each waiting for the last | 1.77× | 1.10× | 1.73× | 4.55× | 1.73× | 1.00× |
+| `lower_bound` | 1.97× | 1.02× | 2.96× | 5.21× | 1.54× | 0.85× |
+| Search, then walk 10 keys | 1.17× | 0.86× | 2.90× | 1.68× | 1.04× | 0.95× |
+| Walk through everything | 0.99× | 0.77× | 0.51× | 0.51× | 0.75× | 0.52× |
+| Erase the oldest, insert a new one | 8.44× | 4.44× | 1.29× | 16× | 2.66× | 0.96× |
+| Erase the smallest, insert a larger one | 0.98× | 0.74× | 1.23× | 10× | 1.22× | 0.90× |
+| Memory | 0.77× | 0.68× | 0.61× | 14× | 0.73× | 1.00× |
+
+<details>
+<summary>Compared with <code>std::set</code></summary>
+
+| Operation | Uniform | Bell curve | Ascending | Dense | Drifting | Clustered |
+|---|--:|--:|--:|--:|--:|--:|
+| Insert into an empty one | 6.04× | 3.41× | 4.65× | 16× | 3.87× | 2.12× |
+| Find a key that is there | 61× | 24× | 62× | 149× | 16× | 14× |
+| Find another key of the same shape | 58× | 23× | 31× | 148× | 20× | 8.05× |
+| Find, each waiting for the last | 9.03× | 5.51× | 9.91× | 22× | 9.02× | 4.83× |
+| `lower_bound` | 27× | 14× | 19× | 70× | 3.53× | 12× |
+| Search, then walk 10 keys | 7.30× | 5.55× | 17× | 10× | 2.87× | 5.62× |
+| Walk through everything | 42× | 32× | 10× | 20× | 27× | 21× |
+| Erase the oldest, insert a new one | 29× | 15× | 4.12× | 49× | 8.23× | 3.00× |
+| Erase the smallest, insert a larger one | 2.86× | 2.03× | 2.05× | 28× | 3.18× | 2.30× |
+| Memory | 4.88× | 4.33× | 5.55× | 80× | 4.46× | 5.57× |
+
+</details>
+
+<details>
+<summary>Where they lose</summary>
+
+- **Keys without a pattern**, see the last column. The tool says to keep the tree then.
+- **Tiny sets.** With 16 keys they need two to seven times the memory of a `fastset`.
+- **The wrong type.** Uniform buckets for a bell curve insert and find 12% slower than `fastset`.
+- **Against a hash table.** Ours finds keys about as fast without any pattern. Use one if you never need the order.
+
+</details>
+
+### In whole programs
+
+- **bedtools**, a real program that compares pieces of the genome, runs 1.24× as fast as with `std::map` after replacing one map. `fastmap` gives 1.04×. Half of its lookups are for the same 7 keys, and the tool picked a dense map.
+- **Infomap**, a network analysis program, hardly uses ordered containers, so there is nothing to gain.
+- **Textbook algorithms** that keep random numbers in a set gain the most:
+
+| Program | Type | `vibes::set` or `map` | `fastset` or `map` | Fitted | Fitted, small input |
+|---|---|--:|--:|--:|--:|
+| Union of intervals | `uniform<>` | 2.40× / 2.37× | 2.49× / 2.67× | **8.71× / 7.39×** | 2.05× / 1.56× |
+
+Speed relative to std, GCC / Clang. The types were picked by the tool from the small inputs.
+
+These were measured on one Ryzen 9 9950X3D under WSL, with GCC. The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/distribution/README.md) have the method and the raw data. Larger sets, 64-bit keys and Clang have not been timed yet.
 
 ## Where the idea comes from
 
@@ -97,7 +153,7 @@ Computing a position from the key goes back to interpolation search and bucket s
 
 Choosing a type by replaying a recording is our addition here. Picking containers from a profile has been studied before as well.
 
-## Working on the code
+## Working on the fitted sets
 
 <details>
 <summary>Files, tests and benchmarks</summary>

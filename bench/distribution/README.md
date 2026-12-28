@@ -32,13 +32,113 @@ How fast are `distset` and `distmap` when the keys follow a known pattern, and w
 
 ## Results
 
-RESULTS
+GCC, 32-bit keys, on one Ryzen 9 9950X3D under WSL. Medians of three rounds, with up to six of the other 31 hardware threads busy. The median spread between rounds was 4%, and 14% for the worst tenth. [results/gcc-u32.csv](results/gcc-u32.csv) has every number.
 
-## A real program
+**Not measured yet:** larger sets than 65,536 keys, 64-bit keys and `double`, maps, and Clang. The tests cover those, the timings don't.
 
-[bedtools](https://github.com/arq5x/bedtools2) finds overlapping pieces of the genome. `bedtools intersect` keeps the pieces of one file in a `std::map` from a bin number to a list, and looks up several bins for each piece of the other file.
+How many times as fast as `fastset` with 65,536 keys. The bell curve uses `quantiles<>`, dense keys use `dense<>`, and the others use `uniform<>`:
 
-BEDTOOLS
+| Operation | Uniform | Bell curve | Ascending | Dense | Drifting | Clustered |
+|---|--:|--:|--:|--:|--:|--:|
+| Insert into an empty one | 2.25× | 1.30× | 1.07× | 5.92× | 1.44× | 0.88× |
+| Find a key that is there | 3.95× | 1.59× | 3.74× | 10× | 1.00× | 0.96× |
+| Find another key of the same shape | 3.56× | 1.46× | 3.39× | 17× | 7.88× | 0.96× |
+| Find, each waiting for the last | 1.77× | 1.10× | 1.73× | 4.55× | 1.73× | 1.00× |
+| `lower_bound` | 1.97× | 1.02× | 2.96× | 5.21× | 1.54× | 0.85× |
+| Search, then walk 10 keys | 1.17× | 0.86× | 2.90× | 1.68× | 1.04× | 0.95× |
+| Walk through everything | 0.99× | 0.77× | 0.51× | 0.51× | 0.75× | 0.52× |
+| Erase the oldest, insert a new one | 8.44× | 4.44× | 1.29× | 16× | 2.66× | 0.96× |
+| Erase the smallest, insert a larger one | 0.98× | 0.74× | 1.23× | 10× | 1.22× | 0.90× |
+| Memory | 0.77× | 0.68× | 0.61× | 14× | 0.73× | 1.00× |
+
+The same against `std::set`:
+
+| Operation | Uniform | Bell curve | Ascending | Dense | Drifting | Clustered |
+|---|--:|--:|--:|--:|--:|--:|
+| Insert into an empty one | 6.04× | 3.41× | 4.65× | 16× | 3.87× | 2.12× |
+| Find a key that is there | 61× | 24× | 62× | 149× | 16× | 14× |
+| Find another key of the same shape | 58× | 23× | 31× | 148× | 20× | 8.05× |
+| Find, each waiting for the last | 9.03× | 5.51× | 9.91× | 22× | 9.02× | 4.83× |
+| `lower_bound` | 27× | 14× | 19× | 70× | 3.53× | 12× |
+| Search, then walk 10 keys | 7.30× | 5.55× | 17× | 10× | 2.87× | 5.62× |
+| Walk through everything | 42× | 32× | 10× | 20× | 27× | 21× |
+| Erase the oldest, insert a new one | 29× | 15× | 4.12× | 49× | 8.23× | 3.00× |
+| Erase the smallest, insert a larger one | 2.86× | 2.03× | 2.05× | 28× | 3.18× | 2.30× |
+| Memory | 4.88× | 4.33× | 5.55× | 80× | 4.46× | 5.57× |
+
+Uniform keys in nanoseconds, with 65,536 keys:
+
+| Operation, ns | `std` | `eastl` | `fast` | `hash` | `uniform` | `uniform_fit` | `quantiles` |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| insert | 96.76 | 91.64 | 35.98 | 16.34 | 16.01 | 11.57 | 25.29 |
+| find_hit | 96.29 | 93.2 | 6.265 | 1.57 | 1.585 | 1.567 | 3.248 |
+| find_other | 96.34 | 96.45 | 5.858 | 1.247 | 1.647 | 1.626 | 3.231 |
+| find_waiting | 98.97 | 96.5 | 19.38 | 9.506 | 10.96 | 11.1 | 16.75 |
+| lower_bound | 96.27 | 97.46 | 6.976 | – | 3.533 | 3.795 | 5.992 |
+| walk_10_keys | 198 | 209.5 | 31.62 | – | 27.14 | 29.09 | 32.77 |
+| walk_all | 13.2 | 12.3 | 0.3125 | – | 0.3156 | 0.3401 | 0.4752 |
+| replace | 106.3 | 103.9 | 31.32 | 3.861 | 3.71 | 9.811 | 5.959 |
+| queue | 62.07 | 59.4 | 21.18 | – | 21.67 | 10.34 | 19.77 |
+| bytes | 48 | 48 | 7.58 | 8.002 | 9.841 | 10.72 | 10.11 |
+
+With 16 keys in each set:
+
+| Operation, ns | `std` | `eastl` | `fast` | `hash` | `uniform` | `quantiles` | `dense` |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| insert | 39.54 | 35.76 | 19.71 | 13.27 | 24.25 | 65.3 | 26.43 |
+| find_hit | 23.57 | 23.5 | 2.295 | 2.042 | 2.521 | 9.601 | 3.922 |
+| find_other | 23.46 | 24.02 | 2.399 | 1.524 | 2.521 | 8.509 | 4.171 |
+| find_waiting | 40.93 | 39.58 | 6.181 | 12.33 | 17.88 | 57.66 | 10.36 |
+| lower_bound | 23.84 | 23.41 | 2.948 | – | 6.327 | 12.96 | 9.003 |
+| walk_10_keys | 62.04 | 68.1 | 15.76 | – | 39.47 | 48.43 | 32 |
+| walk_all | 3.431 | 3.365 | 0.2299 | – | 1.448 | 0.9668 | 1.396 |
+| replace | 28.5 | 27.1 | 15.65 | 5.735 | 4.883 | 9.741 | 16.45 |
+| queue | 17.78 | 16.92 | 10.44 | – | 8.193 | 12.97 | 11.48 |
+| bytes | 51 | 51 | 19 | 16 | 45.5 | 137 | 37 |
+
+### Where it loses to `fastset`
+
+- **Clustered keys.** No layout fits, so the set becomes a tree with one more check in front. Inserting takes 14% longer, `lower_bound` 18% and walking through everything 92%.
+- **Tiny sets.** With 16 keys, `uniform<>` needs 2.4 times the memory, and a search that waits for the last one takes 2.9 times as long. `quantiles<>` is worse, because its table alone is over a kilobyte.
+- **Uniform buckets for a bell curve.** 9% of the keys don't fit. Inserting takes 12% longer and finding a key 12%. `quantiles<>` is the right type there.
+- **Drifting keys with `quantiles<>`.** Inserting takes 33% longer, because the 32 parts are made again and again.
+- **Memory.** Uniform buckets need 9.8 bytes a key, `fastset` 7.6 and a hash table 8.0.
+- **Single insertions that make the set grow** take up to 0.3 ms with 65,536 keys, against 0.07 ms in `fastset`.
+
+A hash table of ours finds uniform keys about as fast. Use that if you never need the order. The profile tool says so when a recording shows no use of it.
+
+## Whole programs
+
+### bedtools
+
+[bedtools](https://github.com/arq5x/bedtools2) finds overlapping pieces of the genome. `bedtools intersect` keeps the pieces of one file in a `std::map` from a bin number to a list, and looks up several bins for each piece of the other file. A recording showed:
+
+- 97% of the calls are lookups, and only one in five finds something.
+- Half of the lookups go to just 7 of the bins, the largest ones, which every piece has to check.
+- The other bins lie in three dense ranges.
+
+The tool picked `dense<73, 314715>` from a run on RefSeq exons and AluY repeats. Only that one map was replaced. The first row is an input the tool had not seen.
+
+| Input, chromosome 1 | `std::map`, ms | `vibes::map` | `fastmap` | `dense<>` | `dense<73, 314715>` |
+|---|--:|--:|--:|--:|--:|
+| GERP elements with simple repeats | 37.8 | 1.06× | 1.04× | 1.16× | 1.24× |
+| RefSeq exons with AluY repeats | 13.8 | 1.05× | 1.01× | 1.11× | 1.22× |
+
+These are quick timings, medians of 25 runs on a machine that was also doing other work. The output was the same byte for byte.
+
+[Infomap](https://github.com/mapequation/infomap), which finds communities in networks, was recorded on the DBLP graph as well. It makes almost no calls to ordered containers there, so there was nothing to replace.
+
+### Classic programs
+
+Some of the [classic programs](../classic/README.md) use a set or map of numbers. The type was picked from the small input and is timed on both. Speed relative to std, GCC / Clang, medians of seven rounds:
+
+| Program | Type | `vibes::set` or `map` | `fastset` or `map` | Fitted | Fitted, small input |
+|---|---|--:|--:|--:|--:|
+| Union of intervals | `uniform<>` | 2.40× / 2.37× | 2.49× / 2.67× | **8.71× / 7.39×** | 2.05× / 1.56× |
+
+Not timed yet: median of a sliding window, longest increasing subsequence, dijkstra, spanning tree by manhattan distance, sparse polynomial product.
+
+All versions print the same answers. All but std also use `vibes::sort`, so compare the last columns with `fastset` to see what the distribution adds. `closest_pair` cannot use a distribution, because its keys are two 64-bit numbers. Raw data is in [results/classic.csv](results/classic.csv).
 
 ## Running it
 

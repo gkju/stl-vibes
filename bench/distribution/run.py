@@ -63,16 +63,16 @@ def main():
                     continue
                 for _, _, _, _, operation, value in timed(["taskset", "-c", a.cpu, path, t, key, shape, n], a.quiet):
                     samples[compiler, key, shape, int(n), operation][t].append(float(value))
+        with open(a.out, "w", newline="") as f:
+            w = csv.writer(f, lineterminator="\n")
+            w.writerow(["compiler", "key", "shape", "n", "operation", *types, *(f"{t}_spread" for t in types)])
+            for key, s in samples.items():
+                w.writerow([*key, *(f"{statistics.median(s[t]):.4g}" if t in s else "" for t in types),
+                            *(f"{max(s[t]) / max(min(s[t]), 1e-9):.2f}" if t in s else "" for t in types)])
         print(f"round {round_ + 1} of {a.rounds} done", file=sys.stderr, flush=True)
         if a.share:
             fcntl.flock(lock, fcntl.LOCK_UN) # Whoever waits gets a turn.
             time.sleep(1)
-    with open(a.out, "w", newline="") as f:
-        w = csv.writer(f, lineterminator="\n")
-        w.writerow(["compiler", "key", "shape", "n", "operation", *types, *(f"{t}_spread" for t in types)])
-        for key, s in samples.items():
-            w.writerow([*key, *(f"{statistics.median(s[t]):.4g}" if t in s else "" for t in types),
-                        *(f"{max(s[t]) / max(min(s[t]), 1e-9):.2f}" if t in s else "" for t in types)])
 
 
 if __name__ == "__main__":
