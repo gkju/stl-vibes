@@ -32,9 +32,10 @@ library and the plain loop on the same CPU. Operations without a loop use
 the standard library alone. A speedup below 1 means the baseline finished
 sooner. The first-hit search shows nanoseconds per call instead of GB/s.
 
-Logical throughput counts one element per position, including for two-range
-operations. It counts only the searched prefix for early exits and both passes
-of `replace_pair`. Filtered output and internal rereads add no extra credit.
+Logical throughput counts one element per position for paired scans and
+both input lengths for merge and sorted set operations. It counts the searched
+prefix for early exits and both passes of `replace_pair`. Filtered output
+and internal rereads add no extra credit.
 The Windows column sizes identify the CCD's L3 cache. WSL2 exposes guest CPUs.""")
     for n in sizes:
         cases = {}

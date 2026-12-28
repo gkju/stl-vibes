@@ -1,6 +1,6 @@
 # Sorting benchmarks
 
-`vibes::sort` is a vectorised quicksort, `vibes::samplesort` splits into up to 256 buckets at once, and `vibes::parallel_sort` does that on several threads. `vibes::heap_sort` is what `vibes::sort` falls back to when its pivots are bad. All timings are from a Ryzen 9 9950X3D under WSL2, with GCC 15.2.0 and Clang 21.1.8.
+`vibes::sort` is a vectorised quicksort, `vibes::samplesort` splits into up to 256 buckets at once, and `vibes::parallel_sort` does that on several threads. `vibes::heap_sort` is a part of what `vibes::sort` falls back to when its pivots are bad. All timings are from a Ryzen 9 9950X3D under WSL2, with GCC 15.2.0 and Clang 21.1.8.
 
 **The samplesort timings predate two changes in `vibes::sort`**, which it uses for its buckets. One makes short and ordered inputs faster, as described below. The other is a fix: equal keys took about 40 times as long if the array ended right before an unmapped page. In a short check the fix changed the time for random keys by between 5% less and 9% more.
 
@@ -61,31 +61,38 @@ Against the version before this change, no case was more than 5% slower in both 
 
 [sort.cpp](sort.cpp) goes up to 16,777,216 keys. [Its recording](9950x3d-sort.csv) is from before this change.
 
-## Heapsort, the fallback of vqsort
+## The fallback of vqsort
 
-With bad enough pivots `vibes::sort` would take quadratic time, so it hands the rest of the range to a heapsort. That used to be the scalar one of the standard library. Now it is [`vibes::heap_sort`](../../include/vibes/detail/vector_heap.hpp), a binary heap whose nodes are sorted vectors. One trip down the heap places 8 to 32 keys instead of one. The idea is that of the parallel heap by Deo and Prasad (1992). Like the scalar heapsort it needs no extra memory and is not stable.
+With bad enough pivots `vibes::sort` would take quadratic time. So it counts its rounds, and after too many it hands the rest of the range to a fallback that takes O(n log n) steps for every input.
 
-[heap_sort.cpp](heap_sort.cpp) builds inputs against the fixed seed of the pivot sampling, so that nearly the whole range is left when the fallback starts. The last column is random input, which never needs the fallback. Nanoseconds per key with GCC:
+- **The fallback is a second, more careful quicksort.** It starts with the usual sampled pivots. If one leaves more than 7/8 of the keys on one side, the next pivot for them is the median of medians of nine. That one reads all keys, but always leaves at least about 2/9 of them on each side.
+- **Ranges of up to 1 MiB go to a heapsort instead** once their pivots were bad. [`vibes::heap_sort`](../../include/vibes/detail/vector_heap.hpp) is a binary heap whose nodes are sorted vectors, so one trip down the heap places 8 to 32 keys instead of one. The idea is that of the parallel heap by Deo and Prasad (1992).
+- **Both work in place** and are not stable.
 
-| Keys | `std::sort` | scalar heap | wide heap | `vibes::heap_sort` | *random, no fallback* |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 1,000 × i32 | 20.6 | 19.1 | 18.1 | 5.89 | *1.12* |
-| 100,000 × i32 | 36.9 | 39.4 | 39.2 | 7.59 | *1.72* |
-| 1,000,000 × i32 | 44.1 | 59.3 | 47.0 | 11.0 | *2.36* |
-| 16,777,216 × i32 | 53.2 | 343 | 89.7 | 28.8 | *2.98* |
-| 1,000 × i64 | 19.2 | 25.2 | 25.2 | 8.70 | *2.20* |
-| 100,000 × i64 | 36.6 | 45.2 | 42.1 | 12.3 | *3.38* |
-| 1,000,000 × i64 | 44.5 | 76.0 | 59.7 | 18.8 | *4.58* |
-| 16,777,216 × i64 | 52.1 | 498 | 147 | 72.0 | *6.11* |
+[heap_sort.cpp](heap_sort.cpp) builds inputs against the fixed seed of the pivot sampling, so that nearly the whole range is left when the fallback starts. The keys that are left are random. For the column "worst pivots", random keys go straight to the fallback and every sampled pivot is the first key in the order. The last column is `vibes::sort` on random input, which never needs the fallback. Nanoseconds per key with Clang 21 on Windows:
 
-These are geometric means of two rounds with the same flags as above, on CPU 14. [Every case](9950x3d-heapsort.csv) is recorded, also for Clang, `float` and `double`. **They were taken before the change to short inputs**, which the heap uses for its first pass.
+| Keys | `std::sort` | scalar heap | only `vibes::heap_sort` | now | worst pivots | *random, no fallback* |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 × i32 | 20.1 | 24.4 | 2.76 | 2.06 | 2.02 | *0.75* |
+| 100,000 × i32 | 37.2 | 58.8 | 5.32 | 3.62 | 3.13 | *1.29* |
+| 1,000,000 × i32 | 43.9 | 72.8 | 7.88 | 4.54 | 5.02 | *1.66* |
+| 16,777,216 × i32, 96 MB L3 | 53.6 | 103 | 12.7 | 6.25 | 7.62 | *2.01* |
+| 16,777,216 × i32, 32 MB L3 | 51.6 | 145 | 25.6 | 10.6 | 7.92 | *2.13* |
+| 1,000 × i64 | 18.6 | 31.9 | 5.92 | 4.27 | 3.98 | *1.43* |
+| 100,000 × i64 | 36.4 | 65.6 | 10.6 | 7.36 | 6.59 | *2.55* |
+| 1,000,000 × i64 | 43.0 | 88.2 | 16.3 | 9.25 | 10.7 | *3.49* |
+| 16,777,216 × i64, 96 MB L3 | 50.9 | 142 | 37.5 | 16.2 | 15.3 | *4.39* |
+| 16,777,216 × i64, 32 MB L3 | 51.8 | 188 | 61.8 | 23.5 | 16.4 | *4.78* |
 
-- **On these inputs the whole sort is 2.7 to 12.9× faster** than with the scalar heap.
+The CPU has two groups of cores, one with 96 MB of L3 and one with 32 MB. Windows lets a benchmark choose, WSL does not. Unless the table says otherwise, the rows are from the group with 96 MB. [Every case](9950x3d-fallback.csv) is recorded once, also for `float`, `double` and both compilers under WSL, which ran on the 32 MB group. At least 40 GB of memory were free and swap use stayed below 60 MB. Other cores were busy.
+
+- **A heap of the whole range is slow beyond the L3**, which is why it is now split first. Sorting 16,777,216 random i64 keys with the heapsort alone fetched 2.7 cache lines from memory per key, about 22 for each trip down the heap. The fallback fetched 0.05. Those counts are from GCC under WSL.
+- **On the inputs built to reach the fallback the whole sort is 1.2 to 3.2× faster** than with the heapsort alone, and 2 to 3.2× faster for 16,777,216 keys. Against the scalar heap it is 5.7 to 35× faster, and against `std::sort` 2.1 to 13×.
+- **With the worst pivots it takes 2.3 to 4.5× as long** as `vibes::sort` on the same random keys, and is still 2.9 to 14× faster than `std::sort`.
 - **It only matters for hostile input.** In 42,390 sorts of random, few distinct, equal, ascending, descending and 1% swapped keys, 300 to 1,000,000 at a time, the fallback never ran.
-- **Ordinary inputs take as long as before on average**, within 0.1% with GCC and 1% with Clang, over 694 cases of [sort.cpp](sort.cpp) and at least six rounds. More than 5% slower were 22 cases with GCC and 54 with Clang, and 9 and 23 were as much faster. Other cores were busy, so part of that is noise. Two differences showed up in every round. Two to four floats with GCC are up to 15% slower, or 0.2 ns per call, where the loop has the same instructions as before but starts at another offset in its cache line. And 257 equal or ascending doubles with Clang take about 17 instead of 15 ns.
-- **It is still a heap.** Beyond the caches it slows down, and 16,777,216 hostile 64-bit keys take longer than with `std::sort`.
-- **On its own it is not a replacement for `vibes::sort`.** In the same two rounds it was never more than 5% faster, and it took 5 to 9 times as long for 16,777,216 random keys.
-- **The wide heap** holds single keys and searches all children of a node with one vector. It exists only in the benchmark.
+- **Ordinary inputs take as long as before**: 0.02% less on average with GCC and 0.4% less with Clang, over 694 cases of [sort.cpp](sort.cpp). About as many cases differed by more than 5% as between two copies of the same program. The compiled code that they run has the same instructions as before. Still, 2 to 4 `int` keys took 0.2 ns more per call in every run with both compilers, 15%, because the loop around the calls starts at another offset in its cache line.
+- **On its own the heapsort is not a replacement for `vibes::sort`.** In [two earlier rounds](9950x3d-heapsort.csv), from before the change to short inputs, it was never more than 5% faster, and it took 5 to 9 times as long for 16,777,216 random keys.
+- **The wide heap** in the recordings holds single keys and searches all children of a node with one vector. It exists only in the benchmark.
 
 ## Samplesort and parallel sort
 

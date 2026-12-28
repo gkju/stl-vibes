@@ -72,12 +72,12 @@ Thank you to all of them.
 
 ## Sequences
 
-The [sequence guide](bench/sequence/README.md) lists the accelerated operations, fallbacks and benchmark commands. The [lookup study](bench/uarch/README.md) covers the ordered and unordered containers, including the non-standard `count_present` operation on ordered containers.
+The [sequence guide](bench/sequence/README.md) lists the classic and ranges algorithms, numeric and raw-storage operations, SIMD paths, fallbacks and benchmark commands. The [lookup study](bench/uarch/README.md) covers the ordered and unordered containers, including the non-standard `count_present` operation on ordered containers.
 
 | Header | Contents |
 | --- | --- |
 | [algorithm.hpp](include/vibes/algorithm.hpp) | Classic algorithms including search, filter, replacement, transforms and sort |
-| [numeric.hpp](include/vibes/numeric.hpp) | Integer sums, dot products, scans, differences and iota |
+| [numeric.hpp](include/vibes/numeric.hpp) | Sums, dot products, scans, differences and iota |
 
 ```sh
 cmake -S tests/sequence -B build-seq -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -89,7 +89,7 @@ cmake --build build-seq && ctest --test-dir build-seq --output-on-failure
 | Header | Contents |
 | --- | --- |
 | [sort.hpp](include/vibes/sort.hpp) | `vibes::sort`, a vectorised quicksort for 16-, 32- and 64-bit integers, `float` and `double` |
-| [heap_sort.hpp](include/vibes/heap_sort.hpp) | `vibes::heap_sort`, in place and never quadratic. `sort` is faster and falls back to it. |
+| [heap_sort.hpp](include/vibes/heap_sort.hpp) | `vibes::heap_sort`, in place and never quadratic. `sort` is faster, and uses it for small ranges when its pivots are bad. |
 | [samplesort.hpp](include/vibes/samplesort.hpp) | `vibes::samplesort`, in place, for 32- and 64-bit keys. On one thread `sort` is faster. |
 | [parallel_sort.hpp](include/vibes/parallel_sort.hpp) | `vibes::parallel_sort`, the same on several threads. Worth it from about a million keys. |
 

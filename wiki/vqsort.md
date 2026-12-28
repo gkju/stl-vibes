@@ -21,7 +21,7 @@ The plan is the same as in [`std::sort`](algorithms.md#sorting). Only the parts 
 - It only knows AVX-512, and that is decided when you compile. Without it, it calls `std::sort`.
 - It has no 128-bit keys and no version for several threads.
 - It packs keys inside a register and then stores them, instead of packing straight to memory. In a quick test with GCC on our CPU this was 2 to 9% faster.
-- The "random" places for the pivot come from a fixed seed, so the same input is always sorted the same way. Someone who knows the seed could build a bad input, and then heap sort takes over.
+- The "random" places for the pivot come from a fixed seed, so the same input is always sorted the same way. Someone who knows the seed could build a bad input, and then [a slower but safe way](#equal-keys-and-bad-luck) takes over.
 - It keeps `-0.0` and `0.0` as separate values. NaN is not supported, the same as `std::sort`.
 
 </details>
@@ -117,7 +117,9 @@ Highway's code has moved on since the paper. In December 2026:
 ## Equal keys and bad luck
 
 - **Many equal keys** can leave the right side empty. vqsort then looks for the smallest and largest key. If they are the same, everything is equal and it is done. If not, it splits off the first value in the order, so each round always makes progress.
-- **Too many bad splits** switch it to heap sort, as in `std::sort`. This keeps the worst case at n log n, but heap sort is 20 to 40 times slower here, so it is only a safety net.
+- **Too many bad splits** switch it to heap sort, as in `std::sort`. This keeps the worst case at n log n, but heap sort is slower, so it is only a safety net.
+
+**Ours** adds a step. A heap reads all over the array, which is slow once the array no longer fits into the cache. So after a bad split ours reads all keys to find a pivot that can't be bad, and splits again. Only pieces of up to 1 MiB go to heap sort. Even if every ordinary pivot is as bad as it can be, sorting takes 2 to 5 times as long as usual.
 
 ## How fast it is
 

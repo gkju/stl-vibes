@@ -25,8 +25,8 @@ Names in the headers we build, counted in the standard that introduced them.
 
 | Header | Since | Names | API complete | Conforming | Of which tuned | Work under way |
 |---|---|---|---|---|---|---|
-| `<algorithm>` | C++98/03 | 262 | 0 | 0 | 0 | include/vibes/algorithm.hpp (classic algorithms with host fallbacks and no execution policies for custom implementations) |
-| `<numeric>` | C++98/03 | 27 | 0 | 0 | 0 | include/vibes/numeric.hpp (integer scans and reductions with scalar fallbacks) |
+| `<algorithm>` | C++98/03 | 262 | 0 | 0 | 0 | include/vibes/algorithm.hpp (classic and ranges calls with host policy support and SIMD specialisations) |
+| `<numeric>` | C++98/03 | 27 | 0 | 0 | 0 | include/vibes/numeric.hpp (integer and floating-point scans and reductions with host policy support) |
 | `<vector>` | C++98/03 | 104 | 0 | 0 | 0 | In progress (not in this repository yet) |
 | `<string>` | C++98/03 | 121 | 0 | 0 | 0 |  |
 | `<bitset>` | C++98/03 | 30 | 0 | 0 | 0 |  |
@@ -48,6 +48,8 @@ Names in the headers we build, counted in the standard that introduced them.
 <!-- end generated -->
 
 Overloads share one entry, so a name counts as finished only when every overload up to the supported standard works. Names removed by C++20 are listed on the pages but not counted, because C++20 is the oldest mode we support (`FLOOR` in `render.py`).
+
+The [sequence checks](../bench/sequence/README.md#current-coverage) compare representative algorithm and numeric calls with this inventory. Their name counts are separate from the per-overload standards checks required for `api`.
 
 ### Types outside the standard
 

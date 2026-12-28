@@ -2,6 +2,8 @@
 // times them on their own, 'fallback' as what vibes::sort does when its pivots are bad.
 // Every case prints one CSV row, wins and losses alike.
 // usage: heap_sort orders|fallback [type]
+// 'worst' hands random keys straight to the fallback and gives it the worst sampled
+// pivots there are, so that every other round needs a careful one.
 #include "../../tests/sort/deep.hpp"
 #include <vibes/heap_sort.hpp>
 #include <vibes/sort.hpp>
@@ -110,6 +112,15 @@ void time(const char* suite, const char* type, std::size_t n, const char* order,
     std::fflush(stdout);
 }
 
+// The first key in the order. Finding it reads the whole range, which is timed too.
+struct worst_pivots {
+    static constexpr std::size_t heap_bytes = sorting::sampled_pivots::heap_bytes;
+    template<class O>
+    static typename O::key choose(const typename O::key* keys, std::size_t n, sorting::random_bits&) {
+        return sorting::scan_bounds<O>(keys, n).first;
+    }
+};
+
 template<class T, class Fallback>
 void quick(T* p, T* q) {
     using O = sorting::order<T, false>;
@@ -171,6 +182,8 @@ void fallback(const char* type) {
         run("vqsort+std_heap", deep ? slow : reps, quick<T, std_heapsort>);
         run("vqsort+wide_heap", deep ? slow : reps, quick<T, wide_heapsort>);
         run("vqsort+heap", reps, quick<T, sorting::vector_heapsort>);
+        run("vqsort", reps, quick<T, sorting::careful_fallback<>>);
+        if (!deep) run("worst", reps, alone<T, sorting::careful_fallback<worst_pivots>>);
     }
 }
 

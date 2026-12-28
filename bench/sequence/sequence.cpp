@@ -51,7 +51,7 @@ bool check_placement() {
     return true;
 }
 
-enum class data_set { split, wide, distinct_neighbors, normal, first, middle, half, sparse, dense, toggle, offset };
+enum class data_set { sorted_pairs, needles, split, wide, distinct_neighbors, normal, first, middle, half, sparse, dense, toggle, offset };
 
 constexpr std::size_t alignment = 64;
 
@@ -90,7 +90,8 @@ void measure(benchmark::State& state, data_set data, Operation op) {
     const auto capacity = n + alignment / sizeof(T);
     std::vector<T> input(capacity), other(capacity);
     // partition_copy needs two disjoint, independently aligned destinations.
-    std::vector<T> output(data == data_set::split ? 2 * capacity : capacity);
+    const bool two_outputs = data == data_set::split || data == data_set::sorted_pairs;
+    std::vector<T> output(two_outputs ? 2 * capacity : capacity);
     const bool offset = data == data_set::offset;
     const auto a = buffer_start(input, offset);
     const auto b = buffer_start(other, offset);
@@ -102,8 +103,20 @@ void measure(benchmark::State& state, data_set data, Operation op) {
             return;
         }
     }
-    make_input(std::span<T>(a, n), data);
-    std::copy_n(a, n, b);
+    if (data == data_set::sorted_pairs) {
+        // Independent, strictly increasing keys with irregular overlap.
+        std::minstd_rand rng(1979);
+        T x = 0, y = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            a[i] = (x += static_cast<T>(1 + rng() % 3));
+            b[i] = (y += static_cast<T>(1 + rng() % 3));
+        }
+    } else {
+        make_input(std::span<T>(a, n), data);
+        std::copy_n(a, n, b);
+        if (data == data_set::needles)
+            std::iota(b, b + 4, T{200}); // normal inputs are in [1, 127]
+    }
     std::copy_n(a, n, out);
     const typename std::vector<T>::const_iterator first = a, second = b;
     const auto last = first + n;
@@ -124,7 +137,7 @@ void measure(benchmark::State& state, data_set data, Operation op) {
     auto visited = n;
     if (data == data_set::first) visited = 1;
     if (data == data_set::middle) visited = n / 2 + 1;
-    if (data == data_set::toggle) visited = 2 * n;
+    if (data == data_set::toggle || data == data_set::sorted_pairs) visited = 2 * n;
     state.SetItemsProcessed(state.iterations() * visited);
 }
 
@@ -153,6 +166,8 @@ void scans(const std::string& type, bool offset_sums) {
         }
         return;
     }
+    SCAN("search_n_miss", normal, search_n, a, b, 3, T{0});
+    SCAN("find_first_of_miss", needles, find_first_of, a, b, c, c + 4);
     SCAN("find_miss", normal, find, a, b, T{0});
     SCAN("find_first", first, find, a, b, T{0});
     SCAN("find_middle", middle, find, a, b, T{0});
@@ -161,6 +176,13 @@ void scans(const std::string& type, bool offset_sums) {
     SCAN("equal_same", normal, equal, a, b, c);
     SCAN("accumulate", normal, accumulate, a, b, Sum{0});
     if constexpr (sizeof(T) >= 4) {
+        SCAN("merge", sorted_pairs, merge, a, b, c, c + (b - a), out);
+        SCAN("set_intersection", sorted_pairs, set_intersection, a, b, c, c + (b - a), out);
+        SCAN("set_difference", sorted_pairs, set_difference, a, b, c, c + (b - a), out);
+        SCAN("set_union", sorted_pairs, set_union, a, b, c, c + (b - a), out);
+        SCAN("set_symmetric_difference", sorted_pairs, set_symmetric_difference, a, b, c, c + (b - a), out);
+        SCAN("transform_scan_xor", wide, transform_inclusive_scan, a, b, out, std::bit_xor<>{}, std::bit_not<>{});
+        SCAN("reduce_xor", wide, reduce, a, b, T{0}, std::bit_xor<>{});
         SCAN("is_sorted_until", distinct_neighbors, is_sorted_until, a, b);
         SCAN("replace_copy_if_half", normal, replace_copy_if, a, b, out, vibes::less_than{T{64}}, T{42});
         constexpr std::ptrdiff_t line = alignment / sizeof(T);
@@ -176,6 +198,7 @@ void scans(const std::string& type, bool offset_sums) {
         SCAN("exclusive_scan", normal, exclusive_scan, a, b, out, T{0});
     }
     if constexpr (sizeof(T) == 4) {
+        SCAN("inner_product_u64", wide, inner_product, a, b, c, std::uint64_t{0});
         SCAN("accumulate_u64", normal, accumulate, a, b, std::uint64_t{0});
         SCAN("unique_copy", half, unique_copy, a, b, out);
         // Two timed passes restore the same input without timing a fresh copy.
@@ -202,6 +225,12 @@ void scans(const std::string& type, bool offset_sums) {
         SCAN("remove_copy_99pct", dense, remove_copy, a, b, out, T{0});
         RUN("copy", normal, copy, a, b, out);
     }
+}
+
+template<class T>
+void real_scans(const std::string& type) {
+    SCAN("reduce", data_set::normal, reduce, a, b, T{0}, std::plus<>{});
+    SCAN("transform_reduce", data_set::normal, transform_reduce, a, b, c, T{0});
 #undef SCAN
 #undef RUN
 #undef ADD
@@ -274,6 +303,10 @@ int main(int argc, char** argv) {
         scans<std::uint16_t>("u16", offset);
         scans<std::uint32_t>("u32", offset);
         scans<std::uint64_t>("u64", offset);
+        if (!offset) {
+            real_scans<float>("f32");
+            real_scans<double>("f64");
+        }
     } else {
         std::fputs("Unknown benchmark suite\n", stderr);
         return 1;

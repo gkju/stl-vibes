@@ -12,7 +12,7 @@
 // The user-facing algorithms are header-only. Build all translation units with
 // the same ISA options. A baseline build does not need x86 intrinsics.
 #if !defined(VIBES_DISABLE_SIMD) && defined(__AVX512F__) && defined(__AVX512BW__) && \
-    (defined(__POPCNT__) || defined(_MSC_VER))
+    defined(__AVX512VL__) && (defined(__POPCNT__) || defined(_MSC_VER))
 #include <immintrin.h>
 #define VIBES_AVX512 1
 #else
@@ -46,8 +46,19 @@ template<class I, class J>
 concept same_integers = integer_range<I> && integer_range<J> &&
     std::same_as<std::iter_value_t<I>, std::iter_value_t<J>>;
 
+template<class I>
+concept real_range = std::contiguous_iterator<I> &&
+    (std::same_as<std::iter_value_t<I>, float> || std::same_as<std::iter_value_t<I>, double>) &&
+    !std::is_volatile_v<std::remove_reference_t<std::iter_reference_t<I>>>;
+
+template<class I>
+concept lane_range = integer_range<I> || real_range<I>;
+
+template<class I, class J>
+concept same_lanes = lane_range<I> && lane_range<J> && std::same_as<std::iter_value_t<I>, std::iter_value_t<J>>;
+
 template<class I, class P>
-concept bound_comparison = integer_range<I> &&
+concept bound_comparison = lane_range<I> &&
     (std::same_as<P, equal_to<std::iter_value_t<I>>> ||
      std::same_as<P, less_than<std::iter_value_t<I>>>);
 
@@ -63,11 +74,19 @@ constexpr bool use_blocks(I first, I last) {
            last - first >= static_cast<std::iter_difference_t<I>>(width<std::iter_value_t<I>>);
 }
 
+// Kernels that can finish on a masked vector pay off before a vector is full.
+template<class I>
+constexpr bool use_lanes(I first, I last) {
+    return !std::is_constant_evaluated() && last - first >= 8;
+}
+
 // Low 'n' bits, with 1 <= n <= 64.
 inline bits active(std::size_t n) { return ~bits{0} >> (64 - n); }
 
 template<class T>
 __m512i broadcast(T x) {
+    if constexpr (std::same_as<T, float>) return _mm512_castps_si512(_mm512_set1_ps(x));
+    if constexpr (std::same_as<T, double>) return _mm512_castpd_si512(_mm512_set1_pd(x));
     if constexpr (sizeof(T) == 1) return _mm512_set1_epi8(static_cast<char>(x));
     if constexpr (sizeof(T) == 2) return _mm512_set1_epi16(static_cast<short>(x));
     if constexpr (sizeof(T) == 4) return _mm512_set1_epi32(static_cast<int>(x));
@@ -84,6 +103,10 @@ __m512i load_tail(const T* p, bits mask) {
 
 template<class T>
 bits matches(__m512i a, __m512i b) {
+    if constexpr (std::same_as<T, float>)
+        return _mm512_cmp_ps_mask(_mm512_castsi512_ps(a), _mm512_castsi512_ps(b), _CMP_EQ_OQ);
+    if constexpr (std::same_as<T, double>)
+        return _mm512_cmp_pd_mask(_mm512_castsi512_pd(a), _mm512_castsi512_pd(b), _CMP_EQ_OQ);
     if constexpr (sizeof(T) == 1) return _mm512_cmpeq_epi8_mask(a, b);
     if constexpr (sizeof(T) == 2) return _mm512_cmpeq_epi16_mask(a, b);
     if constexpr (sizeof(T) == 4) return _mm512_cmpeq_epi32_mask(a, b);
@@ -92,6 +115,10 @@ bits matches(__m512i a, __m512i b) {
 
 template<class T>
 bits below(__m512i a, __m512i b) {
+    if constexpr (std::same_as<T, float>)
+        return _mm512_cmp_ps_mask(_mm512_castsi512_ps(a), _mm512_castsi512_ps(b), _CMP_LT_OQ);
+    if constexpr (std::same_as<T, double>)
+        return _mm512_cmp_pd_mask(_mm512_castsi512_pd(a), _mm512_castsi512_pd(b), _CMP_LT_OQ);
     if constexpr (std::is_signed_v<T>) {
         if constexpr (sizeof(T) == 1) return _mm512_cmplt_epi8_mask(a, b);
         if constexpr (sizeof(T) == 2) return _mm512_cmplt_epi16_mask(a, b);
@@ -103,6 +130,17 @@ bits below(__m512i a, __m512i b) {
         if constexpr (sizeof(T) == 4) return _mm512_cmplt_epu32_mask(a, b);
         return _mm512_cmplt_epu64_mask(a, b);
     }
+}
+
+// Up to one vector. Lanes beyond n repeat 'fill'.
+template<class T>
+__m512i load_up_to(const T* p, std::size_t n, __m512i fill) {
+    if (n >= width<T>) return _mm512_loadu_si512(p);
+    const auto mask = active(n);
+    if constexpr (sizeof(T) == 1) return _mm512_mask_loadu_epi8(fill, mask, p);
+    else if constexpr (sizeof(T) == 2) return _mm512_mask_loadu_epi16(fill, static_cast<__mmask32>(mask), p);
+    else if constexpr (sizeof(T) == 4) return _mm512_mask_loadu_epi32(fill, static_cast<__mmask16>(mask), p);
+    else return _mm512_mask_loadu_epi64(fill, static_cast<__mmask8>(mask), p);
 }
 
 template<class T, class P>
@@ -168,6 +206,13 @@ std::size_t compare_ranges(const T* a, const T* b, std::size_t n) {
 
 template<class T, class P>
 std::size_t count_matches(const T* p, std::size_t n, P pred) {
+#ifdef __clang__
+    if constexpr (sizeof(T) == 8) { // Clang's own loop is faster
+        std::size_t matched = 0;
+        for (std::size_t i = 0; i != n; ++i) matched += pred(p[i]);
+        return matched;
+    }
+#endif
     const auto compare = compare_to<T>(pred);
     std::size_t total = 0, i = 0;
 #if defined(__GNUC__) || defined(__clang__)
@@ -212,15 +257,19 @@ inline constexpr bool can_compress =
     sizeof(T) >= 4;
 #endif
 
+// Pack the kept lanes in a register, then store them. The form that packs straight
+// into memory is microcoded on Zen 4 and Zen 5. The mask must keep something.
 template<class T>
 void compress(T* dest, bits keep, __m512i v) {
     static_assert(can_compress<T>);
-    if constexpr (sizeof(T) == 4) _mm512_mask_compressstoreu_epi32(dest, keep, v);
-    else if constexpr (sizeof(T) == 8) _mm512_mask_compressstoreu_epi64(dest, keep, v);
+    const auto count = active(static_cast<std::size_t>(std::popcount(keep)));
+    if constexpr (sizeof(T) == 4) v = _mm512_maskz_compress_epi32(static_cast<__mmask16>(keep), v);
+    else if constexpr (sizeof(T) == 8) v = _mm512_maskz_compress_epi64(static_cast<__mmask8>(keep), v);
 #ifdef __AVX512VBMI2__
-    else if constexpr (sizeof(T) == 1) _mm512_mask_compressstoreu_epi8(dest, keep, v);
-    else _mm512_mask_compressstoreu_epi16(dest, keep, v);
+    else if constexpr (sizeof(T) == 1) v = _mm512_maskz_compress_epi8(keep, v);
+    else v = _mm512_maskz_compress_epi16(static_cast<__mmask32>(keep), v);
 #endif
+    masked_store(dest, count, v);
 }
 
 template<bool Invert, class T, class Test>
@@ -230,6 +279,7 @@ std::size_t pack(const T* p, std::size_t n, T* dest, Test compare) {
     const auto emit = [&](__m512i v, bits live) {
         const bits hits = compare(v, i, live);
         const bits keep = live & (Invert ? ~hits : hits);
+        if (!keep) return;
         // Load before writing. For in-place removal, written never passes the input.
         compress(dest + written, keep, v);
         written += std::popcount(keep);
@@ -264,6 +314,10 @@ std::size_t split_copy(const T* p, std::size_t n, T* yes, T* no, P pred) {
 
 template<class T, class P>
 void replace_to(const T* p, std::size_t n, T* out, P pred, T replacement) {
+    if constexpr (sizeof(T) >= 4) { // compilers do as well here, and better on short ranges
+        for (std::size_t i = 0; i != n; ++i) out[i] = pred(p[i]) ? replacement : p[i];
+        return;
+    }
     const auto compare = compare_to<T>(pred);
     const auto value = broadcast(replacement);
     const auto blend = [&](__m512i x) {
