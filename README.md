@@ -48,14 +48,17 @@ They need C++20, and use AVX-512 or SSE2 if there is any. See the [design](wiki/
 cmake -S tests/unordered -B build -G Ninja && cmake --build build && ctest --test-dir build -j8
 ```
 
-## Can my program use the fast types?
+## Switch an existing program
 
-The `fast` containers move their elements. [element-pointers](tools/pointers/README.md) reads a program and lists each `std::set`, `std::map` and unordered container, with the places where a pointer, reference or iterator to an element is used after the container may have changed. It is built on Clang.
+[element-pointers](tools/pointers/README.md) replaces `std` containers and sorts by ours. The `fast` containers move their elements, so it first looks for pointers, references and iterators that are used after a container may have changed, and only uses a `fast` type where it finds none. It then compiles the result and takes back what does not compile. It is built on Clang.
 
 ```sh
 cmake -S tools/pointers -B build/pointers -G Ninja && cmake --build build/pointers
-build/pointers/element-pointers -p <folder with compile_commands.json>
+build/pointers/element-pointers -p <folder with compile_commands.json>             # what can change
+build/pointers/element-pointers --rewrite -p <folder with compile_commands.json>   # a patch
 ```
+
+For coding agents there is a [skill](skills/stl-vibes/SKILL.md) that explains the library and this tool.
 
 ## Licence
 
