@@ -1,11 +1,46 @@
-A microarchitecture-tuned, vectorised reimplementation of selected C++ STL algorithms and data structures. Also exploring profile-guided and distribution-aware optimisations.
+A microarchitecture-tuned, vectorised reimplementation of selected C++ STL algorithms and data structures. With pogo++, which picks data structures from a recorded profile of your program.
+
+**stl-vibes is a deterministic and general way to speed up a lot of C++ software.** The goal is that programs adopt it automatically, without an LLM, and that the same input always gives the same result. The effort goes into the library and its tools once, not into rewriting each program. For now you replace a standard type or function with ours by changing its name.
+
+It is a convenient, plug-and-play package, meant as a drop-in improvement for the STL. It brings together known techniques from published work and adds some improvements of its own. It is not an improvement over state-of-the-art specialised algorithms. Those may be as fast or faster, and so may code rewritten around the right data structure.
+
+**Experimental.** The library is young, its interfaces may still change, and it may have bugs. Test your program with it before you rely on it. So far it has been tested and timed on one kind of processor, an AMD Zen 5 with AVX-512, under Linux with GCC 15 and Clang 21. We have hardly any timings without AVX-512.
+
+```cpp
+#include <vibes/map.hpp>
+#include <vibes/sort.hpp>
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    std::vector<int> numbers = {5, 3, 8, 1};
+    vibes::sort(numbers.begin(), numbers.end()); // Was std::sort.
+
+    vibes::map<std::string, int> stock; // Was std::map.
+    stock["pears"] = 4;
+    stock["apples"] = numbers.front();
+    for (const auto& [fruit, count] : stock) std::cout << fruit << ' ' << count << '\n';
+}
+```
+
+There is nothing to install. The library is only headers, so point the compiler at `include`:
+
+```sh
+git clone https://github.com/gkju/stl-vibes
+g++ -std=c++20 -O3 -march=native -Istl-vibes/include example.cpp -o example
+```
+
+Some of our benchmarks were faulty. We withdrew or relabelled the numbers that came from them, and are measuring them again. The [corrections](bench/CORRECTIONS.md) list each fault.
+
+For questions and bug reports, open an issue or write to root@gkju.dev.
 
 ## Why use it
 
 Our data structures and algorithms start from published ideas, [credited below](#acknowledgements), and build on top of them. What this library adds:
 
 - **Ease of use.** The compliant versions target drop-in replacement of `std`. `vibes::sort` takes the same iterators and comparisons as `std::sort`. `vibes::set`, `vibes::map` and their `unordered` counterparts follow the C++11 rules, including stable pointers and iterators. The [conformance tracker](conformance/README.md) shows what is still missing. The `fast` and `fastfast` containers are opt-in, and trade parts of the interface for more speed.
-- **Scope.** The goal is to vectorise everything in the STL that can gain from it, in one library. That includes integer scans and reductions, filtering, sorting, ordered sets and maps, and a first version of the hash tables.
+- **Scope.** The goal is to vectorise everything in the STL that can gain from it, in one library. That includes integer scans and reductions, filtering, sorting, ordered sets and maps, [sets and maps that adapt to how their keys are spread](wiki/profiled-sets.md), and a first version of the hash tables.
 - **Improvements on top.** The [ordered containers](wiki/bminus.md) add erasing, iterators and any key type to the original tree. [Samplesort](bench/sort/README.md#samplesort-and-parallel-sort) finds buckets with vector instructions, where the paper uses a scalar loop.
 
 ## Acknowledgements
@@ -14,7 +49,7 @@ These are the ideas we started from. Our versions differ from them already, and 
 
 - **Sorting:** vqsort, from [Vectorized and performance-portable Quicksort](https://arxiv.org/abs/2205.05982) by Mark Blacher, Joachim Giesen, Peter Sanders and Jan Wassenberg. The authors' own code is part of [Highway](https://github.com/google/highway/tree/master/hwy/contrib/sort).
 - **Ordered sets and maps:** the [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/) by Sergey Slotin, from his book [Algorithms for Modern Hardware](https://en.algorithmica.org/hpc/).
-- **Sets and maps that adapt to how their keys are spread** (in progress): ideas from work on learned indexes.
+- **Sets and maps that adapt to how their keys are spread**: ideas from work on learned indexes.
   - [The Case for Learned Index Structures](https://arxiv.org/abs/1712.01208) by Tim Kraska, Alex Beutel, Ed H. Chi, Jeffrey Dean and Neoklis Polyzotis.
   - [ALEX: An Updatable Adaptive Learned Index](https://arxiv.org/abs/1905.08898) by Jialin Ding, Umar Farooq Minhas, Jia Yu, Chi Wang, Jaeyoung Do, Yinan Li, Hantian Zhang, Badrish Chandramouli, Johannes Gehrke, Donald Kossmann, David Lomet and Tim Kraska.
   - [The PGM-index: a fully-dynamic compressed learned index with provable worst-case bounds](https://doi.org/10.14778/3389133.3389135) by Paolo Ferragina and Giorgio Vinciguerra.
@@ -29,12 +64,12 @@ Thank you to all of them.
 
 ## Sequences
 
-The [sequence guide](bench/sequence/README.md) lists the accelerated operations, fallbacks and benchmark commands. The [lookup study](bench/uarch/README.md) covers the ordered and unordered containers, including the non-standard `count_present` operation on ordered containers.
+The [sequence guide](bench/sequence/README.md) lists the classic and ranges algorithms, numeric and raw-storage operations, SIMD paths, fallbacks and benchmark commands. The [lookup study](bench/uarch/README.md) covers the ordered and unordered containers, including the non-standard `count_present` operation on ordered containers.
 
 | Header | Contents |
 | --- | --- |
 | [algorithm.hpp](include/vibes/algorithm.hpp) | Classic algorithms including search, filter, replacement, transforms and sort |
-| [numeric.hpp](include/vibes/numeric.hpp) | Integer sums, dot products, scans, differences and iota |
+| [numeric.hpp](include/vibes/numeric.hpp) | Sums, dot products, scans, differences and iota |
 
 ```sh
 cmake -S tests/sequence -B build-seq -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -46,7 +81,7 @@ cmake --build build-seq && ctest --test-dir build-seq --output-on-failure
 | Header | Contents |
 | --- | --- |
 | [sort.hpp](include/vibes/sort.hpp) | `vibes::sort`, a vectorised quicksort for 16-, 32- and 64-bit integers, `float` and `double` |
-| [heap_sort.hpp](include/vibes/heap_sort.hpp) | `vibes::heap_sort`, in place and never quadratic. `sort` is faster and falls back to it. |
+| [heap_sort.hpp](include/vibes/heap_sort.hpp) | `vibes::heap_sort`, in place and never quadratic. `sort` is faster, and uses it for small ranges when its pivots are bad. |
 | [samplesort.hpp](include/vibes/samplesort.hpp) | `vibes::samplesort`, in place, for 32- and 64-bit keys. On one thread `sort` is faster. |
 | [parallel_sort.hpp](include/vibes/parallel_sort.hpp) | `vibes::parallel_sort`, the same on several threads. Worth it from about a million keys. |
 
@@ -69,12 +104,14 @@ They need C++20, and use AVX-512 or SSE2 if there is any. See the [design](wiki/
 cmake -S tests/unordered -B build -G Ninja && cmake --build build && ctest --test-dir build -j8
 ```
 
-## Sets that know your data
+## pogo++ and sets that know your data
+
+**pogo++ picks data structures from a recorded profile.** A compiler's profile-guided optimisation (PGO) arranges code by what a program did in a test run. pogo++ does that for containers: it records the calls and their keys, replays them on trees, hash tables and the sets below, and names the fastest.
 
 | Header | Contents |
 | --- | --- |
 | [distset.hpp](include/vibes/distset.hpp), [distmap.hpp](include/vibes/distmap.hpp) | `vibes::distset` and `distmap`, sorted containers that compute where a key is from how the keys are spread. Keys that don't follow the pattern go to a tree inside |
-| [record.hpp](include/vibes/record.hpp), [tuned.hpp](include/vibes/tuned.hpp) | A recorder for the calls a program makes, and `tuned_set` and `tuned_map`, whose type a [tool](tools/profile/profile.cpp) picks from the recording |
+| [record.hpp](include/vibes/record.hpp), [tuned.hpp](include/vibes/tuned.hpp) | A recorder for the calls a program makes, and `tuned_set` and `tuned_map`, whose type [pogo++](tools/profile/profile.cpp) picks from the recording |
 
 They need C++20, and use AVX-512 if there is any. They are for numbers that follow a pattern, and lose to `fastset` when there is none. See the [design](wiki/profiled-sets.md) and the [measurements](bench/distribution/README.md).
 

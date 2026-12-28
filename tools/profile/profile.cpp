@@ -1,4 +1,5 @@
-// Finds out how the keys of a program are spread, and which container suits them.
+// pogo++: picks data structures from a recorded profile, as a compiler's PGO does for
+// code. Finds out how the keys of a program are spread, and which container suits them.
 //
 //   profile app.trace                        what the program does, fits and timings
 //   profile app.trace --header choices.hpp   also write the choices for tuned.hpp
@@ -470,7 +471,7 @@ int main(int argc, char** argv) try {
         else path = "", i = argc;
     }
     if (path.empty()) {
-        std::fputs("usage: profile app.trace [--header choices.hpp] [--json choices.json] [--test other.trace] [--rounds 3] [--least 1000 calls]\n", stderr);
+        std::fputs("pogo++: picks data structures from a recorded profile\nusage: profile app.trace [--header choices.hpp] [--json choices.json] [--test other.trace] [--rounds 3] [--least 1000 calls]\n", stderr);
         return 2;
     }
     const recording r = read(path);
@@ -556,7 +557,7 @@ int main(int argc, char** argv) try {
     }
     if (!header.empty()) {
         std::ofstream out(header);
-        out << "// Written by tools/profile. Include it before anything that names the containers,\n// for example with -include.\n#pragma once\n#include <vibes/tuned.hpp>\n\n" << tables << choices;
+        out << "// Written by pogo++ (tools/profile). Include it before anything that names the containers,\n// for example with -include.\n#pragma once\n#include <vibes/tuned.hpp>\n\n" << tables << choices;
         if (!out.flush()) throw std::runtime_error("cannot write " + header);
     }
     if (!json.empty()) {
