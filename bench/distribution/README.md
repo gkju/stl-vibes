@@ -34,7 +34,7 @@ How fast are `distset` and `distmap` when the keys follow a known pattern, and w
 
 GCC, 32-bit keys, on one Ryzen 9 9950X3D under WSL. Medians of three rounds, with up to six of the other 31 hardware threads busy. The median spread between rounds was 4%, and 14% for the worst tenth. [results/gcc-u32.csv](results/gcc-u32.csv) has every number.
 
-**Not measured yet:** larger sets than 65,536 keys, 64-bit keys and `double`, maps, and Clang. The tests cover those, the timings don't.
+**Not measured yet by this benchmark:** sets of more than 65,536 keys, 64-bit keys and `double`, maps, and Clang. The tests cover 64-bit keys, `double`, maps and Clang.
 
 How many times as fast as `fastset` with 65,536 keys. The bell curve uses `quantiles<>`, dense keys use `dense<>`, and the others use `uniform<>`:
 
