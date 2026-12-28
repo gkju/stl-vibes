@@ -4,7 +4,8 @@
     study.py root DIR                       make the root folder that everything runs in
     study.py tool DIR REPOSITORY COMMIT     build the switching tool and take the library from one commit
     study.py candidate DIR PACKAGE...       install build dependencies in a layer, build the original
-    study.py profile DIR PACKAGE...         apply the filter. Needs the project's entry in workloads.json
+    study.py calibrate DIR PACKAGE...       find the programs of workloads.json in the original build, and fix inputs and repetitions
+    study.py profile DIR PACKAGE...         apply the filter
     study.py baseline DIR PACKAGE...        build as C++20, and run the tests of this and the original
     study.py switch DIR PACKAGE...          switch, build and test
     study.py time DIR PACKAGE...            time all builds of the projects
@@ -105,8 +106,13 @@ def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limi
     return done
 
 
+def specification(package):
+    known = json.loads((HERE / 'workloads.json').read_text())
+    return known.get(package, {})
+
+
 def workload(package):
-    return json.loads((HERE / 'workloads.json').read_text())[package]['programs']
+    return json.loads((HERE / 'calibrated.json').read_text())[package]
 
 
 def source_of(study, package, build):
@@ -215,7 +221,8 @@ def compile_build(study, package, build, options):
     log = place / 'log'
     if not configure(study, package, build, options, log):
         return {'result': 'does not configure'}
-    done = sandbox(study, package, build, f'cmake --build . -j{jobs()}' if build_system(source_of(study, package, build)) == 'cmake' else f'ninja -j{jobs()}', log=log, limit=BUILD_LIMIT)
+    targets = ' '.join(['all', *specification(package).get('targets', [])])
+    done = sandbox(study, package, build, f'ninja -j{jobs()} {targets}', log=log, limit=BUILD_LIMIT)
     result = 'too large' if done.returncode == 124 or done.cpu > BUILD_LIMIT else 'ok' if done.returncode == 0 else 'does not compile'
     return {'result': result, 'build_cpu_s': round(done.cpu, 1)} | ({'size': installed_size(study, package, build)} if result == 'ok' else {})
 
@@ -254,12 +261,14 @@ def candidate(study, package, version):
         return study.record(package, outcome='needs packages')
     build = 'original-v3'
     for attempt in ('defaults', 'package'):
-        options = [] if attempt == 'defaults' else packaged_options(study, package, build)
-        place = study.work / 'builds' / package / build
-        shutil.rmtree(place, ignore_errors=True)
-        study.folder('builds', package, build)
-        if configure(study, package, build, options, place / 'log'):
-            options = options + features(study, package, build)
+        options = packaged_options(study, package, build)
+        if attempt == 'defaults':
+            options = specification(package).get('options', [])
+            place = study.work / 'builds' / package / build
+            shutil.rmtree(place, ignore_errors=True)
+            study.folder('builds', package, build)
+            if configure(study, package, build, options, place / 'log'):
+                options = list(dict.fromkeys(options + features(study, package, build)))
         outcome = compile_build(study, package, build, options)
         study.record(package, attempt=attempt, options=options, builds={build: outcome})
         if outcome['result'] in ('ok', 'too large'):
@@ -320,6 +329,104 @@ def switch(study, package):
             add_build(study, package, f'{kind}-{target}')
 
 
+# The workload
+
+INPUT_LIMIT, LONG, SHORT, WANTED = 100 << 20, 120, 1, 2
+
+
+def inputs_folder(study, package):
+    return ['--bind', study.folder('inputs', package), '/study/inputs', '--dir', '/study/scratch']
+
+
+def try_job(study, package, job):
+    """Runs a job once in the original build."""
+    output = study.folder('profiles') / 'calibrate.out'
+    output.write_text('')
+    done = sandbox(study, package, 'original-v3', 'python3 -I /study/timer.py', input=json.dumps(job | {'padding': 0}), limit=LONG + 30,
+                   binds=inputs_folder(study, package) + ['--bind', output, '/study/output'])
+    if done.returncode:
+        return None
+    facts, text = json.loads(done.stdout.splitlines()[-1]), output.read_text(errors='replace')
+    try:
+        facts['value'] = measured(job, facts, text)
+    except (ValueError, KeyError, statistics.StatisticsError):
+        return None
+    return facts
+
+
+def jobs_of(study, package, spec):
+    """The jobs that a specification stands for, with the reasons for those that fall away."""
+    out, source = study.work / 'builds' / package / 'original-v3' / 'out', study.work / 'projects' / package / 'source'
+
+    def program(names):
+        found = [path for name in names.split('|') for path in sorted(out.rglob(name)) if path.is_file() and os.access(path, os.X_OK)]
+        return f'/study/build/{found[0].relative_to(out)}' if found else None
+
+    for command in spec.get('setup', []):
+        done = sandbox(study, package, 'original-v3', re.sub(r'@(\w+)', lambda m: program(m[1]) or m[1], command), binds=inputs_folder(study, package), limit=LONG)
+        if done.returncode:
+            return [], [f'setup: {done.stderr[-300:]}']
+    jobs, dropped = [], []
+    for part in spec['programs'] if spec['kind'] == 'A' else [spec]:
+        path = program(part['program'])
+        if not path:
+            dropped.append(f"{part['program']}: not built")
+            continue
+        job = {'name': path.rsplit('/', 1)[1], 'folder': path.rsplit('/', 1)[0], 'measure': part.get('measure', 'wall'), 'threads': part.get('threads', 1)}
+        if any('/study/scratch/' in x for x in part['args']):
+            job['writes'] = ['/study/scratch/**']
+        extra = {'google-benchmark': ['--benchmark_format=json'], 'qtest': ['-csv']}.get(job['measure'], [])
+        if spec['kind'] == 'A' or not spec.get('inputs'):
+            job['commands'] = [[path, *part['args'], *extra]]
+            facts = try_job(study, package, job)
+            if facts and facts['failed'] and facts['status'] & 127 == 0 and job['measure'] == 'qtest': # The status counts failed checks of the test functions next to the benchmarks.
+                job['status'] = facts['status']
+            elif not facts or facts['failed']:
+                dropped.append(f"{job['name']}: does not run")
+                continue
+        else:
+            made = study.work / 'inputs' / package
+            files = [(f, f'/study/src/{f.relative_to(source)}') for pattern in spec['inputs'] if pattern[0] != '/' for f in source.glob(pattern)]
+            files += [(f, f'/study/inputs/{f.name}') for pattern in spec['inputs'] if pattern[0] == '/' for f in made.glob(pattern.rsplit('/', 1)[1])]
+            files = sorted({(f.stat().st_size, name) for f, name in files if f.is_file() and f.stat().st_size <= INPUT_LIMIT}, reverse=True)
+            on = lambda size, name: [path, *(x.replace('{input}', name).replace('{doubles}', str(size // 8)) for x in part['args'])]
+            facts = None
+            for size, name in files:
+                facts = try_job(study, package, job | {'commands': [on(size, name)]})
+                if facts and not facts['failed'] and facts['wall'] <= LONG:
+                    break
+            else:
+                dropped.append(f"{job['name']}: accepts none of {len(files)} inputs")
+                continue
+            job['commands'] = [on(size, name)]
+            if facts['wall'] < SHORT:
+                fine = [(name, size) for size, name in files if (one := try_job(study, package, job | {'commands': [on(size, name)]})) and not one['failed']]
+                job['commands'] = [on(size, name) for name, size in sorted(fine)]
+                facts = try_job(study, package, job)
+        if facts['wall'] > LONG:
+            dropped.append(f"{job['name']}: runs for {facts['wall']:.0f} s, to be limited by hand")
+            continue
+        if job['measure'] == 'wall' and facts['wall'] < WANTED:
+            job['repeat'] = math.ceil(WANTED / facts['wall'])
+        jobs.append(job)
+    return jobs, dropped
+
+
+def calibrate(study, package):
+    if study.state(package).get('builds', {}).get('original-v3', {}).get('result') != 'ok':
+        return print(package, 'has no original build')
+    spec = specification(package)
+    found, dropped = jobs_of(study, package, spec)
+    if not found and 'fallback' in spec:
+        found, more = jobs_of(study, package, spec['fallback'])
+        dropped += more
+    path = HERE / 'calibrated.json'
+    known = json.loads(path.read_text()) if path.exists() else {}
+    path.write_text(json.dumps(known | {package: found}, indent=1) + '\n')
+    study.record(package, dropped=dropped)
+    print(package, [(job['name'], len(job['commands']), job.get('repeat', 1)) for job in found], dropped, flush=True)
+
+
 # The filter
 
 def bandwidth_of_loop(study, cpu):
@@ -337,7 +444,7 @@ def profile(study, package, cpu=12):
         wait_until_quiet()
         for job in workload(package):
             request = json.dumps(job | {'padding': 0})
-            command = ('mkdir -p /study/scratch; cat > /tmp/job; python3 -I /study/timer.py < /tmp/job > /dev/null; '
+            command = ('cat > /tmp/job; python3 -I /study/timer.py < /tmp/job > /dev/null; '
                        f'perf stat -x, -o /tmp/counts -e cycles:u,{LINES} python3 -I /study/timer.py < /tmp/job && cat /tmp/counts; '
                        'cycles=$(grep -o "^[0-9]*,,cycles" /tmp/counts | cut -d, -f1); '
                        'perf record -q -e cycles:u -c $((cycles / 4000 + 1)) -m 128 --call-graph dwarf,16384 --user-callchains -o /tmp/perf.data python3 -I /study/timer.py < /tmp/job > /dev/null 2>/tmp/perf.err; '
@@ -347,7 +454,7 @@ def profile(study, package, cpu=12):
             output = study.folder('profiles') / f"{package}-{job['name'].replace('/', '_')}.out"
             output.touch()
             done = sandbox(study, package, build, command, layers=['llvm'], input=request, limit=1800,
-                           binds=['--ro-bind', HERE / 'stacks.py', '/study/stacks.py', '--bind', output, '/study/output'])
+                           binds=inputs_folder(study, package) + ['--ro-bind', HERE / 'stacks.py', '/study/stacks.py', '--bind', output, '/study/output'])
             os.sched_setaffinity(0, range(os.cpu_count()))
             loop = (before + bandwidth_of_loop(study, cpu)) / 2
             lines = done.stdout.splitlines()
@@ -402,8 +509,8 @@ def measured(job, facts, output):
         units = {'ns': 1e-9, 'us': 1e-6, 'ms': 1e-3, 's': 1}
         numbers = [b['real_time'] * units[b['time_unit']] for b in json.loads(output)['benchmarks'] if b.get('run_type', 'iteration') == 'iteration' and 'real_time' in b]
     else:
-        numbers = [float(x) for x in re.findall(job['measure'], output, re.M)]
-        numbers = [1 / x for x in numbers if x] if job.get('higher_is_better') else [x for x in numbers if x]
+        # A line of QTest: "function","row","WalltimeMilliseconds",total,per iteration,iterations
+        numbers = [float(x) for x in re.findall(r'^"[^"]*","[^"]*","\w+",[\d.e+-]+,([\d.e+-]+),\d+', output, re.M) if float(x)]
     return math.exp(statistics.fmean(map(math.log, numbers)))
 
 
@@ -425,7 +532,7 @@ def run_once(study, package, build, copy, job, rng):
     with tempfile.TemporaryDirectory(dir='/dev/shm') as scratch:
         output = pathlib.Path(scratch) / 'output'
         output.touch()
-        binds = ['--bind', place, '/study/build', '--bind', output, '/study/output', '--dir', '/study/scratch']
+        binds = inputs_folder(study, package) + ['--bind', place, '/study/build', '--bind', output, '/study/output']
         request = json.dumps(job | {'padding': rng.randrange(4096)})
         while True:
             before, swapped = memory()
@@ -471,7 +578,7 @@ def time_package(study, package, rounds):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('step', choices=['root', 'tool', 'candidate', 'profile', 'baseline', 'switch', 'time', 'shell'])
+    parser.add_argument('step', choices=['root', 'tool', 'candidate', 'calibrate', 'profile', 'baseline', 'switch', 'time', 'shell'])
     parser.add_argument('work', type=lambda x: pathlib.Path(x).resolve())
     parser.add_argument('rest', nargs='*')
     parser.add_argument('--rounds', type=int, default=10)
@@ -503,7 +610,7 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX) # Taken for each project, so that others get their turn in between.
             if time_left() < 60:
                 return print('stopped before', package)
-            candidate(study, package, versions[package]) if args.step == 'candidate' else {'baseline': baseline, 'switch': switch}[args.step](study, package)
+            candidate(study, package, versions[package]) if args.step == 'candidate' else {'calibrate': calibrate, 'baseline': baseline, 'switch': switch}[args.step](study, package)
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 

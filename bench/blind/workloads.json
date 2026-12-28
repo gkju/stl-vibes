@@ -1,1 +1,1074 @@
-{}
+{
+ "libgav1": {
+  "kind": "B",
+  "program": "gav1_decode",
+  "args": [
+   "-o",
+   "/study/scratch/out.yuv",
+   "{input}"
+  ],
+  "inputs": [
+   "tests/data/*.ivf"
+  ]
+ },
+ "cpuinfo": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "get-current-bench",
+    "args": [],
+    "measure": "google-benchmark"
+   },
+   {
+    "program": "init-bench",
+    "args": [],
+    "measure": "google-benchmark"
+   }
+  ]
+ },
+ "kitemmodels": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "bihash_benchmarks_exec",
+    "args": [],
+    "measure": "qtest"
+   }
+  ]
+ },
+ "kmime": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "messageparserbenchmark",
+    "args": [],
+    "measure": "qtest"
+   }
+  ]
+ },
+ "kf6-kitemmodels": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "bihash_benchmarks_exec",
+    "args": [],
+    "measure": "qtest"
+   }
+  ]
+ },
+ "kiconthemes": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "kiconloader_benchmark",
+    "args": [],
+    "measure": "qtest"
+   }
+  ]
+ },
+ "kf6-kcodecs": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "base64benchmark",
+    "args": [],
+    "measure": "qtest"
+   }
+  ]
+ },
+ "volk": {
+  "kind": "B",
+  "program": "volk_profile",
+  "note": "takes no input, measures all kernels with a fixed number of repetitions"
+ },
+ "apt": {
+  "kind": "B",
+  "program": "apt-sortpkgs",
+  "args": [
+   "{input}"
+  ],
+  "inputs": [
+   "test/integration/Packages-*"
+  ]
+ },
+ "simdjson": {
+  "kind": "A",
+  "options": [
+   "-DSIMDJSON_DEVELOPER_MODE=ON"
+  ],
+  "programs": [
+   {
+    "program": "bench_ondemand",
+    "args": [],
+    "measure": "google-benchmark"
+   },
+   {
+    "program": "from_benchmark",
+    "args": [],
+    "measure": "wall"
+   },
+   {
+    "program": "get_corpus_benchmark",
+    "args": [
+     "/study/src/jsonexamples/twitter.json"
+    ],
+    "measure": "wall"
+   },
+   {
+    "program": "parse_stream",
+    "args": [
+     "/study/src/jsonexamples/twitter.json"
+    ],
+    "measure": "wall"
+   },
+   {
+    "program": "statisticalmodel",
+    "args": [
+     "/study/src/jsonexamples/twitter.json"
+    ],
+    "measure": "wall"
+   }
+  ],
+  "not_picked": [
+   "benchmark_car_builder",
+   "benchfeatures",
+   "bench_parse_call",
+   "bench_dom_api",
+   "parse"
+  ],
+  "note": "jsonexamples/twitter.json is the default file of its documentation. The reflection benchmarks need a compiler for C++26"
+ },
+ "libtorrent-rasterbar": {
+  "kind": "A",
+  "options": [
+   "-Dbuild_tools=ON"
+  ],
+  "programs": [
+   {
+    "program": "checking_benchmark",
+    "args": [
+     "/study/scratch/"
+    ],
+    "measure": "wall",
+    "threads": 2
+   }
+  ],
+  "note": "CMake may not list this program"
+ },
+ "opencc": {
+  "kind": "A",
+  "options": [
+   "-DENABLE_BENCHMARK=ON"
+  ],
+  "programs": [
+   {
+    "program": "performance",
+    "args": [],
+    "measure": "google-benchmark"
+   }
+  ]
+ },
+ "opensubdiv": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "far_perf",
+    "args": [],
+    "measure": "wall"
+   }
+  ]
+ },
+ "zxing-cpp": {
+  "kind": "B",
+  "program": "ZXingReader",
+  "args": [
+   "{input}"
+  ],
+  "inputs": [
+   "/study/inputs/*.png"
+  ],
+  "setup": [
+   "@ZXingWriter -size 1000x1000 QRCode \"$(head -c 1000 /study/src/README.md)\" /study/inputs/code.png"
+  ]
+ },
+ "xsimd": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "benchmark_xsimd",
+    "args": [],
+    "measure": "wall"
+   }
+  ]
+ },
+ "qt6-5compat": {
+  "kind": "A",
+  "options": [
+   "-DQT_BUILD_BENCHMARKS=ON"
+  ],
+  "programs": [
+   {
+    "program": "tst_bench_qregexp",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "tst_bench_qstringbuilder",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "tst_bench_qtextcodec",
+    "args": [],
+    "measure": "qtest"
+   }
+  ]
+ },
+ "gpsbabel": {
+  "kind": "B",
+  "program": "gpsbabel",
+  "args": [
+   "-i",
+   "gpx",
+   "-f",
+   "{input}",
+   "-o",
+   "kml",
+   "-F",
+   "/study/scratch/out.kml"
+  ],
+  "inputs": [
+   "reference/*.gpx"
+  ]
+ },
+ "qca2": {
+  "kind": "B",
+  "program": "qcatool-qt5|qcatool-qt6|qcatool",
+  "args": [
+   "show",
+   "certs",
+   "{input}"
+  ],
+  "inputs": [
+   "certs/*.pem",
+   "unittest/**/*.pem",
+   "unittest/**/*.crt"
+  ]
+ },
+ "libsigc++-3.0": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "benchmark",
+    "args": [],
+    "measure": "wall"
+   }
+  ]
+ },
+ "embree": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "embree_buildbench|buildbench",
+    "args": [],
+    "measure": "wall",
+    "threads": 2
+   }
+  ]
+ },
+ "rnp": {
+  "kind": "B",
+  "program": "rnp",
+  "args": [
+   "--homedir",
+   "/study/scratch/",
+   "--list-packets",
+   "{input}"
+  ],
+  "inputs": [
+   "src/tests/data/**/*.pgp",
+   "src/tests/data/**/*.gpg",
+   "src/tests/data/**/*.asc"
+  ]
+ },
+ "libsigc++-2.0": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "benchmark",
+    "args": [],
+    "measure": "wall"
+   }
+  ]
+ },
+ "kconfig": {
+  "kind": "B",
+  "program": "kreadconfig5",
+  "args": [
+   "--file",
+   "{input}",
+   "--group",
+   "MainSection",
+   "--key",
+   "TestEntry"
+  ],
+  "inputs": [
+   "autotests/*.ini"
+  ]
+ },
+ "libpodofo": {
+  "kind": "B",
+  "program": "podofouncompress",
+  "args": [
+   "{input}",
+   "/study/scratch/out.pdf"
+  ],
+  "inputs": [
+   "test/**/*.pdf",
+   "tools/**/*.pdf"
+  ]
+ },
+ "clucene-core": {
+  "kind": "A",
+  "targets": [
+   "cl_benchmarker"
+  ],
+  "programs": [
+   {
+    "program": "cl_benchmarker",
+    "args": [],
+    "measure": "wall"
+   }
+  ]
+ },
+ "kdevelop": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "bench_duchain",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "bench_hashes",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "bench_indexedstring",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "bench_itemrepository",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "bench_quickopen",
+    "args": [],
+    "measure": "qtest"
+   }
+  ],
+  "not_picked": [
+   "bench_codecompletion",
+   "abstractfilemanagerpluginimportbenchmark",
+   "bench_languagecontroller"
+  ]
+ },
+ "onetbb": {
+  "kind": "A",
+  "targets": [
+   "convex_hull_bench"
+  ],
+  "programs": [
+   {
+    "program": "convex_hull_bench",
+    "args": [
+     "1"
+    ],
+    "measure": "wall"
+   }
+  ],
+  "note": "with one thread"
+ },
+ "spdlog": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "async_bench",
+    "args": [
+     "1000000",
+     "1"
+    ],
+    "measure": "wall",
+    "threads": 2
+   },
+   {
+    "program": "bench",
+    "args": [
+     "250000",
+     "1"
+    ],
+    "measure": "wall"
+   },
+   {
+    "program": "formatter-bench",
+    "args": [
+     "all"
+    ],
+    "measure": "google-benchmark"
+   },
+   {
+    "program": "latency",
+    "args": [],
+    "measure": "google-benchmark",
+    "threads": 2
+   }
+  ],
+  "note": "250000 and 1000000 messages are its defaults"
+ },
+ "libheif": {
+  "kind": "B",
+  "program": "heif-dec|heif-convert",
+  "args": [
+   "{input}",
+   "/study/scratch/out.png"
+  ],
+  "inputs": [
+   "examples/*.heic",
+   "examples/*.avif",
+   "tests/data/*.heif",
+   "tests/data/*.heic"
+  ]
+ },
+ "avogadrolibs": {
+  "kind": "B",
+  "program": "avobabel",
+  "args": [
+   "-i",
+   "cjson",
+   "{input}",
+   "-o",
+   "cml",
+   "/study/scratch/out.cml"
+  ],
+  "inputs": [
+   "avogadro/**/*.cjson"
+  ]
+ },
+ "kcodecs": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "base64benchmark",
+    "args": [],
+    "measure": "qtest"
+   }
+  ]
+ },
+ "openvdb": {
+  "kind": "A",
+  "options": [
+   "-DOPENVDB_BUILD_NANOVDB=ON",
+   "-DNANOVDB_BUILD_BENCHMARK=ON",
+   "-DNANOVDB_BUILD_EXAMPLES=ON"
+  ],
+  "programs": [
+   {
+    "program": "benchmark",
+    "args": [],
+    "measure": "wall",
+    "threads": 2
+   }
+  ]
+ },
+ "cjs": {
+  "kind": "B",
+  "program": "cjs-console|cjs",
+  "args": [
+   "{input}"
+  ],
+  "inputs": [
+   "installed-tests/js/*.js",
+   "examples/*.js"
+  ]
+ },
+ "imath": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "ImathHalfPerfTest",
+    "args": [],
+    "measure": "wall"
+   }
+  ]
+ },
+ "kdsoap": {
+  "kind": "B",
+  "program": "kdwsdl2cpp-qt6|kdwsdl2cpp",
+  "args": [
+   "-o",
+   "/study/scratch/out.h",
+   "{input}"
+  ],
+  "inputs": [
+   "examples/**/*.wsdl",
+   "unittests/**/*.wsdl"
+  ]
+ },
+ "zfp": {
+  "kind": "B",
+  "program": "zfp",
+  "args": [
+   "-i",
+   "{input}",
+   "-d",
+   "-1",
+   "{doubles}",
+   "-a",
+   "1e-3",
+   "-z",
+   "/study/scratch/out.zfp"
+  ],
+  "inputs": [
+   "**/*"
+  ],
+  "note": "reads any file as numbers"
+ },
+ "gjs": {
+  "kind": "B",
+  "program": "gjs-console|gjs",
+  "args": [
+   "{input}"
+  ],
+  "inputs": [
+   "installed-tests/js/*.js",
+   "examples/*.js"
+  ]
+ },
+ "uchardet": {
+  "kind": "B",
+  "program": "uchardet",
+  "args": [
+   "{input}"
+  ],
+  "inputs": [
+   "test/**/*.txt",
+   "test/**/*.smi"
+  ]
+ },
+ "qt6-svg": {
+  "kind": "A",
+  "options": [
+   "-DQT_BUILD_BENCHMARKS=ON"
+  ],
+  "programs": [
+   {
+    "program": "tst_bench_qsvgrenderer",
+    "args": [],
+    "measure": "qtest"
+   }
+  ]
+ },
+ "libime": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "triebench",
+    "args": [],
+    "measure": "wall"
+   }
+  ]
+ },
+ "qt6-imageformats": {
+  "kind": "A",
+  "options": [
+   "-DQT_BUILD_BENCHMARKS=ON"
+  ],
+  "programs": [
+   {
+    "program": "tst_bench_qmng",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "tst_bench_qtiff",
+    "args": [],
+    "measure": "qtest"
+   }
+  ]
+ },
+ "snappy": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "snappy_benchmark",
+    "args": [],
+    "measure": "google-benchmark"
+   }
+  ]
+ },
+ "marisa": {
+  "kind": "A",
+  "setup": [
+   "cat /study/src/docs/* | tr -cs '[:alnum:]' '\\n' | LC_ALL=C sort -u > /study/inputs/words.txt"
+  ],
+  "programs": [
+   {
+    "program": "marisa-benchmark",
+    "args": [
+     "/study/inputs/words.txt"
+    ],
+    "measure": "wall"
+   }
+  ],
+  "note": "all words of its documentation"
+ },
+ "graphite2": {
+  "kind": "B",
+  "program": "gr2fonttest",
+  "args": [
+   "-auto",
+   "{input}"
+  ],
+  "inputs": [
+   "tests/fonts/*.ttf"
+  ]
+ },
+ "proj": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "bench_proj_trans",
+    "args": [
+     "--source-crs",
+     "EPSG:4326",
+     "--target-crs",
+     "EPSG:32631",
+     "49",
+     "2"
+    ],
+    "measure": "wall"
+   }
+  ],
+  "note": "geographic coordinates to UTM, with the default number of loops"
+ },
+ "charls": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "benchmark",
+    "args": [],
+    "measure": "google-benchmark"
+   },
+   {
+    "program": "benchmark_charls",
+    "args": [],
+    "measure": "google-benchmark"
+   }
+  ]
+ },
+ "harfbuzz": {
+  "kind": "A",
+  "options": [
+   "-Dbenchmark=enabled"
+  ],
+  "programs": [
+   {
+    "program": "benchmark-map",
+    "args": [],
+    "measure": "google-benchmark"
+   },
+   {
+    "program": "benchmark-ot",
+    "args": [],
+    "measure": "google-benchmark"
+   },
+   {
+    "program": "benchmark-set",
+    "args": [],
+    "measure": "google-benchmark"
+   },
+   {
+    "program": "benchmark-shape",
+    "args": [],
+    "measure": "google-benchmark"
+   },
+   {
+    "program": "benchmark-subset",
+    "args": [],
+    "measure": "google-benchmark"
+   }
+  ],
+  "not_picked": [
+   "benchmark-font"
+  ],
+  "fallback": {
+   "kind": "B",
+   "program": "hb-shape",
+   "args": [
+    "{input}",
+    "--text-file=/study/src/README.md"
+   ],
+   "inputs": [
+    "test/**/*.ttf",
+    "test/**/*.otf"
+   ]
+  }
+ },
+ "gdcm": {
+  "kind": "B",
+  "program": "gdcmdump",
+  "args": [
+   "{input}"
+  ],
+  "inputs": [
+   "debian/tests/data/*.dcm"
+  ]
+ },
+ "kio": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "kcoredirlister_benchmark",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "udsentry_api_comparison_benchmark",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "udsentry_benchmark",
+    "args": [],
+    "measure": "qtest"
+   }
+  ]
+ },
+ "galera-4": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "crc32c_bench",
+    "args": [],
+    "measure": "wall"
+   },
+   {
+    "program": "deqmap_bench",
+    "args": [],
+    "measure": "wall"
+   },
+   {
+    "program": "gu_fnv_bench",
+    "args": [],
+    "measure": "wall"
+   }
+  ]
+ },
+ "log4cplus": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "performance_test",
+    "args": [],
+    "measure": "wall"
+   }
+  ]
+ },
+ "qt6-positioning": {
+  "kind": "A",
+  "options": [
+   "-DQT_BUILD_BENCHMARKS=ON"
+  ],
+  "programs": [
+   {
+    "program": "tst_bench_qgeoareamonitorinfo",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "tst_bench_qgeopositioninfo",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "tst_bench_qgeosatelliteinfo",
+    "args": [],
+    "measure": "qtest"
+   }
+  ]
+ },
+ "qt6-3d": {
+  "kind": "A",
+  "options": [
+   "-DQT_BUILD_BENCHMARKS=ON"
+  ],
+  "programs": [
+   {
+    "program": "tst_bench_arraypolicy",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "tst_bench_jobs",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "tst_bench_layerfiltering",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "tst_bench_qresourcesmanager",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "tst_bench_shaderparameterpack",
+    "args": [],
+    "measure": "qtest"
+   }
+  ],
+  "not_picked": [
+   "tst_bench_materialparametergathering"
+  ]
+ },
+ "exiv2": {
+  "kind": "B",
+  "program": "exiv2",
+  "args": [
+   "{input}"
+  ],
+  "inputs": [
+   "test/data/*.jpg",
+   "test/data/*.png",
+   "test/data/*.exv"
+  ]
+ },
+ "pthreadpool": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "latency-bench",
+    "args": [],
+    "measure": "google-benchmark",
+    "threads": 2
+   },
+   {
+    "program": "throughput-bench",
+    "args": [],
+    "measure": "google-benchmark",
+    "threads": 2
+   }
+  ]
+ },
+ "libopenshot": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "openshot-benchmark",
+    "args": [],
+    "measure": "wall",
+    "threads": 2
+   }
+  ]
+ },
+ "lib2geom": {
+  "kind": "A",
+  "options": [
+   "-D2GEOM_PERFORMANCE_TESTS=ON"
+  ],
+  "targets": [
+   "perf"
+  ],
+  "programs": [
+   {
+    "program": "bendpath-test",
+    "args": [],
+    "measure": "wall"
+   },
+   {
+    "program": "bezier-utils-test",
+    "args": [],
+    "measure": "wall"
+   },
+   {
+    "program": "example-performance-test",
+    "args": [],
+    "measure": "wall"
+   },
+   {
+    "program": "parse-svg-test",
+    "args": [],
+    "measure": "wall"
+   },
+   {
+    "program": "path-operations-test",
+    "args": [],
+    "measure": "wall"
+   }
+  ],
+  "not_picked": [
+   "rtree-performance-test"
+  ],
+  "note": "boolops-performance-test needs two path files, which do not come with the source"
+ },
+ "jpeg-xl": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "jxl_gbench",
+    "args": [],
+    "measure": "google-benchmark"
+   }
+  ],
+  "note": "benchmark_xl needs images, which do not come with the source"
+ },
+ "openexr": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "CorePerfTest",
+    "args": [
+     "/study/src/src/test/OpenEXRTest/comp_none.exr",
+     "/study/src/src/test/OpenEXRTest/comp_zips.exr",
+     "/study/src/src/test/OpenEXRTest/comp_rle.exr"
+    ],
+    "measure": "wall"
+   }
+  ],
+  "note": "three of its larger test images"
+ },
+ "simdutf": {
+  "kind": "B",
+  "program": "sutf",
+  "args": [
+   "-f",
+   "UTF-8",
+   "-t",
+   "UTF-16LE",
+   "{input}"
+  ],
+  "inputs": [
+   "**/*.cpp",
+   "**/*.h",
+   "**/*.md",
+   "**/*.txt"
+  ]
+ },
+ "chromaprint": {
+  "kind": "B",
+  "program": "fpcalc",
+  "args": [
+   "{input}"
+  ],
+  "inputs": [
+   "tests/data/*.mp3"
+  ]
+ },
+ "tomlplusplus": {
+  "kind": "A",
+  "options": [
+   "-Dbuild_examples=true"
+  ],
+  "programs": [
+   {
+    "program": "parse_benchmark",
+    "args": [
+     "/study/src/examples/benchmark_data.toml"
+    ],
+    "measure": "wall"
+   }
+  ]
+ },
+ "openjph": {
+  "kind": "B",
+  "program": "ojph_expand",
+  "args": [
+   "-i",
+   "{input}",
+   "-o",
+   "/study/scratch/out.ppm"
+  ],
+  "inputs": [
+   "**/*.j2c"
+  ]
+ },
+ "adios2": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "PerfManyVars",
+    "args": [
+     "1000",
+     "1",
+     "10"
+    ],
+    "measure": "wall"
+   },
+   {
+    "program": "PerfMetaData",
+    "args": [],
+    "measure": "wall"
+   }
+  ],
+  "note": "its usage text names the arguments but no values"
+ },
+ "gnuradio": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "benchmark_nco",
+    "args": [],
+    "measure": "wall"
+   },
+   {
+    "program": "benchmark_vco",
+    "args": [],
+    "measure": "wall"
+   }
+  ]
+ },
+ "librime": {
+  "kind": "B",
+  "program": "rime_deployer",
+  "args": [
+   "--build",
+   "/study/scratch/user",
+   "/study/src/data/minimal",
+   "/study/scratch/build"
+  ],
+  "note": "builds the dictionaries that come with the source"
+ },
+ "rocs": {
+  "kind": "A",
+  "programs": [
+   {
+    "program": "QualityBenchmark",
+    "args": [],
+    "measure": "wall"
+   }
+  ]
+ },
+ "qt6-grpc": {
+  "kind": "A",
+  "options": [
+   "-DQT_BUILD_BENCHMARKS=ON"
+  ],
+  "programs": [
+   {
+    "program": "tst_bench_deserialize_protobuf",
+    "args": [],
+    "measure": "qtest"
+   },
+   {
+    "program": "tst_bench_deserialize_protobuf_json",
+    "args": [],
+    "measure": "qtest"
+   }
+  ]
+ }
+}
