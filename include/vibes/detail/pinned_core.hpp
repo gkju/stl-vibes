@@ -349,7 +349,8 @@ public:
     [[gnu::always_inline]] const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
     std::size_t count_present(std::span<const Key> keys) const { return tree_.count_present(keys, comp_); }
     [[gnu::always_inline]] bool contains(const Key& k) const {
-        if constexpr (tree::quick) return has(k);
+        if constexpr (tree::quick && (tree::exact || !tree::branches)) return has(k);
+        else if constexpr (tree::quick) return tree_.small() ? has(k) : called_has(k);
         else return called_has(k);
     }
     size_type count(const Key& k) const {
@@ -602,10 +603,14 @@ protected:
     template<class It, bool Inclusive, class Q>
     [[gnu::always_inline]] It bound_here(const Q& q) const {
         if (tree_.small()) return few_at<It>(tree_.template rank_few<Inclusive>(q, comp_));
-        return bound_in_tree<It, Inclusive>(q);
+        // For narrow keys the way down is about as short as a call. GCC inlines it by itself.
+        if constexpr (sizeof(Key) < 4) return bound_down<It, Inclusive>(q);
+        else return bound_in_tree<It, Inclusive>(q);
     }
     template<class It, bool Inclusive, class Q>
-    It bound_in_tree(const Q& q) const {
+    It bound_in_tree(const Q& q) const { return bound_down<It, Inclusive>(q); }
+    template<class It, bool Inclusive, class Q>
+    [[gnu::always_inline]] It bound_down(const Q& q) const {
         if (empty()) return It(tree_.end_link());
         cursor c;
         tree_.template seek<Inclusive>(c, q, comp_);

@@ -162,7 +162,8 @@ public:
 
     std::size_t count_present(std::span<const Key> keys) const { return tree_.count_present(keys, comp_); }
     [[gnu::always_inline]] bool contains(const Key& k) const {
-        if constexpr (tree::quick) return has(k);
+        if constexpr (tree::quick && (tree::exact || !tree::branches)) return has(k);
+        else if constexpr (tree::quick) return tree_.small() ? has(k) : called_has(k);
         else return called_has(k);
     }
     template<class Q> requires transparent<Compare>
@@ -233,7 +234,11 @@ protected:
     }
     // The called_ ones leave it to the compiler whether to inline them.
     index called_lookup(const Key& k, int& p) const { return tree_.lookup(k, comp_, p); }
-    [[gnu::always_inline]] bool has(const Key& k) const { int p; return tree_.lookup(k, comp_, p) != nowhere; }
+    [[gnu::always_inline]] bool has(const Key& k) const {
+        if constexpr (tree::exact && !tree::lazy) if (!tree_.small()) return !tree_.empty() && tree_.has_exact(k);
+        int p;
+        return tree_.lookup(k, comp_, p) != nowhere;
+    }
     bool called_has(const Key& k) const { return has(k); }
     // lookup() for find(). In a leaf that a set gets from it, the key is always k. Comparing
     // them once more tells the compiler, so that code reading the key through the result
@@ -521,6 +526,12 @@ class lazy_iterator {
     static constexpr bool is_map = !std::is_same_v<Mapped, none>;
     struct key_only { using value_type = Key; };
     struct both { using value_type = std::pair<Key, Mapped>; };
+    // Whether ++ is inlined by force. Clang gains from that for all keys, but GCC loses in sets of narrow ones.
+#if defined(__GNUC__) && !defined(__clang__)
+    static constexpr bool short_step = is_map || (sizeof(Key) >= 4 && !std::is_same_v<Key, float>);
+#else
+    static constexpr bool short_step = true;
+#endif
 
 public:
     static constexpr bool remembers = plain<Key> && sizeof(Key) <= 16 && std::is_default_constructible_v<Key> && std::is_copy_assignable_v<Key>;
@@ -554,6 +565,7 @@ public:
     // Inlined by force, with real calls only for the rare steps. If those saw the
     // iterator's address, it would have to live in memory in every loop.
     [[gnu::always_inline]] lazy_iterator& operator++() {
+        if constexpr (!short_step) return step();
         if (version_ == core_->version_) [[likely]] {
             if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] {
                 if (leaf_ == nowhere) __builtin_unreachable(); // Or GCC asks in every step.
@@ -574,6 +586,15 @@ public:
         if (l != nowhere) c = core_->template bound<false>(core_->tree_.keys(l)[p]);
         core_->tree_.retreat(c);
         return set(c);
+    }
+    lazy_iterator& step() {
+        if (version_ == core_->version_) [[likely]] {
+            if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] return set(leaf_, pos_ + 1);
+            if (core_->tree_.small()) return set(nowhere, 0);
+            return set(core_->template bound<true>(here()));
+        }
+        const auto [l, p] = look<true>(core_, leaf_, pos_, remembered());
+        return set(l, p);
     }
     lazy_iterator operator++(int) { auto old = *this; ++*this; return old; }
     lazy_iterator operator--(int) { auto old = *this; --*this; return old; }

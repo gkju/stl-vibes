@@ -242,8 +242,10 @@ public:
         return s.leaf == bminus::nowhere ? const_cast<Mapped&>(buckets_[s.where].mapped[s.pos]) : *rest_.value({s.leaf, s.pos});
     }
 
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmaybe-uninitialized" // c is only read once started is true.
+#endif
     // Call f(bits), or f(bits, value), in order from s on, up to but not including hi.
     // Stops when f returns false.
     template<class F>
@@ -293,7 +295,9 @@ public:
         }
         hand_over();
     }
+#if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
+#endif
 
     // --------------------------------------------------------- changing
 

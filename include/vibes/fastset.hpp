@@ -81,7 +81,13 @@ public:
         int p;
         const auto l = this->locate(k, p);
         if (l == detail::bminus::nowhere) return {};
-        return found<const Key>(this->tree_.keys(l)[p]);
+        const Key* const at = this->tree_.keys(l) + p;
+#if defined(__clang__)
+        // Without this, Clang tests the address again after an inlined search. Whatever uses
+        // the result then waits for the search, and not for a branch that the CPU can guess.
+        __builtin_assume(at != nullptr);
+#endif
+        return found<const Key>(*at);
     }
     [[gnu::always_inline]] found<const Key> lower_bound(const Key& k) const { return at(this->template bound<false>(k)); }
     [[gnu::always_inline]] found<const Key> upper_bound(const Key& k) const { return at(this->template bound<true>(k)); }

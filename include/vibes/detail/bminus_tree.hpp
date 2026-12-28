@@ -148,6 +148,13 @@ public:
     // Whether a search takes so few instructions that a call would cost more. Containers
     // inline it by force then. Other keys, such as text, need a lot of code for it.
     static constexpr bool quick = Layout::leaf_guide == guide::number;
+    // GCC makes a branch of an inlined contains() if the leaf is searched by rank. The CPU
+    // guesses it wrong when only some of the keys are there. In a function of its own it doesn't.
+#if defined(__GNUC__) && !defined(__clang__)
+    static constexpr bool branches = true;
+#else
+    static constexpr bool branches = false;
+#endif
 
     // lookup() for them. The tree is not empty. Inlined by force too, or GCC calls it once
     // the part for few elements is inlined.
@@ -158,6 +165,13 @@ public:
         const std::uint32_t mask = matching_cells(keys.at, keys.count, k);
         pos = std::countr_zero(mask);
         return mask ? n : null;
+    }
+    // The same for contains(). It returns the comparison itself, or GCC branches on it.
+    [[gnu::always_inline]] bool has_exact(const Key& k) const requires(exact && !lazy) {
+        handle n = root_;
+        for (int h = height_; h-- > 0;) n = inner_at(n).children[rank_number<false>(inner_at(n).keys, k)];
+        const auto& keys = at(n).keys;
+        return matching_cells(keys.at, keys.count, k) != 0;
     }
     // How many of these keys are in the tree. 16 searches go down side by side, so
     // that they wait for the memory at the same time.
