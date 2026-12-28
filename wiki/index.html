@@ -218,7 +218,7 @@ Type"><a href="#stdbitset"><code>bitset</code></a></td>
 
 Type"><a href="#stdto_chars-and-stdfrom_chars"><code>to_chars</code>, <code>from_chars</code></a></td>
 <td data-l="How it usually works">Digit tables and exact float algorithms</td>
-<td data-l="Ours">Not started</td>
+<td data-l="Ours">We use the standard ones, also inside quicker versions of <code>stoi</code>, <code>stod</code> and <code>&gt;&gt;</code></td>
 </tr>
 <tr>
 <td data-l="
@@ -4583,7 +4583,7 @@ Key">128-bit int</td>
 </ul>
 <p>Both use the Eisel-Lemire method as the quick route.</p>
 </details>
-<p class="ours"><strong>Ours</strong> Not started. Parsing numbers is a good fit for SIMD, because the compiler can't work it out by itself.</p>
+<p class="ours"><strong>Ours</strong> We use the standard ones. Our versions of <code>stoi</code>, <code>stod</code> and <code>&gt;&gt;</code> for numbers on file and string streams use <code>from_chars</code> or a short loop where that gives the same answer, and ask the standard ones for everything else.</p>
 </article>
 <article id="vocabulary">
 <h1>Pointers and wrappers</h1>

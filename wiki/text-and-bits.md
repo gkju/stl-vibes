@@ -28,4 +28,4 @@ Both use the Eisel-Lemire method as the quick route.
 
 </details>
 
-**Ours:** Not started. Parsing numbers is a good fit for SIMD, because the compiler can't work it out by itself.
+**Ours:** We use the standard ones. Our versions of `stoi`, `stod` and `>>` for numbers on file and string streams use `from_chars` or a short loop where that gives the same answer, and ask the standard ones for everything else.

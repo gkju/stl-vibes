@@ -26,7 +26,7 @@ In every diagram, amber is your data, blue is a pointer, grey is bookkeeping and
 | [`sort`](algorithms.md#sorting) | Quicksort, with insertion sort and heap sort as helpers | First version written with AVX-512, starting from [vqsort](vqsort.md) |
 | [`find`, `count`, `remove`](algorithms.md#searching-counting-and-filtering) and friends | Plain loops, sometimes a C library call | Written with AVX-512 |
 | [`bitset`](text-and-bits.md#stdbitset) | An array of 64-bit words | Not started |
-| [`to_chars`, `from_chars`](text-and-bits.md#stdto_chars-and-stdfrom_chars) | Digit tables and exact float algorithms | Not started |
+| [`to_chars`, `from_chars`](text-and-bits.md#stdto_chars-and-stdfrom_chars) | Digit tables and exact float algorithms | We use the standard ones, also inside quicker versions of `stoi`, `stod` and `>>` |
 | [`shared_ptr`, `function`, `any`, `variant`](vocabulary.md) | Small tricks to avoid heap allocations | We use the standard ones |
 
 ## Where this comes from

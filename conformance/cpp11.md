@@ -43,7 +43,7 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<string>`: 20 names
 
-- Free names: ☐ `stod`, ☐ `stof`, ☐ `stoi`, ☐ `stol`, ☐ `stold`, ☐ `stoll`, ☐ `stoul`, ☐ `stoull`, ☐ `to_string`, ☐ `to_wstring`, ☐ `u16string`, ☐ `u32string`
+- Free names: ◒ `stod`, ◒ `stof`, ◒ `stoi`, ◒ `stol`, ☐ `stold`, ◒ `stoll`, ◒ `stoul`, ◒ `stoull`, ☐ `to_string`, ☐ `to_wstring`, ☐ `u16string`, ☐ `u32string`
 - **basic_string**: ☐ `back`, ☐ `cbegin`, ☐ `cend`, ☐ `crbegin`, ☐ `crend`, ☐ `front`, ☐ `pop_back`, ☐ `shrink_to_fit`
 
 ### `<bitset>`: 2 names
