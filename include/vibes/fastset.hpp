@@ -77,7 +77,7 @@ public:
     // The searches return something to test and follow, which has no ++.
     found<const Key> find(const Key& k) const {
         int p;
-        const auto l = this->tree_.lookup(k, this->comp_, p);
+        const auto l = this->locate(k, p);
         if (l == detail::bminus::nowhere) return {};
         return found<const Key>(core::layout::key(this->tree_.at(l), p));
     }

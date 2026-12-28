@@ -221,6 +221,16 @@ public:
     }
 
 protected:
+    // lookup() for find(). In a leaf that a set gets from it, the key is always k. Comparing
+    // them once more tells the compiler, so that code reading the key through the result
+    // uses k and does not wait for the leaf. With a return in place of the trap, GCC
+    // turns the comparison into a conditional move, which waits.
+    index locate(const Key& k, int& p) const {
+        const index l = tree_.lookup(k, comp_, p);
+        if constexpr (!is_map && tree::exact && !tree::lazy) if (l != nowhere && layout::key(tree_.at(l), p) != k) __builtin_trap();
+        return l;
+    }
+
     static cursor past_end() noexcept {
         cursor c;
         c.leaf = nowhere;
@@ -572,7 +582,7 @@ private:
     template<class It>
     It find_key(const Key& k) const {
         int p = 0;
-        const index l = this->tree_.lookup(k, this->comp_, p);
+        const index l = this->locate(k, p);
         return It(this, l, p);
     }
     template<class It, class Q>
