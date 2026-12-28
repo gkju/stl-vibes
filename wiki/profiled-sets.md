@@ -83,9 +83,10 @@ vibes::dense_map<int, float> c;                                 // whole numbers
 </details>
 
 ## How fast the fitted sets are
+
 **In short:** With uniform keys, finding one is up to 4 times as fast as in `fastset`, and inserting twice as fast. Dense whole numbers gain more, a bell curve less. With keys in random clusters most things are up to 15% slower, and walking through all of them takes twice as long.
 
-How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are slower. For memory, below 1 means we need more.
+How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are slower. For memory, below 1 means we need more. The bell curve uses `quantiles<>`, dense keys use `dense<>`, and the other columns use `uniform<>`.
 
 | Operation | Uniform | Bell curve | Ascending | Dense | Drifting | Clustered |
 |---|--:|--:|--:|--:|--:|--:|
@@ -130,7 +131,7 @@ How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are
 
 ### In whole programs
 
-- **bedtools**, a real program that compares pieces of the genome, runs 1.24× as fast as with `std::map` after replacing one map. `fastmap` gives 1.04×. Half of its lookups are for the same 7 keys, and the tool picked a dense map.
+- **bedtools**, a real program that compares pieces of the genome, runs 1.24× as fast as with `std::map` after replacing one map (a quick timing on a busy machine). `fastmap` gives 1.04×. Half of its lookups are for the same 7 keys, and the tool picked a dense map. It never needs the order, so a hash table would do too.
 - **Infomap**, a network analysis program, hardly uses ordered containers, so there is nothing to gain.
 - **Textbook algorithms** that keep random numbers in a set gain the most:
 

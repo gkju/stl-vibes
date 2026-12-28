@@ -100,7 +100,7 @@ With 16 keys in each set:
 
 - **Clustered keys.** No layout fits, so the set becomes a tree with one more check in front. Inserting takes 14% longer, `lower_bound` 18% and walking through everything 92%.
 - **Tiny sets.** With 16 keys, `uniform<>` needs 2.4 times the memory, and a search that waits for the last one takes 2.9 times as long. `quantiles<>` is worse, because its table alone is over a kilobyte.
-- **Uniform buckets for a bell curve.** 9% of the keys don't fit. Inserting takes 12% longer and finding a key 12%. `quantiles<>` is the right type there.
+- **Uniform buckets for a bell curve.** Too many keys share the middle buckets. Inserting takes 12% longer and finding a key 12%. `quantiles<>` is the right type there.
 - **Drifting keys with `quantiles<>`.** Inserting takes 33% longer, because the 32 parts are made again and again.
 - **Memory.** Uniform buckets need 9.8 bytes a key, `fastset` 7.6 and a hash table 8.0.
 - **Single insertions that make the set grow** take up to 0.3 ms with 65,536 keys, against 0.07 ms in `fastset`.
@@ -113,9 +113,10 @@ A hash table of ours finds uniform keys about as fast. Use that if you never nee
 
 [bedtools](https://github.com/arq5x/bedtools2) finds overlapping pieces of the genome. `bedtools intersect` keeps the pieces of one file in a `std::map` from a bin number to a list, and looks up several bins for each piece of the other file. A recording showed:
 
-- 97% of the calls are lookups, and only one in five finds something.
-- Half of the lookups go to just 7 of the bins, the largest ones, which every piece has to check.
+- More than 90% of the calls are lookups, and only one in five finds something.
+- Half of the lookups go to just 7 of the bins, coarse ones that stand for long stretches of the chromosome.
 - The other bins lie in three dense ranges.
+- The order is never used, so a hash table would do as well here. That was not timed.
 
 The tool picked `dense<73, 314715>` from a run on RefSeq exons and AluY repeats. Only that one map was replaced. The first row is an input the tool had not seen.
 
@@ -136,7 +137,7 @@ Some of the [classic programs](../classic/README.md) use a set or map of numbers
 |---|---|--:|--:|--:|--:|
 | Union of intervals | `uniform<>` | 2.40× / 2.37× | 2.49× / 2.67× | **8.71× / 7.39×** | 2.05× / 1.56× |
 
-Not timed yet: median of a sliding window, longest increasing subsequence, dijkstra, spanning tree by manhattan distance, sparse polynomial product.
+Not timed yet: median of a sliding window, longest increasing subsequence, Dijkstra, spanning tree by Manhattan distance, sparse polynomial product.
 
 All versions print the same answers. All but std also use `vibes::sort`, so compare the last columns with `fastset` to see what the distribution adds. `closest_pair` cannot use a distribution, because its keys are two 64-bit numbers. Raw data is in [results/classic.csv](results/classic.csv).
 

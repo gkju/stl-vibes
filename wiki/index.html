@@ -1621,7 +1621,7 @@ vibes::dense_map&lt;int, float&gt; c;                                 // whole n
 </details>
 <h2 id="how-fast-the-fitted-sets-are">How fast the fitted sets are</h2>
 <p class="short"> With uniform keys, finding one is up to 4 times as fast as in <code>fastset</code>, and inserting twice as fast. Dense whole numbers gain more, a bell curve less. With keys in random clusters most things are up to 15% slower, and walking through all of them takes twice as long.</p>
-<p>How many times as fast as <code>fastset</code>, with 65,536 keys of 32 bits. Below 1 we are slower. For memory, below 1 means we need more.</p>
+<p>How many times as fast as <code>fastset</code>, with 65,536 keys of 32 bits. Below 1 we are slower. For memory, below 1 means we need more. The bell curve uses <code>quantiles&lt;&gt;</code>, dense keys use <code>dense&lt;&gt;</code>, and the other columns use <code>uniform&lt;&gt;</code>.</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -1886,7 +1886,7 @@ Operation">Memory</td>
 </details>
 <h3>In whole programs</h3>
 <ul>
-<li><strong>bedtools</strong>, a real program that compares pieces of the genome, runs 1.24× as fast as with <code>std::map</code> after replacing one map. <code>fastmap</code> gives 1.04×. Half of its lookups are for the same 7 keys, and the tool picked a dense map.</li>
+<li><strong>bedtools</strong>, a real program that compares pieces of the genome, runs 1.24× as fast as with <code>std::map</code> after replacing one map (a quick timing on a busy machine). <code>fastmap</code> gives 1.04×. Half of its lookups are for the same 7 keys, and the tool picked a dense map. It never needs the order, so a hash table would do too.</li>
 <li><strong>Infomap</strong>, a network analysis program, hardly uses ordered containers, so there is nothing to gain.</li>
 <li><strong>Textbook algorithms</strong> that keep random numbers in a set gain the most:</li>
 </ul>
