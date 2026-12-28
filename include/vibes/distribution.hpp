@@ -22,6 +22,8 @@
 //   quantiles<>              any shape, cut into 32 parts that hold equally many keys
 //   quantiles<Table>         the same with known cuts, as tools/profile prints them
 //   dense<>, dense<lo, hi>   whole numbers that fill a good part of a range
+//   tree                     no pattern, so all keys go to a B- tree
+//   split<A, from<c, B>...>  A for the keys before c, and B from c on, and so on
 //
 // Those without numbers find them from the keys in the container, whenever it grows.
 namespace vibes::dist {
@@ -56,6 +58,13 @@ template<auto Lo, auto Hi> struct dense<Lo, Hi> {
     static constexpr auto lo = Lo;
     static constexpr auto hi = Hi;
 };
+
+struct tree {};
+
+// Pieces that follow each other, each with a distribution of its own. Good when some
+// ranges are dense and the keys between them are not.
+template<auto First, class Dist> struct from;
+template<class... Pieces> struct split;
 
 } // namespace vibes::dist
 

@@ -2,6 +2,8 @@
 
 #include "bucket_core.hpp"
 #include "dense_core.hpp"
+#include "split_core.hpp"
+#include "tree_core.hpp"
 
 #include <initializer_list>
 #include <iterator>
@@ -20,6 +22,10 @@ struct core_for<Key, Mapped, Dist, Compare, Allocator> {
     static_assert(!std::is_floating_point_v<Key>, "dist::dense is for whole numbers");
     using type = dense_core<Key, Mapped, Dist, Compare, Allocator>;
 };
+template<class Key, class Mapped, class Compare, class Allocator>
+struct core_for<Key, Mapped, dist::tree, Compare, Allocator> { using type = tree_core<Key, Mapped, Compare, Allocator>; };
+template<class Key, class Mapped, class... Pieces, class Compare, class Allocator>
+struct core_for<Key, Mapped, dist::split<Pieces...>, Compare, Allocator> { using type = split_core<Key, Mapped, Compare, Allocator, Pieces...>; };
 
 template<class Owner, bool Const>
 class fitted_iterator {
