@@ -1971,7 +1971,7 @@ public:
         f_.describe({k, 0}, name, t, d->getLocation(), true);
         f_.out.places[k].external = key.starts_with("g:") && d->isExternallyVisible();
         const auto* c = f_.container_in(t);
-        if (const auto why = order_.other_than_keys(c); !why.empty()) f_.out.doubts.emplace_back(k, f_.text(why), f_.where(d->getLocation()));
+        if (const auto why = order_.other_than_keys(c); !why.empty()) f_.out.orders.emplace_back(k, f_.text(why), f_.where(d->getLocation()));
         const auto* args = template_args(c);
         for (unsigned i = 0; args && i < args->size() && i < 2; ++i) if (args->get(i).getKind() == TemplateArgument::Type) made_by(key, args->get(i).getAsType(), 0);
     }

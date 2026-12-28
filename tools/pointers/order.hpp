@@ -8,6 +8,7 @@
 // fine if two keys always compare the same. It is not if the comparison looks
 // something up in a table, or follows a pointer in the key: the program may erase
 // a key, change what decides its place, and insert it again. With std that works.
+// Containers that only grow have no such keys, which link.cpp looks at.
 class order {
     file& f_;
     outside& others_;

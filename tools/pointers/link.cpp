@@ -66,6 +66,7 @@ void merge(facts& all, const facts& one) {
     }
     for (sym s : one.unread) t(s), all.unread.push_back(s);
     for (auto [p, a, b] : one.doubts) t(p), t(a), t(b), all.doubts.emplace_back(p, a, b);
+    for (auto [p, a, b] : one.orders) t(p), t(a), t(b), all.orders.emplace_back(p, a, b);
     for (const auto& [f, n] : one.called) {
         sym x = f, y = n;
         t(x), t(y), all.called.emplace(x, y);
@@ -218,9 +219,21 @@ public:
             if (text(k)[0] != 'v' || loc.starts_with(text(file) + ":")) r.doubts.emplace(a_.text("may be used in " + text(file) + ", which has errors"), 0);
         }
         // A pointer kept for later is harmless if the container never changes.
-        std::set<sym> changing;
-        for (const auto& [id, f] : a_.functions) for (const auto& c : f.changes) for (const sym k : containers(c.of.key)) changing.insert(k);
+        std::set<sym> changing, shrinking;
+        for (const auto& [id, f] : a_.functions) for (const auto& c : f.changes) {
+            static const std::set<std::string> grows{"insert", "emplace", "emplace_hint", "try_emplace", "insert_or_assign", "insert_range", "operator[]"};
+            const bool shrinks = !c.moves && !grows.contains(text(c.how));
+            for (const sym k : containers(c.of.key)) {
+                changing.insert(k);
+                if (shrinks) shrinking.insert(k);
+            }
+        }
         share(changing);
+        // Containers of one type can swap what they hold, so one that is erased from is enough.
+        const auto type = [&](sym k) { const auto it = a_.places.find(k); return it == a_.places.end() ? 0 : it->second.canon; };
+        std::set<sym> erased; // 0 if it could be any type.
+        for (const sym k : shrinking) erased.insert(type(k));
+        for (const auto& [k, why, at] : a_.orders) if (erased.contains(0) || !type(k) || erased.contains(type(k))) doubt(k, why, at);
         for (const auto& [p, how, at] : a_.std_only) for (const sym k : containers(p.key)) at_place(k, [&](report& r) { r.std_only.emplace(how, at); });
         for (auto& [k, r] : out_) {
             if (!changing.contains(k)) r.maybe.clear();

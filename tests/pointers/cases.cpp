@@ -4273,6 +4273,59 @@ int main() {
     printf("%zu %ld\n", s.size(), wrong);
 }
 
+//# order_by_table_only_grows: fast
+std::vector<int> d(3000);
+struct by_distance { bool operator()(int a, int b) const { return d[a] != d[b] ? d[a] < d[b] : a < b; } };
+int main() {
+    std::set<int, by_distance> s;
+    for (int i = 0; i < 9000; ++i) {
+        const int v = i * 31 % 3000;
+        if (!s.contains(v)) d[v] = i * 7919 % 1000;
+        s.insert(v);
+    }
+    printf("%zu %d\n", s.size(), *s.begin());
+}
+
+//# order_by_table_erased_by_function: fast, check
+std::vector<int> d(3000);
+struct by_distance { bool operator()(int a, int b) const { return d[a] != d[b] ? d[a] < d[b] : a < b; } };
+template<class S> void take(S& s, int v) { s.erase(v); }
+int main() {
+    std::set<int> other;
+    std::set<int, by_distance> s;
+    for (int i = 0; i < 3000; ++i) s.insert(i), other.insert(i);
+    for (int i = 0; i < 9000; ++i) {
+        const int v = i * 31 % 3000;
+        take(s, v), take(other, v);
+        d[v] = i * 7919 % 1000;
+        s.insert(v);
+    }
+    printf("%zu %d\n", s.size(), *s.begin());
+}
+
+//# order_by_table_swapped: check, check
+std::vector<int> d(3000);
+struct by_distance { bool operator()(int a, int b) const { return d[a] != d[b] ? d[a] < d[b] : a < b; } };
+int main() {
+    std::set<int, by_distance> a, b;
+    for (int i = 0; i < 3000; ++i) a.insert(i);
+    for (int i = 0; i < 3000; i += 2) a.erase(i);
+    swap(a, b);
+    for (int i = 0; i < 3000; i += 2) d[i] = i * 7919 % 1000, b.insert(i);
+    printf("%zu %d\n", b.size(), *b.begin());
+}
+
+//# order_by_table_erase_if: check
+std::vector<int> d(3000);
+struct by_distance { bool operator()(int a, int b) const { return d[a] != d[b] ? d[a] < d[b] : a < b; } };
+int main() {
+    std::set<int, by_distance> s;
+    for (int i = 0; i < 3000; ++i) s.insert(i);
+    std::erase_if(s, [](int i) { return i % 2 == 0; });
+    for (int i = 0; i < 3000; i += 2) d[i] = i * 7919 % 1000, s.insert(i);
+    printf("%zu %d\n", s.size(), *s.begin());
+}
+
 //# order_by_table_multi_and_map: fast, check, check
 std::map<int, int> rank;
 struct by_rank { bool operator()(int a, int b) const { return rank.at(a) < rank.at(b); } };
@@ -4281,6 +4334,7 @@ int main() {
     std::map<int, long, by_rank> m;
     std::multiset<int, by_rank> s;
     m[1] = m[2] = 3, s.insert(4);
+    m.erase(m.end(), m.end()), s.erase(s.end(), s.end());
     printf("%d %zu\n", m.begin()->first, s.size());
 }
 
@@ -4307,6 +4361,7 @@ int main() {
     node a{1}, b{2};
     std::set<entry> s;
     s.insert({&a}), s.insert({&b});
+    s.erase(s.end(), s.end());
     printf("%zu %d\n", s.size(), s.begin()->n->cost);
 }
 
@@ -4319,6 +4374,7 @@ struct entry {
 int main() {
     std::set<std::pair<int, entry>> s;
     s.insert({1, {2}}), s.insert({1, {1}});
+    s.erase(s.end(), s.end());
     printf("%zu %d\n", s.size(), s.begin()->second.n);
 }
 
@@ -4327,6 +4383,7 @@ int main() {
     std::string text = "one two three";
     std::set<std::string_view> s;
     for (int i = 0; i + 3 < 13; ++i) s.insert(std::string_view(text).substr(i, 3));
+    s.erase(s.end(), s.end());
     printf("%zu\n", s.size());
 }
 
@@ -4335,6 +4392,7 @@ struct towards { bool down; bool operator()(int a, int b) const { return down ? 
 int main() {
     std::set<int, towards> s(towards{true});
     s.insert(1), s.insert(2);
+    s.erase(s.end(), s.end());
     printf("%d\n", *s.begin());
 }
 
@@ -4344,6 +4402,7 @@ int main() {
     std::set<int, bool (*)(int, int)> s(larger);
     std::set<int, std::function<bool(int, int)>> t(larger);
     s.insert(1), s.insert(2), t.insert(5);
+    s.erase(s.end(), s.end()), t.erase(t.end(), t.end());
     printf("%d %d\n", *s.begin(), *t.begin());
 }
 
@@ -4353,6 +4412,7 @@ struct biased { bool operator()(int a, int b) const { return (a ^ bias()) < (b ^
 int main() {
     std::set<int, biased> s;
     s.insert(1), s.insert(2);
+    s.erase(s.end(), s.end());
     printf("%d\n", *s.begin());
 }
 
@@ -4369,6 +4429,7 @@ int main() {
     std::set<int, by<true>> s;
     std::set<int, by<false>> t;
     s.insert(1), s.insert(2), t.insert(1), t.insert(2);
+    s.erase(s.end(), s.end()), t.erase(t.end(), t.end());
     printf("%d %d\n", *s.begin(), *t.begin());
 }
 
@@ -4377,7 +4438,8 @@ struct deep { bool operator()(const std::shared_ptr<int>& a, const std::shared_p
 int main() {
     std::set<std::shared_ptr<int>, deep> s;
     std::set<std::shared_ptr<int>> t;
-    s.insert(std::make_shared<int>(2)), s.insert(std::make_shared<int>(1)), t.insert(*s.begin());
+    s.insert(std::make_shared<int>(2)), s.insert(std::make_shared<int>(1)), t.insert(std::make_shared<int>(3));
+    s.erase(s.end(), s.end()), t.erase(t.end(), t.end());
     printf("%d %zu\n", **s.begin(), t.size());
 }
 
@@ -4388,6 +4450,7 @@ struct derived : base {};
 int main() {
     std::set<int, derived> s;
     s.insert(1), s.insert(2);
+    s.erase(s.end(), s.end());
     printf("%d\n", *s.begin());
 }
 
@@ -4396,6 +4459,7 @@ struct text { bool operator()(const char* a, const char* b) const { return strcm
 int main() {
     std::map<const char*, int, text> m;
     m["b"] = 1, m["a"] = 2;
+    m.erase(m.end(), m.end());
     printf("%d\n", m.begin()->second);
 }
 
@@ -4428,6 +4492,7 @@ int main() {
     auto last_digit = [](int x, int y) { return std::pair(x % 10, x) < std::pair(y % 10, y); };
     std::set<int, decltype(last_digit)> h(last_digit);
     a.insert({1, 2, "x"}), b.insert({{1, 2}, {3}}), c["A"] = c["a"] = 1, d.insert(4), e.insert({1, nullptr}), f.insert("x"), g.insert({1, "y"}), h.insert(12), h.insert(21);
+    a.erase(a.end(), a.end()), b.erase(b.end(), b.end()), c.erase(c.end(), c.end()), d.erase(d.end(), d.end()), e.erase(e.end(), e.end()), f.erase(f.end(), f.end()), g.erase(g.end(), g.end()), h.erase(h.end(), h.end());
     printf("%zu %zu %zu %zu %zu %zu %zu %d\n", a.size(), b.size(), c.size(), d.size(), e.size(), f.size(), g.size(), *h.begin());
 }
 
