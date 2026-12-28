@@ -607,10 +607,12 @@ public:
     }
 
 private:
-    // How many elements to make room for next. As many as there are, unless reserve() has announced more.
+    // How many elements to make room for next. As many as there are, unless reserve() has announced more. The
+    // first two blocks take 4 and 8, because a loop over a small container spends most of its time between blocks.
     size_type next_block() const noexcept {
         const size_type n = size(), limit = index_.limit();
-        return limit > 2 * n + index::width ? limit : std::max<size_type>(n, 3);
+        if (limit > 2 * n + index::width) return limit;
+        return n < 8 ? std::max<size_type>(2 * n, 4) : n;
     }
 
     // A constructed element that is not in the set yet.
