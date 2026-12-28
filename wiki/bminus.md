@@ -157,7 +157,10 @@ A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a
 
 With 1,024 keys the changes gain more: 5.8 ns against 22.
 
-With 16 million keys the set no longer fits in the L3 cache, and each call mostly waits for the memory:
+<details>
+<summary>With 16 million keys, too many for the L3 cache</summary>
+
+Each call mostly waits for the memory. GCC, 32-bit keys, nanoseconds each, also from before `fastfastset` moved keys with vector instructions:
 
 | | `fastfastset` | `fastwriteset` |
 |---|---|---|
@@ -169,6 +172,8 @@ With 16 million keys the set no longer fits in the L3 cache, and each call mostl
 | `lower_bound` | 144 | 224 |
 | Walk through all again | 2.9 | 1.5 |
 | Walk through all after many random changes | 2.6 | 4.2 |
+
+</details>
 
 <details>
 <summary>Where it loses to <code>fastfastset</code></summary>
@@ -232,19 +237,34 @@ The buffer is part of the type. `fastwriteset` has no check for it, and compiles
 
 Random 32-bit keys, GCC, nanoseconds for each call:
 
-| Keys in the set | `std::set` | `fastfastset` | `fastwriteset` | `fastbufferset` |
-|---|---|---|---|---|
-| Changes, 1,024 | 41 | 22 | 5.9 | 8.6 |
-| Changes, 65,536 | 101 | 28 | 12 | 11 |
-| Changes, a million | 444 | 45 | 22 | 16 |
-| Half changes, half `contains`, a million | 497 | 36 | 24 | 17 |
-| Half changes, half short walks, a million | 866 | 55 | 54 | 51 |
-| `contains` with a full buffer, a million | 655 | 13 | 12 | 13 |
-| `contains` with an empty one, a million | 641 | 13 | 13 | 13 |
+| | Keys | `std::set` | `fastfastset` | `fastwriteset` | `fastbufferset` |
+|---|---|---|---|---|---|
+| Only changes | 1,024 | 41 | 9.4 | 6.1 | 8.9 |
+| | 16,384 | 73 | 13 | 8.8 | 9.5 |
+| | 65,536 | 118 | 13 | 12 | 11 |
+| | 262,144 | 208 | 16 | 15 | 12 |
+| | a million | 512 | 29 | 23 | 17 |
+| | 16 million | | | 140 | 40 |
+| Half changes, half `contains` | 1,024 | 41 | 9.2 | 8.7 | 8.5 |
+| | 65,536 | 130 | 13 | 15 | 12 |
+| | a million | 583 | 27 | 26 | 19 |
+| | 16 million | | | 124 | 63 |
+| 10% short walks | 1,024 | 47 | 11 | 11 | 15 |
+| | 65,536 | 150 | 15 | 18 | 18 |
+| | a million | 616 | 32 | 31 | 25 |
+| | 16 million | | | 162 | 59 |
+| Half short walks | a million | 1,071 | 41 | 55 | 56 |
+| `contains` with a full buffer | a million | 752 | 13 | 13 | 14 |
 
-The gain grows with the size. With 16 million keys, in a prototype, changes took 45 ns with a buffer, 115 with the same leaves alone, and 168 in `fastfastset`.
+These include the vector instructions with which `fastfastset` now moves keys. Its time with 16 million keys still has to be measured with them. Before, it took 180 ns to add or remove one.
 
-One call at a time, with a million keys. These include the wait for the memory, which calls in a row partly hide:
+**From which size is each worth it?**
+
+- **`fastbufferset`: from about 250,000 keys**, when most calls are changes or `contains`. There it takes about a quarter less time than `fastfastset`, and with a million keys about 40% less when nothing but changes happens. With 16 million it is 3.5 times as fast as `fastwriteset`. Below 65,000 keys take `fastfastset` or `fastwriteset`.
+- **`fastwriteset`: only when nearly all calls are changes.** It then saves up to a third with 1,024 to 16,384 keys, and about 20% with a million. Once a tenth of the calls are short walks, `fastfastset` is as fast or faster up to a million keys.
+- Smaller differences than that are within the noise. The numbers are for 32-bit keys.
+
+One call at a time, with a million keys. These include the wait for the memory, which calls in a row partly hide. They are from before `fastfastset` moved keys with vector instructions:
 
 | | `std::set` | `fastfastset` | `fastwriteset` | `fastbufferset` |
 |---|---|---|---|---|
@@ -264,12 +284,12 @@ GCC, nanoseconds each, `fastwriteset` → `fastbufferset`:
 
 | Case | Result |
 |---|---|
-| Small sets, which are in the cache anyway | Changes 7.6 → 8.2 with 16 keys and 5.9 → 8.6 with 1,024 |
-| Adding keys in ascending order | 1.6 to 2.2 times as slow: 9.3 → 20 with 65,536 keys, 12 → 24 with a million. A key after all others is never between two in its leaf, so it always searches again |
-| Short walks between changes, up to 1,024 keys | 10 → 15 when 10% of the calls are walks, 25 → 32 when half are |
-| `contains`, also with an empty buffer | 0.2 to 0.4 more up to 65,536 keys. With 64-bit keys, 27 → 29 with a million, and 34 with a full buffer |
+| Small sets, which are in the cache anyway | Changes 7.6 → 8.8 with 16 keys and 6.1 → 8.9 with 1,024 |
+| Adding keys in ascending order | 1.5 to 2.1 times as slow: 9.5 → 19 with 65,536 keys, 12 → 25 with a million. A key after all others is never between two in its leaf, so it always searches again |
+| Short walks between changes, up to 1,024 keys | 11 → 15 when 10% of the calls are walks, 25 → 32 when half are |
+| `contains`, also with an empty buffer | 0.2 to 0.5 more up to 65,536 keys. With 64-bit keys, 27 → 29 with a million, and 34 with a full buffer |
 | Map with 64-bit values, `contains`, a million | 16 → 18 |
-| `size()` after every tenth change, 1,024 keys | 5.9 → 10 |
+| `size()` after every tenth change, 1,024 keys | 6.0 → 11 |
 
 `insert` and `erase` with an answer don't use the buffer, so they gain nothing.
 

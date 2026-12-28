@@ -980,7 +980,9 @@ Watch out for"><strong>Reading can move keys</strong></td>
 </tbody>
 </table></div>
 <p>With 1,024 keys the changes gain more: 5.8 ns against 22.</p>
-<p>With 16 million keys the set no longer fits in the L3 cache, and each call mostly waits for the memory:</p>
+<details>
+<summary>With 16 million keys, too many for the L3 cache</summary>
+<p>Each call mostly waits for the memory. GCC, 32-bit keys, nanoseconds each, also from before <code>fastfastset</code> moved keys with vector instructions:</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -1048,6 +1050,7 @@ Watch out for"><strong>Reading can move keys</strong></td>
 </tr>
 </tbody>
 </table></div>
+</details>
 <details>
 <summary>Where it loses to <code>fastfastset</code></summary>
 <p>GCC, nanoseconds each, <code>fastfastset</code> → <code>fastwriteset</code>:</p>
@@ -1179,7 +1182,8 @@ Function"><code>settle</code></td>
 <div class="scroll"><table>
 <thead>
 <tr>
-<th>Keys in the set</th>
+<th></th>
+<th>Keys</th>
 <th><code>std::set</code></th>
 <th><code>fastfastset</code></th>
 <th><code>fastwriteset</code></th>
@@ -1190,70 +1194,173 @@ Function"><code>settle</code></td>
 <tr>
 <td data-l="
 
-Keys in the set">Changes, 1,024</td>
+">Only changes</td>
+<td data-l="Keys">1,024</td>
 <td data-l="std::set">41</td>
-<td data-l="fastfastset">22</td>
-<td data-l="fastwriteset">5.9</td>
-<td data-l="fastbufferset">8.6</td>
+<td data-l="fastfastset">9.4</td>
+<td data-l="fastwriteset">6.1</td>
+<td data-l="fastbufferset">8.9</td>
 </tr>
 <tr>
 <td data-l="
 
-Keys in the set">Changes, 65,536</td>
-<td data-l="std::set">101</td>
-<td data-l="fastfastset">28</td>
+"></td>
+<td data-l="Keys">16,384</td>
+<td data-l="std::set">73</td>
+<td data-l="fastfastset">13</td>
+<td data-l="fastwriteset">8.8</td>
+<td data-l="fastbufferset">9.5</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">65,536</td>
+<td data-l="std::set">118</td>
+<td data-l="fastfastset">13</td>
 <td data-l="fastwriteset">12</td>
 <td data-l="fastbufferset">11</td>
 </tr>
 <tr>
 <td data-l="
 
-Keys in the set">Changes, a million</td>
-<td data-l="std::set">444</td>
-<td data-l="fastfastset">45</td>
-<td data-l="fastwriteset">22</td>
-<td data-l="fastbufferset">16</td>
+"></td>
+<td data-l="Keys">262,144</td>
+<td data-l="std::set">208</td>
+<td data-l="fastfastset">16</td>
+<td data-l="fastwriteset">15</td>
+<td data-l="fastbufferset">12</td>
 </tr>
 <tr>
 <td data-l="
 
-Keys in the set">Half changes, half <code>contains</code>, a million</td>
-<td data-l="std::set">497</td>
-<td data-l="fastfastset">36</td>
-<td data-l="fastwriteset">24</td>
+"></td>
+<td data-l="Keys">a million</td>
+<td data-l="std::set">512</td>
+<td data-l="fastfastset">29</td>
+<td data-l="fastwriteset">23</td>
 <td data-l="fastbufferset">17</td>
 </tr>
 <tr>
 <td data-l="
 
-Keys in the set">Half changes, half short walks, a million</td>
-<td data-l="std::set">866</td>
-<td data-l="fastfastset">55</td>
-<td data-l="fastwriteset">54</td>
-<td data-l="fastbufferset">51</td>
+"></td>
+<td data-l="Keys">16 million</td>
+<td data-l="std::set"></td>
+<td data-l="fastfastset"></td>
+<td data-l="fastwriteset">140</td>
+<td data-l="fastbufferset">40</td>
 </tr>
 <tr>
 <td data-l="
 
-Keys in the set"><code>contains</code> with a full buffer, a million</td>
-<td data-l="std::set">655</td>
+">Half changes, half <code>contains</code></td>
+<td data-l="Keys">1,024</td>
+<td data-l="std::set">41</td>
+<td data-l="fastfastset">9.2</td>
+<td data-l="fastwriteset">8.7</td>
+<td data-l="fastbufferset">8.5</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">65,536</td>
+<td data-l="std::set">130</td>
 <td data-l="fastfastset">13</td>
-<td data-l="fastwriteset">12</td>
-<td data-l="fastbufferset">13</td>
+<td data-l="fastwriteset">15</td>
+<td data-l="fastbufferset">12</td>
 </tr>
 <tr>
 <td data-l="
 
-Keys in the set"><code>contains</code> with an empty one, a million</td>
-<td data-l="std::set">641</td>
+"></td>
+<td data-l="Keys">a million</td>
+<td data-l="std::set">583</td>
+<td data-l="fastfastset">27</td>
+<td data-l="fastwriteset">26</td>
+<td data-l="fastbufferset">19</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">16 million</td>
+<td data-l="std::set"></td>
+<td data-l="fastfastset"></td>
+<td data-l="fastwriteset">124</td>
+<td data-l="fastbufferset">63</td>
+</tr>
+<tr>
+<td data-l="
+
+">10% short walks</td>
+<td data-l="Keys">1,024</td>
+<td data-l="std::set">47</td>
+<td data-l="fastfastset">11</td>
+<td data-l="fastwriteset">11</td>
+<td data-l="fastbufferset">15</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">65,536</td>
+<td data-l="std::set">150</td>
+<td data-l="fastfastset">15</td>
+<td data-l="fastwriteset">18</td>
+<td data-l="fastbufferset">18</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">a million</td>
+<td data-l="std::set">616</td>
+<td data-l="fastfastset">32</td>
+<td data-l="fastwriteset">31</td>
+<td data-l="fastbufferset">25</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">16 million</td>
+<td data-l="std::set"></td>
+<td data-l="fastfastset"></td>
+<td data-l="fastwriteset">162</td>
+<td data-l="fastbufferset">59</td>
+</tr>
+<tr>
+<td data-l="
+
+">Half short walks</td>
+<td data-l="Keys">a million</td>
+<td data-l="std::set">1,071</td>
+<td data-l="fastfastset">41</td>
+<td data-l="fastwriteset">55</td>
+<td data-l="fastbufferset">56</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>contains</code> with a full buffer</td>
+<td data-l="Keys">a million</td>
+<td data-l="std::set">752</td>
 <td data-l="fastfastset">13</td>
 <td data-l="fastwriteset">13</td>
-<td data-l="fastbufferset">13</td>
+<td data-l="fastbufferset">14</td>
 </tr>
 </tbody>
 </table></div>
-<p>The gain grows with the size. With 16 million keys, in a prototype, changes took 45 ns with a buffer, 115 with the same leaves alone, and 168 in <code>fastfastset</code>.</p>
-<p>One call at a time, with a million keys. These include the wait for the memory, which calls in a row partly hide:</p>
+<p>These include the vector instructions with which <code>fastfastset</code> now moves keys. Its time with 16 million keys still has to be measured with them. Before, it took 180 ns to add or remove one.</p>
+<p><strong>From which size is each worth it?</strong></p>
+<ul>
+<li><strong><code>fastbufferset</code>: from about 250,000 keys</strong>, when most calls are changes or <code>contains</code>. There it takes about a quarter less time than <code>fastfastset</code>, and with a million keys about 40% less when nothing but changes happens. With 16 million it is 3.5 times as fast as <code>fastwriteset</code>. Below 65,000 keys take <code>fastfastset</code> or <code>fastwriteset</code>.</li>
+<li><strong><code>fastwriteset</code>: only when nearly all calls are changes.</strong> It then saves up to a third with 1,024 to 16,384 keys, and about 20% with a million. Once a tenth of the calls are short walks, <code>fastfastset</code> is as fast or faster up to a million keys.</li>
+<li>Smaller differences than that are within the noise. The numbers are for 32-bit keys.</li>
+</ul>
+<p>One call at a time, with a million keys. These include the wait for the memory, which calls in a row partly hide. They are from before <code>fastfastset</code> moved keys with vector instructions:</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -1337,25 +1444,25 @@ Keys in the set"><code>contains</code> with an empty one, a million</td>
 <td data-l="
 
 Case">Small sets, which are in the cache anyway</td>
-<td data-l="Result">Changes 7.6 → 8.2 with 16 keys and 5.9 → 8.6 with 1,024</td>
+<td data-l="Result">Changes 7.6 → 8.8 with 16 keys and 6.1 → 8.9 with 1,024</td>
 </tr>
 <tr>
 <td data-l="
 
 Case">Adding keys in ascending order</td>
-<td data-l="Result">1.6 to 2.2 times as slow: 9.3 → 20 with 65,536 keys, 12 → 24 with a million. A key after all others is never between two in its leaf, so it always searches again</td>
+<td data-l="Result">1.5 to 2.1 times as slow: 9.5 → 19 with 65,536 keys, 12 → 25 with a million. A key after all others is never between two in its leaf, so it always searches again</td>
 </tr>
 <tr>
 <td data-l="
 
 Case">Short walks between changes, up to 1,024 keys</td>
-<td data-l="Result">10 → 15 when 10% of the calls are walks, 25 → 32 when half are</td>
+<td data-l="Result">11 → 15 when 10% of the calls are walks, 25 → 32 when half are</td>
 </tr>
 <tr>
 <td data-l="
 
 Case"><code>contains</code>, also with an empty buffer</td>
-<td data-l="Result">0.2 to 0.4 more up to 65,536 keys. With 64-bit keys, 27 → 29 with a million, and 34 with a full buffer</td>
+<td data-l="Result">0.2 to 0.5 more up to 65,536 keys. With 64-bit keys, 27 → 29 with a million, and 34 with a full buffer</td>
 </tr>
 <tr>
 <td data-l="
@@ -1367,7 +1474,7 @@ Case">Map with 64-bit values, <code>contains</code>, a million</td>
 <td data-l="
 
 Case"><code>size()</code> after every tenth change, 1,024 keys</td>
-<td data-l="Result">5.9 → 10</td>
+<td data-l="Result">6.0 → 11</td>
 </tr>
 </tbody>
 </table></div>
