@@ -81,7 +81,10 @@ void found_values_as_arguments(std::uint64_t seed, Make value, int rounds = 6000
     for (int round = 0; round < rounds; ++round) {
         Map s;
         std::map<K, V, C> model;
-        const auto key = [&] { return static_cast<K>(rng() % 500); };
+        const auto key = [&]() -> K {
+            if constexpr (std::is_same_v<K, std::string>) return value(rng() % 500);
+            else return static_cast<K>(rng() % 500);
+        };
         for (int i = some_size(rng); i > 0; --i) {
             const K k = key();
             const V v = value(rng() % 500);
@@ -133,5 +136,5 @@ void found_values_as_arguments() {
     found_values_as_arguments<Map<double, double, std::greater<>>>(2, number);
     found_values_as_arguments<Map<std::uint32_t, std::uint64_t, std::less<>>>(3, number);
     found_values_as_arguments<Map<std::int64_t, std::string>>(4, text);
-    found_values_as_arguments<Map<std::string, std::string>>(5, [&](std::uint64_t r) { return text(r); }, 0); // Compiles.
+    found_values_as_arguments<Map<std::string, std::string>>(5, text, 1000); // Neither sorts nor waits.
 }
