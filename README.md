@@ -48,6 +48,19 @@ They need C++20, and use AVX-512 or SSE2 if there is any. See the [design](wiki/
 cmake -S tests/unordered -B build -G Ninja && cmake --build build && ctest --test-dir build -j8
 ```
 
+## Sets that know your data
+
+| Header | Contents |
+| --- | --- |
+| [distset.hpp](include/vibes/distset.hpp), [distmap.hpp](include/vibes/distmap.hpp) | `vibes::distset` and `distmap`, sorted containers that compute where a key is from how the keys are spread. Keys that don't follow the pattern go to a tree inside |
+| [record.hpp](include/vibes/record.hpp), [tuned.hpp](include/vibes/tuned.hpp) | A recorder for the calls a program makes, and `tuned_set` and `tuned_map`, whose type a [tool](tools/profile/profile.cpp) picks from the recording |
+
+They need C++20, and use AVX-512 if there is any. They are for numbers that follow a pattern, and lose to `fastset` when there is none. See the [design](wiki/profiled-sets.md) and the [measurements](bench/distribution/README.md).
+
+```sh
+cmake -S tests/distribution -B build -G Ninja && cmake --build build && ctest --test-dir build -j8
+```
+
 ## Licence
 
 Copyright 2026 the stl-vibes authors. Licensed under the [Apache License 2.0](LICENSE). A few benchmark programs contain code from elsewhere under its own terms, listed in [bench/classic/LICENSES.md](bench/classic/LICENSES.md).
