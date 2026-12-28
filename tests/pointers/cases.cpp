@@ -4241,7 +4241,7 @@ int main() {
     printf("%zu\n", m[1].size());
 }
 
-//# inner_element_changes_outer: check fast
+//# inner_element_changes_outer: check, fast
 struct item {
     item();
     int k = 1;
