@@ -300,7 +300,6 @@ The tests check most of these after random operations, in `inspect` at the top o
 - Huge pages for large tables. In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.
 - `unordered` still has the older table. It could get the new one too.
 - Faster finds of missing keys in large tables of integers. Boost needs less than half the time there.
-- Emptying a `fast_unordered` container with `erase(begin())` takes quadratic time, because `begin()` looks for the first element from the start again: about a second for 160,000 elements.
 - Integer keys of 1 and 2 bytes, and small structs, use tags. They could be compared directly as well.
 - AVX2 has no special version for integer keys. The compiler gets a plain loop instead.
 - Nothing was run on Windows or with MSVC, although the code has branches for it.
