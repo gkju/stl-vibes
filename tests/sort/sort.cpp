@@ -105,28 +105,67 @@ void check_sizes(C comp) {
     }
 }
 
+// Every input of zeros and ones for up to 16 keys, and every order of up to 7
+// different keys, through the public function and with N known to the compiler.
+template<class T, class C>
+void check_short(C comp) {
+    std::array<T, 24> a;
+    const auto check = [&](const std::array<T, 16>& in, std::size_t n) {
+        a.fill(T(77));
+        std::copy_n(in.begin(), n, a.begin() + 4);
+        vibes::sort(a.begin() + 4, a.begin() + 4 + static_cast<std::ptrdiff_t>(n), comp);
+        check_sorted(in.data(), a.data() + 4, n, comp);
+        for (std::size_t i = 0; i < a.size(); ++i) if (i < 4 || i >= n + 4) CHECK(a[i] == T(77));
+        const auto known = [&]<std::size_t N>(std::integral_constant<std::size_t, N>) {
+            if (n != N) return;
+            auto b = in;
+            vibes::sort(b.data(), b.data() + N, comp);
+            CHECK(std::equal(b.begin(), b.begin() + N, a.begin() + 4) && std::equal(b.begin() + N, b.end(), in.begin() + N));
+        };
+        [&]<std::size_t... I>(std::index_sequence<I...>) {
+            (known(std::integral_constant<std::size_t, I>{}), ...);
+        }(std::make_index_sequence<13>{});
+    };
+    std::array<T, 16> in{};
+    for (std::size_t n = 0; n <= 16; ++n)
+        for (std::uint32_t bits = 0; bits < 1u << n; bits += n > 12 ? 7 : 1) {
+            for (std::size_t i = 0; i < n; ++i) in[i] = static_cast<T>(bits >> i & 1);
+            check(in, n);
+        }
+    for (std::size_t n = 2; n <= 7; ++n) {
+        for (std::size_t i = 0; i < n; ++i) in[i] = static_cast<T>(i + 1);
+        do check(in, n); while (std::next_permutation(in.begin(), in.begin() + static_cast<std::ptrdiff_t>(n)));
+    }
+}
+
 #if VIBES_SORT_AVX512
 // The 0-1 principle: a comparator network that sorts every input of zeros and
-// ones sorts everything. Check the 16-row network completely, and each merge
-// with every pair of sorted halves.
+// ones sorts everything. Check the networks for up to 8 rows completely, and each
+// merge with every pair of sorted halves.
 template<class T, bool Down>
 void check_networks() {
     using O = vibes::detail::sorting::order<T, Down>;
     constexpr auto w = O::lanes;
     const T low = Down ? T(1) : T(0), high = Down ? T(0) : T(1);
     alignas(64) T lanes[16][w];
-    for (std::uint32_t bits = 0; bits < 65536; bits += w) {
-        __m512i row[16];
-        for (int r = 0; r < 16; ++r) {
-            for (std::size_t k = 0; k < w; ++k) lanes[r][k] = (bits + k) >> r & 1 ? high : low;
-            row[r] = _mm512_load_si512(lanes[r]);
+    const auto network = [&]<std::size_t N>(std::integral_constant<std::size_t, N>) {
+        for (std::uint32_t bits = 0; bits < 1u << N; bits += w) {
+            __m512i row[N];
+            for (std::size_t r = 0; r < N; ++r) {
+                for (std::size_t k = 0; k < w; ++k) lanes[r][k] = (bits + k) >> r & 1 ? high : low;
+                row[r] = _mm512_load_si512(lanes[r]);
+            }
+            vibes::detail::sorting::run_network<O>(row);
+            for (std::size_t r = 0; r < N; ++r) _mm512_store_si512(lanes[r], row[r]);
+            for (std::size_t k = 0; k < w; ++k) {
+                const auto ones = static_cast<std::size_t>(std::popcount((bits + k) & ((1u << N) - 1)));
+                for (std::size_t r = 0; r < N; ++r) CHECK(lanes[r][k] == (r + ones >= N ? high : low));
+            }
         }
-        vibes::detail::sorting::sort_columns<O>(row);
-        for (int r = 0; r < 16; ++r) _mm512_store_si512(lanes[r], row[r]);
-        for (std::size_t k = 0; k < w; ++k)
-            for (std::size_t r = 0; r < 16; ++r)
-                CHECK(lanes[r][k] == (r + std::popcount(bits + static_cast<std::uint32_t>(k)) >= 16 ? high : low));
-    }
+    };
+    [&]<std::size_t... I>(std::index_sequence<I...>) {
+        (network(std::integral_constant<std::size_t, I + 2>{}), ...);
+    }(std::make_index_sequence<7>{});
     const auto merges = [&]<std::size_t C>(std::integral_constant<std::size_t, C>) {
         constexpr std::size_t half = 16 * C / 2;
         for (std::size_t p = 0; p <= half; ++p) for (std::size_t q = 0; q <= half; ++q) {
@@ -240,6 +279,8 @@ void no_stores_past_the_end() {
 
 template<class T>
 void type_cases() {
+    check_short<T>(std::less<>{});
+    check_short<T>(std::greater<>{});
     check_sizes<T>(std::less<>{});
     check_sizes<T>(std::greater<T>{});
 #if VIBES_SORT_AVX512

@@ -6,11 +6,31 @@
 
 // The few AVX-512 operations that the sorts need, chosen by the width and the
 // signedness of a 16-, 32- or 64-bit key. Without AVX-512 the sorts are std::sort.
-#if !defined(VIBES_DISABLE_SIMD) && defined(__AVX512F__) && defined(__AVX512BW__)
+#if !defined(VIBES_DISABLE_SIMD) && defined(__AVX512F__) && defined(__AVX512BW__) && defined(__AVX512VL__)
 #include <immintrin.h>
 #define VIBES_SORT_AVX512 1
 #else
 #define VIBES_SORT_AVX512 0
+#endif
+
+// How a function is compiled: into every caller, as a call of its own, and with
+// everything it calls in turn pulled in. The networks consist of many tiny steps,
+// and one that stays a call sends all keys through memory.
+#if defined(__GNUC__)
+#define VIBES_SORT_INLINE [[gnu::always_inline]] inline
+#define VIBES_SORT_APART [[gnu::noinline]]
+#define VIBES_SORT_FLAT [[gnu::flatten]]
+#ifdef __clang__
+// Clang flattens only the calls in the function itself, not the calls in those.
+#define VIBES_SORT_HERE [[clang::always_inline]]
+#else
+#define VIBES_SORT_HERE
+#endif
+#else
+#define VIBES_SORT_INLINE inline
+#define VIBES_SORT_APART
+#define VIBES_SORT_FLAT
+#define VIBES_SORT_HERE
 #endif
 
 #if VIBES_SORT_AVX512
@@ -77,6 +97,20 @@ __m512i extreme(__m512i a, __m512i b) {
         else if constexpr (sizeof(T) == 2) return Max ? _mm512_max_epu16(a, b) : _mm512_min_epu16(a, b);
         else if constexpr (sizeof(T) == 4) return Max ? _mm512_max_epu32(a, b) : _mm512_min_epu32(a, b);
         else return Max ? _mm512_max_epu64(a, b) : _mm512_min_epu64(a, b);
+    }
+}
+
+// The same for the two or more lowest lanes of a small register.
+template<bool Max, class T>
+__m128i extreme(__m128i a, __m128i b) {
+    if constexpr (std::is_signed_v<T>) {
+        if constexpr (sizeof(T) == 2) return Max ? _mm_max_epi16(a, b) : _mm_min_epi16(a, b);
+        else if constexpr (sizeof(T) == 4) return Max ? _mm_max_epi32(a, b) : _mm_min_epi32(a, b);
+        else return Max ? _mm_max_epi64(a, b) : _mm_min_epi64(a, b);
+    } else {
+        if constexpr (sizeof(T) == 2) return Max ? _mm_max_epu16(a, b) : _mm_min_epu16(a, b);
+        else if constexpr (sizeof(T) == 4) return Max ? _mm_max_epu32(a, b) : _mm_min_epu32(a, b);
+        else return Max ? _mm_max_epu64(a, b) : _mm_min_epu64(a, b);
     }
 }
 

@@ -3,7 +3,7 @@ vector,,wip,In progress,not in this repository yet
 algorithm,,wip,include/vibes/algorithm.hpp,classic and ranges calls with host policy support and SIMD specialisations
 numeric,,wip,include/vibes/numeric.hpp,integer and floating-point scans and reductions with host policy support
 algorithm,sort,wip,include/vibes/sort.hpp,policy overload in include/vibes/algorithm.hpp
-map,,wip,First version in include/vibes/map.hpp,"C++11 guarantees, no multimap"
-set,,wip,First version in include/vibes/set.hpp,"C++11 guarantees, no multiset"
+map,,wip,First version in include/vibes/map.hpp,"C++11 guarantees, with multimap"
+set,,wip,First version in include/vibes/set.hpp,"C++11 guarantees, with multiset"
 unordered_map,,wip,First version in include/vibes/unordered.hpp,"C++11 guarantees, no multimap, design still open"
 unordered_set,,wip,First version in include/vibes/unordered.hpp,"C++11 guarantees, no multiset, design still open"

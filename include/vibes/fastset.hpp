@@ -43,6 +43,8 @@ public:
         else added = this->add(c, Key(std::forward<Args>(args)...));
         return {this->template at_cursor<iterator>(c), added};
     }
+    template<class... Args>
+    iterator emplace_hint(const_iterator, Args&&... args) { return emplace(std::forward<Args>(args)...).first; }
 
     template<class P>
     friend std::size_t erase_if(fastset& s, P pred) { return s.remove_if([&](const auto& c) { return pred(s.tree_.key(c)); }); }
@@ -79,7 +81,7 @@ public:
         int p;
         const auto l = this->locate(k, p);
         if (l == detail::bminus::nowhere) return {};
-        return found<const Key>(core::layout::key(this->tree_.at(l), p));
+        return found<const Key>(this->tree_.keys(l)[p]);
     }
     found<const Key> lower_bound(const Key& k) const { return at(this->template bound<false>(k)); }
     found<const Key> upper_bound(const Key& k) const { return at(this->template bound<true>(k)); }

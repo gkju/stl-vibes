@@ -41,14 +41,43 @@ template<class K, class C = std::less<K>, class A = std::allocator<K>>
     requires(!requires { typename C::value_type; })
 set(std::initializer_list<K>, C = C(), A = A()) -> set<K, C, A>;
 
-template<class K, class C, class A, class P>
-std::size_t erase_if(set<K, C, A>& s, P pred) {
-    const auto before = s.size();
-    for (auto it = s.begin(); it != s.end();) {
-        if (pred(*it)) it = s.erase(it);
-        else ++it;
+// The same for std::multiset. Equal keys lie next to each other, in the order in
+// which they were added, and count(k) reads only the nodes they are in.
+template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
+class multiset : public detail::bminus::pinned_core<Key, void, Compare, Allocator, true> {
+    using core = detail::bminus::pinned_core<Key, void, Compare, Allocator, true>;
+
+public:
+    using value_compare = Compare;
+
+    using core::core;
+    multiset() = default;
+    multiset(const multiset&) = default;
+    multiset(multiset&&) = default;
+    multiset(const multiset& o, const std::type_identity_t<Allocator>& alloc) : core(o, alloc) {}
+    multiset(multiset&& o, const std::type_identity_t<Allocator>& alloc) : core(std::move(o), alloc) {}
+    multiset& operator=(const multiset&) = default;
+    multiset& operator=(multiset&&) = default;
+    multiset& operator=(std::initializer_list<Key> keys) {
+        this->clear();
+        this->insert(keys);
+        return *this;
     }
-    return before - s.size();
-}
+
+    value_compare value_comp() const { return this->key_comp(); }
+    friend void swap(multiset& a, multiset& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
+};
+
+template<detail::bminus::input_iterator I, class C = std::less<typename std::iterator_traits<I>::value_type>, class A = std::allocator<typename std::iterator_traits<I>::value_type>>
+    requires(!requires { typename C::value_type; })
+multiset(I, I, C = C(), A = A()) -> multiset<typename std::iterator_traits<I>::value_type, C, A>;
+template<class K, class C = std::less<K>, class A = std::allocator<K>>
+    requires(!requires { typename C::value_type; })
+multiset(std::initializer_list<K>, C = C(), A = A()) -> multiset<K, C, A>;
+
+template<class K, class C, class A, class P>
+std::size_t erase_if(set<K, C, A>& s, P pred) { return detail::bminus::erase_where(s, pred); }
+template<class K, class C, class A, class P>
+std::size_t erase_if(multiset<K, C, A>& s, P pred) { return detail::bminus::erase_where(s, pred); }
 
 } // namespace vibes

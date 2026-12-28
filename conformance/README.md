@@ -32,8 +32,8 @@ Names in the headers we build, counted in the standard that introduced them.
 | `<bitset>` | C++98/03 | 30 | 0 | 0 | 0 |  |
 | `<deque>` | C++98/03 | 56 | 0 | 0 | 0 |  |
 | `<list>` | C++98/03 | 60 | 0 | 0 | 0 |  |
-| `<map>` | C++98/03 | 112 | 0 | 0 | 0 | First version in include/vibes/map.hpp (C++11 guarantees, no multimap) |
-| `<set>` | C++98/03 | 105 | 0 | 0 | 0 | First version in include/vibes/set.hpp (C++11 guarantees, no multiset) |
+| `<map>` | C++98/03 | 112 | 0 | 0 | 0 | First version in include/vibes/map.hpp (C++11 guarantees, with multimap) |
+| `<set>` | C++98/03 | 105 | 0 | 0 | 0 | First version in include/vibes/set.hpp (C++11 guarantees, with multiset) |
 | `<queue>` | C++98/03 | 40 | 0 | 0 | 0 |  |
 | `<stack>` | C++98/03 | 23 | 0 | 0 | 0 |  |
 | `<forward_list>` | C++11 | 50 | 0 | 0 | 0 |  |
@@ -60,8 +60,9 @@ These trade conformance for speed on purpose, so they have no entries in `api.cs
 | `fastset`, `fastmap` | `std::set` and `std::map`, by default | Pointer stability, standard iterators (they are lazy instead), node handles | First version in `include/vibes` |
 | `fastfastset`, `fastfastmap` | The same, when no iterators are needed | All of the above, and iterators altogether | First version in `include/vibes` |
 | `fastwriteset`, `fastwritemap` | The same, when changes are far more common than walks in order | All of the above, and reading from several threads without `sort_leaves()` | First version in `include/vibes` |
-| `fast_unordered_set`, `fast_unordered_map` | `std::unordered_set` and `std::unordered_map` | Pointer stability, standard iterators (they are lazy and return copies), buckets, node handles | First version in `include/vibes`, design still open |
-| `fastfast_unordered_set`, `fastfast_unordered_map` | The same, when no iterators are needed | All of the above, and iterators altogether | First version in `include/vibes`, design still open |
+| `fastbufferset`, `fastbuffermap` | The same, for large sets | All of the above, and an answer from the inserts and erases that wait | First version in `include/vibes` |
+| `fast_unordered_set`, `fast_unordered_map` | `std::unordered_set` and `std::unordered_map` | Pointer stability, standard iterators (they are lazy and return copies), buckets, node handles | In `include/vibes`, with a table that grows piece by piece |
+| `fastfast_unordered_set`, `fastfast_unordered_map` | The same, when no iterators are needed | All of the above, and iterators altogether | In `include/vibes`, with a table that grows piece by piece |
 
 ## Updating it
 

@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 332" role="img" aria-label="A directory points to segments. When one segment is full, it splits, and the others stay as they are." width="752" height="332">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="332" rx="10" fill="#fff"/>
+<text x="0" y="14" class="title" text-anchor="start">The first bits of the hash pick a segment</text>
+<rect x="0" y="28" width="60" height="32" rx="4" class="ptr"/>
+<text x="30.0" y="49.0" class="on-ptr" text-anchor="middle">00</text>
+<rect x="62" y="28" width="60" height="32" rx="4" class="ptr"/>
+<text x="92.0" y="49.0" class="on-ptr" text-anchor="middle">01</text>
+<rect x="124" y="28" width="60" height="32" rx="4" class="ptr"/>
+<text x="154.0" y="49.0" class="on-ptr" text-anchor="middle">10</text>
+<rect x="186" y="28" width="60" height="32" rx="4" class="ptr"/>
+<text x="216.0" y="49.0" class="on-ptr" text-anchor="middle">11</text>
+<text x="270" y="48" class="note" text-anchor="start">the directory</text>
+<rect x="0" y="100" width="110" height="40" rx="4" class="data"/>
+<text x="55.0" y="117.0" class="on-data" text-anchor="middle">segment A</text>
+<text x="55.0" y="134.0" class="on-data note" text-anchor="middle">half full</text>
+<rect x="130" y="100" width="110" height="40" rx="4" class="hot"/>
+<text x="185.0" y="117.0" class="on-hot" text-anchor="middle">segment B</text>
+<text x="185.0" y="134.0" class="on-hot note" text-anchor="middle">full</text>
+<path d="M30 60 L30 96" class="link"/>
+<polygon points="30.0,96.0 25.0,87.0 35.0,87.0" class="head-link"/>
+<path d="M90 60 L90 80 L50 80 L50 96" class="link"/>
+<polygon points="50.0,96.0 45.0,87.0 55.0,87.0" class="head-link"/>
+<path d="M150 60 L150 96" class="link"/>
+<polygon points="150.0,96.0 145.0,87.0 155.0,87.0" class="head-link"/>
+<path d="M210 60 L210 96" class="link"/>
+<polygon points="210.0,96.0 205.0,87.0 215.0,87.0" class="head-link"/>
+<text x="270" y="124" class="note" text-anchor="start">Two entries may share a segment.</text>
+<text x="0" y="180" class="title" text-anchor="start">B is full, so half of its elements move to a new segment</text>
+<rect x="0" y="194" width="60" height="32" rx="4" class="ptr"/>
+<text x="30.0" y="215.0" class="on-ptr" text-anchor="middle">00</text>
+<rect x="62" y="194" width="60" height="32" rx="4" class="ptr"/>
+<text x="92.0" y="215.0" class="on-ptr" text-anchor="middle">01</text>
+<rect x="124" y="194" width="60" height="32" rx="4" class="ptr"/>
+<text x="154.0" y="215.0" class="on-ptr" text-anchor="middle">10</text>
+<rect x="186" y="194" width="60" height="32" rx="4" class="ptr"/>
+<text x="216.0" y="215.0" class="on-ptr" text-anchor="middle">11</text>
+<rect x="0" y="254" width="110" height="40" rx="4" class="data"/>
+<text x="55.0" y="271.0" class="on-data" text-anchor="middle">segment A</text>
+<text x="55.0" y="288.0" class="on-data note" text-anchor="middle">not touched</text>
+<rect x="130" y="254" width="110" height="40" rx="4" class="data"/>
+<text x="185.0" y="271.0" class="on-data" text-anchor="middle">segment B</text>
+<text x="185.0" y="288.0" class="on-data note" text-anchor="middle">half full</text>
+<rect x="260" y="254" width="110" height="40" rx="4" class="data"/>
+<text x="315.0" y="271.0" class="on-data" text-anchor="middle">segment C</text>
+<text x="315.0" y="288.0" class="on-data note" text-anchor="middle">new</text>
+<path d="M30 226 L30 250" class="link"/>
+<polygon points="30.0,250.0 25.0,241.0 35.0,241.0" class="head-link"/>
+<path d="M90 226 L90 238 L50 238 L50 250" class="link"/>
+<polygon points="50.0,250.0 45.0,241.0 55.0,241.0" class="head-link"/>
+<path d="M150 226 L150 250" class="link"/>
+<polygon points="150.0,250.0 145.0,241.0 155.0,241.0" class="head-link"/>
+<path d="M210 226 L210 238 L315 238 L315 250" class="link"/>
+<polygon points="315.0,250.0 310.0,241.0 320.0,241.0" class="head-link"/>
+<text x="400" y="270" class="note" text-anchor="start">A segment is at most 1 MB, so one</text>
+<text x="400" y="288" class="note" text-anchor="start">insertion never waits for more.</text>
+</svg>

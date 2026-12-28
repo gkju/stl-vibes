@@ -37,14 +37,15 @@ These are candidates, each decided when work on the container starts:
 
 `std::set` and `std::map` promise that iterators and pointers to elements survive inserts and erases of other elements. Few programs rely on that, and it rules out packing elements together inside B-tree nodes. So the default types drop the promise, and a separate version keeps it.
 
-All versions use one B-tree that follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/). They are in `include/vibes`, and the [wiki](wiki/bminus.md) explains how they work.
+All versions use one B-tree that builds on Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/). They are in `include/vibes`, and the [wiki](wiki/bminus.md) explains how they work.
 
 | Types | Elements | Iterators | Role |
 |---|---|---|---|
 | `fastset`, `fastmap` | Inside the tree, so they move | Lazy, not standard iterators | The default |
 | `fastfastset`, `fastfastmap` | Inside the tree, so they move | None | When the caller needs no iterators |
 | `fastwriteset`, `fastwritemap` | Inside the tree, and also moved by walks | None | When changes are far more common than walks in order |
-| `set`, `map` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
+| `fastbufferset`, `fastbuffermap` | The same, and 16 changes wait outside the tree | None | The same for large sets, when nobody needs to know if a change did anything |
+| `set`, `map`, `multiset`, `multimap` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
 
 `fastset`, `fastfastset` and their map versions are not drop-in replacements and must not be documented as if they were. Pointers and references to their elements may break on any insert or erase, and they have no node handles (`extract`, or `merge` by node).
 
@@ -66,13 +67,13 @@ A plain loop is not a useful baseline for a tree. These types are compared with 
 
 ## Hash tables
 
-A first version of the unordered containers is in `include/vibes`, and the [wiki](wiki/our-hash-tables.md) explains it. **The design is still open:** it is being compared with a tree that orders its elements by hash.
+The unordered containers are in `include/vibes`, and the [wiki](wiki/our-hash-tables.md) explains them. The fast ones have a table of our own design that grows piece by piece. `unordered_*` still have the first version's table. Both are being compared with a tree that orders its elements by hash.
 
 | Types | Elements | Iterators | Role |
 |---|---|---|---|
 | `unordered_set`, `unordered_map` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
-| `fast_unordered_set`, `fast_unordered_map` | Inside the table, so they move | Lazy, and they return copies | When pointers to elements need not last |
-| `fastfast_unordered_set`, `fastfast_unordered_map` | Inside the table, so they move | None | When the caller needs no iterators |
+| `fast_unordered_set`, `fast_unordered_map` | Inside the table if they are small, so they move | Lazy, and they return copies | When pointers to elements need not last |
+| `fastfast_unordered_set`, `fastfast_unordered_map` | Inside the table if they are small, so they move | None | When the caller needs no iterators |
 
 The lazy iterators already do all three steps above. The one difference is an erased element: there is no next one in order, so the iterator goes on from the saved position.
 
