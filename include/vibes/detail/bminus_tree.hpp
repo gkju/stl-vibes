@@ -145,7 +145,7 @@ public:
         handle n = root_;
         for (int h = height_; h-- > 0;) {
             const inner& in = inners_[n];
-            n = in.children[rank<inner_guide, false, true>(in.keys, k, code, comp, [&](int s) -> const Key& { return separator(in, s); })];
+            n = in.children[rank<inner_guide, false>(in.keys, k, code, comp, [&](int s) -> const Key& { return separator(in, s); })];
         }
         if constexpr (lazy) return (pos = Layout::find(leaves_[n], k)) >= 0 ? n : null;
         else return find_in_leaf<false>(n, k, code, comp, pos) ? n : null;
@@ -396,7 +396,8 @@ private:
         else return prefix_of(std::string_view(q));
     }
 
-    template<guide G, bool Inclusive, bool Separators, class Guides, class Q, class Code, class Compare, class At>
+    // Pass Separators = false only for a leaf, whose codes always fit its keys.
+    template<guide G, bool Inclusive, bool Separators = true, class Guides, class Q, class Code, class Compare, class At>
     static int rank(const Guides& g, const Q& q, const Code& code, const Compare& comp, At stored) {
         if constexpr (coded<Q> && G == guide::number) return rank_number<Inclusive>(g, code);
         else if constexpr (coded<Q> && G == guide::prefix) {
@@ -423,7 +424,7 @@ private:
         handle n = root_;
         for (int h = height_; h-- > 0;) {
             const inner& in = inners_[n];
-            const int i = rank<inner_guide, Inclusive, true>(in.keys, q, code, comp, [&](int s) -> const Key& { return separator(in, s); });
+            const int i = rank<inner_guide, Inclusive>(in.keys, q, code, comp, [&](int s) -> const Key& { return separator(in, s); });
             c.node[h] = n;
             c.slot[h] = static_cast<std::uint8_t>(i);
             n = in.children[i];
