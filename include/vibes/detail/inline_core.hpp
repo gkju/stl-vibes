@@ -550,6 +550,7 @@ public:
     [[gnu::always_inline]] lazy_iterator& operator++() {
         if (version_ == core_->version_) [[likely]] {
             if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] {
+                if (leaf_ == nowhere) __builtin_unreachable(); // Or GCC asks in every step.
                 ++pos_;
                 if constexpr (remembers) key_ = here();
                 return *this;
