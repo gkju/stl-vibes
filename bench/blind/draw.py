@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""Draws the projects of the blind study. README.md has the rule.
+
+    draw.py lists DIR            download the package lists, check Ubuntu's signature, write frame.csv
+    draw.py next DIR             visit packages in the drawn order up to the next one that needs a decision
+    draw.py decide DIR yes|no A|B REASON
+"""
+import argparse, collections, concurrent.futures, csv, functools, gzip, hashlib, json, lzma, pathlib, re, subprocess, sys, tarfile, urllib.parse, urllib.request
+
+ARCHIVE = 'https://archive.ubuntu.com/ubuntu'
+SUITE = f'{ARCHIVE}/dists/resolute'
+LISTS = {'InRelease': f'{SUITE}/InRelease', 'Contents-amd64.gz': f'{SUITE}/Contents-amd64.gz',
+         'popcon-source-by-inst.gz': 'https://popcon.debian.org/source/by_inst.gz'} | {
+    f'{kind}-{part}.xz': f'{SUITE}/{part}/{folder}/{kind}.xz'
+    for part in ('main', 'universe') for kind, folder in (('Sources', 'source'), ('Packages', 'binary-amd64'))}
+KEYRING = '/usr/share/keyrings/ubuntu-archive-keyring.gpg'
+BEACON = 'https://api.drand.sh/v2/beacons/quicknet/rounds/35225212'
+AMD64 = {'any', 'amd64', 'linux-any', 'any-amd64', 'linux-amd64'}
+CODE_HOSTS = {'github.com', 'gitlab.com', 'codeberg.org', 'bitbucket.org', 'salsa.debian.org', 'gitlab.freedesktop.org', 'sourceforge.net'}
+SHARED_DOMAINS = {'sourceforge.net', 'sourceforge.io', 'github.io', 'gitlab.io', 'readthedocs.io', 'freedesktop.org'}
+RANKED, WANTED, PILOT, PER_UPSTREAM = 5000, 40, 3, 2
+FRAME = pathlib.Path(__file__).with_name('frame.csv')
+FIELDS = ['visited', 'package', 'version', 'section', 'upstream', 'cxx_lines', 'cxx_share', 'verdict', 'workload', 'reason']
+
+BUNDLED = {'third_party', 'thirdparty', '3rdparty', '3rd_party', 'third-party', '3rd-party', 'external', 'externals', 'extern', 'ext',
+           'vendor', 'vendored', 'bundled', 'deps', 'contrib', 'subprojects', 'node_modules', 'debian', '.pc', '.git'}
+CXX = {'.cpp', '.cc', '.cxx', '.c++', '.C', '.hpp', '.hh', '.hxx', '.ipp', '.tpp', '.inl'}
+OTHER = {'.c', '.py', '.java', '.js', '.ts', '.rs', '.go', '.vala', '.m', '.mm', '.cs', '.pl', '.rb', '.f90', '.f', '.qml', '.S', '.swift', '.kt', '.lua', '.php'}
+TESTS = {'cmake': re.compile(r'\b(add_test|gtest_discover_tests|gtest_add_tests|catch_discover_tests|doctest_discover_tests|ecm_add_tests?|qt_add_test|qt_internal_add_test)\s*\(', re.I),
+         'meson': re.compile(r'(?<![\w.])test\s*\(')}
+BENCH_NAME = re.compile(r'bench|(?<![a-z])(perf|perftests?|performance|speedtests?)(?![a-z])', re.I)
+BENCH_CODE = re.compile(r'\bmain\s*\(|\bBENCHMARK|\bQBENCHMARK|\bQTEST')
+GRAPHICAL = re.compile(r'^(libqt\d*(gui|widgets|quick|qml)|qt\d-.*|libgtk|libx11|libxcb|libsdl|libwayland|libgl1|libopengl|libegl|libwx|libfltk|libkf\d*(widgets|xmlgui|windowsystem))')
+
+
+def stanzas(path):
+    """The entries of a Debian control file, with continued lines joined."""
+    for text in lzma.open(path, 'rt').read().split('\n\n'):
+        entry, key = {}, None
+        for line in text.splitlines():
+            if line[:1] in ' \t':
+                entry[key] += '\n' + line.strip()
+            else:
+                key, value = line.split(':', 1)
+                entry[key] = value.strip()
+        if entry:
+            yield entry
+
+
+def names(relations):
+    return {re.split(r'[\s(\[<:]', item.strip())[0] for item in re.split(r'[,|]', relations)} - {''}
+
+
+def upstream(source):
+    """Who makes it: the account on a code host, else the registered domain."""
+    if re.match(r'qt\d?-|qt.*-opensource-src', source['Package']): # Most of these name no home page.
+        return 'qt.io'
+    url = urllib.parse.urlparse(source.get('Homepage', ''))
+    host, path = (url.hostname or source['Package']).removeprefix('www.'), url.path.lower().strip('/').split('/')
+    if host in CODE_HOSTS:
+        owner = path[1] if path[0] in ('projects', 'p') and len(path) > 1 else path[0]
+        return 'kde.org' if owner == 'kde' else f'{host}/{owner}'
+    labels = host.split('.')
+    shared = '.'.join(labels[-2:]) in SHARED_DOMAINS or len(labels) > 2 and labels[-2] in ('co', 'com', 'org', 'ac', 'edu')
+    return '.'.join(labels[-3 if shared else -2:])
+
+
+def frame(lists):
+    """What can be drawn, by the first three conditions of README.md."""
+    rank = {}
+    for line in gzip.open(lists / 'popcon-source-by-inst.gz', 'rt', errors='replace'):
+        if m := re.match(r'(\d+)\s+(\S+)\s+\d+', line):
+            rank.setdefault(m[2], int(m[1]))
+    for part in ('main', 'universe'):
+        for source in stanzas(lists / f'Sources-{part}.xz'):
+            needs = names(','.join(source.get(k, '') for k in ('Build-Depends', 'Build-Depends-Arch', 'Build-Depends-Indep')))
+            if rank.get(source['Package'], RANKED + 1) <= RANKED and needs & {'cmake', 'meson'} and AMD64 & set(source['Architecture'].split()):
+                yield source
+
+
+def code_lines(root):
+    """Lines that are not blank, by language. A .h file counts as C or C++ like most of the project's other files."""
+    count = collections.Counter()
+    for path in own_files(root):
+        kind = 'c++' if path.suffix in CXX else 'header' if path.suffix == '.h' else path.suffix if path.suffix in OTHER else None
+        if kind:
+            count[kind] += sum(1 for line in path.open('rb') if line.strip())
+    count['c++' if count['c++'] >= count['.c'] else '.c'] += count.pop('header', 0)
+    return count
+
+
+def own_files(root):
+    for path in sorted(root.rglob('*')):
+        inner = path.relative_to(root)
+        if path.is_file() and not path.is_symlink() and not BUNDLED & {part.lower() for part in inner.parts[:-1]}:
+            yield path
+
+
+def has_tests(root):
+    return any(TESTS[kind].search(path.read_text(errors='replace'))
+               for path in own_files(root)
+               for kind in [{'CMakeLists.txt': 'cmake', 'meson.build': 'meson'}.get(path.name, 'cmake' if path.suffix == '.cmake' else None)] if kind)
+
+
+def benchmarks(root):
+    return [str(inner) for path in own_files(root) for inner in [path.relative_to(root)]
+            if path.suffix in CXX | {'.c'} and BENCH_NAME.search(str(inner)) and BENCH_CODE.search(path.read_text(errors='replace'))]
+
+
+@functools.cache
+def programs(lists):
+    """Programs in /usr/bin by source package, without packages that depend on a graphical toolkit."""
+    source_of = {}
+    for part in ('main', 'universe'):
+        for binary in stanzas(lists / f'Packages-{part}.xz'):
+            if not any(GRAPHICAL.match(name) for name in names(binary.get('Depends', ''))):
+                source_of[binary['Package']] = binary.get('Source', binary['Package']).split()[0]
+    found = collections.defaultdict(list)
+    for line in gzip.open(lists / 'Contents-amd64.gz', 'rt', errors='replace'):
+        if line.startswith('usr/bin/'):
+            path, owners = line.rsplit(None, 1)
+            for owner in owners.split(','):
+                if source := source_of.get(owner.rsplit('/', 1)[-1]):
+                    found[source].append(path.strip().removeprefix('usr/bin/'))
+    return found
+
+
+def fetch(source, folder):
+    """Downloads a source package, checks it against the signed list, and unpacks it with Ubuntu's patches."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for line in source['Checksums-Sha256'].split('\n')[1:]:
+        digest, _, name = line.split()
+        path = folder / name
+        if not path.exists():
+            subprocess.run(['curl', '-sfL', '--retry', '5', '-o', path, f"{ARCHIVE}/{source['Directory']}/{name}"], check=True)
+        if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            sys.exit(f'{name}: wrong checksum')
+    root = folder / 'source'
+    if not root.exists():
+        subprocess.run(['dpkg-source', '--no-check', '-x', next(folder.glob('*.dsc')), root], check=True, stdout=subprocess.DEVNULL)
+    return root
+
+
+def examine(source, work, taken, excluded):
+    """The row of one package. An empty verdict means that condition 5 needs a decision."""
+    package = source['Package']
+    row = {'package': package, 'version': source['Version'], 'section': source['Section'], 'upstream': upstream(source)}
+    if excluded.fullmatch(package):
+        return row | {'verdict': 'no', 'reason': 'excluded'}
+    if taken[row['upstream']] >= PER_UPSTREAM:
+        return row | {'verdict': 'no', 'reason': 'two projects of this upstream are in'}
+    root = fetch(source, work / 'projects' / package)
+    lines = code_lines(root)
+    share = lines['c++'] / max(1, lines.total())
+    row |= {'cxx_lines': lines['c++'], 'cxx_share': f'{share:.2f}'}
+    if not 5000 <= lines['c++'] <= 500000 or share < .5:
+        return row | {'verdict': 'no', 'reason': 'size or share of C++'}
+    if not has_tests(root):
+        return row | {'verdict': 'no', 'reason': 'no tests'}
+    bench, tools = benchmarks(root), programs(work / 'lists').get(package, [])
+    if not bench and not tools:
+        return row | {'verdict': 'no', 'reason': 'no benchmark and no command-line program'}
+    return row | {'verdict': '', 'reason': json.dumps({'benchmarks': bench, 'programs': tools})}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('step', choices=['lists', 'next', 'decide'])
+    parser.add_argument('work', type=pathlib.Path)
+    parser.add_argument('decision', nargs='*')
+    parser.add_argument('--table', type=pathlib.Path, default=pathlib.Path(__file__).with_name('drawn.csv'))
+    args = parser.parse_args()
+    lists = args.work / 'lists'
+
+    if args.step == 'lists':
+        lists.mkdir(parents=True, exist_ok=True)
+        for name, url in LISTS.items():
+            if not (lists / name).exists():
+                subprocess.run(['curl', '-sfL', '-o', lists / name, url], check=True)
+        subprocess.run(['gpgv', '--keyring', KEYRING, lists / 'InRelease'], check=True)
+        signed = (lists / 'InRelease').read_text()
+        for name, url in LISTS.items():
+            if url.startswith(SUITE) and name != 'InRelease':
+                digest = hashlib.sha256((lists / name).read_bytes()).hexdigest()
+                if not re.search(rf'^ {digest} +\d+ {re.escape(url.removeprefix(SUITE + "/"))}$', signed, re.M):
+                    sys.exit(f'{name} is not the signed file')
+        with FRAME.open('w', newline='') as file:
+            csv.writer(file, lineterminator='\n').writerows(sorted((s['Package'], s['Version']) for s in frame(lists)))
+        return
+
+    rows = list(csv.DictReader(args.table.open())) if args.table.exists() else []
+    if args.step == 'decide':
+        verdict, workload, *reason = args.decision
+        if verdict not in ('yes', 'no') or workload not in ('A', 'B', '-') or rows[-1]['verdict']:
+            sys.exit('nothing to decide, or not a decision')
+        rows[-1] |= {'verdict': verdict, 'workload': workload, 'reason': ' '.join(reason)}
+    else:
+        seed = json.load(urllib.request.urlopen(BEACON))['signature']
+        # The popularity list changes every day, so the frame that was committed before the seed existed is what counts.
+        committed = {tuple(row) for row in csv.reader(FRAME.open())}
+        order = sorted((s for s in frame(lists) if (s['Package'], s['Version']) in committed), key=lambda s: hashlib.sha256(f"{seed}:{s['Package']}".encode()).digest())
+        excluded = re.compile('|'.join(line for line in pathlib.Path(__file__).with_name('exclude.txt').read_text().split('\n') if line and line[0] != '#'))
+        ahead = [s for s in order[len(rows):len(rows) + 24] if not excluded.fullmatch(s['Package'])]
+        with concurrent.futures.ThreadPoolExecutor(8) as pool: # Only to save time. Nothing is looked at out of turn.
+            list(pool.map(lambda s: fetch(s, args.work / 'projects' / s['Package']), ahead))
+        while not rows or rows[-1]['verdict']:
+            taken = collections.Counter(row['upstream'] for row in rows if row['verdict'] == 'yes')
+            if taken.total() == WANTED + PILOT or len(rows) == len(order):
+                break
+            rows.append({'visited': len(rows) + 1} | examine(order[len(rows)], args.work, taken, excluded))
+            print(rows[-1])
+    with args.table.open('w', newline='') as file:
+        writer = csv.DictWriter(file, FIELDS, lineterminator='\n')
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+if __name__ == '__main__':
+    main()

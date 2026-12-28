@@ -1,0 +1,9 @@
+# Source package names (regular expressions, whole name) that may not be drawn.
+# Programs already used to develop, tune or advertise this library:
+draco|geos|gmsh|assimp|quadriflow|symengine|highs|infomap|ns3|bedtools|openfst|cppcheck|ninja-build|nlohmann-json3|zpaq
+clipper2?|libclipper.*|polyclipping|cdt|fastbpe|opencv|networkit
+# Training, held-out and reserve programs of the pogo++ experiment:
+gtsam|leveldb|openbabel|qpdf|sumo|verovio|lammps|lightgbm|openttd|quantlib|verilator|xapian.*
+doxygen|geant4|ledger|minizinc|omnetpp|souffle
+# Containers and sorts this library is compared with or takes from:
+abseil|eastl|highway|eigen3|croaring|plf-.*|libcds|ips4o|folly|robin-map|tsl-.*|parallel-hashmap|unordered-dense|sparsehash
