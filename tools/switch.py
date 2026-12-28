@@ -271,6 +271,7 @@ class project:
             for f in sorted(p for p in before.rglob("*") if p.is_file()):
                 name = str(f.relative_to(before))
                 files[name] = hashlib.sha256((self.source / name).read_bytes()).hexdigest()
+                shutil.copymode(self.source / name, before / name)
         self.write_state(files)
         if not files and not ok and not summary(text):
             raise failed(f"The tool did not work:\n{log_end(log)}")
@@ -298,7 +299,10 @@ class project:
                     changed.append(name)
                     continue
                 now.parent.mkdir(parents=True, exist_ok=True)
+                deleted = not now.exists()
                 shutil.copyfile(self.work / "before" / name, now)
+                if deleted and sha:
+                    shutil.copymode(self.work / "before" / name, now)
             except OSError as e:
                 errors.append(f"{name}: {e.strerror}")
         if self.state():

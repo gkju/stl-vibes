@@ -185,6 +185,9 @@ def some_cannot_be_written(tmp):
 
 def folder_deleted(tmp):
     s = small(tmp, "folder_deleted", **{"CMakeLists.txt": CMAKE + "include_directories(sub)\n", "main.cpp": '#include "deep.hpp"\n' + FILES["main.cpp"], "other.cpp": FILES["other.cpp"]}, files={"sub/deep.hpp": "#include <set>\ninline std::set<int> deep;\n"})
+    (s.folder / "sub/deep.hpp").chmod(0o755) # Has to come back too.
+    s.commit()
+    s.before = s.state()
     s.expect("fails", s.run() == 0 and "vibes::" in s.text("sub/deep.hpp"))
     shutil.rmtree(s.folder / "sub")
     s.undo()
