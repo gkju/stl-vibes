@@ -2,6 +2,7 @@
 
 #include "detail/found.hpp"
 #include "detail/lazy_leaves.hpp"
+#include "detail/values.hpp"
 
 #include <stdexcept>
 

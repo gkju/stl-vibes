@@ -102,9 +102,9 @@ struct printer {
             const std::string to = fast(i).empty() ? "the fast type" : fast(i);
             if (r->answer == verdict::movable) llvm::outs() << "remark: " << what << (fast(i).empty() ? " does not need elements that stay in place, but there is no fast type for it yet" : " can be " + to) << "\n";
             else if (r->answer == verdict::unsure) llvm::outs() << "warning: " << what << " may need elements that stay in place\n";
-            else llvm::outs() << "warning: " << what << (r->proof.empty() ? " uses node handles, so it has to stay in std\n" : " needs elements that stay in place\n");
+            else llvm::outs() << "warning: " << what << (r->proof.empty() ? " has to stay in std\n" : " needs elements that stay in place\n");
             explain(r->proof);
-            for (const auto& [how, at] : r->std_only) note(at, text(how) + " takes elements out of the container without moving them");
+            for (const auto& [how, at] : r->std_only) note(at, text(how));
             if (r->answer != verdict::stable) explain(r->maybe);
             if (r->answer == verdict::unsure && (i.kind == family::ordered_set || i.kind == family::unordered_set) && !r->copies.empty()) {
                 explain(r->copies);
@@ -155,11 +155,11 @@ struct printer {
             const auto& i = a.places.at(k);
             llvm::json::Array doubts, only;
             for (const auto& [why, at] : r.doubts) doubts.push_back(llvm::json::Object{{"why", text(why)}, {"at", text(at)}});
-            for (const auto& [w, at] : r.std_only) only.push_back(text(at));
+            for (const auto& [why, at] : r.std_only) only.push_back(llvm::json::Object{{"why", text(why)}, {"at", text(at)}});
             all.push_back(llvm::json::Object{{"name", text(i.name)}, {"type", text(i.type)}, {"declared", text(i.loc)},
                 {"verdict", r.answer == verdict::movable ? "fast" : r.answer == verdict::stable ? "stable" : "check"}, {"fast_type", fast(i)},
                 {"proof", list(r.proof)}, {"maybe", list(r.maybe)}, {"iterators_that_search_again", list(r.searches)}, {"references_to_copies", list(i.kind == family::ordered_map ? std::set<finding>() : r.copies)},
-                {"doubts", std::move(doubts)}, {"node_handles", std::move(only)}, {"types", types_of(k, up)}});
+                {"doubts", std::move(doubts)}, {"only_std", std::move(only)}, {"types", types_of(k, up)}});
         }
         llvm::outs() << llvm::formatv("{0:2}\n", llvm::json::Value(std::move(all)));
     }

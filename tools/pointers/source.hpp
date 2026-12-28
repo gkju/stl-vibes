@@ -153,8 +153,9 @@ struct file {
         return (n.contains("iterator") || n.contains("Iterator")) && !in(n, {"istream_iterator", "ostream_iterator", "istreambuf_iterator", "ostreambuf_iterator"});
     }
     // In std::ranges, or a class inside one of those.
-    static bool in_ranges(const CXXRecordDecl* r) {
-        for (const DeclContext* c = r->getDeclContext(); c; c = c->getParent())
+    static bool in_ranges(const CXXRecordDecl* r) { return in_ranges(r->getDeclContext()); }
+    static bool in_ranges(const DeclContext* c) {
+        for (; c; c = c->getParent())
             if (const auto* n = dyn_cast<NamespaceDecl>(c); n && n->getIdentifier() && in(n->getName(), {"ranges", "views"})) return true;
         return false;
     }
@@ -193,11 +194,24 @@ struct file {
                 const auto to = type_arg(r, 0);
                 const auto* x = record(to);
                 yes = to.isNull() || to->isVoidType() || (x && x->hasDefinition() && x->isPolymorphic()) || carries(type_arg(r, 1), depth + 1);
+                // With another deleter, it may point to anything.
+                const auto* with = record(type_arg(r, 1));
+                yes |= !with || !with->getIdentifier() || with->getName() != "default_delete";
             }
             yes = yes || any_type_arg(r, part);
-            if (!yes && !standard) yes = r->hasDefinition() ? parts(r, part) : true;
+            // Something else that is not known to own what it points to: bitset::reference, atomic_ref.
+            if (!yes && !(standard && owner(r))) yes = r->hasDefinition() ? parts(r, part) : !standard;
         } else if (!yes) yes = r->hasDefinition() && parts(r, part);
         return carrying[t.getTypePtr()] = yes;
+    }
+    // Whether a class of the library holds only its own values, or its type says what it points to.
+    static bool owner(const CXXRecordDecl* r) {
+        if (!r->getIdentifier()) return false;
+        const auto n = r->getName();
+        if (n.ends_with("stream") || n.ends_with("buf") || n.ends_with("_error") || n.contains("mutex") || n.contains("exception")) return true;
+        return in(n, {"basic_string", "vector", "deque", "list", "forward_list", "set", "multiset", "map", "multimap", "unordered_set", "unordered_multiset", "unordered_map", "unordered_multimap",
+                      "queue", "stack", "priority_queue", "pair", "tuple", "optional", "variant", "array", "atomic", "unique_ptr", "allocator", "basic_regex", "regex_traits", "locale", "error_code", "error_condition",
+                      "type_index", "valarray", "path", "directory_entry", "directory_iterator", "recursive_directory_iterator", "condition_variable", "condition_variable_any", "source_location"});
     }
     template<class F>
     static bool parts(const CXXRecordDecl* r, F f) {

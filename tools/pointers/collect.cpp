@@ -117,6 +117,7 @@ public:
     bool VisitVarDecl(VarDecl* v) {
         if (v->getType()->isReferenceType() && v->getInit() && !v->isImplicit()) if (const auto* w = named(v->getInit())) shared.insert(w), changed.insert(w);
         if (f_.mentions_container(v->getType())) uses.insert(v);
+        if (v->hasAttr<CleanupAttr>()) strange = "__attribute__((cleanup))";
         return true;
     }
     bool VisitInitListExpr(InitListExpr* l) {
@@ -318,18 +319,31 @@ public:
                 if (old != v) old = std::move(v), again = true;
             }
         }
+        // The ends of variables after a `throw` that a handler here catches. For Clang nothing
+        // leads there, but they happen on the way to the handler.
+        std::set<const CFGBlock*> lost;
+        if (!handlers.empty()) {
+            for (const auto* b : *cfg) lost.insert(b);
+            std::vector<const CFGBlock*> todo{&cfg->getEntry()};
+            todo.insert(todo.end(), handlers.begin(), handlers.end());
+            while (!todo.empty()) {
+                const auto* b = todo.back();
+                todo.pop_back();
+                if (lost.erase(b)) for (const auto& n : b->succs()) if (n) todo.push_back(n);
+            }
+        }
         // Forwards once more, to write down what is needed at each change and call.
         writing_ = true;
         for (const auto* b : order) {
             std::vector<vars> after(b->size());
-            vars v = at_end(b);
+            vars v = lost.count(b) ? vars{} : at_end(b);
             handled(v);
             for (std::size_t i = b->size(); i-- > 0;) {
                 after[i] = v;
                 after[i].insert(pinned_.begin(), pinned_.end());
                 unstep((*b)[static_cast<unsigned>(i)], v), handled(v);
             }
-            state s = before[b];
+            state s = lost.count(b) ? all_ : before[b];
             for (std::size_t i = 0; i < b->size(); ++i) {
                 const auto& e = (*b)[static_cast<unsigned>(i)];
                 if (const auto c = e.getAs<CFGStmt>()) {
@@ -427,7 +441,7 @@ private:
         if (const auto* m = dyn_cast<MemberExpr>(e); m && isa<FieldDecl>(m->getMemberDecl())) {
             const auto b = object(m->getBase(), depth + 1);
             const auto t = m->getMemberDecl()->getType();
-            return b.empty() ? b : b + (t->isPointerType() || t->isReferenceType() ? ">" : ".") + m->getMemberDecl()->getNameAsString();
+            return b.empty() ? b : b + (t->isPointerType() || t->isReferenceType() ? pointed : member) + m->getMemberDecl()->getNameAsString();
         }
         if (const auto* d = dyn_cast<DeclRefExpr>(e)) if (const auto* v = dyn_cast<VarDecl>(d->getDecl())) {
             if (v->getType()->isReferenceType() && v->getInit() && !isa<ParmVarDecl>(v)) return v->isCXXForRangeDecl() ? "R" + f_.key(v) : object(v->getInit(), depth + 1);
@@ -913,7 +927,14 @@ private:
         const auto* r = record(t);
         if (!r || depth > 5) return false;
         if (file::in_ranges(r) || (r->getIdentifier() && in(r->getName(), {"reference_wrapper", "span", "basic_string_view", "_Bind", "function", "any", "shared_ptr", "thread", "jthread"}))) return true;
+        if (r->isInStdNamespace() && !file::iterator_like(r) && !file::owner(r) && has_pointer(r)) return true; // atomic_ref, lock_guard.
         return file::any_type_arg(r, [&](QualType a) { return a->isReferenceType() || views(a, depth + 1); });
+    }
+    static bool has_pointer(const CXXRecordDecl* r, int depth = 0) {
+        return depth < 6 && r->hasDefinition() && !(r->getIdentifier() && r->getName() == "initializer_list") && file::parts(r, [&](QualType t) {
+            const auto* x = record(t);
+            return t->isPointerType() || t->isReferenceType() || (x && !file::owner(x) && has_pointer(x, depth + 1));
+        });
     }
     // What an argument can hand over, by pointing or by being pointed to.
     loans passed(const Expr* e, const state& s) {
@@ -1215,7 +1236,7 @@ private:
         };
         if (me && m && !m->isConst()) {
             const auto t = me->getType()->isPointerType() ? me->getType()->getPointeeType() : me->getType().getNonReferenceType();
-            if (f_.carries(t) && !in(n, {"begin", "end", "cbegin", "cend", "rbegin", "rend", "find", "at", "operator[]", "front", "back", "clear", "pop_back", "pop_front", "pop", "erase", "extract", "size", "empty", "lower_bound", "upper_bound", "equal_range",
+            if (f_.carries(t) && !in(n, {"begin", "end", "cbegin", "cend", "rbegin", "rend", "find", "at", "front", "back", "clear", "pop_back", "pop_front", "pop", "erase", "extract", "size", "empty", "lower_bound", "upper_bound", "equal_range",
                                          "reserve", "rehash", "data", "top", "get", "release", "value", "operator*", "operator->", "operator()", "shrink_to_fit", "remove", "remove_if", "sort", "unique", "reverse"})) {
                 loans l;
                 for (std::size_t i = 0; i < args.size(); ++i) {
@@ -1286,11 +1307,23 @@ private:
         }
         if (const auto* w = used(x)) v.insert(w);
     }
+    // Whether assigning to an object of this type gives it new pointers. Some write to
+    // what they point to instead: std::tie(x), bitset::reference, or a class with its own operator=.
+    static bool rebinds(QualType t, int depth = 0) {
+        if (t->isReferenceType() || depth > 6) return false;
+        while (t->isArrayType()) t = QualType(t->getArrayElementTypeNoTypeQual(), 0);
+        const auto* r = record(t);
+        if (!r) return true;
+        if (!r->hasDefinition()) return false;
+        const auto keeps = [&](QualType a) { return !rebinds(a, depth + 1); };
+        if (r->isInStdNamespace()) return file::iterator_like(r) || (r->getIdentifier() && !in(r->getName(), {"reference", "_Bit_reference", "atomic_ref", "indirect_array", "slice_array", "gslice_array", "mask_array"}) && !file::any_type_arg(r, keeps));
+        return !r->hasUserDeclaredCopyAssignment() && !r->hasUserDeclaredMoveAssignment() && !file::parts(r, keeps);
+    }
     // The variable that x gives a new value to, forgetting the old one.
     static const VarDecl* replaced(const Stmt* x) {
         const Expr* left = nullptr;
         if (const auto* b = dyn_cast<BinaryOperator>(x); b && b->getOpcode() == BO_Assign) left = b->getLHS();
-        if (const auto* o = dyn_cast<CXXOperatorCallExpr>(x); o && o->getOperator() == OO_Equal) left = o->getArg(0);
+        if (const auto* o = dyn_cast<CXXOperatorCallExpr>(x); o && o->getOperator() == OO_Equal && rebinds(bare(o->getArg(0))->getType())) left = o->getArg(0);
         const auto* d = left ? dyn_cast<DeclRefExpr>(bare(left)) : nullptr;
         const auto* v = d ? dyn_cast<VarDecl>(d->getDecl()) : nullptr;
         return v && !v->getType()->isReferenceType() ? v : nullptr;
@@ -1441,7 +1474,7 @@ private:
     }
     // Calls that the source does not show: x may do e. The functions of the program
     // get something out of `during`, which is needed until the end.
-    void apply(const effects& e, const void* x, const std::string& how, SourceLocation l, const loans& during, const std::vector<live_loan>& live, const CXXRecordDecl* own) {
+    void apply(const effects& e, const void* x, const std::string& how, SourceLocation l, const loans& during, const std::vector<live_loan>& live, const CXXRecordDecl* own, const std::vector<place>& busy = {}) {
         if (e.none()) return;
         const auto inside = [&] {
             auto r = live;
@@ -1453,7 +1486,7 @@ private:
         handed = both(handed);
         const auto call = [&](const std::string& callee, const void* key, std::size_t args) {
             auto& c = to_.calls[static_cast<std::size_t>(site(x, key))];
-            c.callee = f_.text(callee), c.loc = f_.where(l), c.live = inside, c.listed = c.outside = true;
+            c.callee = f_.text(callee), c.loc = f_.where(l), c.live = inside, c.listed = c.outside = true, c.busy = busy;
             c.args.assign(args, argument{handed, {}, {}, 0});
         };
         for (const auto* g : e.calls) {
@@ -1575,7 +1608,7 @@ private:
                 if (n == "swap") changed(which(me), n, x->getExprLoc(), live(), true);
                 if (in(n, {"merge", "swap"}) && !args.empty()) changed(which(args[0]), n, x->getExprLoc(), live(), n == "swap");
                 if (n == "operator=" && own->isMoveAssignmentOperator()) moved_from(args[0], x, live());
-                if (in(n, {"extract", "merge"})) for (const auto& p : which(me)) f_.out.std_only.emplace_back(p, f_.text(n), f_.where(x->getExprLoc()));
+                if (in(n, {"extract", "merge"})) for (const auto& p : which(me)) f_.out.std_only.emplace_back(p, f_.text(n + " takes elements out of the container without moving them"), f_.where(x->getExprLoc()));
             }
         } else if (const auto* c = dyn_cast<CXXConstructExpr>(x)) {
             d = c->getConstructor();
@@ -1592,6 +1625,7 @@ private:
                 if (!a->isPRValue()) add(during, itself(location(a, s)));
             }
             if (me && f_.carries(me->getType().getNonReferenceType())) add(during, value_or_content(me, s));
+            if (me && !own) add(during, itself(of_self(me, s))); // handlers[i](): the function that runs is an element.
             const auto& e = w_.others.of(d);
             if (!e.calls.empty() || e.indirect) {
                 if (own) add(during, elements(which(me), false, false, spelled(own), x->getExprLoc()));
@@ -1610,7 +1644,7 @@ private:
                 }
                 for (std::size_t k = 0; k < args.size(); ++k) keep_alias(args[k], k < d->getNumParams() ? d->getParamDecl(static_cast<unsigned>(k))->getType() : QualType());
             }
-            apply(effect_of(x, d, args, me), x, d->getNameAsString(), x->getExprLoc(), during, live(), own ? record(record_type(own)) : nullptr);
+            apply(effect_of(x, d, args, me), x, d->getNameAsString(), x->getExprLoc(), during, live(), own ? record(record_type(own)) : nullptr, own && !own->isConst() ? which(me) : std::vector<place>{});
             if (e.opaque) {
                 escaped(during, d->getQualifiedNameAsString() + ", whose source is not there,", x->getExprLoc());
                 for (const auto* a : args) if (f_.container_in(a->getType())) for (const auto& p : which(a)) f_.out.doubts.emplace_back(p.key, f_.text("is passed to " + d->getQualifiedNameAsString() + ", whose source is not there"), f_.where(x->getExprLoc()));
@@ -1873,7 +1907,7 @@ public:
             if (e.indirect) call(any_function, "");
             if (e.cleans_up) call(any_cleanup, "");
         };
-        for (const auto* x : r->fields()) part(x->getType(), "P0." + x->getNameAsString());
+        for (const auto* x : r->fields()) part(x->getType(), std::string("P0") + member + x->getNameAsString());
         for (const auto& b : r->bases()) part(b.getType(), "P0");
         return true;
     }
@@ -1941,8 +1975,13 @@ public:
         }
         for (const auto* c : r->ctors()) if (!c->isImplicit() && !c->isDeleted()) f_.out.makes.emplace(f_.text(key), f_.text(f_.id(c)));
         for (const auto* x : r->decls()) if (const auto* f = dyn_cast<FunctionTemplateDecl>(x)) for (const auto* i : f->specializations()) if (isa<CXXConstructorDecl>(i)) f_.out.makes.emplace(f_.text(key), f_.text(f_.id(i)));
+        // long* p = &v;
+        for (const auto* x : r->fields()) if (const Expr* i = x->hasInClassInitializer() ? x->getInClassInitializer() : nullptr; i && names_this(i) && (f_.carries(x->getType()) || calls(i)))
+            f_.out.doubts.emplace_back(f_.text(key), f_.text("has elements that may keep their own address, in " + x->getQualifiedNameAsString()), f_.where(x->getLocation()));
         file::parts(r, part);
     }
+    static bool names_this(const Stmt* e) { return e && (isa<CXXThisExpr>(e) || llvm::any_of(e->children(), names_this)); }
+    static bool calls(const Stmt* e) { return e && (isa<CallExpr, CXXConstructExpr>(e) || llvm::any_of(e->children(), calls)); }
     // vector<map<...>> v: the maps inside are one entry, v[].
     void inner(const std::string& key, const std::string& name, QualType t, const DeclaratorDecl* d, int depth) {
         while (t->isArrayType()) t = QualType(t->getArrayElementTypeNoTypeQual(), 0);

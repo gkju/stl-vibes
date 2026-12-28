@@ -30,6 +30,7 @@ void merge(facts& all, const facts& one) {
         for (auto& l : f.table) tp(l.of), t(l.variable), t(l.how), t(l.loc);
         for (auto& c : f.calls) {
             t(c.callee), t(c.loc), tl(c.live);
+            for (auto& p : c.busy) tp(p);
             for (auto& a : c.args) {
                 t(a.object);
                 for (auto& p : a.containers) tp(p);
@@ -91,6 +92,8 @@ void merge(facts& all, const facts& one) {
         for (sym s : list) t(s), all.near[line].insert(s);
     }
     for (auto [e, s] : one.references) t(e.file), t(e.to), t(s), all.references.emplace(e, s);
+    for (sym s : one.shares) t(s), all.shares.insert(s);
+    for (sym l : one.counts) t(l), all.counts.insert(l);
     for (auto e : one.algorithms) t(e.file), t(e.to), all.algorithms.insert(e);
     for (auto [s, k] : one.keys) t(s), t(k), all.keys.emplace(s, k);
     for (auto [k, why, l] : one.keyed) t(k), t(why), t(l), all.keyed.emplace(k, why, l);
@@ -345,12 +348,12 @@ private:
     sym object_outside(sym object, const call_site& c) {
         const std::string& s = text(object);
         if (s.empty() || s[0] != 'P') return 0;
-        const auto dot = s.find_first_of(".>");
+        const auto dot = s.find_first_of(std::string{member, pointed});
         const auto i = static_cast<std::size_t>(std::stoi(s.substr(1)));
         if (c.outside || i >= c.args.size() || !c.args[i].object) return 0;
         const std::string path = dot == std::string::npos ? "" : s.substr(dot);
         const std::string whole = text(c.args[i].object) + path;
-        return std::count_if(whole.begin(), whole.end(), [](char x) { return x == '.' || x == '>'; }) > 5 ? 0 : a_.text(whole);
+        return std::count_if(whole.begin(), whole.end(), [](char x) { return x == member || x == pointed; }) > 5 ? 0 : a_.text(whole);
     }
     std::vector<place> outside(place p, const call_site& c, sym callee) {
         if (!text(p.key).starts_with("p:")) return {{p.key, object_outside(p.object, c)}};
@@ -638,8 +641,8 @@ private:
             // this->a.m and this->b.m are different, and so are members of two variables.
             // this->m and other->m need not be, and neither need left->m and right->m.
             const std::string &x = text(a.object), &y = text(b.object);
-            if (x.find('>') != std::string::npos || y.find('>') != std::string::npos) return sameness::perhaps;
-            const auto root = [](const std::string& s) { return s.substr(0, s.find('.')); };
+            if (x.find(pointed) != std::string::npos || y.find(pointed) != std::string::npos) return sameness::perhaps;
+            const auto root = [](const std::string& s) { return s.substr(0, s.find(member)); };
             const auto own = [](char c) { return c == 'L' || c == 'G'; };
             if (root(x) == root(y)) return sameness::no;
             return (x[0] == 'L' && y[0] != 'R') || (y[0] == 'L' && x[0] != 'R') || (own(x[0]) && own(y[0])) ? sameness::no : sameness::perhaps;
@@ -730,6 +733,9 @@ private:
         for (const auto& c : f.changes) check(c.live, {{c.of, cause{c.how, c.loc, 0, c.moves}}}, c.loc);
         for (const auto& c : f.calls) if (c.listed) {
             check(c.live, changes_of(c), c.loc);
+            // Such as the constructor of a new value. std::map allows it in most cases.
+            if (!c.busy.empty()) for (const auto& [p, why] : changes_of(c)) for (const auto& q : c.busy) if (same(p, q) != sameness::no)
+                for (const sym k : containers(q.key)) at_place(k, [&](report& x) { x.std_only.emplace(a_.text("runs code that may change the same container, " + text(a_.functions.contains(c.callee) ? a_.functions.at(c.callee).name : c.callee)), c.loc); });
             inside(id, c, [&](const aspect& a, const changed& list) {
                 for (const auto& [r, o] : handed(id, c, a)) hit(r, o, 0, 0, list, c.loc);
             });
