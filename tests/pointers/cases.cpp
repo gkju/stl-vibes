@@ -4273,7 +4273,7 @@ int main() {
     printf("%zu %ld\n", s.size(), wrong);
 }
 
-//# order_by_table_only_grows: fast
+//# order_by_table_only_grows: check
 std::vector<int> d(3000);
 struct by_distance { bool operator()(int a, int b) const { return d[a] != d[b] ? d[a] < d[b] : a < b; } };
 int main() {
@@ -4636,4 +4636,54 @@ long f(std::map<int, long>& m, int c) {
 int main() {
     std::map<int, long> m;
     printf("%ld\n", f(m, 1));
+}
+
+//# order_through_pointer_delete_loop: check
+struct node { int cost; };
+struct cheaper { bool operator()(const node* a, const node* b) const { return a->cost < b->cost; } };
+int main() {
+    std::set<node*, cheaper> s;
+    for (int i = 0; i < 900; ++i) s.insert(new node{i});
+    long sum = 0;
+    for (auto* p : s) sum += p->cost, delete p;
+    printf("%ld\n", sum);
+}
+
+//# order_by_conversion_to_function: check
+int table[9] = {5, 4, 3, 2, 1};
+bool by_table(int a, int b) { return table[a] < table[b]; }
+struct converts {
+    using function = bool (*)(int, int);
+    operator function() const { return by_table; }
+};
+int main() {
+    std::set<int, converts> s;
+    s.insert(1), s.insert(2);
+    printf("%d\n", *s.begin());
+}
+
+//# order_through_union: check
+struct by_pointee {
+    bool operator()(std::intptr_t a, std::intptr_t b) const {
+        union { std::intptr_t n; int* p; } x, y;
+        x.n = a, y.n = b;
+        return *x.p < *y.p;
+    }
+};
+int main() {
+    int a = 2, b = 1;
+    std::set<std::intptr_t, by_pointee> s;
+    s.insert(reinterpret_cast<std::intptr_t>(&a)), s.insert(reinterpret_cast<std::intptr_t>(&b));
+    printf("%zu\n", s.size());
+}
+
+//# order_through_reinterpreted_key: check
+struct by_pointee {
+    bool operator()(const std::intptr_t& a, const std::intptr_t& b) const { return **reinterpret_cast<int* const*>(&a) < *reinterpret_cast<int* const&>(b); }
+};
+int main() {
+    int a = 2, b = 1;
+    std::set<std::intptr_t, by_pointee> s;
+    s.insert(reinterpret_cast<std::intptr_t>(&a)), s.insert(reinterpret_cast<std::intptr_t>(&b));
+    printf("%zu\n", s.size());
 }
