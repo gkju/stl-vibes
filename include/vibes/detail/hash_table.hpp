@@ -230,6 +230,25 @@ protected:
         tags_[g].tag[i] = p.tag;
     }
     void unmark(std::size_t pos) noexcept { tags_[pos >> shift].tag[pos & width] = 0; }
+    // Fills an empty lone group with what each(put) passes to put(hash, cell). Writes all tags at once, since reading
+    // 16 bytes just after writing some of them one by one makes the CPU wait.
+    template<class Each>
+    std::size_t fill_group(Each each) noexcept {
+        std::uint64_t word[2]{};
+        std::size_t n = 0;
+        each([&](std::uint64_t h, Cell value) {
+            word[n / 8] |= std::uint64_t{probe(h).tag} << n % 8 * 8;
+            cells_[n++] = value;
+        });
+#if VIBES_HASH_AVX512 || VIBES_HASH_SSE2
+        _mm_store_si128(reinterpret_cast<__m128i*>(tags_), _mm_set_epi64x(static_cast<long long>(word[1]), static_cast<long long>(word[0])));
+#else
+        tags t{};
+        for (std::size_t i = 0; i < n; ++i) t.tag[i] = static_cast<std::uint8_t>(word[i / 8] >> i % 8 * 8);
+        tags_[0] = t;
+#endif
+        return n;
+    }
 };
 
 template<class Key, class Word>
@@ -392,11 +411,17 @@ public:
         *this = table();
     }
     void forget_all() noexcept { // Every cell is free again. The memory stays.
+        size_ = 0;
         if (!allocated()) return;
         this->empty_groups(groups());
-        size_ = 0;
         limit_ = limit_of(cells_);
     }
+    // A container may keep its first few elements out of the table. While the
+    // table has no memory, it only counts them.
+    void count_one() noexcept { ++size_; }
+    template<class Each>
+    void fill(Each each) noexcept { size_ = this->fill_group(each); }
+    void uncount_one() noexcept { --size_; }
     // Byte for byte, from a table with as many cells. For trivially copyable cells.
     void copy_bytes(const table& o) noexcept {
         std::memcpy(this->base(), o.base(), Groups::bytes(groups(), cells_));
