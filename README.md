@@ -2,6 +2,33 @@ A microarchitecture-tuned, vectorised reimplementation of selected C++ STL algor
 
 **stl-vibes is a convenient, plug-and-play package for speeding up general-purpose software, a drop-in improvement for the STL.** It packages fast techniques that are already known, so that an existing C++ program gets them by changing a type or a function name. It is not an improvement over state-of-the-art specialised algorithms, and code rewritten around the right data structure can be faster still.
 
+**Experimental.** The library is young, its interfaces may still change, and it may have bugs. Test your program with it before you rely on it. So far it has been tested and timed on one kind of processor, an AMD Zen 5 with AVX-512, under Linux with GCC 15 and Clang 21. We have hardly any timings without AVX-512.
+
+```cpp
+#include <vibes/map.hpp>
+#include <vibes/sort.hpp>
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    std::vector<int> numbers = {5, 3, 8, 1};
+    vibes::sort(numbers.begin(), numbers.end()); // Was std::sort.
+
+    vibes::map<std::string, int> stock; // Was std::map.
+    stock["pears"] = 4;
+    stock["apples"] = numbers.front();
+    for (const auto& [fruit, count] : stock) std::cout << fruit << ' ' << count << '\n';
+}
+```
+
+There is nothing to install. The library is only headers, so point the compiler at `include`:
+
+```sh
+git clone https://github.com/gkju/stl-vibes
+g++ -std=c++20 -O3 -march=native -Istl-vibes/include example.cpp -o example
+```
+
 Some of our benchmarks were faulty. We withdrew or relabelled the numbers that came from them, and are measuring them again. The [corrections](bench/CORRECTIONS.md) list each fault.
 
 ## Why use it
