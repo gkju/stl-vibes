@@ -779,6 +779,176 @@ Key">Anything else</td>
 <li><strong><code>count</code> adds up whole leaves</strong> and never visits the elements. In <code>std::multiset</code> it walks from one element to the next.</li>
 <li><strong><code>find</code> returns the first equal key.</strong> The standard allows any of them, but programs may have come to rely on the first, which is what GCC's library returns.</li>
 </ul>
+<h3>How fast they are</h3>
+<p>Multisets of 32-bit keys, where each key occurs 4 times. Nanoseconds each, GCC, with 1,024 and 65,536 elements:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th><code>std::multiset</code></th>
+<th><code>eastl::multiset</code></th>
+<th><code>vibes::multiset</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+">Add in random order</td>
+<td data-l="std::multiset">48 / 84</td>
+<td data-l="eastl::multiset">48 / 87</td>
+<td data-l="vibes::multiset">40 / 51</td>
+</tr>
+<tr>
+<td data-l="
+
+">Find, many separate lookups</td>
+<td data-l="std::multiset">67 / 99</td>
+<td data-l="eastl::multiset">69 / 98</td>
+<td data-l="vibes::multiset">8.8 / 9.6</td>
+</tr>
+<tr>
+<td data-l="
+
+">Find, each lookup needs the last result</td>
+<td data-l="std::multiset">64 / 90</td>
+<td data-l="eastl::multiset">62 / 89</td>
+<td data-l="vibes::multiset">40 / 41</td>
+</tr>
+<tr>
+<td data-l="
+
+">Count the elements with a key</td>
+<td data-l="std::multiset">88 / 120</td>
+<td data-l="eastl::multiset">130 / 190</td>
+<td data-l="vibes::multiset">14 / 16</td>
+</tr>
+<tr>
+<td data-l="
+
+">Walk through all</td>
+<td data-l="std::multiset">6.7 / 12</td>
+<td data-l="eastl::multiset">6.4 / 11</td>
+<td data-l="vibes::multiset">1.1 / 1.5</td>
+</tr>
+<tr>
+<td data-l="
+
+">Remove all elements with a key, for each element</td>
+<td data-l="std::multiset">45 / 69</td>
+<td data-l="eastl::multiset">44 / 67</td>
+<td data-l="vibes::multiset">16 / 20</td>
+</tr>
+<tr>
+<td data-l="
+
+">Copy</td>
+<td data-l="std::multiset">27 / 26</td>
+<td data-l="eastl::multiset">27 / 26</td>
+<td data-l="vibes::multiset">18 / 18</td>
+</tr>
+<tr>
+<td data-l="
+
+">Bytes for each element</td>
+<td data-l="std::multiset">48 / 48</td>
+<td data-l="eastl::multiset">48 / 48</td>
+<td data-l="vibes::multiset">51 / 36</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>It loses in tiny containers.</strong> Even the smallest multiset starts with a whole node, so with 4 elements most operations are slower than in <code>std::multiset</code>:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>4 elements</th>
+<th><code>std::multiset</code></th>
+<th><code>eastl::multiset</code></th>
+<th><code>vibes::multiset</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+4 elements">Add in random order</td>
+<td data-l="std::multiset">21</td>
+<td data-l="eastl::multiset">20</td>
+<td data-l="vibes::multiset">59</td>
+</tr>
+<tr>
+<td data-l="
+
+4 elements">Find, each lookup needs the last result</td>
+<td data-l="std::multiset">19</td>
+<td data-l="eastl::multiset">18</td>
+<td data-l="vibes::multiset">59</td>
+</tr>
+<tr>
+<td data-l="
+
+4 elements">Find, many separate lookups</td>
+<td data-l="std::multiset">4.8</td>
+<td data-l="eastl::multiset">4.8</td>
+<td data-l="vibes::multiset">9.3</td>
+</tr>
+<tr>
+<td data-l="
+
+4 elements">Look up a key that isn't there</td>
+<td data-l="std::multiset">9.2</td>
+<td data-l="eastl::multiset">8.9</td>
+<td data-l="vibes::multiset">8.8</td>
+</tr>
+<tr>
+<td data-l="
+
+4 elements">Copy</td>
+<td data-l="std::multiset">25</td>
+<td data-l="eastl::multiset">24</td>
+<td data-l="vibes::multiset">82</td>
+</tr>
+<tr>
+<td data-l="
+
+4 elements">Walk through all</td>
+<td data-l="std::multiset">1.4</td>
+<td data-l="eastl::multiset">1.4</td>
+<td data-l="vibes::multiset">1.1</td>
+</tr>
+<tr>
+<td data-l="
+
+4 elements">Walk through and erase every third</td>
+<td data-l="std::multiset">3</td>
+<td data-l="eastl::multiset">3</td>
+<td data-l="vibes::multiset">9.1</td>
+</tr>
+<tr>
+<td data-l="
+
+4 elements">Bytes for each element</td>
+<td data-l="std::multiset">60</td>
+<td data-l="eastl::multiset">60</td>
+<td data-l="vibes::multiset">202</td>
+</tr>
+</tbody>
+</table></div>
+<details>
+<summary>More losses, long runs, and how this was measured</summary>
+<ul>
+<li><strong>With 16 elements</strong> lookups and walks are ahead. Adding in random order is about even, or up to 12% slower. Copying is 6 to 20% slower, replacing elements through their iterators up to 25%, and adding in ascending order takes about 1.5 times as long. Each element takes 71 bytes instead of 51.</li>
+<li><strong>With 4 elements</strong> the dependent lookup varied: 59 ns in the group above, 27 to 32 in the other two.</li>
+<li><strong>Adding in ascending order</strong> is about even with GCC from 1,024 elements on. With Clang it is about 25% slower than in <code>std::multiset</code> at 65,536.</li>
+<li><strong>Long runs gain most.</strong> Counting 64 equal keys among 65,536 elements takes 32 ns instead of 703, and counting 1,024 equal keys 57 ns instead of 2,169.</li>
+<li><strong>Walking through equal keys and erasing every third</strong> is only about as fast as in <code>std::multiset</code> when all 1,024 keys are equal.</li>
+<li><strong>Multimaps have only been tested so far, not timed.</strong></li>
+<li><strong>Measured</strong> on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs, taken while at most two other cores were busy.</li>
+<li><strong>Don't rely on two groups:</strong> 16 elements with 64 equal keys, or with only equal keys. Many of their runs differ several times over. The columns ending in <code>_spread</code> show the largest result divided by the smallest, for every number.</li>
+<li><strong>Not measured yet:</strong> a million elements, all keys equal at 65,536, all keys different at 4, and multimaps.</li>
+<li><strong>All results</strong> are in <a href="https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results/multi.csv"><code>multi.csv</code></a>.</li>
+</ul>
+</details>
 <details>
 <summary>The other ways we could have done it</summary>
 <div class="scroll"><table>

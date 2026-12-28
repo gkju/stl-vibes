@@ -94,6 +94,50 @@ It does have the later `contains`, `try_emplace`, `insert_or_assign`, `erase_if`
 - **`count` adds up whole leaves** and never visits the elements. In `std::multiset` it walks from one element to the next.
 - **`find` returns the first equal key.** The standard allows any of them, but programs may have come to rely on the first, which is what GCC's library returns.
 
+### How fast they are
+
+Multisets of 32-bit keys, where each key occurs 4 times. Nanoseconds each, GCC, with 1,024 and 65,536 elements:
+
+| | `std::multiset` | `eastl::multiset` | `vibes::multiset` |
+|---|---|---|---|
+| Add in random order | 48 / 84 | 48 / 87 | 40 / 51 |
+| Find, many separate lookups | 67 / 99 | 69 / 98 | 8.8 / 9.6 |
+| Find, each lookup needs the last result | 64 / 90 | 62 / 89 | 40 / 41 |
+| Count the elements with a key | 88 / 120 | 130 / 190 | 14 / 16 |
+| Walk through all | 6.7 / 12 | 6.4 / 11 | 1.1 / 1.5 |
+| Remove all elements with a key, for each element | 45 / 69 | 44 / 67 | 16 / 20 |
+| Copy | 27 / 26 | 27 / 26 | 18 / 18 |
+| Bytes for each element | 48 / 48 | 48 / 48 | 51 / 36 |
+
+**It loses in tiny containers.** Even the smallest multiset starts with a whole node, so with 4 elements most operations are slower than in `std::multiset`:
+
+| 4 elements | `std::multiset` | `eastl::multiset` | `vibes::multiset` |
+|---|---|---|---|
+| Add in random order | 21 | 20 | 59 |
+| Find, each lookup needs the last result | 19 | 18 | 59 |
+| Find, many separate lookups | 4.8 | 4.8 | 9.3 |
+| Look up a key that isn't there | 9.2 | 8.9 | 8.8 |
+| Copy | 25 | 24 | 82 |
+| Walk through all | 1.4 | 1.4 | 1.1 |
+| Walk through and erase every third | 3 | 3 | 9.1 |
+| Bytes for each element | 60 | 60 | 202 |
+
+<details>
+<summary>More losses, long runs, and how this was measured</summary>
+
+- **With 16 elements** lookups and walks are ahead. Adding in random order is about even, or up to 12% slower. Copying is 6 to 20% slower, replacing elements through their iterators up to 25%, and adding in ascending order takes about 1.5 times as long. Each element takes 71 bytes instead of 51.
+- **With 4 elements** the dependent lookup varied: 59 ns in the group above, 27 to 32 in the other two.
+- **Adding in ascending order** is about even with GCC from 1,024 elements on. With Clang it is about 25% slower than in `std::multiset` at 65,536.
+- **Long runs gain most.** Counting 64 equal keys among 65,536 elements takes 32 ns instead of 703, and counting 1,024 equal keys 57 ns instead of 2,169.
+- **Walking through equal keys and erasing every third** is only about as fast as in `std::multiset` when all 1,024 keys are equal.
+- **Multimaps have only been tested so far, not timed.**
+- **Measured** on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs, taken while at most two other cores were busy.
+- **Don't rely on two groups:** 16 elements with 64 equal keys, or with only equal keys. Many of their runs differ several times over. The columns ending in `_spread` show the largest result divided by the smallest, for every number.
+- **Not measured yet:** a million elements, all keys equal at 65,536, all keys different at 4, and multimaps.
+- **All results** are in [`multi.csv`](https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results/multi.csv).
+
+</details>
+
 <details>
 <summary>The other ways we could have done it</summary>
 
