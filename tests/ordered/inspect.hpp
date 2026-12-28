@@ -84,7 +84,7 @@ private:
         for (int i = 0; i < n; ++i) {
             const Key& k = Layout::key_of(t.list()[i]);
             if (i) CHECK(follows(comp, Layout::key_of(t.list()[i - 1]), k));
-            CHECK(few::list_at(t.list()[i]->home) == t.list());
+            CHECK(few::find(t.list()[i]->home, t.list()[i]) == t.list() + i);
             if constexpr (Layout::decides) CHECK(!comp(k, few::keys(t.root_, t.room_)[i]) && !comp(few::keys(t.root_, t.room_)[i], k));
             if constexpr (Layout::leaf_guide == guide::prefix) CHECK(few::keys(t.root_, t.room_)[i] == Layout::slot_of(k));
         }
