@@ -15,37 +15,47 @@
 
 [short.cpp](short.cpp) times it against `std::sort` for eight key types, with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. Each array gets new keys, so the branch predictor cannot learn them.
 
-**These numbers are preliminary.** They come from one or two rounds, and only 32- and 64-bit integers were timed above 1,000 keys. With Clang, `u16`, `u32` and part of the `f64` cases rest on fewer rounds or are missing. A full recording will replace them.
+[Every case](9950x3d-short.csv) up to 1,000 keys is recorded for two rounds, on WSL2 CPU 28. **Above 1,000 keys the numbers are preliminary**: one round, and only 32- and 64-bit signed integers.
 
 Each cell gives the geometric mean speedup over `std::sort`, GCC then Clang:
 
 | Keys | Random | Few distinct | All equal | Ascending | Descending | One pair swapped |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2–4 | 6.21 / 7.24 | 5.41 / 6.27 | 1.67 / 1.94 | 1.66 / 1.95 | 2.81 / 3.53 | 5.11 / 5.95 |
-| 5–8 | 8.94 / 9.63 | 7.82 / 8.27 | 1.11 / 1.10 | 1.13 / 1.10 | 4.23 / 4.57 | 3.66 / 3.57 |
-| 9–16 | 12.8 / 11.7 | 11.7 / 10.7 | 3.72 / 4.63 | 3.62 / 4.16 | 9.52 / 11.5 | 2.48 / 2.15 |
-| 17–64 | 24.2 / 21.1 | 17.9 / 15.8 | 10.1 / 13.3 | 13.2 / 16.0 | 7.70 / 6.03 | 2.95 / 2.55 |
-| 65–256 | 32.6 / 27.3 | 17.1 / 14.8 | 29.1 / 33.6 | 38.8 / 38.5 | 20.5 / 8.54 | 3.70 / 2.81 |
-| 257–1,000 | 26.0 / 22.8 | 13.9 / 14.5 | 43.6 / 52.0 | 63.3 / 61.9 | 29.4 / 9.85 | 3.20 / 2.50 |
+| 2–4 | 6.10 / 7.10 | 5.33 / 6.21 | 1.67 / 1.93 | 1.67 / 1.93 | 2.79 / 3.44 | 5.02 / 5.72 |
+| 5–8 | 9.10 / 9.78 | 7.92 / 8.42 | 1.14 / 1.11 | 1.15 / 1.12 | 4.26 / 4.63 | 3.75 / 3.60 |
+| 9–16 | 12.8 / 12.0 | 11.6 / 11.0 | 3.69 / 4.43 | 3.57 / 3.82 | 9.62 / 11.4 | 2.48 / 2.07 |
+| 17–64 | 24.3 / 21.9 | 18.0 / 16.5 | 10.0 / 13.8 | 13.0 / 16.5 | 7.81 / 5.98 | 2.96 / 2.62 |
+| 65–256 | 32.8 / 30.2 | 17.1 / 16.2 | 28.8 / 37.3 | 38.6 / 43.6 | 20.8 / 8.68 | 3.78 / 3.13 |
+| 257–1,000 | 26.3 / 25.2 | 13.9 / 15.5 | 42.8 / 56.3 | 62.4 / 69.2 | 28.7 / 9.96 | 3.17 / 2.84 |
 | 2,048–1,048,576 | 17.1 / 15.9 | 13.6 / 20.9 | 68.9 / 64.0 | 61.5 / 65.8 | 32.5 / 13.7 | 2.60 / 2.42 |
 
 Nanoseconds per call for 32-bit integers with GCC, for `std::sort`, the version before this change, and now:
 
 | Keys | Random order | Ascending |
 | --- | ---: | ---: |
-| 2 | 5.3 / 75 / 1.5 | 2.1 / 75 / 1.5 |
-| 3 or 4, mixed | 14.5 / 77 / 1.5 | 5.6 / 77 / 1.5 |
-| 2 to 8, mixed | 25.8 / 78 / 4.7 | 8.3 / 77 / 4.5 |
-| 2 to 16, mixed | 53.1 / 78 / 6.3 | 11.4 / 78 / 5.5 |
-| 2 to 64, mixed | 390 / 95 / 14.2 | 48.6 / 92 / 3.3 |
-| 256 | 4,613 / 149 / 97 | 493 / 148 / 9.0 |
-| 3, known when compiling | 7.5 / 74 / 0.6 | 0.9 / 75 / 0.6 |
+| 2 | 5.1 / 75 / 1.5 | 2.0 / 75 / 1.5 |
+| 3 or 4, mixed | 14.3 / 75 / 1.5 | 5.4 / 75 / 1.5 |
+| 2 to 8, mixed | 25.3 / 75 / 4.6 | 7.8 / 76 / 4.4 |
+| 2 to 16, mixed | 52.0 / 76 / 6.4 | 11.0 / 76 / 5.5 |
+| 2 to 64, mixed | 379 / 92 / 13.7 | 48.3 / 89 / 3.4 |
+| 256 | 4,523 / 146 / 95 | 477 / 145 / 8.8 |
+| 3, known when compiling | 7.2 / 73 / 0.7 | 0.9 / 74 / 0.7 |
 
-**It still loses to `std::sort` in some cases**, by 1 to 4 ns. More than 5% slower in every round were 41 of 3,560 cases with GCC and 39 of 2,688 with Clang:
+Whole runs of the mesh generator Gmsh, which sorts 3 or 4 integers at a time. Median seconds of 3 to 11 runs with GCC, all with the same mesh:
+
+| Model | `std::sort` | Before | Now | Now against `std::sort` |
+| --- | ---: | ---: | ---: | ---: |
+| lam3d_shell2_indxz | 0.635 | 0.990 | 0.623 | 1.02× |
+| eddyblade3d-1 | 0.688 | 0.801 | 0.671 | 1.02× |
+| vulp5 | 1.218 | 1.271 | 1.207 | 1.01× |
+| CoilAboveACrack | 1.090 | 1.129 | 1.088 | 1.00× |
+| PHX | 1.082 | 1.095 | 1.097 | 0.99× |
+
+**It still loses to `std::sort` in some cases**, by 1 to 4 ns. More than 5% slower in every round were 38 of 3,560 cases with GCC and 51 of 3,560 with Clang:
 
 - **Five or six keys that are always in order**, by up to 1 ns. `std::sort` then guesses every branch right, while the network does the same work for any order. The same goes for 5 to 8 keys of a length known when compiling, by up to 2 ns.
-- **Keys written just before the sort.** Two or three ascending floating-point keys take up to 5.3 ns instead of 2.8 to 3.5 with Clang, and 10 or 12 ascending keys about 10 instead of 8.5 to 9.5. From 9 keys on, a vector load has to wait for the separate stores.
-- **Twelve keys copied into place just before**, about 20 instead of 16 to 18 ns, for the same reason.
+- **Keys written just before the sort.** Two or three ascending floating-point keys take about 5 ns instead of about 3 with Clang, and 10 or 12 ascending keys about 10 instead of 8.5 to 9.5. From 9 keys on, a vector load has to wait for the separate stores.
+- **Twelve keys copied into place just before**, about 20 instead of 15 to 18 ns, for the same reason.
 - **Many arrays of exactly two keys, back to back**, with GCC. It sorts several of them at once with `std::sort`, at under 0.15 ns each instead of 0.4.
 
 Against the version before this change, 3 of the 144 cases above 1,000 keys were 6 to 21% slower, all with four distinct keys. The two larger differences did not show up in a separate run. The third has not been repeated yet. No shorter case was slower.
