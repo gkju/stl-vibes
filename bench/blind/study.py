@@ -300,33 +300,66 @@ def tests_summary(tests):
 
 # Switching
 
+def others(source):
+    """Folders that belong to other projects, which tools/switch.py leaves alone: git submodules and copies of test frameworks."""
+    modules, found = source / '.gitmodules', []
+    if modules.exists():
+        found = re.findall(r'^\s*path\s*=\s*(.+?)\s*$', modules.read_text(errors='replace'), flags=re.M)
+    for folder, names, _ in os.walk(source):
+        for name in [n for n in names if re.fullmatch(r'(googletest|googlemock|gtest|gmock|catch2|doctest)([-_.\d].*)?', n, re.I)]:
+            names.remove(name)
+            found.append(str((pathlib.Path(folder) / name).relative_to(source)))
+    return found
+
+
+def apply_tool(study, package, kind, options, leave):
+    """Switches a new copy of the source. Returns what happened, and the files that changed."""
+    source, tree = study.work / 'projects' / package / 'source', study.work / 'trees' / package / kind
+    shutil.rmtree(tree, ignore_errors=True)
+    shutil.copytree(source, tree, symlinks=True)
+    commands = study.work / 'builds' / package / 'cxx20-v3' / 'out'
+    logs = study.folder('switched', package, kind)
+    (logs / 'log').unlink(missing_ok=True)
+    # The build folder is there for generated headers and compile_commands.json, and is not to be changed.
+    done = sandbox(study, package, f'{kind}-v3', shlex.join(
+        ['/study/tool/build/element-pointers', '--apply', '-p', '/study/ready', '--root=/study/src', '--vibes=/study/vibes', f'-j={jobs()}', *options,
+         *(f'--leave={path}' for path in others(source) + leave)]),
+        layers=['llvm'], binds=['--ro-bind', study.work / 'tool', '/study/tool', '--ro-bind', commands, '/study/ready',
+                                '--ro-bind', commands, '/study/build', '--bind', tree, '/study/src'],
+        env={'PATH': '/usr/bin:/usr/sbin'}, log=logs / 'log', limit=TOOL_LIMIT)
+    difference = subprocess.run(['diff', '-ru', '--no-dereference', source, tree], capture_output=True, text=True, errors='replace').stdout
+    (logs / 'patch').write_text(difference)
+    text = (logs / 'log').read_text(errors='replace')
+    facts = {'exit': done.returncode, 'cpu_s': round(done.cpu, 1), 'lines': len(re.findall(r'^\+(?!\+\+)', difference, re.M)),
+             'becomes': {name: text.count(f'becomes {name}') for name in sorted(set(re.findall(r'becomes (vibes::\w+)', text)))}}
+    return facts, [str(pathlib.Path(name).relative_to(tree)) for name in re.findall(rf'^\+\+\+ ({re.escape(str(tree))}/[^\t\n]+)', difference, re.M)]
+
+
 def switch(study, package):
-    state = study.state(package)
-    if state.get('builds', {}).get('cxx20-v3', {}).get('result') != 'ok':
+    if study.state(package).get('builds', {}).get('cxx20-v3', {}).get('result') != 'ok':
         return print(package, 'has no C++20 build to start from')
     for kind, options in SWITCHES.items():
-        tree = study.work / 'trees' / package / kind
-        shutil.rmtree(tree, ignore_errors=True)
-        shutil.copytree(study.work / 'projects' / package / 'source', tree, symlinks=True)
-        commands = study.work / 'builds' / package / 'cxx20-v3' / 'out'
-        logs = study.folder('switched', package, kind)
-        # The build folder is there for generated headers and compile_commands.json, and is not to be changed.
-        done = sandbox(study, package, f'{kind}-v3', shlex.join(
-            ['/study/tool/build/element-pointers', '--apply', '-p', '/study/ready', '--root=/study/src', '--vibes=/study/vibes', f'-j={jobs()}', *options]),
-            layers=['llvm'], binds=['--ro-bind', study.work / 'tool', '/study/tool', '--ro-bind', commands, '/study/ready',
-                                    '--ro-bind', commands, '/study/build', '--bind', tree, '/study/src'],
-            env={'PATH': '/usr/bin:/usr/sbin'}, log=logs / 'log', limit=TOOL_LIMIT)
-        difference = subprocess.run(['diff', '-ru', '--no-dereference', study.work / 'projects' / package / 'source', tree], capture_output=True, text=True, errors='replace').stdout
-        (logs / 'patch').write_text(difference)
-        text = (logs / 'log').read_text(errors='replace')
-        facts = {'exit': done.returncode, 'cpu_s': round(done.cpu, 1), 'lines': len(re.findall(r'^\+(?!\+\+)', difference, re.M)),
-                 'becomes': {name: text.count(f'becomes {name}') for name in sorted(set(re.findall(r'becomes (vibes::\w+)', text)))}}
-        study.record(package, switched=study.state(package).get('switched', {}) | {kind: facts})
-        print(package, kind, facts, flush=True)
-        if done.returncode in (124, 139, 134) or done.returncode < 0 or not facts['lines']:
-            continue
-        for target in TARGETS:
-            add_build(study, package, f'{kind}-{target}')
+        # If the result does not build, tools/switch.py tries again without the files that have errors, and at last with stable types only.
+        leave, tries = [], []
+        for attempt in range(5):
+            facts, changed = apply_tool(study, package, kind, options, leave)
+            study.record(package, switched=study.state(package).get('switched', {}) | {kind: facts | {'tries': tries, 'leave': leave, 'options': options}})
+            print(package, kind, facts, 'without', leave, flush=True)
+            if facts['exit'] in (124, 139, 134) or facts['exit'] < 0 or not facts['lines'] or add_build(study, package, f'{kind}-v3'):
+                break
+            log = (study.work / 'builds' / package / f'{kind}-v3' / 'log').read_text(errors='replace')
+            broken = sorted(name for name in changed if re.search(re.escape(name) + r':\d+', log))
+            tries.append(broken)
+            study.record(package, switched=study.state(package)['switched'] | {kind: facts | {'tries': tries, 'leave': leave, 'options': options}})
+            if attempt == 4 or attempt and not leave: # The last attempt was the one with stable types.
+                break
+            if broken and attempt < 3:
+                leave = leave + broken
+            else:
+                leave, options = [], ['--stable-only']
+        if study.state(package)['builds'].get(f'{kind}-v3', {}).get('result') == 'ok':
+            for target in [t for t in TARGETS if t != 'v3']:
+                add_build(study, package, f'{kind}-{target}')
 
 
 # The workload

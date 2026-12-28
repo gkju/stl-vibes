@@ -92,7 +92,7 @@ def outcome(work, package, kind, target):
         return row | {'outcome': 'not C++20'}
     if not switched:
         return row | {'outcome': 'to do'}
-    row |= {'switched': ' '.join(f"{n}x{name.removeprefix('vibes::')}" for name, n in switched['becomes'].items()), 'lines': switched['lines']}
+    row |= {'tries': 1 + len(switched.get('tries', [])), 'switched': ' '.join(f"{n}x{name.removeprefix('vibes::')}" for name, n in switched['becomes'].items()), 'lines': switched['lines']}
     if switched['exit'] in (124, 134, 139) or switched['exit'] < 0:
         return row | {'outcome': 'tool failed'}
     if not switched['lines']:

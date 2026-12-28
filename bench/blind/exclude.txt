@@ -7,3 +7,5 @@ gtsam|leveldb|openbabel|qpdf|sumo|verovio|lammps|lightgbm|openttd|quantlib|veril
 doxygen|geant4|ledger|minizinc|omnetpp|souffle
 # Containers and sorts this library is compared with or takes from:
 abseil|eastl|highway|eigen3|croaring|plf-.*|libcds|ips4o|folly|robin-map|tsl-.*|parallel-hashmap|unordered-dense|sparsehash
+# Further programs used while the switching tool was written:
+flatbuffers|libjsoncpp|jsoncpp|yaml-cpp|ninja
