@@ -389,8 +389,10 @@ int rank_number(const guides<K, true, D>& g, K q) noexcept {
     return n;
 }
 
-// The same for the first n of up to 63 cells, reading nothing after them.
-template<bool Inclusive, direction D, class K>
+// The same for the first n of up to 63 cells, reading nothing after them. Most is what
+// n can be at most, if the caller knows. Inlined by force like everything that a lookup in
+// a small container needs, because a call takes longer than the search.
+template<bool Inclusive, direction D, int Most = 64, class K>
 [[gnu::always_inline]] inline int rank_some(const K* a, int n, K q) noexcept {
 #if VIBES_BMINUS_AVX512
     constexpr bool up = D == direction::up;
@@ -399,7 +401,7 @@ template<bool Inclusive, direction D, class K>
     int before = 0;
     // Bound the trip count as in find_some. The first chunk needs no variable shift.
 #pragma GCC unroll 8
-    for (int i = 0; i < 64; i += lanes) {
+    for (int i = 0; i < Most; i += lanes) {
         if (n <= i) break;
         std::uint64_t mask;
         const std::uint64_t m = live >> i;
@@ -442,9 +444,9 @@ template<bool Inclusive, direction D, class K>
 
 // rank_some() for just before an insertion. Then the last key has often just been
 // written, and a vector load would have to wait for it.
-template<bool Inclusive, direction D, class K>
+template<bool Inclusive, direction D, int Most = 64, class K>
 int rank_fresh(const K* a, int n, K q) noexcept {
-    if (n > 8 || !(std::is_integral_v<K> || std::is_pointer_v<K>)) return rank_some<Inclusive, D>(a, n, q);
+    if (n > 8 || !(std::is_integral_v<K> || std::is_pointer_v<K>)) return rank_some<Inclusive, D, Most>(a, n, q);
     const auto before = [](K x, K y) { return D == direction::up ? std::less<K>()(x, y) : std::less<K>()(y, x); };
     int r = 0;
     for (int i = 0; i < n; ++i) {
@@ -455,7 +457,7 @@ int rank_fresh(const K* a, int n, K q) noexcept {
 }
 
 // Where q is among the first n of up to 63 cells, or 64 if it is not there.
-template<class K>
+template<int Most = 64, class K>
 [[gnu::always_inline]] inline int find_some(const K* a, int n, K q) noexcept {
 #if VIBES_BMINUS_AVX512
     if constexpr (is_number<K>) {
@@ -471,7 +473,7 @@ template<class K>
         const std::uint64_t live = (std::uint64_t{1} << n) - 1;
         std::uint64_t mask = equal(0, live);
 #pragma GCC unroll 8
-        for (int i = lanes; i < 64; i += lanes) {
+        for (int i = lanes; i < Most; i += lanes) {
             if (n <= i) break;
             mask |= equal(i, live >> i) << i;
         }

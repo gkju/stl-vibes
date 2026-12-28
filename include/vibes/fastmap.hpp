@@ -165,12 +165,12 @@ public:
     bool erase(const Key& k) { return this->remove(k) != 0; }
 
     // The value for k, if it is there.
-    found<T> find(const Key& k) { return value_for<T>(k); }
-    found<const T> find(const Key& k) const { return value_for<const T>(k); }
-    entry lower_bound(const Key& k) { return at_cursor<T>(this->template bound<false>(k)); }
-    const_entry lower_bound(const Key& k) const { return at_cursor<const T>(this->template bound<false>(k)); }
-    entry upper_bound(const Key& k) { return at_cursor<T>(this->template bound<true>(k)); }
-    const_entry upper_bound(const Key& k) const { return at_cursor<const T>(this->template bound<true>(k)); }
+    [[gnu::always_inline]] found<T> find(const Key& k) { return value_for<T>(k); }
+    [[gnu::always_inline]] found<const T> find(const Key& k) const { return value_for<const T>(k); }
+    [[gnu::always_inline]] entry lower_bound(const Key& k) { return at_cursor<T>(this->template bound<false>(k)); }
+    [[gnu::always_inline]] const_entry lower_bound(const Key& k) const { return at_cursor<const T>(this->template bound<false>(k)); }
+    [[gnu::always_inline]] entry upper_bound(const Key& k) { return at_cursor<T>(this->template bound<true>(k)); }
+    [[gnu::always_inline]] const_entry upper_bound(const Key& k) const { return at_cursor<const T>(this->template bound<true>(k)); }
     entry first() { cursor c; this->tree_.first(c); return at_cursor<T>(c); }
     const_entry first() const { cursor c; this->tree_.first(c); return at_cursor<const T>(c); }
     entry last() { cursor c; this->tree_.last(c); return at_cursor<T>(c); }
@@ -183,12 +183,12 @@ public:
 
 private:
     template<class V>
-    entry_of<V> at_cursor(const cursor& c) const {
+    [[gnu::always_inline]] entry_of<V> at_cursor(const cursor& c) const {
         if (c.leaf == detail::bminus::nowhere) return {};
         return {found<const Key>(this->tree_.key(c)), found<V>(*this->value_at(c.leaf, c.pos))};
     }
     template<class V>
-    found<V> value_for(const Key& k) const {
+    [[gnu::always_inline]] found<V> value_for(const Key& k) const {
         int p;
         const auto l = this->tree_.lookup(k, this->comp_, p);
         if (l == detail::bminus::nowhere) return {};

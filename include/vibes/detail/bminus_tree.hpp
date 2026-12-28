@@ -634,12 +634,12 @@ public:
         const int n = static_cast<int>(size_);
         const auto* keys = few_slots();
         const auto stored = [&](int i) -> const Key& { return few_key(i); };
-        if constexpr (coded<Q> && g == guide::number) return rank_some<Inclusive, dir>(keys, n, q);
+        if constexpr (coded<Q> && g == guide::number) return rank_some<Inclusive, dir, few::limit>(keys, n, q);
         else if constexpr (coded<Q> && g == guide::prefix) {
             const auto code = code_of(q);
-            const int lo = rank_some<false, dir>(keys, n, code);
+            const int lo = rank_some<false, dir, few::limit>(keys, n, code);
             if (lo == n || keys[lo] != code) return lo;
-            const int hi = rank_some<true, dir>(keys, n, code);
+            const int hi = rank_some<true, dir, few::limit>(keys, n, code);
             // Mostly they are all the same key, and then the one at this end is.
             if (same_text(std::string_view(stored(Inclusive ? hi - 1 : lo)), std::string_view(q))) [[likely]] return Inclusive ? hi : lo;
             return rank_compare_few<Inclusive>(lo, hi, q, comp, stored);
@@ -654,12 +654,12 @@ public:
         p = 0;
         if (n == 0) return false;
         if constexpr (Layout::leaf_guide == guide::number) {
-            p = rank_fresh<false, dir>(few_slots(), n, k);
+            p = rank_fresh<false, dir, few::limit>(few_slots(), n, k);
             return p < n && few_slots()[p] == k;
         } else if constexpr (Layout::leaf_guide == guide::prefix) {
             const auto code = code_of(k);
             const auto* codes = few_slots();
-            p = rank_fresh<false, dir>(codes, n, code);
+            p = rank_fresh<false, dir, few::limit>(codes, n, code);
             return find_text<true>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
         } else p = rank_few<false>(k, comp);
         return p < n && !comp(k, few_key(p));
@@ -669,11 +669,11 @@ public:
     [[gnu::always_inline]] bool lookup_few(int& p, const Key& k, const Compare& comp) const {
         const int n = static_cast<int>(size_);
         if (n == 0) return false;
-        if constexpr (Layout::leaf_guide == guide::number) p = find_some(few_slots(), n, k);
+        if constexpr (Layout::leaf_guide == guide::number) p = find_some<few::limit>(few_slots(), n, k);
         else if constexpr (Layout::leaf_guide == guide::prefix) {
             const auto code = code_of(k);
             const auto* codes = few_slots();
-            p = find_some(codes, n, code); // The first of those with the same prefix.
+            p = find_some<few::limit>(codes, n, code); // The first of those with the same prefix.
             return find_text<false>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
         } else return find_few(p, k, comp);
         return p < n;
