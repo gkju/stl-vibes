@@ -24,7 +24,7 @@ function(ordered_test file part suffix)
   add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
-foreach(file pinned inline write buffer)
+foreach(file pinned inline write buffer multi)
   foreach(part 0 1 2 3) # Parts only spread the compile time.
     ordered_test(${file} ${part} "" -march=native)
     ordered_test(${file} ${part} "_scalar" -DVIBES_DISABLE_SIMD)

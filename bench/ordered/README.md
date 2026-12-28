@@ -36,3 +36,14 @@ g++ -std=c++20 -O3 -march=native -mprefer-vector-width=512 -Iinclude bench/order
 ```
 
 `insert_present` adds a key that is already there. `insert_fresh` does the same with a key that was copied just before, as when a program reads its keys from a file.
+
+## Sets and maps with equal keys
+
+`multi.cpp` does the same for `multiset` and `multimap`. It is built like `bench.cpp` and run by the same script. The part after the slash says how often each key occurs, and `all` means that there is only one key:
+
+```sh
+python3 bench/ordered/run.py gcc=./build-multi --impls std,eastl,vibes \
+  --types u32/1,u32/4,u32/64,u32/all,map_f64/1,map_f64/64,map_text/4 --sizes 4,16,1024,65536,1048576 --out multi.csv
+```
+
+`walk_equal` is the time for each element found, search included. `visit_empty` erases and searches in containers that have never held anything, for each container. In `find_dependent` and `next_from_old`, the elements are asked for in random order. The results are in [`results/multi.csv`](results/multi.csv).
