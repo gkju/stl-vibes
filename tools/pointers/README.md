@@ -115,7 +115,7 @@ A pointer that is gone before the next change is harmless, so `m[k] = v` and `fo
 
 Iterators are judged by what ours can do. `fastset` and `fastmap` find a small key again after a change (up to 16 bytes, copied bit by bit), and `fast_unordered_*` any key. So an old iterator only counts against `fastset` and `fastmap`, and only with other keys, such as strings. If one needs a new search, a note says so, because it costs time. Iterators of `fast_unordered_*`, and those of `fastset` with small keys, return copies, so a pointer to what they return does not last either.
 
-A note that says `before switching` marks a reference taken through an iterator of an unordered map. `fast_unordered_map`'s iterators return copies, so that line has to change.
+A note that says `before switching` marks code that would mean something else with the `fast` type, although it would still compile. An example is a reference taken through an iterator of an unordered map, because `fast_unordered_map`'s iterators return copies. If you switch by hand, change those lines first. `--apply` does that where it can, and otherwise picks another type.
 
 ## What it guarantees
 
@@ -137,7 +137,7 @@ The tool does not run the program. It assumes that every branch can be taken and
 
 It is a program too, and may have mistakes. These tests look for them, and the first two run in `ctest`:
 
-- 264 small programs, most of which keep a pointer in a way that is hard to follow. Each is switched, built with `VIBES_CHECK_POINTERS` and AddressSanitizer, run, and compared with the original.
+- 353 small programs, most of which keep a pointer in a way that is hard to follow. Each is switched, built with `VIBES_CHECK_POINTERS` and AddressSanitizer, run, and compared with the original.
 - Random programs that keep, pass and drop pointers in many ways, tested in the same way: `tests/pointers/random_programs.py <element-pointers> --count 1000`.
 - The [real programs](#real-programs) below.
 

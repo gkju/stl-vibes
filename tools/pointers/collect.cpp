@@ -2007,7 +2007,7 @@ class action : public ASTFrontendAction {
         void HandleTranslationUnit(ASTContext& a) override {
             file f(a, out, opts);
             visitor(f).TraverseDecl(a.getTranslationUnitDecl());
-            if (opts.types) collect_types(f);
+            collect_types(f);
         }
     };
 

@@ -69,6 +69,17 @@ struct printer {
         return s;
     }
     void note(sym at, const std::string& s) const { llvm::outs() << (at ? text(at) : "?") << ": note: " << s << "\n"; }
+    static sym top(const std::map<sym, sym>& up, sym s) {
+        for (auto it = up.find(s); it != up.end() && it->second != s; it = up.find(s)) s = it->second;
+        return s;
+    }
+    // One for each group of places in the source that write the type of this container.
+    std::set<sym> sites_of(sym key, std::map<sym, sym>& up) const {
+        if (up.empty()) for (const auto& [x, y] : a.same) if (a.sites.count(x) && a.sites.count(y)) if (const sym p = top(up, x), q = top(up, y); p != q) up[p] = q;
+        std::set<sym> mine;
+        for (const auto& [s, k] : a.holds) if (k == key) mine.insert(top(up, s));
+        return mine;
+    }
     void explain(const std::set<finding>& all) const {
         std::size_t n = 0;
         for (const auto& f : all) {
@@ -83,7 +94,17 @@ struct printer {
             if (f.use && !f.kept) note(f.use, "used again here");
         }
     }
+    // Code that would mean something else with the fast type, without an error.
+    std::set<std::pair<sym, sym>> before_switching(sym key, std::map<sym, sym>& up) const {
+        const bool hashed = a.places.at(key).kind == family::unordered_map || a.places.at(key).kind == family::unordered_set;
+        const auto mine = sites_of(key, up);
+        std::set<std::pair<sym, sym>> r;
+        for (const auto* all : {&a.obstacles, &a.copied}) for (const auto& o : *all)
+            if (o.types == (hashed ? against::fast_tables : against::fast_trees) && mine.contains(top(up, o.site))) r.emplace(o.loc, o.why);
+        return r;
+    }
     void human() const {
+        std::map<sym, sym> up;
         std::map<verdict, int> count;
         int none = 0;
         std::vector<std::pair<sym, const report*>> order;
@@ -118,6 +139,10 @@ struct printer {
                 const auto& f = *r->searches.begin();
                 note(f.taken, std::to_string(r->searches.size()) + (r->searches.size() == 1 ? " iterator is" : " iterators are") + " used after a change, such as this one; " + to + "'s find their key again, at the price of a search");
             }
+            if (r->answer == verdict::movable) {
+                std::size_t n = 0;
+                for (const auto& [at, why] : before_switching(k, up)) if (everything || n++ < 3) note(at, "before switching: this " + text(why));
+            }
             if (r->answer != verdict::stable && i.kind == family::unordered_map && !r->copies.empty()) {
                 note(r->copies.begin()->kept_at, "before switching: " + to + "'s iterators return copies, so take this reference from at() (" + std::to_string(r->copies.size()) + " place" + (r->copies.size() == 1 ? "" : "s") + ")");
             }
@@ -136,10 +161,8 @@ struct printer {
     }
     // What is known about the types of a container, from all places that must name the same one.
     llvm::json::Object types_of(sym key, std::map<sym, sym>& up) const {
-        const auto top = [&](sym s) { while (up.count(s) && up[s] != s) s = up[s]; return s; };
-        if (up.empty()) for (const auto& [x, y] : a.same) if (a.sites.count(x) && a.sites.count(y)) if (const sym p = top(x), q = top(y); p != q) up[p] = q;
-        std::set<sym> mine;
-        for (const auto& [s, k] : a.holds) if (k == key) mine.insert(top(s));
+        const auto mine = sites_of(key, up);
+        const auto top = [&](sym s) { return printer::top(up, s); };
         std::map<std::string, std::string> uses, order, only;
         for (const auto& [s, what, at] : a.iterates) if (mine.contains(top(s))) uses.emplace(text(what), text(at));
         for (const auto& [s, at] : a.uses_order) if (mine.contains(top(s))) order.emplace("at", text(at));
@@ -153,13 +176,14 @@ struct printer {
         llvm::json::Array all;
         for (const auto& [k, r] : reports) {
             const auto& i = a.places.at(k);
-            llvm::json::Array doubts, only;
+            llvm::json::Array doubts, only, before;
+            for (const auto& [at, why] : before_switching(k, up)) before.push_back(llvm::json::Object{{"why", text(why)}, {"at", text(at)}});
             for (const auto& [why, at] : r.doubts) doubts.push_back(llvm::json::Object{{"why", text(why)}, {"at", text(at)}});
             for (const auto& [why, at] : r.std_only) only.push_back(llvm::json::Object{{"why", text(why)}, {"at", text(at)}});
             all.push_back(llvm::json::Object{{"name", text(i.name)}, {"type", text(i.type)}, {"declared", text(i.loc)},
                 {"verdict", r.answer == verdict::movable ? "fast" : r.answer == verdict::stable ? "stable" : "check"}, {"fast_type", fast(i)},
                 {"proof", list(r.proof)}, {"maybe", list(r.maybe)}, {"iterators_that_search_again", list(r.searches)}, {"references_to_copies", list(i.kind == family::ordered_map ? std::set<finding>() : r.copies)},
-                {"doubts", std::move(doubts)}, {"only_std", std::move(only)}, {"types", types_of(k, up)}});
+                {"doubts", std::move(doubts)}, {"only_std", std::move(only)}, {"before_switching", std::move(before)}, {"types", types_of(k, up)}});
         }
         llvm::outs() << llvm::formatv("{0:2}\n", llvm::json::Value(std::move(all)));
     }
@@ -229,7 +253,6 @@ int main(int argc, const char** argv) {
         llvm::errs() << "Give the folder with the files that may change, with --root.\n";
         return 2;
     }
-    opts.types = change || json;
     opts.also.assign(also.begin(), also.end());
 
     std::vector<std::string> files(sources.begin(), sources.end());

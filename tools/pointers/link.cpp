@@ -98,6 +98,7 @@ void merge(facts& all, const facts& one) {
     for (auto [s, k] : one.keys) t(s), t(k), all.keys.emplace(s, k);
     for (auto [k, why, l] : one.keyed) t(k), t(why), t(l), all.keyed.emplace(k, why, l);
     for (auto [g, s, l] : one.given) t(g), t(s), t(l), all.given.emplace(g, s, l);
+    for (auto o : one.copied) t(o.site), t(o.why), t(o.loc), all.copied.insert(o);
     for (auto o : one.obstacles) t(o.site), t(o.why), t(o.loc), all.obstacles.insert(o);
     for (auto [s, what, l] : one.iterates) t(s), t(what), t(l), all.iterates.emplace(s, what, l);
     for (auto [key, l] : one.uses_order) {

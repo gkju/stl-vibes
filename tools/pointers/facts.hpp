@@ -173,6 +173,7 @@ struct facts {
     std::set<sym> counts; // Where use_count() is called. Another copy of an element shows there.
     std::set<std::pair<edit, sym>> references; // What to write differently if the site gets a fast type.
     std::set<edit> algorithms;                // std:: names, with the name alone as `to`.
+    std::set<obstacle> copied; // Copies of an element that `references` changes, for the notes.
     std::set<obstacle> obstacles;
     std::set<std::pair<sym, sym>> keys;            // Site, a name for the type there, without its comparison and allocator.
     std::set<std::tuple<sym, sym, sym>> keyed;     // Such a name: why containers with that type have to stay in std, where.

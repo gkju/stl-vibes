@@ -27,7 +27,8 @@ class typist : public RecursiveASTVisitor<typist> {
     std::map<const ValueDecl*, std::vector<const Expr*>> uses_;
     std::vector<std::pair<const VarDecl*, const Expr*>> copies_; // auto&& x = *it, of a hash table's iterator it.
     std::vector<const VarDecl*> passed_; // Parameters that refer to an element of a map.
-    std::vector<std::pair<edit, sym>> wrapped_; // For every container with this key.
+    struct wrapped { std::array<edit, 2> edits; sym key, why, at; };
+    std::vector<wrapped> wrapped_; // For every container with this key.
     std::map<const VarDecl*, const Expr*> each_; // The variables of range-based for loops, and the ranges.
     found all_;                  // Every site in this file.
     std::set<const CastExpr*> raw_;
@@ -56,7 +57,10 @@ public:
             else for (const auto& [s, x] : all_) if (x == k) out_.obstacles.insert({s, types, why, l});
         }
         out_.keys.insert(all_.begin(), all_.end());
-        for (const auto& [x, k] : wrapped_) for (const auto& [s, key] : all_) if (key == k) out_.references.insert({x, s});
+        for (const auto& w : wrapped_) for (const auto& [s, key] : all_) if (key == w.key) {
+            for (const auto& x : w.edits) out_.references.insert({x, s});
+            out_.copied.insert({s, against::fast_trees, w.why, w.at});
+        }
         for (const auto& [k, what, l] : iterates_) for (const auto& [s, x] : all_) if (x == k) out_.iterates.emplace(s, what, l);
         for (const auto& [k, l] : order_of_) for (const auto& [s, x] : all_) if (x == k) out_.uses_order.emplace(s, l);
     }
@@ -107,10 +111,15 @@ public:
         const auto from = f_.sm.getDecomposedLoc(range.getBegin()), to = f_.sm.getDecomposedLoc(Lexer::getLocForEndOfToken(range.getEnd(), 0, f_.sm, f_.ast.getLangOpts()));
         if (from.first != to.first || from.second >= to.second) return false;
         const std::array edits{edit{file_name(from.first), from.second, from.second, f_.text(call)}, edit{file_name(to.first), to.second, to.second, f_.text(")")}};
+        const sym why = f_.text(std::string("copies an element, which takes ") + call + "...)"), at = f_.where(e->getExprLoc());
         const auto k = keys(iterator->getType());
         bool any = false;
-        for (const auto& [s, key] : in(iterator)) if (k.count(key)) for (const auto& x : edits) out_.references.insert({x, s}), any = true;
-        if (!any) for (const auto& x : edits) wrapped_.emplace_back(x, element); // Such as a parameter of a template.
+        for (const auto& [s, key] : in(iterator)) if (k.count(key)) {
+            for (const auto& x : edits) out_.references.insert({x, s});
+            out_.copied.insert({s, against::fast_trees, why, at});
+            any = true;
+        }
+        if (!any) wrapped_.push_back({edits, element, why, at}); // Such as a parameter of a template.
         return true;
     }
     bool VisitDecltypeTypeLoc(DecltypeTypeLoc l) { // Also in std::vector<std::decay_t<decltype(*it)>>.

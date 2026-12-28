@@ -8,11 +8,14 @@
 #include <algorithm>
 #include <any>
 #include <array>
+#include <atomic>
+#include <bitset>
 #include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <future>
 #include <iterator>
@@ -27,7 +30,9 @@
 #include <set>
 #include <span>
 #include <sstream>
+#include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <type_traits>
@@ -3029,4 +3034,1164 @@ int main() {
     void* p = ::operator new(64, std::align_val_t{64});
     ::operator delete(p, std::size_t{64}, std::align_val_t{64});
     printf("%zu\n", s.size());
+}
+
+//# handler_adds_handler: stable
+int main() {
+    std::map<int, std::function<void()>> m;
+    int n = 0;
+    int* pn = &n;
+    m[1] = [&m, pn] {
+        for (int i = 100; i < 900; ++i)
+            m[i] = [] {};
+        *pn = m.size();
+    };
+    m[1]();
+    printf("%d\n", n);
+}
+
+//# handler_find: check
+struct bus {
+    std::map<int, std::function<void(int)>> h;
+    void on(int k, std::function<void(int)> f) { h[k] = std::move(f); }
+    void fire(int k) {
+        auto it = h.find(k);
+        if (it != h.end())
+            it->second(k);
+    }
+};
+int main() {
+    bus b;
+    int n = 0;
+    b.on(1, [&b, &n](int k) {
+        for (int i = 100; i < 900; ++i)
+            b.on(i, [](int) {});
+        n += k;
+    });
+    b.fire(1);
+    printf("%d\n", n);
+}
+
+//# handler_loop: check
+struct bus {
+    std::unordered_map<int, std::function<void(int)>> h;
+    void on(int k, std::function<void(int)> f) { h[k] = std::move(f); }
+    void fire(int k) { h.at(k)(k); }
+};
+int main() {
+    bus b;
+    int n = 0;
+    b.on(1, [&b, &n](int k) {
+        for (int i = 100; i < 900; ++i)
+            b.on(i, [](int) {});
+        n += k;
+    });
+    b.fire(1);
+    printf("%d\n", n);
+}
+
+//# self_pointer_default: check
+struct ent {
+    long v = 3;
+    long* p = &v;
+};
+int main() {
+    std::map<int, ent> m;
+    m[1];
+    for (int i = 100; i < 900; ++i)
+        m[i];
+    m[1].v = 9;
+    printf("%ld\n", *m[1].p);
+}
+
+//# bitset_ref: stable
+int main() {
+    std::map<int, std::bitset<64>> m;
+    auto r = m[1][3];
+    for (int i = 100; i < 900; ++i)
+        m[i];
+    r = true;
+    printf("%d\n", (int)m[1][3]);
+}
+
+//# atomic_ref_in: stable
+int main() {
+    std::map<int, long> m;
+    std::atomic_ref<long> r(m[1]);
+    fill(m);
+    r = 4;
+    printf("%ld\n", m[1]);
+}
+
+//# strtok_in: check
+struct b {
+    char t[16];
+};
+int main() {
+    std::map<int, b> m;
+    std::strcpy(m[1].t, "a,b,c");
+    char* p = std::strtok(m[1].t, ",");
+    for (int i = 100; i < 900; ++i)
+        m[i];
+    p = std::strtok(nullptr, ",");
+    printf("%s\n", p);
+}
+
+//# handler_unregisters_other: check
+struct bus {
+    std::map<int, std::function<void()>> h;
+    void fire(int k) { h.find(k)->second(); }
+};
+int main() {
+    bus b;
+    int n = 0;
+    for (int i = 2; i < 200; ++i)
+        b.h[i] = [] {};
+    b.h[150] = [&b, &n] {
+        for (int i = 2; i < 120; ++i)
+            b.h.erase(i);
+        n += 1;
+    };
+    b.fire(150);
+    printf("%d\n", n);
+}
+
+//# raw_ptr_alias: check
+struct s {
+    std::map<int, long> m;
+};
+int main() {
+    s x;
+    s* a = &x;
+    s* b = a;
+    long& r = a->m[1];
+    r = 7;
+    fill(b->m);
+    printf("%ld\n", r);
+}
+
+//# value_ctor_changes_self: stable
+struct v;
+std::map<int, v>* gm;
+struct v {
+    long x;
+    v();
+};
+int depth = 0;
+v::v() : x(0) {
+    if (depth++ < 300)
+        (*gm)[1000 + depth];
+}
+int main() {
+    std::map<int, v> m;
+    gm = &m;
+    m[1].x = 5;
+    printf("%ld %zu\n", m[1].x, m.size());
+}
+
+//# same_reassign: check
+struct s {
+    std::map<int, long> m;
+};
+int main() {
+    s x, y;
+    s* a = &x;
+    s* b = &y;
+    long& r = a->m[1];
+    r = 7;
+    b = a;
+    fill(b->m);
+    printf("%ld\n", r);
+}
+
+//# same_new: check
+struct s {
+    std::map<int, long> m;
+};
+int main() {
+    s* a = new s;
+    s* b = a;
+    long& r = a->m[1];
+    r = 7;
+    fill(b->m);
+    printf("%ld\n", r);
+    delete a;
+}
+
+//# same_inline_loop: check
+struct s {
+    std::map<int, long> m;
+};
+int main() {
+    s x;
+    s* a = &x;
+    s* b = a;
+    long& r = a->m[1];
+    r = 7;
+    for (int i = 9; i < 900; ++i)
+        b->m[i] = i;
+    printf("%ld\n", r);
+}
+
+//# same_from_get: check
+struct s {
+    std::map<int, long> m;
+};
+int main() {
+    auto u = std::make_unique<s>();
+    s* a = u.get();
+    s* b = u.get();
+    long& r = a->m[1];
+    r = 7;
+    for (int i = 9; i < 900; ++i)
+        b->m[i] = i;
+    printf("%ld\n", r);
+}
+
+//# same_same_scope_shadow: check
+struct s {
+    std::map<int, long> m;
+};
+int main() {
+    s x;
+    long* r;
+    {
+        s* a = &x;
+        r = &a->m[1];
+    }
+    {
+        s* a = &x;
+        for (int i = 9; i < 900; ++i)
+            a->m[i] = i;
+    }
+    *r = 7;
+    printf("%ld\n", x.m[1]);
+}
+
+//# up_two_owners: check
+struct s {
+    std::map<int, long> m;
+};
+int main() {
+    s x;
+    s* a = &x;
+    auto* b = &x;
+    long& r = a->m[1];
+    r = 7;
+    for (int i = 9; i < 900; ++i)
+        b->m[i] = i;
+    printf("%ld\n", r);
+}
+
+//# find_node_twice: check
+struct n {
+    int id;
+    std::map<int, long> e;
+    n* next;
+};
+n* find(n* h, int id) {
+    for (; h; h = h->next)
+        if (h->id == id)
+            return h;
+    return nullptr;
+}
+int main() {
+    n z{2, {}, nullptr}, y{1, {}, &z};
+    n* a = find(&y, 1);
+    n* b = find(&y, 1);
+    long& r = a->e[1];
+    r = 7;
+    for (int i = 9; i < 900; ++i)
+        b->e[i] = i;
+    printf("%ld\n", r);
+}
+
+//# it_two_maps: check
+struct s {
+    std::unordered_map<std::string, int> m;
+};
+int main() {
+    s x;
+    s* p = &x;
+    s* q = p;
+    int& r = p->m["a"];
+    for (int i = 0; i < 999; ++i)
+        q->m[std::to_string(i)];
+    r = 3;
+    printf("%d\n", x.m["a"]);
+}
+
+//# set_ptr: check
+struct s {
+    std::set<std::string> m;
+};
+int main() {
+    s x;
+    s* p = &x;
+    s* q = p;
+    const std::string& r = *p->m.insert("a").first;
+    for (int i = 0; i < 999; ++i)
+        q->m.insert(std::to_string(i));
+    printf("%s\n", r.c_str());
+}
+
+//# method_two_locals: check
+struct s {
+    std::map<int, long> m;
+    long& at(int k) { return m[k]; }
+    void grow() { fill(m); }
+};
+int main() {
+    s x;
+    s* a = &x;
+    s* b = &x;
+    long& r = a->at(1);
+    b->grow();
+    r = 7;
+    printf("%ld\n", x.m[1]);
+}
+
+//# bitset_ref_unordered_member: stable
+struct flags {
+    std::bitset<8> b;
+    auto at(int i) { return b[i]; }
+};
+int main() {
+    std::unordered_map<int, flags> m;
+    auto r = m[1].at(2);
+    for (int i = 9; i < 99; ++i)
+        m[i];
+    r = true;
+    printf("%s\n", m[1].b.to_string().c_str());
+}
+
+//# strtok_unordered: check
+struct b {
+    char t[16];
+};
+int main() {
+    std::unordered_map<int, b> m;
+    std::strcpy(m[1].t, "a,b");
+    char* p = strtok(m[1].t, ",");
+    (void)p;
+    for (int i = 100; i < 900; ++i)
+        m[i];
+    printf("%s\n", strtok(NULL, ","));
+}
+
+//# table_uno_move_out: fast
+int main() {
+    std::unordered_map<int, std::string> g;
+    g[1] = "a";
+    auto a = g.find(1);
+    std::string t = std::move(a->second);
+    g[1] += "x";
+    printf("%s%s\n", t.c_str(), g[1].c_str());
+}
+
+//# table_uset_node_ptr: fast
+struct k {
+    std::shared_ptr<int> p;
+    bool operator==(const k& o) const { return p == o.p; }
+};
+struct h {
+    std::size_t operator()(const k& x) const { return std::hash<void*>{}(x.p.get()); }
+};
+int main() {
+    std::unordered_set<k, h> s;
+    s.insert({std::make_shared<int>(1)});
+    *s.begin()->p = 6;
+    printf("%d %ld\n", *s.begin()->p, s.begin()->p.use_count());
+}
+
+//# copy_const_pair_ref: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    const std::pair<const int, long>& r = *m.begin();
+    m.at(1) = 8;
+    printf("%ld\n", r.second);
+}
+
+//# copy_const_pair_loop: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    long d = 0;
+    for (const std::pair<const int, long>& p : m) {
+        m.at(p.first) = 9;
+        d += p.second;
+    }
+    printf("%ld\n", d);
+}
+
+//# copy_const_pair_param: fast
+std::map<int, long> m;
+long f(const std::pair<const int, long>& p) {
+    m.at(p.first) = 9;
+    return p.second;
+}
+int main() {
+    m[1] = 5;
+    printf("%ld\n", f(*m.begin()));
+}
+
+//# copy_const_pair_return: fast
+const std::pair<const int, std::string>& f(const std::pair<const int, std::string>& p) {
+    return p;
+}
+int main() {
+    std::map<int, std::string> m;
+    m[1] = "a long text that is on the heap";
+    const auto& r = f(*m.begin());
+    printf("%s\n", r.second.c_str());
+}
+
+//# copy_value_type_ref: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    const std::map<int, long>::value_type& r = *m.begin();
+    m.at(1) = 8;
+    printf("%ld\n", r.second);
+}
+
+//# copy_for_each_by_value: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    long d = 0;
+    std::for_each(m.begin(), m.end(), [&](std::pair<const int, long> p) {
+        m.at(p.first) = 9;
+        d += p.second;
+    });
+    printf("%ld\n", d);
+}
+
+//# copy_for_each_const_ref: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    long d = 0;
+    std::for_each(m.begin(), m.end(), [&](const std::pair<const int, long>& p) {
+        m.at(p.first) = 9;
+        d += p.second;
+    });
+    printf("%ld\n", d);
+}
+
+//# copy_views_loop: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    m[2] = 6;
+    long d = 0;
+    for (auto t : m | std::views::drop(1)) {
+        m.at(t.first) = 9;
+        d += t.second;
+    }
+    printf("%ld\n", d);
+}
+
+//# copy_const_auto: fast
+int main() {
+    std::map<int, std::string> m;
+    m[1] = "abc";
+    for (const auto p : m) {
+        m.at(1) = "x";
+        printf("%s\n", p.second.c_str());
+    }
+}
+
+//# copy_template_loop: fast
+template <class C> long sum(const C& c) {
+    long d = 0;
+    for (auto x : c)
+        d += x.second;
+    return d;
+}
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    std::vector<std::pair<int, long>> v{{1, 2}};
+    printf("%ld\n", sum(m) + sum(v));
+}
+
+//# copy_macro_loop: fast
+#define EACH(x, c) for (auto x : c)
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    long d = 0;
+    EACH(p, m) {
+        m.at(1) = 9;
+        d += p.second;
+    }
+    printf("%ld\n", d);
+}
+
+//# table_foreach_fwd2: fast
+int main() {
+    std::unordered_map<int, long> m;
+    m[1] = 5;
+    std::for_each(m.begin(), m.end(), [](auto&& p) {
+        auto& [k, v] = p;
+        v = 3;
+    });
+    printf("%ld\n", m[1]);
+}
+
+//# table_foreach_bind: fast
+void set(long& x) {
+    x = 3;
+}
+int main() {
+    std::unordered_map<int, long> m;
+    m[1] = 5;
+    std::for_each(m.begin(), m.end(), [](auto&& p) { set(p.second); });
+    printf("%ld\n", m[1]);
+}
+
+//# table_views: fast
+int main() {
+    std::unordered_map<int, long> m;
+    m[1] = 5;
+    for (auto&& v : m | std::views::values)
+        v = 3;
+    printf("%ld\n", m[1]);
+}
+
+//# table_views2: fast
+int main() {
+    std::unordered_map<int, long> m;
+    m[1] = 5;
+    for (auto&& p : m | std::views::filter([](const auto& q) { return q.first == 1; }))
+        p.second = 3;
+    printf("%ld\n", m[1]);
+}
+
+//# table_ranges_proj: fast
+int main() {
+    std::unordered_map<int, long> m;
+    m[1] = 5;
+    std::ranges::for_each(m, [](auto&& p) { p = 3; }, [](auto&& e) -> decltype(auto) { return (e.second); });
+    printf("%ld\n", m[1]);
+}
+
+//# more_views: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    for (auto&& v : m | std::views::values)
+        v = 3;
+    printf("%ld\n", m[1]);
+}
+
+//# more_views_ref: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    for (auto& v : m | std::views::values)
+        v = 3;
+    printf("%ld\n", m[1]);
+}
+
+//# more_copy: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    std::vector<std::pair<int, long>> v;
+    std::copy(m.begin(), m.end(), std::back_inserter(v));
+    m[1] = 8;
+    printf("%ld\n", v[0].second);
+}
+
+//# more_ctad_range: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    std::vector v(m.begin(), m.end());
+    m[1] = 8;
+    printf("%ld\n", v[0].second);
+}
+
+//# more_struct_copy: fast
+struct s {
+    std::map<int, long> m;
+};
+int main() {
+    s a;
+    a.m[1] = 5;
+    s b = a;
+    for (auto [k, v] : b.m) {
+        v = 9;
+        a.m[1] = v;
+    }
+    printf("%ld %ld\n", a.m[1], b.m[1]);
+}
+
+//# more_two_files_like: check
+namespace {
+struct s {
+    std::map<int, long> m;
+};
+} // namespace
+static void grow(s* p) {
+    for (int i = 9; i < 900; ++i)
+        p->m[i] = i;
+}
+int main() {
+    s a;
+    s* p = &a;
+    s* q = p;
+    long& r = p->m[1];
+    r = 5;
+    grow(q);
+    printf("%ld\n", r);
+}
+
+//# more_usecount: fast
+int main() {
+    std::unordered_map<int, std::shared_ptr<int>> m;
+    m[1] = std::make_shared<int>(3);
+    int n = 0;
+    for (auto i = m.begin(); i != m.end();)
+        if ((*i).second.use_count() == 1)
+            i = m.erase(i), ++n;
+        else
+            ++i;
+    printf("%d\n", n);
+}
+
+//# more_weak: fast
+int main() {
+    std::unordered_map<int, std::shared_ptr<int>> m;
+    m[1] = std::make_shared<int>(3);
+    std::weak_ptr<int> w = m.begin()->second;
+    m.clear();
+    printf("%d\n", (int)w.expired());
+}
+
+//# more_it_key_shared: check
+int main() {
+    std::unordered_set<std::shared_ptr<int>> m;
+    m.insert(std::make_shared<int>(3));
+    auto i = m.begin();
+    std::weak_ptr<int> w = *i;
+    m.clear();
+    printf("%d\n", (int)w.expired());
+}
+
+//# more_it_dtor: fast
+struct d {
+    int k;
+    std::shared_ptr<int> p;
+    ~d() {
+        if (p.use_count() == 1)
+            printf("last %d\n", k);
+    }
+    bool operator==(const d& o) const { return k == o.k; }
+};
+struct h {
+    std::size_t operator()(const d& x) const { return x.k; }
+};
+int main() {
+    std::unordered_set<d, h> m;
+    m.emplace(d{1, std::make_shared<int>(1)});
+    auto i = m.begin();
+    m.erase(m.begin());
+    printf("end\n");
+}
+
+//# callback_in_struct: stable
+struct e {
+    std::string name;
+    std::function<void()> f;
+};
+int main() {
+    std::map<int, e> m;
+    m[1] = {"a long name that is on the heap", {}};
+    m[1].f = [&m, s = std::string("a long capture that is on the heap")] {
+        for (int i = 2; i < 900; ++i)
+            m[i];
+        printf("%s\n", s.c_str());
+    };
+    m[1].f();
+}
+
+//# callback_remove_if: stable
+int main() {
+    std::map<int, std::list<int>> m;
+    m[1] = {1, 2, 3};
+    m[1].remove_if([&](int x) {
+        m[100 + x];
+        for (int i = 200; i < 900; ++i)
+            m[i];
+        return x == 2;
+    });
+    printf("%zu\n", m[1].size());
+}
+
+//# callback_reset: stable
+struct t {
+    std::map<int, std::shared_ptr<t>>* m;
+    int k;
+    ~t() {
+        if (k == 1)
+            for (int i = 100; i < 900; ++i)
+                (*m)[i] = nullptr;
+    }
+};
+int main() {
+    std::map<int, std::shared_ptr<t>> m;
+    m[1] = std::make_shared<t>(t{&m, 0});
+    m[1]->k = 1;
+    m[1].reset();
+    printf("%zu\n", m.size());
+}
+
+//# callback_unique_reset: stable
+struct t;
+std::map<int, std::unique_ptr<t>> g;
+struct t {
+    int k = 1;
+    ~t() {
+        for (int i = 100; i < 900; ++i)
+            g[i];
+    }
+};
+int main() {
+    g[1] = std::make_unique<t>();
+    g[1].reset();
+    printf("%zu %d\n", g.size(), (int)!g[1]);
+}
+
+//# callback_assign_null: stable
+struct t;
+std::map<int, std::unique_ptr<t>> g;
+struct t {
+    int k = 1;
+    ~t() {
+        for (int i = 100; i < 900; ++i)
+            g[i];
+    }
+};
+int main() {
+    g[1] = std::make_unique<t>();
+    g[1] = nullptr;
+    printf("%zu %d\n", g.size(), (int)!g[1]);
+}
+
+//# callback_optional_eq: stable
+struct t;
+std::map<int, std::optional<t>>* g;
+struct t {
+    int k = 1;
+    ~t();
+};
+t::~t() {
+    if (k == 1)
+        for (int i = 100; i < 900; ++i)
+            (*g)[i];
+}
+int main() {
+    std::map<int, std::optional<t>> m;
+    g = &m;
+    m[1].emplace();
+    m[1] = std::nullopt;
+    printf("%zu %d\n", m.size(), (int)m[1].has_value());
+}
+
+//# callback_resize: check
+struct t;
+std::map<int, std::vector<t>>* g;
+struct t {
+    t();
+    int k = 1;
+};
+t::t() {
+    for (int i = 100; i < 900; ++i)
+        (*g)[i];
+}
+int main() {
+    std::map<int, std::vector<t>> m;
+    g = &m;
+    m[1].resize(3);
+    printf("%zu %zu\n", m.size(), m[1].size());
+}
+
+//# throw_unique: stable
+struct del {
+    void operator()(long* p) const { *p = 3; }
+};
+int main() {
+    std::map<int, long> m;
+    try {
+        std::unique_ptr<long, del> k(&m[1]);
+        fill(m);
+        throw 1;
+    } catch (...) {}
+    printf("%ld\n", m[1]);
+}
+
+//# self_base: check
+struct b {
+    long v = 0;
+    long* p = &v;
+};
+struct d : b {
+    int k = 0;
+};
+int main() {
+    std::map<int, d> m;
+    m[1].v = 7;
+    for (int i = 2; i < 900; ++i)
+        m[i];
+    printf("%ld\n", *m[1].p);
+}
+
+//# self_view: check
+struct b {
+    char t[8] = "abc";
+    std::string_view v{t};
+};
+int main() {
+    std::map<int, b> m;
+    m[1];
+    for (int i = 2; i < 900; ++i)
+        m[i];
+    printf("%s\n", std::string(m[1].v).c_str());
+}
+
+//# self_fn: check
+struct b {
+    long v = 4;
+    std::function<long()> f = [this] { return v; };
+};
+int main() {
+    std::map<int, b> m;
+    m[1].v = 7;
+    for (int i = 2; i < 900; ++i)
+        m[i];
+    printf("%ld\n", m[1].f());
+}
+
+//# self_self: check
+struct b {
+    long v = 4;
+    b* me = this;
+};
+int main() {
+    std::map<int, b> m;
+    m[1].v = 7;
+    for (int i = 2; i < 900; ++i)
+        m[i];
+    printf("%ld\n", m[1].me->v);
+}
+
+//# self_helper: check
+struct b {
+    long v = 4;
+    long* p = at(v);
+    static long* at(long& x) { return &x; }
+};
+int main() {
+    std::map<int, b> m;
+    m[1].v = 7;
+    for (int i = 2; i < 900; ++i)
+        m[i];
+    printf("%ld\n", *m[1].p);
+}
+
+//# self_vector_elem: check
+struct b {
+    long v = 4;
+    long* p = &v;
+};
+int main() {
+    std::map<int, std::array<b, 2>> m;
+    m[1][0].v = 7;
+    for (int i = 2; i < 900; ++i)
+        m[i];
+    printf("%ld\n", *m[1][0].p);
+}
+
+//# self_unordered: check
+struct b {
+    long v = 4;
+    long* p = &v;
+};
+int main() {
+    std::unordered_map<int, b> m;
+    m[1].v = 7;
+    for (int i = 2; i < 900; ++i)
+        m[i];
+    printf("%ld\n", *m[1].p);
+}
+
+//# proxy_tie: stable
+int main() {
+    std::map<int, long> m;
+    int k = 0;
+    auto t = std::tie(k, m[1]);
+    fill(m);
+    t = std::make_tuple(2, 5L);
+    printf("%ld\n", m[1]);
+}
+
+//# proxy_pair_ref: stable
+int main() {
+    std::map<int, long> m;
+    int k = 0;
+    std::pair<int&, long&> t(k, m[1]);
+    fill(m);
+    t = std::pair<int, long>(2, 5L);
+    printf("%ld\n", m[1]);
+}
+
+//# proxy_complex: stable
+int main() {
+    std::map<int, std::array<std::bitset<8>, 2>> m;
+    auto r = m[1][1][3];
+    for (int j = 100; j < 900; ++j)
+        m[j];
+    r = true;
+    printf("%d\n", (int)m[1][1][3]);
+}
+
+//# key_address_unordered: stable, fast
+int main() {
+    std::map<int, long> m;
+    std::unordered_map<long*, int> s;
+    s[&m[1]] = 1;
+    fill(m);
+    *s.begin()->first = 4;
+    printf("%ld\n", m[1]);
+}
+
+//# key_address_later: stable, fast
+int main() {
+    std::map<int, long> m;
+    std::map<const long*, int> s;
+    m[1] = 2;
+    s[&m[1]] = 1;
+    fill(m);
+    printf("%zu\n", s.count(&m[1]));
+}
+
+//# key_address_member: fast, check
+struct w {
+    std::map<const std::string*, int> ids;
+    std::map<int, std::string> names;
+    void add(int k, const char* t) {
+        names[k] = t;
+        ids[&names[k]] = k;
+    }
+};
+int main() {
+    w x;
+    for (int i = 0; i < 300; ++i)
+        x.add(i, "abc");
+    long d = 0;
+    for (auto& [p, i] : x.ids)
+        d += p->size();
+    printf("%ld\n", d);
+}
+
+//# key_address_view: stable, fast
+int main() {
+    std::map<int, std::string> m;
+    m[1] = "abc";
+    std::map<std::string_view, int> s;
+    s[m[1]] = 1;
+    for (int j = 100; j < 900; ++j)
+        m[j];
+    printf("%s\n", std::string(s.begin()->first).c_str());
+}
+
+//# cleanup_attr: check
+static void put(long** p) {
+    **p = 5;
+}
+int main() {
+    std::map<int, long> m;
+    {
+        __attribute__((cleanup(put))) long* p = &m[1];
+        fill(m);
+    }
+    printf("%ld\n", m[1]);
+}
+
+//# copy_for_temp: 
+std::map<int, long> make() {
+    return {{1, 5}, {2, 6}};
+}
+int main() {
+    long d = 0;
+    for (auto [k, v] : make()) {
+        v += 1;
+        d += v;
+    }
+    printf("%ld\n", d);
+}
+
+//# copy_for_nested: fast, fast, fast
+int main() {
+    std::map<int, std::map<int, long>> m;
+    m[1][2] = 5;
+    m[1][3] = 6;
+    long d = 0;
+    for (auto [k, in] : m) {
+        in[9] = 1;
+        for (auto [a, b] : in) {
+            b *= 2;
+            d += b;
+        }
+    }
+    printf("%ld %zu\n", d, m[1].size());
+}
+
+//# copy_for_vector_of: fast, fast
+int main() {
+    std::vector<std::map<int, long>> v(2);
+    v[0][1] = 5;
+    for (auto m : v)
+        for (auto x : m) {
+            v[0][1] = 8;
+            printf("%ld\n", x.second);
+        }
+}
+
+//# copy_const_bind: stable
+int main() {
+    std::map<int, std::string> m;
+    m[1] = "abc";
+    for (const auto [k, v] : m) {
+        m[1] = "zzz";
+        printf("%s\n", v.c_str());
+    }
+}
+
+//# copy_new: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    auto* x = new auto(*m.begin());
+    m[1] = 8;
+    printf("%ld\n", x->second);
+    delete x;
+}
+
+//# copy_remove_cvref: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    std::remove_cvref_t<decltype(*m.begin())> x = *m.begin();
+    m[1] = 8;
+    printf("%ld\n", x.second);
+}
+
+//# copy_decay_vector: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    std::vector<std::decay_t<decltype(*m.begin())>> v;
+    v.push_back(*m.begin());
+    m[1] = 8;
+    printf("%ld\n", v[0].second);
+}
+
+//# copy_iter_value: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    std::iter_value_t<std::map<int, long>::iterator> x = *m.begin();
+    m[1] = 8;
+    printf("%ld\n", x.second);
+}
+
+//# copy_iter_ref: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    std::vector<std::remove_cvref_t<std::iter_reference_t<std::map<int, long>::iterator>>> v;
+    v.push_back(*m.begin());
+    m[1] = 8;
+    printf("%ld\n", v[0].second);
+}
+
+//# copy_traits: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    std::vector<std::iterator_traits<std::map<int, long>::iterator>::value_type> v;
+    v.push_back(*m.begin());
+    m[1] = 8;
+    printf("%ld\n", v[0].second);
+}
+
+//# copy_decltype_m: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    decltype(m)::value_type x = *m.begin();
+    m[1] = 8;
+    printf("%ld\n", x.second);
+}
+
+//# copy_template_value: fast
+template <class I> long f(I i) {
+    auto x = *i;
+    i->second = 8;
+    return x.second;
+}
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    std::vector<std::pair<int, long>> v{{1, 2}};
+    printf("%ld\n", f(m.begin()) + f(v.begin()));
+}
+
+//# copy_accumulate: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    m[2] = 6;
+    auto x = std::accumulate(m.begin(), m.end(), std::pair<int, long>(0, 0), [](auto a, const auto& b) {
+        a.second += b.second;
+        return a;
+    });
+    printf("%ld %ld\n", x.second, m[1]);
+}
+
+//# copy_reduce_first: fast
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    m[2] = 6;
+    auto x = std::accumulate(std::next(m.begin()), m.end(), std::make_pair(m.begin()->first, m.begin()->second), [](auto a, const auto& b) {
+        a.second += b.second;
+        return a;
+    });
+    printf("%ld %ld\n", x.second, m[1]);
+}
+
+//# copy_multimap: fast
+int main() {
+    std::multimap<int, long> m;
+    m.insert({1, 5});
+    auto x = *m.begin();
+    m.begin()->second = 8;
+    for (auto [k, v] : m) {
+        v = 1;
+    }
+    printf("%ld %ld\n", x.second, m.begin()->second);
+}
+
+//# table_foreach_fwd: fast
+int main() {
+    std::unordered_map<int, long> m;
+    m[1] = 5;
+    std::for_each(m.begin(), m.end(), [](auto&& p) { p.second = 3; });
+    printf("%ld\n", m[1]);
 }
