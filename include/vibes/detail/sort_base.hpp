@@ -180,11 +180,18 @@ __m512i swap_lanes(__m512i v) {
 template<class O, std::size_t X, std::size_t High>
 __m512i exchange_lanes(__m512i v) {
     using T = typename O::key;
-    constexpr bits mask = [] {
+    constexpr bits pattern = [] {
         bits m = 0;
         for (std::size_t i = 0; i < O::lanes; ++i) m |= bits{(i & High) != 0} << i;
         return m;
     }();
+    using mask_type = std::conditional_t<sizeof(T) == 2, __mmask32, __mmask16>;
+    auto mask = static_cast<mask_type>(pattern);
+#if defined(__clang__) && defined(__GNUC__)
+    // A visible constant lets Clang fold the blend into the next shuffle,
+    // keeping both min and max live and often adding a cross-lane permute.
+    asm("" : "+Yk"(mask));
+#endif
     const auto other = swap_lanes<T, X>(v);
     const auto low = O::first(v, other), high = O::last(v, other);
     if constexpr (sizeof(T) == 2) return _mm512_mask_blend_epi16(static_cast<__mmask32>(mask), low, high);
@@ -419,7 +426,20 @@ bool finish_ordered(typename O::key* keys, std::size_t n) {
     const auto rises = [](__m512i a, __m512i b) { return O::after(b, a); };
     if (none(falls)) return true;
     if (!none(rises)) return false;
-    std::reverse(keys, keys + n);
+    const auto swap_ends = [&] {
+        const auto front = _mm512_loadu_si512(keys);
+        const auto back = _mm512_loadu_si512(keys + n - w);
+        _mm512_storeu_si512(keys, swap_lanes<typename O::key, w - 1>(back));
+        _mm512_storeu_si512(keys + n - w, swap_lanes<typename O::key, w - 1>(front));
+    };
+    while (n >= 2 * w) {
+        swap_ends();
+        keys += w;
+        n -= 2 * w;
+    }
+    // Both stores write the same reversed keys where the two vectors overlap.
+    if (n >= w) swap_ends();
+    else std::reverse(keys, keys + n);
     return true;
 }
 

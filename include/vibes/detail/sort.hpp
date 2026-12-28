@@ -110,7 +110,14 @@ std::size_t partition(typename O::key* keys, std::size_t n, typename O::key pivo
     const auto split = [&](const __m512i& v) {
         const auto after = O::after(v, pivot);
         const auto count = static_cast<std::size_t>(std::popcount(after));
-        _mm512_storeu_si512(left, compress<T>(v, ~after));
+#if defined(__GNUC__) && !defined(__clang__)
+        // Keep the complement in a mask register alongside the popcount's integer copy.
+        const auto stay = w == 32 ? _knot_mask32(static_cast<__mmask32>(after))
+                        : w == 16 ? _knot_mask16(static_cast<__mmask16>(after)) : ~after;
+#else
+        const auto stay = ~after;
+#endif
+        _mm512_storeu_si512(left, compress<T>(v, stay));
         left += w - count;
         right -= count;
         // An empty store still costs hundreds of cycles if it reaches into a page
@@ -288,9 +295,19 @@ std::pair<typename O::key, typename O::key> scan_bounds(const typename O::key* k
         low = O::first(low, v);
         high = O::last(high, v);
     }
+    if constexpr (std::integral<T>) {
+        // Reduce both extrema in registers. Preserve the scalar traversal
+        // below for floating-point ties and unordered pairs.
+        repeat<std::bit_width(O::lanes) - 1>([&](auto i) {
+            constexpr auto d = O::lanes >> (i + 1);
+            low = O::first(low, swap_lanes<T, d>(low));
+            high = O::last(high, swap_lanes<T, d>(high));
+        });
+    }
     alignas(64) T a[O::lanes], b[O::lanes];
     _mm512_store_si512(a, low);
     _mm512_store_si512(b, high);
+    if constexpr (std::integral<T>) return {a[0], b[0]};
     return {*std::min_element(a, a + O::lanes, O::before), *std::max_element(b, b + O::lanes, O::before)};
 }
 
