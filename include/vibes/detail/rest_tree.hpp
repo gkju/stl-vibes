@@ -62,6 +62,13 @@ public:
         const bool added = this->add(c, k, std::forward<Args>(args)...);
         return {of(c), added};
     }
+    // Insert k, which is not there. If memory runs out, m keeps its value.
+    void insert_moved(Bits k, Mapped& m) {
+        cursor c;
+        this->tree_.locate(c, k, this->comp_);
+        this->tree_.prepare(this->alloc_, c);
+        place_at(c, std::move(k), std::move(m));
+    }
     // k comes after every other key.
     void append(cursor& c, bool& known, Bits k, Mapped&& m) {
         if (!known) this->tree_.last(c);
@@ -85,5 +92,19 @@ struct spot {
     bool at_end() const noexcept { return where == end; }
     friend bool operator==(const spot&, const spot&) = default;
 };
+
+// Memory ran out while the values of from moved to to in order. Move them back.
+template<class Core>
+void give_back(const Core& from, const Core& to) noexcept {
+    if constexpr (Core::is_map && !Core::all_plain) {
+        spot s = from.first();
+        to.walk(to.first(), nullptr, [&](auto, auto& value) {
+            auto& old = from.value(s);
+            std::destroy_at(std::addressof(old));
+            std::construct_at(std::addressof(old), std::move(value));
+            s = from.next(s);
+        });
+    }
+}
 
 } // namespace vibes::detail
