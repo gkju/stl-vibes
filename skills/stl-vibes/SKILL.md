@@ -43,24 +43,26 @@ tool=build/pointers/element-pointers
 ```
 
 1. **Get a `compile_commands.json`** with `cmake -DCMAKE_EXPORT_COMPILE_COMMANDS=ON`, or put the compiler's flags after `--`. Start from a clean git tree, and build and test the program as it is, so that you can tell old failures from new ones.
-2. **Look.** `$tool -p <build> --root=<source>` lists every container, with places where a pointer outlives a change.
-3. **Preview.** `$tool --rewrite -p <build> --root=<source> > switch.patch` prints a patch. The reasons for each choice go to stderr. Read them.
+2. **Look.** `$tool -p <build>` lists every container, with places where a pointer outlives a change.
+3. **Preview.** `$tool --rewrite -p <build> > switch.patch` prints a patch. It changes files in the source folder that CMake was given, or in `--root`. Leave out submodules and copies of other projects with `--leave=<folder>`. The reasons for each choice go to stderr. Read them.
 4. **Apply** with `--apply` instead of `--rewrite`.
-5. **Build with C++20 or later and `-I<stl-vibes>/include`.** GCC 14 and 15 and Clang 18 and 21 are tested. Older GCC versions may reject some headers. Add `-march=native`, or a CPU with AVX-512, for most of the speed. A project that sets `CMAKE_CXX_STANDARD` itself needs that line changed.
-6. **Test.** Run the program's own tests, compare its output with the original's, and run once with `-fsanitize=address`. The tool finds most mistakes but cannot see calls into code it did not read, threads, or calls through function pointers.
+5. **Build with C++20 or later and `-I<stl-vibes>/include`.** GCC 13 to 15 and Clang 18 and 21 are tested. Add `-march=native`, or a CPU with AVX-512, for most of the speed. A project that sets `CMAKE_CXX_STANDARD` itself needs that line changed.
+6. **Test.** Run the program's own tests, compare its output with the original's, and run once with `-fsanitize=address`. Add `-DVIBES_CHECK_POINTERS` to that run: the `fast` types then move their elements at every change, so a kept pointer fails at once. The tool only picks a `fast` type if it could follow every use, but it cannot see code outside of `compile_commands.json`.
 7. **Time it** against the original with the same flags. Report what got slower too.
 
 | Option | Use |
 | --- | --- |
-| `--stable-only` | Only types that behave like `std`'s. The careful choice for a first step |
-| `--accept=NAME` | A container marked "may have to stay in place" that you checked. Read every line in its notes before you use this, and say which ones you accepted |
+| `--stable-only` | Only types whose elements stay in place, as in `std`. Containers that the tool is not sure about get these anyway |
+| `--accept=NAME` | A container marked "may have to stay in place" that you checked. Read every line in its notes, printed in full by `--all`, before you use this, and say which ones you accepted |
 | `--keep-std` | Leave containers that need stable elements in `std` |
 | `--pick` | Hash tables where a sorted container's order is never seen |
-| `--tuned`, `--measured=FILE` | Choose from a recording, see below |
+| `--tuned`, `--measured=FILE` | pogo++: choose from a recording, see below |
 
 If a container stays slower than it could be, the notes say which line is in the way. Often a small change frees it: copy the value instead of holding a reference, or use `at()` for a key that is there.
 
-## Choose from a recording
+## pogo++: choose from a recording
+
+pogo++ is this library's profile-guided choice of data structures. When you time its result, turn on the compiler's own PGO for both the original and the new program, or for neither.
 
 Only if `tools/profile` and `include/vibes/tuned.hpp` exist. For sets and maps of numbers it can find a layout that fits how the keys are spread. In most programs the plain tree wins, so do this only for containers that a profiler shows to be hot.
 
