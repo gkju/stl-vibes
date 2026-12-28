@@ -48,6 +48,8 @@ inline int ticks = 0;
 inline int fresh() { return 100 + ticks++ % 60; }
 inline bool sometimes() { return ticks++ % 3 != 0; }
 inline std::string word(int k) { return "a key that is too long to fit " + std::to_string(k); }
+inline bool stays(int k) { return k < 9; }
+inline bool stays(const std::string& k) { return k.size() < word(10).size(); }
 inline long worth(long x) { return x; }
 inline long worth(const std::string& x) { return static_cast<long>(x.size()) + x.back(); }
 #endif
@@ -71,6 +73,10 @@ KINDS = [
     dict(type="std::map<int, std::vector<long>>", to="long", key="{k}", iterators=True,
          get=["{c}.try_emplace({k}, 3, 7L).first->second[1]", "*{c}.try_emplace({k}, 3, 7L).first->second.begin()"],
          change=["{c}[fresh()].push_back(1);", "{c}.erase(fresh());", "for (int i = 100; i < 130; ++i) {c}[i].push_back(i);"]),
+    # Containers in containers: when the outer one changes, the inner ones move.
+    *(dict(type=f"std::{outer}<int, std::{inner}<int, long>>", to="long", key="{k}", iterators=outer == "map", inner=True,
+           get=["{c}[{k}][1]", "{c}[{k}].emplace(1, 5).first->second"],
+           change=["{c}[fresh()][2] = 1;", "{c}.erase(fresh());", "for (int i = 100; i < 140; ++i) {c}[i][1] = i;"]) for outer in ("map", "unordered_map") for inner in ("map", "unordered_map")),
 ]
 
 # Things that keep a pointer: declaration, assignment from an element {e}, and
@@ -200,6 +206,12 @@ class writer:
         inside = lambda more=(): ["    " + x for x in self.block(containers, [*keepers, *more], depth + 1, r.randrange(1, 4))]
         shape = r.randrange(9)
         n = self.name("x")
+        if self.kind.get("inner") and r.random() < 0.5: # Walk through an inner one, which itself does not change.
+            k = r.randrange(9)
+            walk = r.choice([[f"for (auto& [a{n}, b{n}] : {c}[{k}]) {{", *inside(), f"    sum += a{n} + b{n};", "}"],
+                             ["{", f"    auto {n} = {c}[{k}].begin();", *inside(), f"    sum += {n}->first;", "}"],
+                             ["{", f"    auto& {n} = {c}[{k}];", *inside(), f"    for (const auto& [a, b] : {n}) sum += a + b;", "}"]])
+            return ["{", f"    {c}[{k}][1];", *["    " + x for x in walk], "}"]
         if shape == 0:
             return [f"for (int {n} = 0; {n} < 3; ++{n}) {{", *inside(), "}"]
         if shape == 1:
@@ -213,8 +225,9 @@ class writer:
             find = f"{c}.find({self.kind['key'].format(k=r.randrange(9))})"
             return ["{", f"    auto {n} = {find};", *inside(), f"    if ({n} != {c}.end()) sum += worth({e});", "}"]
         if shape == 5 and self.kind["iterators"]:
-            v = "v" if "map" in self.kind["type"] else ""
-            return [f"for (const auto& {n} : {c}) {{", "    sum += 1;", *(["    " + self.change(c), "    if (ticks > 900) break;"] if r.random() < 0.4 else []), "}"] + ([f"(void)0;"] if v else [])
+            key = f"{n}.first" if "map" in self.kind["type"] else n
+            change = ["    if (ticks > 900) break;", f"    if (stays({key})) {{ {self.change(c)} }}"] if r.random() < 0.6 else [] # Must not erase the one it is at.
+            return [f"for (const auto& {n} : {c}) {{", "    sum += 1;", *change, "}"]
         if shape == 6:
             return ["[&] {", *inside(), "}();"]
         if shape == 7:
@@ -228,7 +241,7 @@ class writer:
         out = [f"inline {t} none = {value};", f"inline {t}* global = &none;",
                f"struct holder {{\n    {t}* p = &none;\n    inline static {t}* shared = &none;\n    void set({t}& x) {{ p = &x; }}\n    {t}& get() const {{ return *p; }}\n    {t}** where() {{ return &p; }}\n}};",
                f"struct guard {{\n    {t}& r;\n    explicit guard({t}& x) : r(x) {{}}\n    ~guard() {{ sum += worth(r); }}\n}};",
-               f"void keep(holder& h, {t}& x) {{ h.p = &x; }}", f"void point({t}*& p, {t}& x) {{ p = &x; }}", f"{t}& through({t}& x) {{ return x; }}", f"void show(const {t}& x) {{ sum += worth(x); }}",
+               f"void keep(holder& h, {t}& x) {{ h.p = &x; }}", f"void point({t}*& p, {t}& x) {{ p = &x; }}", f"{t}& through({t}& x) {{ return x; }}", f"void show(const std::remove_const_t<{t}>& x) {{ sum += worth(x); }}",
                f"void grow({m}& c) {{ " + r.choice(kind["change"]).format(c="c") + " }", f"void rest({m}&) {{}}", f"void grow_pointer({m}* c) {{ grow(*c); }}", f"void grow_void(void* c) {{ grow(*static_cast<{m}*>(c)); }}",
                "template<class T> void grow_template(T& c) { " + r.choice(kind["change"]).format(c="c") + " }",
                f"struct view {{\n    {m}& c;\n    void grow() {{ " + r.choice(kind["change"]).format(c="c") + " }\n};",
@@ -297,7 +310,7 @@ def main():
     seeds = range(a.seed, a.seed + a.count)
 
     def write(seed):
-        text = START + f"namespace p{seed} {{\n" + writer(seed).program() + f'}}\nvoid run{seed}() {{ std::printf("%ld", p{seed}::run()); }}\n'
+        text = START + f"namespace p{seed} {{\n" + writer(seed).program().replace("const const ", "const ") + f'}}\nvoid run{seed}() {{ std::printf("%ld", p{seed}::run()); }}\n'
         for d in ("std", "ours"):
             f = tmp / d / f"p{seed}" / "p.cpp"
             f.parent.mkdir(parents=True)

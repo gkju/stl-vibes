@@ -37,6 +37,9 @@ if(NOT CONTAINERS_COMPILE)
 else()
   if(CMAKE_CXX_COMPILER_ID STREQUAL GNU) # Clang's sanitizers are a separate package on some systems.
     set(sanitize --sanitize)
+    # These two build with AddressSanitizer in any case.
+    add_test(NAME switch_all_cases COMMAND Python3::Interpreter ${cases}/switch.py $<TARGET_FILE:element-pointers> --compiler ${CMAKE_CXX_COMPILER} --cases)
+    add_test(NAME switch_random_programs COMMAND Python3::Interpreter ${cases}/random_programs.py $<TARGET_FILE:element-pointers> --cxx ${CMAKE_CXX_COMPILER} --count 60)
   endif()
   add_test(NAME switch_a_program COMMAND Python3::Interpreter ${cases}/switch.py $<TARGET_FILE:element-pointers> --compiler ${CMAKE_CXX_COMPILER} ${sanitize})
   add_test(NAME switch_classic_programs COMMAND Python3::Interpreter ${cases}/switch.py $<TARGET_FILE:element-pointers> --compiler ${CMAKE_CXX_COMPILER} --classic)

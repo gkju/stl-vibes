@@ -1,3 +1,4 @@
+#include "arguments.hpp"
 #include "rewrite.hpp"
 
 #include <clang/Basic/Diagnostic.h>
@@ -398,9 +399,9 @@ private:
     std::vector<error> compile(const std::string& source, bool edited) const {
         ClangTool tool(commands_, source, std::make_shared<clang::PCHContainerOperations>(), llvm::vfs::createPhysicalFileSystem());
         tool.appendArgumentsAdjuster([&](const CommandLineArguments& args, llvm::StringRef) {
-            CommandLineArguments r = args;
+            CommandLineArguments r = for_clang(args);
             r.push_back("-std=" + standard(args));
-            for (const char* f : {"-Wno-everything", "-Wdangling", "-Wreturn-stack-address", "-Wno-error", "-ferror-limit=40", "-Qunused-arguments", "-resource-dir", CLANG_RESOURCE_DIR}) r.push_back(f);
+            for (const char* f : {"-Wno-everything", "-Wdangling", "-Wreturn-stack-address", "-Wno-error", "-ferror-limit=40", "-resource-dir", CLANG_RESOURCE_DIR}) r.push_back(f);
             r.push_back("-I" + o_.vibes);
             return r;
         });

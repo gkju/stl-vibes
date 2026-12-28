@@ -173,5 +173,6 @@ struct facts {
     std::set<std::pair<sym, sym>> keys;            // Site, a name for the type there, without its comparison and allocator.
     std::set<std::tuple<sym, sym, sym>> keyed;     // Such a name: why containers with that type have to stay in std, where.
     std::set<std::tuple<sym, sym, sym>> given; // Function without a body here, site of a container that it gets, where.
+    std::set<std::tuple<sym, sym, sym>> iterates; // Site of a container, member or function that the fastfast types lack, where.
     std::map<sym, sym> uses_order;            // Sites of containers whose order the program sees: where.
 };

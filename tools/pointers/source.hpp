@@ -62,6 +62,7 @@ struct file {
     llvm::DenseMap<const CXXRecordDecl*, std::optional<family>> families;
     llvm::DenseMap<const Type*, bool> carrying;
     llvm::DenseMap<const Decl*, std::string> ids;
+    llvm::DenseMap<FileID, bool> own; // System headers in the program's folder.
 
     file(ASTContext& a, facts& o, const options& p) : ast(a), out(o), opts(p) {
         policy.SuppressInlineNamespace = true;
@@ -91,8 +92,21 @@ struct file {
         if ((n && !n->isExternallyVisible()) || (f && f->isMain())) s += "@" + text_of(d->getLocation());
         return ids[d] = std::move(s);
     }
-    // Not part of the program: the standard library and other system headers.
-    bool foreign(const Decl* d) const { return d->getLocation().isInvalid() || sm.isInSystemHeader(sm.getExpansionLoc(d->getLocation())); }
+    // Not part of the program: the standard library and other system headers. Some
+    // programs mark their own headers as such, with a pragma or -isystem.
+    bool in_system_header(SourceLocation l) {
+        l = sm.getExpansionLoc(l);
+        if (!sm.isInSystemHeader(l)) return false;
+        const auto [it, added] = own.try_emplace(sm.getFileID(l), false);
+        if (added && opts.root.size() > 1) {
+            llvm::SmallString<256> path(sm.getFilename(l));
+            sm.getFileManager().makeAbsolutePath(path);
+            llvm::sys::path::remove_dots(path, true);
+            it->second = path.str().starts_with(opts.root);
+        }
+        return !it->second;
+    }
+    bool foreign(const Decl* d) { return d->getLocation().isInvalid() || in_system_header(d->getLocation()); }
 
     // ---------------------------------------------------------------- types
 

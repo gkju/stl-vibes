@@ -1,5 +1,6 @@
 // Tells for each std::set and std::map of a program, and the unordered ones,
 // whether it relies on elements staying where they are. See README.md.
+#include "arguments.hpp"
 #include "collect.hpp"
 #include "link.hpp"
 #include "rewrite.hpp"
@@ -35,13 +36,14 @@ cl::opt<std::string> root("root", cl::desc("The program's source folder. Paths a
 cl::list<std::string> also("container", cl::desc("Another template to treat like the one in std with the same name, such as boost::container::map"), cl::cat(category));
 cl::opt<bool> show("rewrite", cl::desc("Print a patch that uses this library's containers and algorithms"), cl::cat(category));
 cl::opt<bool> apply("apply", cl::desc("Like --rewrite, but change the files"), cl::cat(category));
+cl::opt<std::string> backup("backup", cl::desc("With --apply, first copy each file that changes to this folder"), cl::value_desc("folder"), cl::cat(category));
 cl::list<std::string> leave("leave", cl::desc("Don't change this file or folder of the source folder, such as a copy of another project"), cl::value_desc("path"), cl::cat(category));
 cl::list<std::string> accept("accept", cl::desc("Let this container move its elements, although the tool is not sure: its name, or file:line"), cl::cat(category));
 cl::opt<bool> stable_only("stable-only", cl::desc("Use only containers whose elements stay in place, like those in std"), cl::cat(category));
 cl::opt<bool> stable_in_std("keep-std", cl::desc("Leave containers that need elements to stay in place in std"), cl::cat(category));
 cl::opt<bool> pick("pick", cl::desc("Use a hash table where the order of a sorted container is never seen"), cl::cat(category));
-cl::opt<bool> tuned("tuned", cl::desc("Give number sets and maps a name, so that tools/profile can record them"), cl::cat(category));
-cl::opt<std::string> measured("measured", cl::desc("What tools/profile --json wrote about a program changed with --tuned: use the types that were fastest"), cl::value_desc("file"), cl::cat(category));
+cl::opt<bool> tuned("tuned", cl::desc("pogo++, step 1: give number sets and maps a name, so that tools/profile can record them"), cl::cat(category));
+cl::opt<std::string> measured("measured", cl::desc("pogo++, step 2: use the types that were fastest in what tools/profile --json wrote about a program changed with --tuned"), cl::value_desc("file"), cl::cat(category));
 cl::opt<std::string> vibes("vibes", cl::desc("Folder with vibes/fastset.hpp (default: the one next to this tool's source)"), cl::init(VIBES_INCLUDE), cl::cat(category));
 
 struct printer {
@@ -132,7 +134,22 @@ struct printer {
         }
         return r;
     }
+    // What is known about the types of a container, from all places that must name the same one.
+    llvm::json::Object types_of(sym key, std::map<sym, sym>& up) const {
+        const auto top = [&](sym s) { while (up.count(s) && up[s] != s) s = up[s]; return s; };
+        if (up.empty()) for (const auto& [x, y] : a.same) if (a.sites.count(x) && a.sites.count(y)) if (const sym p = top(x), q = top(y); p != q) up[p] = q;
+        std::set<sym> mine;
+        for (const auto& [s, k] : a.holds) if (k == key) mine.insert(top(s));
+        std::map<std::string, std::string> uses, order, only;
+        for (const auto& [s, what, at] : a.iterates) if (mine.contains(top(s))) uses.emplace(text(what), text(at));
+        for (const auto& [s, at] : a.uses_order) if (mine.contains(top(s))) order.emplace("at", text(at));
+        for (const auto& o : a.obstacles) if (o.types == against::all && mine.contains(top(o.site))) only.emplace(text(o.why), text(o.loc));
+        for (const auto& [s, name] : a.keys) if (mine.contains(top(s))) for (const auto& [k, why, at] : a.keyed) if (k == name) only.emplace(text(why), text(at));
+        const auto list = [](const auto& m) { llvm::json::Object o; for (const auto& [k, v] : m) o[k] = v; return o; };
+        return llvm::json::Object{{"known", !mine.empty()}, {"iterator_uses", list(uses)}, {"order_seen_at", order.empty() ? "" : order.begin()->second}, {"std_because", list(only)}};
+    }
     void machine() const {
+        std::map<sym, sym> up;
         llvm::json::Array all;
         for (const auto& [k, r] : reports) {
             const auto& i = a.places.at(k);
@@ -142,7 +159,7 @@ struct printer {
             all.push_back(llvm::json::Object{{"name", text(i.name)}, {"type", text(i.type)}, {"declared", text(i.loc)},
                 {"verdict", r.answer == verdict::movable ? "fast" : r.answer == verdict::stable ? "stable" : "check"}, {"fast_type", fast(i)},
                 {"proof", list(r.proof)}, {"maybe", list(r.maybe)}, {"iterators_that_search_again", list(r.searches)}, {"references_to_copies", list(i.kind == family::ordered_map ? std::set<finding>() : r.copies)},
-                {"doubts", std::move(doubts)}, {"node_handles", std::move(only)}});
+                {"doubts", std::move(doubts)}, {"node_handles", std::move(only)}, {"types", types_of(k, up)}});
         }
         llvm::outs() << llvm::formatv("{0:2}\n", llvm::json::Value(std::move(all)));
     }
@@ -212,7 +229,7 @@ int main(int argc, const char** argv) {
         llvm::errs() << "Give the folder with the files that may change, with --root.\n";
         return 2;
     }
-    opts.types = change;
+    opts.types = change || json;
     opts.also.assign(also.begin(), also.end());
 
     std::vector<std::string> files(sources.begin(), sources.end());
@@ -234,7 +251,8 @@ int main(int argc, const char** argv) {
         const auto work = [&](std::size_t i) {
             auto one = std::make_unique<facts>();
             ClangTool tool(*commands, files[i], std::make_shared<clang::PCHContainerOperations>(), llvm::vfs::createPhysicalFileSystem());
-            tool.appendArgumentsAdjuster(getInsertArgumentAdjuster({"-w", "-Wno-error", "-ferror-limit=5", "-Qunused-arguments", "-resource-dir", CLANG_RESOURCE_DIR}, ArgumentInsertPosition::END));
+            tool.appendArgumentsAdjuster([](const CommandLineArguments& args, llvm::StringRef) { return for_clang(args); });
+            tool.appendArgumentsAdjuster(getInsertArgumentAdjuster({"-w", "-Wno-error", "-ferror-limit=5", "-resource-dir", CLANG_RESOURCE_DIR}, ArgumentInsertPosition::END));
             if (tool.run(collector(*one, opts).get())) {
                 ++failed;
                 llvm::StringRef name = files[i];
@@ -271,6 +289,15 @@ int main(int argc, const char** argv) {
         if (show) llvm::outs() << r.diff(opts.root);
         if (apply) for (const auto& [file, text] : r.after) {
             std::error_code e;
+            if (!backup.empty()) {
+                const std::string copy = full(backup) + "/" + (llvm::StringRef(file).starts_with(opts.root) ? file.substr(opts.root.size()) : file);
+                e = llvm::sys::fs::create_directories(llvm::sys::path::parent_path(copy));
+                if (!e) e = llvm::sys::fs::copy_file(file, copy);
+                if (e) {
+                    llvm::errs() << "Could not copy " << file << " to " << copy << ", so it stays as it is.\n", ++failed;
+                    continue;
+                }
+            }
             llvm::raw_fd_ostream out(file, e);
             if (!e) out << text;
             if (e || (out.close(), out.has_error())) llvm::errs() << "Could not write " << file << "\n", ++failed;

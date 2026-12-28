@@ -16,7 +16,8 @@ from pathlib import Path
 
 here = Path(__file__).resolve().parent
 tool, *flags = sys.argv[1:]
-flags = ["-std=c++20", *flags]
+# With options that only GCC knows, as they come from CMake.
+flags = ["-std=c++20", "-fno-implicit-inline-templates", "-fmodules-ts", "-fmodule-mapper=x.modmap", "-fdeps-format=p1689r5", *flags]
 wrong = []
 
 

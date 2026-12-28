@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <functional>
+#include <limits>
+#include <utility>
 
 void merge(facts& all, const facts& one) {
     std::vector<sym> to(one.text.size());
@@ -94,6 +96,7 @@ void merge(facts& all, const facts& one) {
     for (auto [k, why, l] : one.keyed) t(k), t(why), t(l), all.keyed.emplace(k, why, l);
     for (auto [g, s, l] : one.given) t(g), t(s), t(l), all.given.emplace(g, s, l);
     for (auto o : one.obstacles) t(o.site), t(o.why), t(o.loc), all.obstacles.insert(o);
+    for (auto [s, what, l] : one.iterates) t(s), t(what), t(l), all.iterates.emplace(s, what, l);
     for (auto [key, l] : one.uses_order) {
         sym s = key;
         t(s), t(l), all.uses_order.emplace(s, l);
@@ -135,11 +138,21 @@ struct summary {
 class linker {
     facts& a_;
     std::map<sym, summary> of_;
+    std::map<sym, std::vector<reaches>> known_;      // What each loan of a function can be of.
+    std::set<sym> shown_;                            // Functions whose loans lambdas see.
+    std::map<sym, std::size_t> version_;             // How often a summary changed.
+    std::map<sym, std::size_t> version_of_returned_;
+    // What summarise() remembers of a function: the versions of the functions it calls
+    // when each call was last looked at, and the parameters needed after each call.
+    struct memory { std::size_t returned = std::numeric_limits<std::size_t>::max(); std::vector<std::size_t> calls; std::vector<std::vector<aspect>> needed; };
+    std::map<sym, memory> memory_;
     std::map<sym, std::vector<sym>> overriders_;
     std::map<sym, std::set<sym>> names_;
     std::map<sym, std::set<sym>> means_;             // resolve(), remembered.
     std::map<sym, std::set<sym>> declared_;          // containers(), remembered.
     std::map<sym, std::vector<sym>> targets_;        // targets(), remembered.
+    std::map<sym, std::vector<sym>> direct_;         // called(), remembered.
+    std::map<sym, std::vector<sym>> groups_;         // Functions that one call can reach, under one name.
     std::map<sym, std::vector<sym>> by_type_;        // Declared containers.
     std::set<sym> open_;                             // Functions that are called with containers nobody knows.
     std::set<sym> unread_;
@@ -166,24 +179,27 @@ public:
             const sym r = a_.text("r:" + text(f)), q = a_.text("r:" + text(g));
             if (r != q && a_.places.contains(r)) names_[r].insert(q), a_.places[q].alias = true, a_.places[q].canon = a_.places[r].canon;
         }
-        std::set<sym> todo;
         std::map<sym, std::set<sym>> callers;
         for (auto& [id, f] : a_.functions) {
-            todo.insert(id);
-            for (const auto& c : f.calls) if (c.listed) for (const sym g : targets(c.callee)) callers[g].insert(id);
+            for (const auto& c : f.calls) if (c.listed) for (const sym g : called(c.callee)) callers[g].insert(id);
         }
+        for (const auto& [h, list] : groups_) for (const sym g : list) callers[g].insert(h);
         // A lambda and the function around it see each other's variables.
         std::map<sym, std::set<sym>> writers;
         for (const auto& [v, list] : a_.stored) for (const auto& [g, l] : list) writers[v].insert(g);
-        for (const auto& [id, f] : a_.functions) for (const auto& l : f.table) if (l.from == loan::captured) if (const auto it = writers.find(l.variable); it != writers.end()) for (const sym g : it->second) callers[g].insert(id);
+        for (const auto& [id, f] : a_.functions) for (const auto& l : f.table) if (l.from == loan::captured) if (const auto it = writers.find(l.variable); it != writers.end()) for (const sym g : it->second) callers[g].insert(id), shown_.insert(g);
+        // Functions come after those they call, so that most are done once.
+        const auto rank = callees_first();
+        std::set<std::pair<int, sym>> todo;
+        for (const auto& [id, n] : rank) todo.emplace(n, id);
         while (!todo.empty()) {
-            std::set<sym> next;
-            for (const sym id : todo) if (summarise(id, a_.functions.at(id))) {
-                const auto& c = callers[id];
-                next.insert(c.begin(), c.end());
-                next.insert(id);
-            }
-            todo = std::move(next);
+            const sym id = todo.begin()->second;
+            todo.erase(todo.begin());
+            const auto group = groups_.find(id);
+            if (!(group != groups_.end() ? gather(id, group->second) : summarise(id, a_.functions.at(id)))) continue;
+            ++version_[id];
+            for (const sym c : callers[id]) todo.emplace(rank.at(c), c);
+            todo.emplace(rank.at(id), id);
         }
         for (auto& [key, info] : a_.places) if (info.declared) out_[key];
         for (auto& [id, f] : a_.functions) judge(id, f);
@@ -226,6 +242,47 @@ private:
         for (std::size_t i = 0; i < r.size(); ++i) if (const auto it = overriders_.find(r[i]); it != overriders_.end())
             for (const sym g : it->second) if (seen.insert(g).second) r.push_back(g);
         return targets_[callee] = std::move(r);
+    }
+    // The same, but when there are many, one name stands for all that can be read.
+    const std::vector<sym>& called(sym callee) {
+        if (const auto it = direct_.find(callee); it != direct_.end()) return it->second;
+        std::vector<sym> many, r;
+        for (const sym g : targets(callee)) (a_.functions.contains(g) && !unseen(g) && !(g == callee && text(g)[0] == '*') ? many : r).push_back(g);
+        if (many.size() > 3) {
+            const sym h = a_.text("group:" + text(callee));
+            groups_[h] = std::move(many);
+            r.push_back(h);
+        } else r = targets(callee);
+        return direct_[callee] = std::move(r);
+    }
+    std::map<sym, int> callees_first() {
+        std::map<sym, int> rank;
+        std::set<sym> met;
+        struct at { sym id; std::vector<sym> next; };
+        for (const auto& [first, f] : a_.functions) {
+            std::vector<at> path;
+            const auto enter = [&](sym id) {
+                const auto group = groups_.find(id);
+                if ((group == groups_.end() && !a_.functions.contains(id)) || !met.insert(id).second) return;
+                std::vector<sym> next;
+                if (group != groups_.end()) next = group->second;
+                else for (const auto& c : a_.functions.at(id).calls) if (c.listed) for (const sym g : called(c.callee)) next.push_back(g);
+                path.push_back({id, std::move(next)});
+            };
+            enter(first);
+            while (!path.empty()) {
+                if (path.back().next.empty()) {
+                    const int n = static_cast<int>(rank.size());
+                    rank[path.back().id] = n;
+                    path.pop_back();
+                } else {
+                    const sym g = path.back().next.back();
+                    path.back().next.pop_back();
+                    enter(g);
+                }
+            }
+        }
+        return rank;
     }
     // Whether g is a function of the program that the tool cannot look into.
     bool unseen(sym g) const { return unread_.contains(base(g)) || (!a_.functions.contains(g) && a_.called.contains(g)); }
@@ -296,21 +353,20 @@ private:
         return std::count_if(whole.begin(), whole.end(), [](char x) { return x == '.' || x == '>'; }) > 5 ? 0 : a_.text(whole);
     }
     std::vector<place> outside(place p, const call_site& c, sym callee) {
+        if (!text(p.key).starts_with("p:")) return {{p.key, object_outside(p.object, c)}};
         std::string s = text(p.key);
         std::string end;
         if (s.ends_with("[]")) s.resize(s.size() - 2), end = "[]";
-        if (s.starts_with("p:")) {
-            const auto colon = s.find(':', 2);
-            if (s.compare(colon + 1, std::string::npos, text(base(callee))) == 0) {
-                const auto i = static_cast<std::size_t>(std::stoi(s.substr(2)));
-                std::vector<place> r;
-                if (c.outside || i >= c.args.size()) return {{a_.text("t:" + text(type_of(p.key))), 0}};
-                for (place q : c.args[i].containers) {
-                    if (!end.empty() && !text(q.key).ends_with("[]") && !text(q.key).starts_with("t:") && !text(q.key).starts_with("i:")) q = {typed(text(q.key) + end, type_of(p.key)), 0};
-                    r.push_back(q);
-                }
-                return r;
+        const auto colon = s.find(':', 2);
+        if (s.compare(colon + 1, std::string::npos, text(base(callee))) == 0) {
+            const auto i = static_cast<std::size_t>(std::stoi(s.substr(2)));
+            std::vector<place> r;
+            if (c.outside || i >= c.args.size()) return {{a_.text("t:" + text(type_of(p.key))), 0}};
+            for (place q : c.args[i].containers) {
+                if (!end.empty() && !text(q.key).ends_with("[]") && !text(q.key).starts_with("t:") && !text(q.key).starts_with("i:")) q = {typed(text(q.key) + end, type_of(p.key)), 0};
+                r.push_back(q);
             }
+            return r;
         }
         return {{p.key, object_outside(p.object, c)}};
     }
@@ -339,15 +395,21 @@ private:
         if (static_cast<std::size_t>(i) < c.args.size()) return c.args[static_cast<std::size_t>(i)].held;
         return c.outside && !c.args.empty() ? c.args.back().held : none;
     }
-    void find(sym id, const function& f, int which, reaches& to, std::set<std::pair<sym, int>>& busy, bool followed = false) {
-        if (!busy.emplace(id, which * 2 + followed).second) return;
-        const loan& l = f.table[static_cast<std::size_t>(which)];
-        const auto put = [&](reach r, origin o) {
-            if (l.followed || followed) {
-                r.through_iterator |= r.iterator;
-                r.iterator = r.end = false;
-                if (r.index >= 0) r.followed = true;
-            }
+    // What a pointer into the result of a pointer is: an iterator was followed.
+    static reach follow(reach r) {
+        r.through_iterator |= r.iterator;
+        r.iterator = r.end = false;
+        if (r.index >= 0) r.followed = true;
+        return r;
+    }
+    // What a loan can be of, given what is known of the others in its function.
+    // Returns whether that grew.
+    bool grow(const function& f, std::vector<reaches>& known, std::size_t which) {
+        const loan& l = f.table[which];
+        reaches& to = known[which];
+        const auto before = to.size();
+        const auto put = [&](reach r, const origin& o) {
+            if (l.followed) r = follow(r);
             r.within |= l.within;
             to.try_emplace(r, o);
         };
@@ -361,46 +423,52 @@ private:
         case loan::call: {
             const auto& c = f.calls[static_cast<std::size_t>(l.index)];
             if (!c.listed) break;
-            for (const sym g : std::vector(targets(c.callee))) {
+            for (const sym g : called(c.callee)) {
                 if (unseen(g) || (g == c.callee && text(g)[0] == '*' && targets(g).size() == 1)) { // It may return anything it got.
                     for (const auto& a : c.args) {
-                        for (const int w : a.held) for (const bool deep : {false, true}) {
-                            reaches part;
-                            find(id, f, w, part, busy, l.followed || followed || deep);
-                            for (const auto& [q, from] : part) to.try_emplace(with(q, l.within), from), to.try_emplace(with(q, true), from);
-                        }
+                        for (const int w : a.held) for (const auto& [q, from] : reaches(known[static_cast<std::size_t>(w)]))
+                            for (const reach& x : {q, follow(q)}) put(x, from), put(with(x, true), from);
                         for (const auto& p : a.containers) for (const bool iterator : {false, true}) put({.of = p, .iterator = iterator}, {a_.text(text(c.callee)[0] == '*' ? "a function" : text(a_.called[g])), c.loc});
                     }
                     continue;
                 }
                 const auto s = of_.find(g);
                 if (s == of_.end()) continue;
-                for (const auto& [r, o] : std::map(s->second.returned)) {
+                for (const auto& [r, o] : s->second.returned) {
                     if (r.index < 0) for (const auto& p : outside(r.of, c, g)) { reach q = r; q.of = p; put(q, {o.how, c.loc}); }
-                    else for (const int w : held(c, r.index)) {
-                        reaches part;
-                        find(id, f, w, part, busy, l.followed || followed || r.followed);
-                        for (auto [q, from] : pick(part, r.stored)) to.try_emplace(with(q, r.within || l.within), from);
-                    }
+                    else for (const int w : held(c, r.index))
+                        for (const auto& [q, from] : pick(known[static_cast<std::size_t>(w)], r.stored)) put(with(r.followed ? follow(q) : q, r.within), from);
                 }
             }
             break;
         }
         case loan::captured:
             if (const auto it = a_.stored.find(l.variable); it != a_.stored.end())
-                for (const auto& [g, list] : it->second) for (const int w : list) {
-                    reaches inner;
-                    find(g, a_.functions.at(g), w, inner, busy);
-                    for (const auto& [r, o] : inner) if (r.index < 0) put(r, o);
-                }
+                for (const auto& [g, list] : it->second) if (const auto t = known_.find(g); t != known_.end())
+                    for (const int w : list) for (const auto& [r, o] : reaches(t->second[static_cast<std::size_t>(w)])) if (r.index < 0) put(r, o);
             break;
         }
+        return to.size() != before;
     }
-    reaches find(sym id, const function& f, const loans& all) {
+    // The same for all loans of a function.
+    bool grow(sym id, const function& f) {
+        auto& known = known_.try_emplace(id, f.table.size()).first->second;
+        const std::size_t n = f.table.size();
+        bool grew = false;
+        // Most loans are made of earlier ones, but not in loops.
+        for (bool more = true; more;) {
+            more = false;
+            for (std::size_t i = 0; i < n; ++i) more |= grow(f, known, i);
+            grew |= more;
+        }
+        return grew;
+    }
+    reaches find(sym id, const loans& all) const {
         reaches r;
+        const auto& known = known_.at(id);
         for (const int w : all) {
-            std::set<std::pair<sym, int>> busy;
-            find(id, f, w, r, busy);
+            const auto& one = known[static_cast<std::size_t>(w)];
+            r.insert(one.begin(), one.end());
         }
         return r;
     }
@@ -410,16 +478,17 @@ private:
         const auto info = a_.places.find(p.key);
         return info != a_.places.end() && !info->second.alias && text(p.key).starts_with("v:" + text(base(g)) + "#");
     }
+    cause through(cause why, sym g) const { if (!groups_.contains(g)) why.through = g; return why; }
     changed changes_of(const call_site& c) {
         changed r;
-        for (const sym g : targets(c.callee)) if (const auto s = of_.find(g); s != of_.end())
-            for (const auto& [p, why] : s->second.changes) if (!own(p, g)) for (const auto& q : outside(p, c, g)) r.try_emplace(q, cause{why.how, why.loc, g, why.moves});
+        for (const sym g : called(c.callee)) if (const auto s = of_.find(g); s != of_.end())
+            for (const auto& [p, why] : s->second.changes) if (!own(p, g)) for (const auto& q : outside(p, c, g)) r.try_emplace(q, through(why, g));
         return r;
     }
     // What the caller hands over for an aspect of a parameter.
-    reaches handed(sym id, const function& f, const call_site& c, const aspect& a) {
+    reaches handed(sym id, const call_site& c, const aspect& a) {
         reaches r;
-        for (auto [q, o] : pick(find(id, f, held(c, a.index)), a.stored)) {
+        for (auto [q, o] : pick(find(id, held(c, a.index)), a.stored)) {
             reach p = q;
             if (a.followed) {
                 p.through_iterator |= p.iterator;
@@ -432,53 +501,127 @@ private:
     }
     // Calls f(aspect of a parameter, changes while it is needed).
     template<class F>
-    void inside(const call_site& c, F f) {
-        for (const sym g : targets(c.callee)) if (const auto s = of_.find(g); s != of_.end())
-            for (const auto& [which, list] : s->second.while_needed) {
+    void inside(sym id, const call_site& c, F f) {
+        for (const sym g : called(c.callee)) if (const auto s = of_.find(g); s != of_.end()) {
+            std::map<aspect, changed> own_needs; // f may add to those of the function itself.
+            if (g == id) own_needs = s->second.while_needed;
+            for (const auto& [which, list] : g == id ? own_needs : s->second.while_needed) {
                 changed r;
-                for (const auto& [p, why] : list) if (!own(p, g)) for (const auto& q : outside(p, c, g)) r.try_emplace(q, cause{why.how, why.loc, g, why.moves});
+                for (const auto& [p, why] : list) if (!own(p, g)) for (const auto& q : outside(p, c, g)) r.try_emplace(q, through(why, g));
                 if (!r.empty()) f(which, r);
             }
+        }
     }
 
     static bool put(changed& to, const changed& from) {
         const auto n = to.size();
-        to.insert(from.begin(), from.end());
+        for (const auto& [p, why] : from) {
+            // Many objects with the same member count as any object.
+            const auto first = to.lower_bound({p.key, std::numeric_limits<sym>::min()});
+            int others = 0;
+            for (auto it = first; it != to.end() && it->first.key == p.key && others < 8; ++it) ++others;
+            to.try_emplace(others < 8 ? p : place{p.key, 0}, why);
+        }
         return to.size() != n;
     }
 
-    bool summarise(sym id, const function& f) {
-        summary s = of_[id];
-        bool more = false;
-        const auto returned = find(id, f, f.returned);
-        const auto n = s.returned.size();
-        s.returned.insert(returned.begin(), returned.end());
-        more |= s.returned.size() != n;
+    std::size_t versions(const std::map<sym, std::size_t>& of, const call_site& c) {
+        std::size_t r = 0;
+        for (const sym g : called(c.callee)) if (const auto v = of.find(g); v != of.end()) r += v->second;
+        return r;
+    }
 
-        const auto needed = [&](const std::vector<live_loan>& live, const changed& c) {
-            if (c.empty()) return;
-            for (const auto& l : live) for (const auto& [r, o] : find(id, f, loans{l.which})) if (r.index >= 0) more |= put(s.while_needed[about(r)], c);
-        };
-        for (const auto& c : f.changes) {
-            const changed one{{c.of, cause{c.how, c.loc, 0, c.moves}}};
-            more |= put(s.changes, one);
-            needed(c.live, one);
+    // Puts together what the functions of a group do.
+    bool gather(sym h, const std::vector<sym>& all) {
+        summary& s = of_[h];
+        auto& last = memory_[h].calls;
+        last.resize(all.size(), std::numeric_limits<std::size_t>::max());
+        const std::string to = text(h);
+        bool more = false;
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            const sym g = all[i];
+            const auto one = of_.find(g);
+            const auto v = version_.find(g);
+            const std::size_t version = v == version_.end() ? 0 : v->second;
+            if (std::exchange(last[i], version) == version || one == of_.end()) continue;
+            // A parameter of g is one of the group.
+            const auto rename = [&](place p) {
+                const std::string& k = text(p.key);
+                if (!k.starts_with("p:")) return p;
+                const auto colon = k.find(':', 2);
+                const std::string end = k.ends_with("[]") ? "[]" : "";
+                if (k.compare(colon + 1, k.size() - colon - 1 - end.size(), text(base(g))) == 0) p.key = typed(k.substr(0, colon + 1) + to + end, type_of(p.key));
+                return p;
+            };
+            const auto add = [&](changed& list, const changed& from) {
+                changed r;
+                for (const auto& [p, why] : from) if (!own(p, g)) r.try_emplace(rename(p), through(why, g));
+                more |= put(list, r);
+            };
+            add(s.changes, one->second.changes);
+            for (const auto& [a, list] : one->second.while_needed) add(s.while_needed[a], list);
+            for (const auto& [a, where] : one->second.kept) more |= s.kept.try_emplace(a, where).second;
+            const auto n = s.returned.size();
+            for (const auto& [r, o] : one->second.returned) {
+                reach q = r;
+                q.of = rename(q.of);
+                s.returned.try_emplace(q, o);
+            }
+            if (s.returned.size() != n) more = true, ++version_of_returned_[h];
         }
-        for (const auto& c : f.calls) if (c.listed) {
+        return more;
+    }
+    bool summarise(sym id, const function& f) {
+        summary& s = of_[id];
+        auto& last = memory_[id];
+        // The loans only change if a function that is called returns more, or a lambda's variables hold more.
+        std::size_t calls = 0;
+        for (const auto& c : f.calls) if (c.listed) calls += versions(version_of_returned_, c);
+        const bool first = last.calls.size() != f.calls.size() || last.returned == std::numeric_limits<std::size_t>::max();
+        const bool lambda = std::any_of(f.table.begin(), f.table.end(), [](const loan& l) { return l.from == loan::captured; });
+        const bool grew = (first || lambda || last.returned != calls) && grow(id, f);
+        last.returned = calls;
+        bool more = grew && shown_.contains(id);
+        if (first) last.calls.assign(f.calls.size(), std::numeric_limits<std::size_t>::max());
+
+        const auto& known = known_.at(id);
+        const auto parameters = [&](const std::vector<live_loan>& live) {
+            std::set<aspect> r;
+            for (const auto& l : live) for (const auto& [x, o] : known[static_cast<std::size_t>(l.which)]) if (x.index >= 0) r.insert(about(x));
+            return std::vector<aspect>(r.begin(), r.end());
+        };
+        if (first || grew) {
+            const auto returned = find(id, f.returned);
+            const auto n = s.returned.size();
+            s.returned.insert(returned.begin(), returned.end());
+            if (s.returned.size() != n) more = true, ++version_of_returned_[id];
+
+            for (const auto& c : f.changes) {
+                const changed one{{c.of, cause{c.how, c.loc, 0, c.moves}}};
+                more |= put(s.changes, one);
+                for (const aspect& a : parameters(c.live)) more |= put(s.while_needed[a], one);
+            }
+            for (const auto& e : f.escapes) for (const auto& [r, o] : find(id, e.held)) if (r.index >= 0) more |= s.kept.try_emplace(about(r), e.where, e.loc).second;
+            last.needed.clear();
+            for (const auto& c : f.calls) last.needed.push_back(c.listed ? parameters(c.live) : std::vector<aspect>{});
+        }
+        for (std::size_t i = 0; i < f.calls.size(); ++i) if (const auto& c = f.calls[i]; c.listed) {
+            const std::size_t version = versions(version_, c);
+            if (std::exchange(last.calls[i], version) == version && !grew) continue;
             const auto all = changes_of(c);
-            more |= put(s.changes, all);
-            needed(c.live, all);
-            inside(c, [&](const aspect& a, const changed& list) {
-                for (const auto& [r, o] : handed(id, f, c, a)) if (r.index >= 0) more |= put(s.while_needed[about(r)], list);
+            if (!all.empty()) {
+                more |= put(s.changes, all);
+                for (const aspect& a : last.needed[i]) more |= put(s.while_needed[a], all);
+            }
+            inside(id, c, [&](const aspect& a, const changed& list) {
+                for (const auto& [r, o] : handed(id, c, a)) if (r.index >= 0) more |= put(s.while_needed[about(r)], list);
             });
-            for (const sym g : targets(c.callee)) if (const auto t = of_.find(g); t != of_.end()) {
+            for (const sym g : called(c.callee)) if (const auto t = of_.find(g); t != of_.end()) {
                 const auto kept = t->second.kept;
-                for (const auto& [a, where] : kept) if (static_cast<std::size_t>(a.index) < c.args.size()) for (const auto& [r, o] : find(id, f, c.args[static_cast<std::size_t>(a.index)].later)) if (r.index >= 0) more |= s.kept.try_emplace(about(r), where).second;
-                for (const auto& [a, where] : kept) for (const auto& [r, o] : handed(id, f, c, a)) if (r.index >= 0) more |= s.kept.try_emplace(about(r), where).second;
+                for (const auto& [a, where] : kept) if (static_cast<std::size_t>(a.index) < c.args.size()) for (const auto& [r, o] : find(id, c.args[static_cast<std::size_t>(a.index)].later)) if (r.index >= 0) more |= s.kept.try_emplace(about(r), where).second;
+                for (const auto& [a, where] : kept) for (const auto& [r, o] : handed(id, c, a)) if (r.index >= 0) more |= s.kept.try_emplace(about(r), where).second;
             }
         }
-        for (const auto& e : f.escapes) for (const auto& [r, o] : find(id, f, e.held)) if (r.index >= 0) more |= s.kept.try_emplace(about(r), e.where, e.loc).second;
-        if (more) of_[id] = std::move(s);
         return more;
     }
 
@@ -562,7 +705,7 @@ private:
         }
         for (const auto& [f, list] : variables) for (const sym g : reach(f)) for (const sym k : a_.functions.at(g).touches) if (text(k)[0] != 'p' && text(k)[0] != 'r')
             for (const sym d : containers(k)) if (std::find(list.begin(), list.end(), d) != list.end()) used.insert(d);
-        for (auto& [id, f] : a_.functions) for (const auto& h : f.held) for (const auto& [r, o] : find(id, f, h.held)) if (r.index < 0 && !r.end)
+        for (auto& [id, f] : a_.functions) for (const auto& h : f.held) for (const auto& [r, o] : find(id, h.held)) if (r.index < 0 && !r.end)
             for (const sym k : containers(r.of.key)) if (used.contains(k) && changing.contains(k))
                 at_place(k, [&](report& x) { x.doubts.emplace(a_.text("is used by code that another thread may run, while this points into it"), h.loc); });
     }
@@ -571,7 +714,7 @@ private:
     void judge(sym id, const function& f) {
         const auto check = [&](const std::vector<live_loan>& live, const changed& list, sym at) {
             if (list.empty()) return;
-            for (const auto& l : live) for (const auto& [r, o] : find(id, f, loans{l.which})) hit(r, o, l.holder, l.use, list, at);
+            for (const auto& l : live) for (const auto& [r, o] : find(id, loans{l.which})) hit(r, o, l.holder, l.use, list, at);
         };
         const auto keep = [&](const reaches& held, sym where, sym loc) {
             for (const auto& [r, o] : held) {
@@ -587,30 +730,30 @@ private:
         for (const auto& c : f.changes) check(c.live, {{c.of, cause{c.how, c.loc, 0, c.moves}}}, c.loc);
         for (const auto& c : f.calls) if (c.listed) {
             check(c.live, changes_of(c), c.loc);
-            inside(c, [&](const aspect& a, const changed& list) {
-                for (const auto& [r, o] : handed(id, f, c, a)) hit(r, o, 0, 0, list, c.loc);
+            inside(id, c, [&](const aspect& a, const changed& list) {
+                for (const auto& [r, o] : handed(id, c, a)) hit(r, o, 0, 0, list, c.loc);
             });
-            for (const sym g : targets(c.callee)) if (const auto t = of_.find(g); t != of_.end())
+            for (const sym g : called(c.callee)) if (const auto t = of_.find(g); t != of_.end())
                 for (const auto& [a, where] : t->second.kept) {
-                    keep(handed(id, f, c, a), where.first, where.second);
-                    if (static_cast<std::size_t>(a.index) < c.args.size()) keep(find(id, f, c.args[static_cast<std::size_t>(a.index)].later), where.first, where.second);
+                    keep(handed(id, c, a), where.first, where.second);
+                    if (static_cast<std::size_t>(a.index) < c.args.size()) keep(find(id, c.args[static_cast<std::size_t>(a.index)].later), where.first, where.second);
                 }
-            for (const sym g : targets(c.callee)) {
+            for (const sym g : called(c.callee)) {
                 const bool nothing = !c.outside && g == c.callee && text(g)[0] == '*' && targets(g).size() == 1;
                 if (!unseen(g) && !nothing) continue;
                 const std::string what = nothing ? "a function that the program got from elsewhere" : text(a_.called[g]) + ", whose source is not among the files";
                 const sym who = a_.text(what), why = a_.text("is passed to " + what);
                 for (const auto& a : c.args) {
-                    keep(find(id, f, a.held), who, c.loc);
-                    keep(find(id, f, a.later), who, c.loc);
+                    keep(find(id, a.held), who, c.loc);
+                    keep(find(id, a.later), who, c.loc);
                     for (const auto& p : a.containers) doubt(p.key, why, c.loc);
                 }
                 if (const auto it = a_.reach.find(g); it != a_.reach.end()) for (const sym k : it->second) doubt(k, a_.text("can be reached by " + what), c.loc);
                 if (!nothing) for (auto& [k, i] : a_.places) if (i.declared && i.external) doubt(k, a_.text("can be reached by " + what), c.loc);
             }
         }
-        for (const auto& e : f.escapes) keep(find(id, f, e.held), e.where, e.loc);
-        for (const auto& e : f.copies) for (const auto& [r, o] : find(id, f, e.held)) {
+        for (const auto& e : f.escapes) keep(find(id, e.held), e.where, e.loc);
+        for (const auto& e : f.copies) for (const auto& [r, o] : find(id, e.held)) {
             if (r.index >= 0 || !r.through_iterator) continue;
             for (const sym k : containers(r.of.key)) if (const auto i = a_.places.find(k); i != a_.places.end() && (copies_keys(i->second) ? !e.named : i->second.kind == family::unordered_map || i->second.kind == family::ordered_map))
                 at_place(k, [&](report& x) { x.copies.insert({.how = o.how, .taken = o.loc, .kept = e.where, .kept_at = e.loc}); });

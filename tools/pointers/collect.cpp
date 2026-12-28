@@ -972,7 +972,10 @@ private:
                                                              "unordered_multiset", "unordered_multimap", "unique_ptr", "shared_ptr", "weak_ptr", "queue", "stack", "priority_queue"});
     }
     // The end() of these is inside the object itself, and any iterator may be the end.
-    static bool end_inside(const CXXRecordDecl* r) { return r && r->getIdentifier() && in(r->getName(), {"list", "forward_list", "set", "map", "multiset", "multimap"}); }
+    // Those of the hash tables are not in std, but iterators of the fast types point to the object.
+    static bool end_inside(const CXXRecordDecl* r) {
+        return r && r->getIdentifier() && in(r->getName(), {"list", "forward_list", "set", "map", "multiset", "multimap", "unordered_set", "unordered_map", "unordered_multiset", "unordered_multimap"});
+    }
 
     // What functions of the program, called by the library in c, may return.
     loans from_callbacks(const Expr* x, const FunctionDecl* d, const std::vector<const Expr*>& args, const Expr* me) {
@@ -1730,7 +1733,7 @@ private:
         if (!r || f_.foreign(r) || !r->hasDefinition()) return;
         unsigned i = r->getNumBases();
         for (const auto* m : r->fields()) {
-            if (m->isUnnamedBitfield()) continue;
+            if (m->isBitField() && !m->getIdentifier()) continue;
             if (r->isUnion() && n->getInitializedFieldInUnion() != m) continue;
             if (i >= n->getNumInits()) break;
             const auto* e = n->getInit(i++);

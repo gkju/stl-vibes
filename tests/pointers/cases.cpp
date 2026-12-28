@@ -20,6 +20,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <numeric>
 #include <optional>
 #include <ranges>
@@ -2194,34 +2195,6 @@ int main() {
     dump(m);
 }
 
-//# signal_changes: stable
-std::map<int, long> m;
-void on(int) { fill(m); }
-int main() {
-    std::signal(SIGUSR1, on);
-    auto it = m.emplace(1, 2).first;
-    std::raise(SIGUSR1);
-    printf("%zu\n", m.size());
-    (void)it;
-    long& a = m[1];
-    std::raise(SIGUSR1);
-    printf("%ld\n", a);
-}
-
-//# char_buffer: check
-struct s {
-    std::map<int, long> m;
-};
-int main() {
-    alignas(s) char b[sizeof(s)];
-    s* p = new (b) s;
-    long& a = p->m[1];
-    a = 7;
-    fill(reinterpret_cast<s*>(b)->m);
-    printf("%ld\n", a);
-    p->~s();
-}
-
 //# set_ref_kept: check, fast
 struct holder {
     const int* p = nullptr;
@@ -2945,4 +2918,115 @@ int main() {
     std::vector<int> v;
     v.assign(s.find(0), s.end());
     for (int x : v) printf("%d ", x);
+}
+
+//# signal_changes: stable
+std::map<int, long> m;
+void on(int) { fill(m); }
+int main() {
+    std::signal(SIGUSR1, on);
+    auto it = m.emplace(1, 2).first;
+    std::raise(SIGUSR1);
+    printf("%zu\n", m.size());
+    (void)it;
+    long& a = m[1];
+    std::raise(SIGUSR1);
+    printf("%ld\n", a);
+}
+
+//# char_buffer: check
+struct s {
+    std::map<int, long> m;
+};
+int main() {
+    alignas(s) char b[sizeof(s)];
+    s* p = new (b) s;
+    long& a = p->m[1];
+    a = 7;
+    fill(reinterpret_cast<s*>(b)->m);
+    printf("%ld\n", a);
+    p->~s();
+}
+
+//# okresize: fast, fast
+template<class T> bool ok_resize(std::vector<T>& v, int n, T value = T{}) {
+    v.resize(n, value);
+    return true;
+}
+int main() {
+    std::vector<std::set<int>> all;
+    ok_resize(all, 3);
+    all[1].insert(2);
+    printf("%zu\n", all[1].size());
+}
+
+//# raw_memory: fast
+struct raw_delete {
+    template<class T> void operator()(T* p) const { ::operator delete(p); }
+};
+int main() {
+    using numbers = std::set<int>;
+    std::unique_ptr<numbers, raw_delete> p((numbers*)::operator new(sizeof(numbers)));
+    new (p.get()) numbers();
+    p->insert(3);
+    printf("%zu\n", p->size());
+    p->clear();
+}
+
+//# vector_of_sets_overload: fast
+template<class T> void show(const std::vector<std::set<T>>& v) { printf("%zu\n", v.size()); }
+template<class T> void show(const T&) { printf("other\n"); }
+int main() {
+    std::vector<std::set<int>> all(3);
+    all[0].insert(2);
+    show(all);
+}
+
+//# loop_in_growing_table: stable, fast
+int main() {
+    std::unordered_map<int, std::unordered_set<int>> m;
+    for (int i = 0; i < 5; ++i) m[1].insert(i);
+    long s = 0;
+    for (int x : m[1]) {
+        m[x + 10] = {};
+        s += x;
+    }
+    printf("%ld\n", s);
+}
+
+//# loop_in_growing_map: stable, check
+int main() {
+    std::map<int, std::unordered_map<int, long>> m;
+    for (int i = 0; i < 5; ++i) m[1][i] = i;
+    long s = 0;
+    for (const auto& [k, v] : m[1]) {
+        m[k + 10][k] = v;
+        s += v;
+    }
+    printf("%ld\n", s);
+}
+
+//# iterator_of_moved_table: stable, fast
+int main() {
+    std::unordered_set<int> a{1, 2, 3};
+    auto it = a.find(2);
+    auto b = std::move(a);
+    printf("%d %zu\n", *it, b.size());
+}
+
+//# iterator_in_vector_of_tables: check
+int main() {
+    std::vector<std::unordered_set<int>> all(1);
+    all[0].insert(2);
+    auto it = all[0].begin();
+    all.resize(100);
+    printf("%d\n", *it);
+}
+
+//# sized_delete: fast
+int main() {
+    std::set<int> s{1, 2};
+    void* p = ::operator new(64, std::align_val_t{64});
+    ::operator delete(p, std::size_t{64}, std::align_val_t{64});
+    printf("%zu\n", s.size());
 }
