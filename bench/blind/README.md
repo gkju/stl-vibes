@@ -1,6 +1,6 @@
 # Blind substitution study
 
-How often does replacing the STL with this library speed up ordinary C++ software, when nobody picks programs that suit us?
+How often does replacing the STL with this library speed up existing C++ software that is limited by the processor and spends real time in the STL, when nobody picks the programs by hand?
 
 This page is the protocol. It was written on 28 December 2026, before any project was drawn, looked at, built or timed. Results go into files of their own. Every later change to the protocol is listed under [Changes](#changes) with its date and reason.
 
@@ -16,14 +16,14 @@ That is a list of what people have installed. 1,208 packages meet these conditio
 
 **Order.** The packages are sorted by `sha256(seed + ":" + package name)`. The seed is the signature of round 35225212 of the public random beacon [drand quicknet](https://api.drand.sh/v2/beacons/quicknet/rounds/35225212). That round is published at 17:30 UTC on 28 December 2026, after this page.
 
-**Conditions.** The packages are taken in that order, and the first 40 that meet all of these are the study. None of them mentions containers, sorting or an expected gain.
+**Conditions.** The packages are taken in that order. Those that meet all of these are candidates.
 
 | | Condition | Decided by |
 | --- | --- | --- |
 | 1 | Not in [`exclude.txt`](exclude.txt): programs we have already worked with, and competing containers | `draw.py` |
 | 2 | 5,000 to 500,000 lines of C++, and at least half of the project's code is C++. Bundled libraries don't count | `draw.py` |
 | 3 | Its build files register tests of its own | `draw.py` |
-| 4 | At most two projects with the same upstream organisation | `draw.py` |
+| 4 | At most five candidates with the same upstream organisation | `draw.py` |
 | 5 | It has a workload, see below | `draw.py` finds candidates, and a person or an agent decides from file names and documentation, not from the code |
 
 [`draw.py`](draw.py) was tried on packages outside the frame. It writes one line for every package it visits, with the reason if it is passed over. Decisions on condition 5 are written down with their reason before the next package is looked at.
@@ -35,13 +35,36 @@ That is a list of what people have installed. 1,208 packages meet these conditio
 
 Either must run without a network, a display, special hardware, administrator rights or a person at the keyboard. Programs that only start other programs or change the system don't count.
 
-**Nobody leaves.** The 40 stay in the denominator of every share we report, whether or not they build, use the STL, can be switched, pass their tests or get slower. There are no substitutes.
+## The filter
 
-The next three packages that meet the conditions after the 40th are the pilot. They are used to get the scripts working and appear in no result.
+A faster set or sort cannot speed up a program that waits for the disk or never uses one. So each candidate's workload is profiled, in the order of the draw, and **the first 40 candidates that pass are the study**. If fewer pass among the first 200 candidates, or before the packages run out, the study is those that did.
+
+**Only the unchanged program built with `std` is profiled.** Neither this library nor a switched build is used to decide, and no result of either is known at that point.
+
+| | A candidate passes if | Measured as |
+| --- | --- | --- |
+| a | it does not wait | At least 90% of the wall time is processor time |
+| b | it is not limited by the kernel, such as by reading and writing files | At most 25% of the processor time is spent in the kernel |
+| c | it is not limited by memory bandwidth | It loads less than half as many bytes a second from memory as a loop that adds up an array of 1 GB |
+| d | the STL matters | At least 10% of the cycles are spent in the STL parts below |
+| e | at most two projects of one upstream organisation are in the study | |
+
+- The original build for `x86-64-v3` is used, with `-g`, which does not change the code. Each program is pinned to one processor and runs once before it is measured, so that its files are in memory. A project with several programs is judged by the average over them.
+- **c** counts the cache lines that enter the L2 from memory (`l2_fill_rsp_src.dram_io_all`), so prefetched ones are included. The loop runs right before and after on the same processor. A program that waits for single loads, as when it follows pointers through a large tree, is not limited by bandwidth and stays in.
+- **d** counts samples whose stack contains `std::set`, `map`, `multiset`, `multimap`, their unordered versions, a sort or heap function, `priority_queue`, `nth_element`, or a search or sum over a range (`find`, `count`, `min_element`, `max_element`, `lower_bound`, `upper_bound`, `binary_search`, `accumulate`, `unique`, `reverse`). What these call, such as comparisons, hashes and allocations, is part of them. `vector`, `string` and algorithms that mostly call back into the program, such as `for_each` and `transform`, don't count. A share of 10% allows a program to become at most 1.11 times as fast.
+- A candidate whose original does not build, needs packages that Ubuntu does not have, takes more than two hours of processor time to build, or has no workload that runs, cannot be profiled and does not pass.
+
+**Everything that is filtered out is published** with its profile or the reason why there is none. How many candidates pass is a result of its own: it says how much software the main result speaks for.
+
+**Check on the filter.** Of the profiled candidates that do not pass, the first two that fail a, b or c, and the first four that fail only d, are switched, tested and timed like the study, and reported next to it.
+
+**Nobody leaves after the filter.** The projects of the study stay in the denominator of every share we report, whether or not they can be switched, pass their tests or get slower. There are no substitutes.
+
+**The pilot** is the first three packages that meet the conditions among those ranked 5,001 to 7,000, ordered by `sha256("rehearsal" + package name)`. They are outside the frame, are used to get the scripts working, and appear in no result.
 
 ## The workload
 
-It is fixed and committed for each project before that project is switched, profiled or timed in a switched build. It is chosen on the unswitched build alone.
+It is fixed and committed for each candidate before that candidate is profiled, and is not changed afterwards. It is chosen on the unswitched build alone.
 
 **A. Benchmarks.** All of the project's benchmark programs that run without arguments, or with those its documentation gives. If there are more than five, the first five by `sha256(seed + ":" + program name)`. Those that need something ruled out above are skipped.
 
@@ -50,7 +73,7 @@ It is fixed and committed for each project before that project is switched, prof
 
 **B. Command-line programs.** The first example in the manual page, or else in the README, that uses the program for its main purpose. The input is the largest file in the source tree that the program accepts for it, up to 100 MB. If this takes less than a second, the program runs on all such files in order of name, and the list is repeated until it takes two seconds.
 
-If a run takes more than two minutes, a benchmark program is limited to its first cases up to that time, and a command takes the next smaller input. Programs run on one thread if they have an option for it. If no workload runs in the original, the project has "no working workload" and stays in the list.
+If a run takes more than two minutes, a benchmark program is limited to its first cases up to that time, and a command takes the next smaller input. Programs run on one thread if they have an option for it. If no workload runs in the original, the candidate does not pass the filter.
 
 A project with several programs gets one number, the geometric mean of their ratios.
 
@@ -60,7 +83,7 @@ Each project is built from the source package of Ubuntu 26.04 at the version in 
 
 "Switched on" means: `BUILD_TESTING`, and every yes-or-no option of the build system whose name says that it builds or enables tests or benchmarks. A compiler wrapper adds the target, the language version, `-Wno-error`, and for switched sources the include path. Precompiled headers are off. All builds of a project get the same treatment.
 
-Builds run without a network, in a root folder that holds Ubuntu's own packages. A project whose build dependencies are not in Ubuntu "needs packages". One that takes more than two hours of processor time is "too large".
+Builds run without a network, in a root folder that holds Ubuntu's own packages. 
 
 | Build | Source | Language |
 | --- | --- | --- |
@@ -75,18 +98,16 @@ Each is built for `x86-64-v3` (AVX2) and for `znver5` (with AVX-512). The origin
 
 ## Outcomes
 
-Each project ends in the first of these that applies:
+Each project of the study ends in the first of these that applies:
 
-1. **Not usable:** the original does not build, needs packages, or is too large
-2. **Not C++20:** the unchanged source does not compile as C++20
-3. **Tool failed:** the tool crashes, or takes more than an hour
-4. **Does not build** after the switch
-5. **Tests fail** that pass in the C++20 build. Each test runs three times in both, and one that is not stable in the C++20 build is left out
-6. **Nothing switched:** the tool finds no container or call to replace
-7. **No working workload**
-8. **Slower**, **no clear change** or **faster**
+1. **Not C++20:** the unchanged source does not compile as C++20
+2. **Tool failed:** the tool crashes, or takes more than an hour
+3. **Does not build** after the switch
+4. **Tests fail** that pass in the C++20 build. Each test runs three times in both, and one that is not stable in the C++20 build is left out
+5. **Nothing switched:** the tool finds no container or call to replace
+6. **Slower**, **no clear change** or **faster**
 
-The main result is the share of the 40 that ends as **faster** with the compliant types on `znver5`, with its 95% Wilson interval. The same table is given for the relaxed types and for `x86-64-v3`. Wherever a mean is given, the number of projects behind it is given too.
+The main result is the share of the study that ends as **faster** with the compliant types on `znver5`, with its 95% Wilson interval. Wherever it is stated, the filter is stated with it: "of N popular C++ packages that are limited by the processor and spend at least 10% of their time in STL containers, sorts and searches", together with the share of candidates that passed. The same table is given for the relaxed types and for `x86-64-v3`. Wherever a mean is given, the number of projects behind it is given too.
 
 The output of a workload is compared between builds where it is the same in two runs of the original. A difference is reported, and counts as a failed test unless it is only the order of an unordered container.
 
@@ -102,6 +123,7 @@ Also reported for each build: peak memory, size of the project's programs and li
 
 ## Limits known in advance
 
+- The filter favours programs that a faster STL can help. The main result says nothing about other software, for which the share of candidates that pass and the check are the evidence.
 - Packages with CMake or Meson, tests and a workload are not all software. Projects without them, graphical programs and services are missing.
 - The popularity contest counts installations, so libraries that others depend on weigh more than programs that people choose.
 - One processor, one compiler and one standard library, libstdc++.
@@ -110,4 +132,4 @@ Also reported for each build: peak memory, size of the project's programs and li
 
 ## Changes
 
-None yet.
+- **28 December 2026, before the seed was published and any project was drawn:** the filter was added. The first version took the first 40 candidates as they came, whatever limits them. Many of those would have had nothing that a container or a sort could change, and the question is how much programs gain that can. The denominator therefore no longer has the projects whose original does not build. The pilot moved out of the frame.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the projects of the blind study. README.md has the rule.
+"""Draws the candidates of the blind study. README.md has the rule.
 
     draw.py lists DIR            download the package lists, check Ubuntu's signature, write frame.csv
     draw.py next DIR             visit packages in the drawn order up to the next one that needs a decision
@@ -18,7 +18,7 @@ BEACON = 'https://api.drand.sh/v2/beacons/quicknet/rounds/35225212'
 AMD64 = {'any', 'amd64', 'linux-any', 'any-amd64', 'linux-amd64'}
 CODE_HOSTS = {'github.com', 'gitlab.com', 'codeberg.org', 'bitbucket.org', 'salsa.debian.org', 'gitlab.freedesktop.org', 'sourceforge.net'}
 SHARED_DOMAINS = {'sourceforge.net', 'sourceforge.io', 'github.io', 'gitlab.io', 'readthedocs.io', 'freedesktop.org'}
-RANKED, WANTED, PILOT, PER_UPSTREAM = 5000, 40, 3, 2
+RANKED, WANTED, PER_UPSTREAM = 5000, 200, 5
 FRAME = pathlib.Path(__file__).with_name('frame.csv')
 FIELDS = ['visited', 'package', 'version', 'section', 'upstream', 'cxx_lines', 'cxx_share', 'verdict', 'workload', 'reason']
 
@@ -148,7 +148,7 @@ def examine(source, work, taken, excluded):
     if excluded.fullmatch(package):
         return row | {'verdict': 'no', 'reason': 'excluded'}
     if taken[row['upstream']] >= PER_UPSTREAM:
-        return row | {'verdict': 'no', 'reason': 'two projects of this upstream are in'}
+        return row | {'verdict': 'no', 'reason': 'enough candidates of this upstream'}
     root = fetch(source, work / 'projects' / package)
     lines = code_lines(root)
     share = lines['c++'] / max(1, lines.total())
@@ -205,7 +205,7 @@ def main():
             list(pool.map(lambda s: fetch(s, args.work / 'projects' / s['Package']), ahead))
         while not rows or rows[-1]['verdict']:
             taken = collections.Counter(row['upstream'] for row in rows if row['verdict'] == 'yes')
-            if taken.total() == WANTED + PILOT or len(rows) == len(order):
+            if taken.total() == WANTED or len(rows) == len(order):
                 break
             rows.append({'visited': len(rows) + 1} | examine(order[len(rows)], args.work, taken, excluded))
             print(rows[-1])
