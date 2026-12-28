@@ -161,7 +161,10 @@ public:
     size_type size() const noexcept { return tree_.size(); }
 
     std::size_t count_present(std::span<const Key> keys) const { return tree_.count_present(keys, comp_); }
-    [[gnu::always_inline]] bool contains(const Key& k) const { int p; return lookup(k, p) != nowhere; }
+    [[gnu::always_inline]] bool contains(const Key& k) const {
+        if constexpr (tree::quick) return has(k);
+        else return called_has(k);
+    }
     template<class Q> requires transparent<Compare>
     bool contains(const Q& q) const {
         const kept<Q> copy = q;
@@ -228,7 +231,10 @@ protected:
         if constexpr (tree::quick) return tree_.lookup(k, comp_, p);
         else return called_lookup(k, p);
     }
+    // The called_ ones leave it to the compiler whether to inline them.
     index called_lookup(const Key& k, int& p) const { return tree_.lookup(k, comp_, p); }
+    [[gnu::always_inline]] bool has(const Key& k) const { int p; return tree_.lookup(k, comp_, p) != nowhere; }
+    bool called_has(const Key& k) const { return has(k); }
     // lookup() for find(). In a leaf that a set gets from it, the key is always k. Comparing
     // them once more tells the compiler, so that code reading the key through the result
     // uses k and does not wait for the leaf. With a return in place of the trap, GCC
