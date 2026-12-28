@@ -59,7 +59,7 @@ def main():
             compiler, path = binary.split("=", 1)
             turn = round_ * 3 % len(types)
             for t in types[turn:] + types[:turn]:
-                if t == "dense" and (key == "f64" or shape not in ("dense", "uniform", "clustered")):
+                if t == "dense" and (key in ("f32", "f64") or shape not in ("dense", "uniform", "clustered")):
                     continue
                 for _, _, _, _, operation, value in timed(["taskset", "-c", a.cpu, path, t, key, shape, n], a.quiet):
                     samples[compiler, key, shape, int(n), operation][t].append(float(value))

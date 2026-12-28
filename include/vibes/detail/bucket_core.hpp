@@ -573,7 +573,7 @@ private:
         if (refit) {
             const std::size_t over = overflow(count, side);
             failures_ = over > before / 4 ? std::min(failures_ + 1, 20u) : 0;
-            if (over > before / 2) count = 0; // Not worth reading a bucket first.
+            if (over > before / 4) count = 0; // Not worth reading a bucket first.
         }
         if (count || count_) rebuild_as(count, side);
         patience_ = std::max<std::size_t>(32, size() / 2) << std::min(2 * failures_, 20u);

@@ -30,11 +30,13 @@ How fast are `distset` and `distmap` when the keys follow a known pattern, and w
 | `drifting` | Uniform in a window that keeps moving up |
 | `moved` | The upper half of the range, with a fit for the lower half |
 
+The [analysis](analysis/README.md) shows with plots when a fitted type is worth it, in five real programs and with made-up keys.
+
 ## Results
 
 GCC, 32-bit keys, on one Ryzen 9 9950X3D under WSL. Medians of three rounds, with up to six of the other 31 hardware threads busy. The median spread between rounds was 4%, and 14% for the worst tenth. [results/gcc-u32.csv](results/gcc-u32.csv) has every number.
 
-**Not measured yet by this benchmark:** sets of more than 1,048,576 keys, `float`, maps, and Clang. The tests cover all of these but the size.
+**Not measured yet by this benchmark:** sets of more than 1,048,576 keys, maps, and Clang. The tests cover all of these but the size.
 
 How many times as fast as `fastset` with 65,536 keys. The bell curve uses `quantiles<>`, dense keys use `dense<>`, and the others use `uniform<>`:
 
@@ -77,6 +79,20 @@ The same against `std::set`:
 | Erase the oldest, insert a new one | 6.18× | 3.18× | 0.91× | 6.33× | 3.71× | 1.03× |
 | Walk through everything | 0.84× | 0.65× | 0.83× | 0.80× | 0.66× | 0.80× |
 | Memory | 0.76× | 0.68× | 1.00× | 0.68× | 0.66× | 1.00× |
+
+`float` keys, also seven rounds with 65,536 keys against `fastset`. [results/gcc-f32.csv](results/gcc-f32.csv) has every median:
+
+| Operation | Uniform | Bell curve | Clustered |
+|---|--:|--:|--:|
+| Insert into an empty one | 1.76× | 1.21× | 0.71× |
+| Find a key that is there | 3.14× | 1.54× | 0.94× |
+| Find, each waiting for the last | 1.32× | 1.14× | 1.00× |
+| `lower_bound` | 1.19× | 0.83× | 0.61× |
+| Erase the oldest, insert a new one | 7.40× | 4.38× | 1.01× |
+| Walk through everything | 0.86× | 0.76× | 0.51× |
+| Memory | 0.69× | 0.67× | 0.99× |
+
+These were timed after a change: a set now gives up its buckets when a quarter of the keys would not fit, and no longer half. Clustered `float` keys were between the two. Finding one took 1.9 times as long as in `fastset` before, and inserting was 4% faster instead of 41% slower.
 
 Uniform keys in nanoseconds, with 65,536 keys:
 

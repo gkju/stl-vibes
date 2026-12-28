@@ -1,21 +1,28 @@
 // Times one container on one shape of keys and one size, and prints CSV rows.
-//   bench TYPE KEY SHAPE N
-// The fitted types get their distribution from other keys of the same shape, except for
-// the shape "moved", where it comes from keys of half the range below.
+//   bench TYPE KEY SHAPE N [RECORDED]
+// The fitted types get their distribution from other keys of the shape RECORDED. Without
+// it that is SHAPE, except for "moved", where it comes from keys of half the range below.
+// The shape mix30 has 30% of its keys in clusters and the rest uniform.
 #include "../../tools/profile/measured.hpp"
 
 #include <vibes/fast_unordered.hpp>
 #include <vibes/fastset.hpp>
 #include <vibes/set.hpp>
 
+#ifndef NO_EASTL
 #include <EASTL/set.h>
+#endif
 
 #include <malloc.h>
+#ifdef _WIN32
+#define malloc_usable_size _msize
+#endif
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <random>
+#include <string>
 #include <string_view>
 
 #if defined(__GNUC__) && !defined(__clang__)
@@ -55,8 +62,10 @@ struct source {
     std::mt19937_64 rng;
     u64 turn = 0;
     std::vector<u64> centres;
+    u64 share = 0; // Percent, for a mix.
 
     source(std::string_view s, std::size_t n_, u64 seed) : shape(s), n(n_), rng(seed) {
+        if (shape.starts_with("mix")) share = static_cast<u64>(std::atoi(std::string(shape.substr(3)).c_str()));
         std::mt19937_64 fixed(99); // Clusters stay where they are when the seed changes.
         for (std::size_t i = 0; i < std::max<std::size_t>(4, n / 256); ++i) centres.push_back(fixed() >> 32);
     }
@@ -68,6 +77,7 @@ struct source {
         if (shape == "dense") return std::floor(unit() * 4 * static_cast<double>(n));
         if (shape == "bell") return std::clamp(0.5 + 0.08 * std::normal_distribution<double>()(rng), 0.0, 1.0) * top;
         if (shape == "skewed") return std::pow(2.0, 8 + 24 * unit() * unit()) - 1; // Half of all keys are in the lowest thousandth.
+        if (shape.starts_with("mix")) return rng() % 100 < share ? static_cast<double>(centres[rng() % centres.size()]) + std::floor(unit() * 1000) : unit() * top;
         if (shape == "clustered") return static_cast<double>(centres[rng() % centres.size()]) + std::floor(unit() * 1000);
         if (shape == "ascending") return static_cast<double>(++turn) * std::floor(top / (4 * static_cast<double>(n) + 4)) + std::floor(unit() * 4);
         if (shape == "drifting") return (static_cast<double>(++turn) / static_cast<double>(n) + unit()) * top / 8; // A window that moves by its own width in n insertions.
@@ -103,14 +113,15 @@ typename S::key_type smallest(const S& s) {
 }
 
 template<class S, class K>
-void run(const char* type, const char* key, std::string_view shape, std::size_t n) {
+void run(const char* type, const char* key, std::string_view shape, std::size_t n, std::string_view recorded) {
     const auto row = [&](const char* op, double v) { std::printf("%s,%s,%.*s,%zu,%s,%.4g\n", type, key, static_cast<int>(shape.size()), shape.data(), n, op, v); };
     const std::size_t sets = std::max<std::size_t>(1, (std::size_t{1} << 16) / n), total = sets * n, probes = 1 << 18;
     { // What a profile of an earlier run would have found.
-        source<K> earlier(shape == "moved" ? "uniform" : shape, n, 1);
+        const bool half = recorded == "moved";
+        source<K> earlier(half ? "uniform" : recorded, n, 1);
         std::vector<u64> seen;
         for (std::size_t i = 0; i < std::max<std::size_t>(4096, std::min<std::size_t>(n, 1 << 18)); ++i) {
-            const K k = shape == "moved" ? static_cast<K>(earlier() / 2) : earlier();
+            const K k = half ? static_cast<K>(earlier() / 2) : earlier();
             seen.push_back(vibes::detail::order_code<K>::to(k));
         }
         std::sort(seen.begin(), seen.end());
@@ -223,21 +234,24 @@ void run(const char* type, const char* key, std::string_view shape, std::size_t 
 }
 
 template<class K>
-bool pick(std::string_view type, const char* key, std::string_view shape, std::size_t n) {
+bool pick(std::string_view type, const char* key, std::string_view shape, std::size_t n, std::string_view recorded) {
     namespace dist = vibes::dist;
     const char* t = type.data();
-    if (type == "std") run<std::set<K>, K>(t, key, shape, n);
-    else if (type == "eastl") run<eastl::set<K>, K>(t, key, shape, n);
-    else if (type == "vibes") run<vibes::set<K>, K>(t, key, shape, n);
-    else if (type == "fast") run<vibes::fastset<K>, K>(t, key, shape, n);
-    else if (type == "fastfast") run<vibes::fastfastset<K>, K>(t, key, shape, n);
-    else if (type == "hash") run<vibes::fastfast_unordered_set<K>, K>(t, key, shape, n);
-    else if (type == "uniform") run<vibes::distset<K>, K>(t, key, shape, n);
-    else if (type == "uniform_fit") run<vibes::distset<K, profile::measured_uniform>, K>(t, key, shape, n);
-    else if (type == "quantiles") run<vibes::distset<K, dist::quantiles<>>, K>(t, key, shape, n);
-    else if (type == "quantiles_fit") run<vibes::distset<K, profile::measured_quantiles>, K>(t, key, shape, n);
+    if (type == "std") run<std::set<K>, K>(t, key, shape, n, recorded);
+#ifndef NO_EASTL
+    else if (type == "eastl") run<eastl::set<K>, K>(t, key, shape, n, recorded);
+#endif
+    else if (type == "vibes") run<vibes::set<K>, K>(t, key, shape, n, recorded);
+    else if (type == "fast") run<vibes::fastset<K>, K>(t, key, shape, n, recorded);
+    else if (type == "fastfast") run<vibes::fastfastset<K>, K>(t, key, shape, n, recorded);
+    else if (type == "hash") run<vibes::fastfast_unordered_set<K>, K>(t, key, shape, n, recorded);
+    else if (type == "uniform") run<vibes::distset<K>, K>(t, key, shape, n, recorded);
+    else if (type == "uniform_fit") run<vibes::distset<K, profile::measured_uniform>, K>(t, key, shape, n, recorded);
+    else if (type == "quantiles") run<vibes::distset<K, dist::quantiles<>>, K>(t, key, shape, n, recorded);
+    else if (type == "quantiles_fit") run<vibes::distset<K, profile::measured_quantiles>, K>(t, key, shape, n, recorded);
     else if constexpr (std::is_integral_v<K>) {
-        if (type == "dense") run<vibes::distset<K, dist::dense<>>, K>(t, key, shape, n);
+        if (type == "dense") run<vibes::distset<K, dist::dense<>>, K>(t, key, shape, n, recorded);
+        else if (type == "dense_fit") run<vibes::distset<K, profile::measured_dense>, K>(t, key, shape, n, recorded);
         else return false;
     } else return false;
     return true;
@@ -246,9 +260,10 @@ bool pick(std::string_view type, const char* key, std::string_view shape, std::s
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc != 5) return std::fputs("usage: bench TYPE KEY SHAPE N\n", stderr), 2;
+    if (argc != 5 && argc != 6) return std::fputs("usage: bench TYPE KEY SHAPE N [RECORDED]\n", stderr), 2;
+    const std::string_view recorded = argv[argc - 1 - (argc == 5)];
     const std::string_view key = argv[2];
     const auto n = static_cast<std::size_t>(std::atoll(argv[4]));
-    const bool ok = key == "u32" ? pick<u32>(argv[1], argv[2], argv[3], n) : key == "u64" ? pick<u64>(argv[1], argv[2], argv[3], n) : key == "f64" && pick<double>(argv[1], argv[2], argv[3], n);
+    const bool ok = key == "u32" ? pick<u32>(argv[1], argv[2], argv[3], n, recorded) : key == "u64" ? pick<u64>(argv[1], argv[2], argv[3], n, recorded) : key == "f64" ? pick<double>(argv[1], argv[2], argv[3], n, recorded) : key == "f32" && pick<float>(argv[1], argv[2], argv[3], n, recorded);
     if (!ok) return std::fputs("unknown type or key\n", stderr), 2;
 }

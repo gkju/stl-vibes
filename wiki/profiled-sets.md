@@ -132,7 +132,7 @@ How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are
 ### In whole programs
 
 - **bedtools**, a real program that compares pieces of the genome, runs 1.24× as fast as with `std::map` after replacing one map. `fastmap` gives 1.04×. Half of its lookups are for the same 7 keys, and the tool picked a dense map. It never needs the order, so a hash table would do too.
-- **SymEngine, GEOS, Gmsh and Ninja** gain nothing from knowing the keys. The tool keeps the plain tree in the first three, which run 1.33×, 1.04× and 1.06× as fast as with std. The [notes on these programs](https://github.com/gkju/stl-vibes/blob/main/bench/distribution/programs.md) have the details.
+- **SymEngine, GEOS, Gmsh and Ninja** gain nothing from knowing the keys. With the plain tree they run 1.33×, 1.03×, 1.03× and 1.02× as fast as with std. The [analysis](https://github.com/gkju/stl-vibes/blob/main/bench/distribution/analysis/README.md) shows why, with plots.
 - **Infomap**, a network analysis program, hardly uses ordered containers, so there is nothing to gain.
 - **Textbook algorithms** that keep random numbers in a set gain the most:
 
@@ -147,7 +147,7 @@ How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are
 
 Speed relative to std, GCC / Clang. The types were picked by the tool from the small inputs.
 
-These were measured on one Ryzen 9 9950X3D under WSL, with GCC. The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/distribution/README.md) have the method and the raw data. The benchmark notes also have sets of a million keys. There are also 64-bit and `double` keys, which gain a little less when inserting. `float` and Clang have not been timed yet.
+These were measured on one Ryzen 9 9950X3D under WSL, with GCC. The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/distribution/README.md) have the method and the raw data. The benchmark notes also have sets of a million keys. There are also 64-bit and `double` keys, which gain a little less when inserting. `float` keys gain about as much as `double`. Clang has only been timed in whole programs.
 
 ## Where the idea comes from
 
@@ -189,7 +189,7 @@ cmake -S tests/distribution -B build -G Ninja && cmake --build build && ctest --
 - `place()` never decreases as keys grow. So buckets are in order, and walking them gives sorted keys.
 - Every key in the tree on the side is larger than every key in its own bucket. A search that ends inside a bucket never has to look at the tree.
 - A bucket whose keys once overflowed is marked until it is empty or everything is laid out again.
-- If the tree would hold more than half of the keys, there are no buckets.
+- If the tree would hold more than a quarter of the keys, there are no buckets.
 
 </details>
 

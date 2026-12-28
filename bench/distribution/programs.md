@@ -5,7 +5,7 @@ Does a layout picked from a recording make existing programs faster? These rules
 ## Rules
 
 1. **Programs come from the fixed list** that the comparison of our plain containers uses. It was chosen by field and reputation, before any profile. Nothing is added because it looks good.
-2. **All of them are considered.** A program is recorded and timed if its profile shows 2% or more of the time in one `std::set` or `std::map` whose keys are numbers, pointers or small pairs in their usual order. A share of `s` can make a program at most `1 / (1 - s)` times as fast.
+2. **All of them are considered.** A program is recorded and timed if its profile shows 2% or more of the time in one `std::set` or `std::map` whose keys are numbers, pointers or small pairs in their usual order. A share of `s` should make a program at most `1 / (1 - s)` times as fast. (SymEngine later gained more than that, see the [analysis](analysis/README.md).)
 3. **The tool picks the type** from a recording on one input. The times are taken on another input.
 4. **One choice for each container type**, made at compile time. Only edits that the fast containers need as well are allowed.
 5. **The output has to be the same** as the original's.
@@ -47,18 +47,20 @@ The tool notes that bedtools, Gmsh, GEOS and the second map of Ninja never use t
 
 ## Results
 
-Whole programs, GCC, medians of 11 runs in random order. Speed relative to std:
+Whole programs, GCC, medians of 30 runs in random order. Speed relative to std:
 
 | Program | std | `vibes::set` or `map` | `fastset` or `map` | Picked by the tool |
 |---|--:|--:|--:|---|
-| bedtools `intersect` | 34 ms | 1.06× | 1.03× | **1.24×**, `dense<73, 314715>` |
+| bedtools `intersect` | 37 ms | 1.06× | 1.04× | **1.24×**, `dense<73, 314715>` |
 | SymEngine `series` | 65 ms | 1.33× | 1.29× | **1.33×**, tree |
-| GEOS, iterated buffer | 587 ms | 1.04× | 1.03× | **1.04×**, tree |
-| Gmsh, turbine blade | 584 ms | 1.06× | 1.06× | **1.06×**, tree |
-| Ninja, dry run | 852 ms | 1.03× | 1.01× | **1.03×**, `uniform<>` for one map, tree for the other |
+| GEOS, iterated buffer | 612 ms | 1.03× | 1.03× | **1.03×**, tree |
+| Gmsh, turbine blade | 659 ms | 1.03× | 1.05× | **1.03×**, tree |
+| Ninja, dry run | 957 ms | 1.02× | 1.01× | **1.02×**, `uniform<>` for one map, tree for the other |
 
 - **Only bedtools gains from knowing the keys.** Everywhere else the plain trees are as good.
-- **SymEngine with the first choice of the tool**, `dense<>`, runs at 1.19×, so slower than both trees.
+- **SymEngine with the first choice of the tool**, `dense<>`, runs at 1.34×, the same as with the tree within the noise.
 - **Ninja** differs by less between the last three versions than between two runs of the same one.
 
-The middle half of the runs spans at most 4% of the median for every version, except `fastmap` in SymEngine with 9%. The inputs were not the ones recorded. It is not known which core group, and so which of the two L3 caches, the runs were on. [results/real.csv](results/real.csv) has every run.
+**A correction.** The first timing had 11 runs of each version. It gave 1.19× for `dense<>` in SymEngine, and 1.04×, 1.06× and 1.03× for GEOS, Gmsh and Ninja. The 1.19× did not come back after a restart of the machine. It is likely that it came from where that one program lay in memory. So every run now starts a fresh copy of the program with a random amount of environment variables.
+
+The inputs were not the ones recorded. It is not known which core group, and so which of the two L3 caches, the runs were on. [analysis/programs.csv](analysis/programs.csv) has every run, and [results/real.csv](results/real.csv) those of the first timing. The [analysis](analysis/README.md) explains the results with plots.
