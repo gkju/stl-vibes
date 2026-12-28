@@ -40,6 +40,8 @@ struct waiting {
         if constexpr (!std::is_trivially_destructible_v<Mapped>) for (int i = 0; i < room; ++i) drop(i);
         live = next = 0;
     }
+    // Search from the root for those that wait. For when nodes went back to the allocator.
+    void forget_places() noexcept { for (Hint& h : hint) h = {}; }
     // The last change to k that waits, or -1.
     int find(Key k) const noexcept {
         const std::uint64_t found = Layout::template matches<room>(key, k) & live;
@@ -144,7 +146,11 @@ public:
     decltype(auto) operator[](const Key& k) requires is_map { return ready(k)[k]; }
     decltype(auto) at(const Key& k) requires is_map { return ready(k).at(k); }
     decltype(auto) at(const Key& k) const requires is_map { return ready(k).at(k); }
-    bool erase(const Key& k) { return ready(k).erase(k); }
+    bool erase(const Key& k) {
+        const bool erased = ready(k).erase(k);
+        check_places();
+        return erased;
+    }
     auto find(const Key& k) { return ready(k).find(k); }
     auto find(const Key& k) const { return ready(k).find(k); }
 
@@ -246,12 +252,33 @@ private:
                 return wait_.drop(i);
             }
         }
-        if (erases) this->remove(k);
-        else if (cursor c; !this->tree_.locate(c, k, this->comp_)) {
-            this->tree_.prepare(this->alloc_, c);
-            this->tree_.insert(c, [&](leaf& to, int at, index) { put(to, at, k, i); });
+        if (erases) {
+            this->remove(k);
+            check_places();
+        } else if (cursor c; !place_of(c, k)) {
+            // The value stays here until nothing can fail any more.
+            if (this->tree_.small() && !this->tree_.prepare_few(this->alloc_)) insert_few(c.pos, k, i);
+            else {
+                this->tree_.prepare(this->alloc_, c);
+                this->tree_.insert(c, [&](leaf& to, int at, index) { put(to, at, k, i); });
+            }
         }
         wait_.drop(i);
+    }
+    // Whether k is there. If not, c is where it belongs.
+    bool place_of(cursor& c, const Key& k) const {
+        if (!this->tree_.small()) return this->tree_.locate(c, k, this->comp_);
+        c.leaf = 0;
+        return this->tree_.find_few(c.pos, k, this->comp_);
+    }
+    void insert_few(int at, Key k, int i) noexcept {
+        if constexpr (is_map) this->tree_.insert_few(at, std::move(k), std::move(wait_.mapped[i]));
+        else this->tree_.insert_few(at, std::move(k), none{});
+    }
+    // A container that became empty has given its nodes back. The places that waiting
+    // changes remember are then gone, even if there is a new tree later.
+    void check_places() noexcept {
+        if constexpr (waits) if (this->tree_.small()) [[unlikely]] wait_.forget_places();
     }
     void put(leaf& to, int at, Key k, int i) noexcept {
         if constexpr (is_map) layout::put(to, at, std::move(k), std::move(wait_.mapped[i]));

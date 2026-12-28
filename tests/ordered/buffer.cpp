@@ -257,6 +257,27 @@ void small_things() {
     static_assert(std::is_nothrow_move_constructible_v<vibes::fastbufferset<int>>);
 }
 
+// Changes that wait remember their leaf. Here the container becomes empty meanwhile and
+// gives all leaves back, and then stays small or gets new ones.
+void leaves_that_are_gone() {
+    for (int n : {40, 100, 400, 20000}) for (int more : {0, 60, 300}) {
+        vibes::fastbufferset<int> s;
+        std::set<int> model;
+        const auto now = [&](int k) { CHECK(s.insert(k) == model.insert(k).second); };
+        const auto later = [&](int k) { s.only_insert(k), model.insert(k); };
+        for (int i = 0; i < n; ++i) now(4 * i);
+        for (int i = 1; i < 7; ++i) later(4 * (n - i) - 2);
+        s.only_erase(4 * n - 4), model.erase(4 * n - 4);
+        for (int i = 0; i < n; ++i) CHECK(s.erase(4 * i) == (model.erase(4 * i) != 0));
+        for (int i = 0; i < more; ++i) now(4 * i + 1);
+        for (int i = 0; i < 40; ++i) later(1000000 + i);
+        auto m = model.begin();
+        s.for_each([&](int k) { CHECK(m != model.end() && k == *m); ++m; });
+        CHECK(m == model.end());
+        check_tree(s);
+    }
+}
+
 // Reads from several threads are fine after sort_leaves().
 void threads() {
     vibes::fastbufferset<int> s;
@@ -307,6 +328,7 @@ int main() {
         maps<std::string, std::string>(15, 5000, 60000);
         out_of_memory();
         small_things();
+        leaves_that_are_gone();
         threads();
     }
 }

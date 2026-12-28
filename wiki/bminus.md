@@ -59,6 +59,45 @@ He also uses huge memory pages. We don't ask for them.
 
 </details>
 
+## Few elements
+
+**In short:** A container with few elements has no tree. All of it is in one short block, which is searched like a leaf.
+
+- **`set` and `map` do this for up to 48 elements.** A block has a sorted list of pointers, copies of small keys, and places for the elements themselves. When it is full, a second block has a longer list and more places. The first block stays, because elements may not move.
+- **The other types do it for up to 31.** Their block has only keys and values, and grows like a `std::vector`.
+- **One element more, and the list becomes the first leaves of a tree.** When the last element is erased, the container has no tree again.
+- **An empty container uses no memory of its own.** It takes 40 bytes in `set` and `map` and 48 in the others. `std::set` takes 48.
+
+Sets of a few `int` keys, GCC:
+
+| | Elements | `std::set` | `vibes::set` | `fastset` |
+|---|---|---|---|---|
+| Fill one, nanoseconds | 1 | 8.1 | 12.8 | 9.8 |
+| Fill one, nanoseconds | 4 | 54 | 54 | 40 |
+| Fill one, nanoseconds | 16 | 370 | 268 | 221 |
+| Fill one, nanoseconds | 32 | 947 | 561 | 501 |
+| Copy one | 1 | 7.7 | 10.5 | 9.3 |
+| Copy one | 4 | 32 | 17.2 | 9.1 |
+| Copy one | 16 | 264 | 88 | 9.4 |
+| Copy one | 32 | 611 | 251 | 24 |
+| Look up one key | 1 | 0.9 | 1.7 | 1.4 |
+| Look up one key | 4 | 10.2 | 1.8 | 1.5 |
+| Look up one key | 16 | 18.7 | 1.9 | 1.6 |
+| Look up one key | 32 | 25 | 2.4 | 3.6 |
+| Memory of one, bytes | 1 | 96 | 120 | 80 |
+| Memory of one, bytes | 4 | 240 | 232 | 80 |
+| Memory of one, bytes | 16 | 816 | 776 | 176 |
+| Memory of one, bytes | 32 | 1584 | 1448 | 800 |
+
+<details>
+<summary>What the small form does differently</summary>
+
+- With up to 8 keys, adding compares them one by one. A vector would have to wait for the key that was written just before.
+- With your own comparison, each step of the binary search is free of branches. In a large tree it guesses instead, because that starts to load the next key from memory early.
+- Types that need more than 16-byte alignment always use a tree.
+
+</details>
+
 ## `set` and `map`
 
 **In short:** Elements stay where they were first put, and the tree sorts pointers to them.
@@ -67,7 +106,7 @@ He also uses huge memory pages. We don't ask for them.
 
 - **Small keys are copied into the tree**, so a search rarely has to visit an element.
 - **An iterator remembers its element and its place in the tree.** If the place has changed, the element says which leaf it is in now. This is why each element stores its leaf.
-- **It takes more memory than the fast versions**, and in very small sets more than `std::set`.
+- **It takes more memory than the fast versions.** With few elements it takes about as much as `std::set`, and up to 1.8 times as much just after the tree is made.
 
 <details>
 <summary>What is missing compared with today's standard</summary>
@@ -403,7 +442,7 @@ GCC, nanoseconds each, `fastwriteset` → `fastbufferset`:
 
 ## How fast they are
 
-**In short:** For a million numbers, the fast versions look things up 7 to 9 times faster than `std::set` when each lookup waits for the last, and about 30 times faster when they don't. `vibes::set` gains 2 times and 27 times. Sets of about 16 elements gain less, and some operations on them get slower.
+**In short:** For a million numbers, the fast versions look things up 7 to 9 times faster than `std::set` when each lookup waits for the last, and about 30 times faster when they don't. `vibes::set` gains 2 times and 27 times. Small sets gain less, and a few operations on them are slower than with `std::set`.
 
 A million random 32-bit keys in a set, GCC, nanoseconds each:
 
@@ -428,12 +467,13 @@ The CPU can work on several separate lookups at once if it doesn't have to guess
 |---|---|
 | Iterators used after changes, in small and medium sets | See the next box |
 | Many small sets of intervals, each asked for its neighbours | In one test program `fastset` ran at about 0.8 times the speed of `std::set` with GCC, and 0.7 with Clang |
-| Copying small sets, for each of 16 numbers | `std::set` 8 ns, `fastset` 14, `vibes::set` 24. With 32-byte keys `fastset` takes 7 times as long as `std::set` |
-| Adding 16 numbers in ascending order, for each | `std::set` 9 ns, `fastset` 10, `vibes::set` 24 |
-| Memory with 16 numbers, for each | `std::set` 54 bytes, `vibes::set` 83, `fastset` 26 |
+| Exactly one element | Filling `vibes::set` takes 1.3 to 1.8 times as long as `std::set`, and it uses 1.2 to 1.6 times as much memory |
+| 49 to about 128 elements in `set` and `map` | They take 1.2 to 1.8 times the memory of `std::set`, because the first blocks stay when the tree is made |
+| Adding 16 numbers in ascending order, for each | `std::set` 9 ns, `fastset` 6, `vibes::set` 16 |
+| Copying thousands of sets of 16 numbers at once, for each number | `std::set` 9 ns, `vibes::set` 12, `fastset` 16. If a few hundred sets are copied into memory that was just freed, `vibes::set` is 3 times and `fastset` 29 times as fast as `std::set` |
 | 32-byte keys with their own comparison | With 65,536 keys, adding is 14 to 29% slower than `std::set`. With 16 or 1,024, lookups are about the same |
-| Strings that all start with the same 8 letters, such as `chromosome_7` | The tree has to compare whole strings. With one key it is as fast as `std::set`. With 4 keys a lookup takes 9 ns, `std::set` 8. With 16 it is 27 against 11, and with 100 about 50 against 22 (GCC) |
-| One or two numbers in a set | A lookup takes 0.7 to 1.2 ns, `std::set` often 0.4 to 0.8. From four keys on they are about equal, and with 16 `std::set` is slower |
+| Strings that all start with the same 8 letters, such as `chromosome_7` | The tree has to compare whole strings. With one key it is as fast as `std::set`. With 4 keys a lookup takes 9 ns, `std::set` 7. With 16 it is 27 against 11, and with 100 about 50 against 22 (GCC) |
+| Exactly one number in a set | A lookup takes 1.4 to 1.7 ns, `std::set` 0.9 to 1.4. From two numbers on `std::set` is slower |
 | Strings, taking out the first key over and over | `fastset` takes up to 2.5 times as long as the standard one, because the rest of the leaf moves each time |
 | Small sorted arrays (`eastl::vector_set`) | With 16 numbers they add about as fast as `fastset` and use 8 bytes for each |
 | Walking a sorted array | More than 4 times faster than `fastfastset`. But adding gets slow: 371 ns with 65,536 keys, where `std::set` needs 90 |
@@ -447,15 +487,15 @@ Nanoseconds each, GCC. The first number is for 32-bit keys, the second for keys 
 
 | | Keys | `std::set` | `eastl::set` | `vibes::set` | `fastset` |
 |---|---|---|---|---|---|
-| `++` after one other key was added | 16 | 15 / 15 | 16 / 16 | 11 / 11 | 12 / 32 |
+| `++` after one other key was added | 16 | 15 / 15 | 16 / 16 | 24 / 24 | 13 / 25 |
 | | 1,024 | 18 / 18 | 19 / 19 | 4.4 / 5.0 | 9.1 / 9.9 |
 | | 65,536 | 19 / 18 | 20 / 20 | 4.3 / 4.5 | 8.3 / 11 |
 | | 1,048,576 | 55 / 55 | 62 / 64 | 35 / 34 | 41 / 55 |
-| `++` on an iterator saved before many changes | 16 | 17 / 17 | 17 / 18 | 16 / 18 | 23 / 47 |
+| `++` on an iterator saved before many changes | 16 | 17 / 18 | 19 / 19 | 32 / 35 | 24 / 47 |
 | | 1,024 | 19 / 20 | 21 / 21 | 14 / 15 | 19 / 52 |
 | | 65,536 | 19 / 18 | 21 / 19 | 13 / 14 | 20 / 62 |
 | | 1,048,576 | 61 / 61 | 69 / 71 | 111 / 109 | 91 / 239 |
-| Walk through and erase every third | 16 | 7.0 / 7.0 | 6.8 / 6.8 | 2.8 / 2.9 | 7.9 / 7.8 |
+| Walk through and erase every third | 16 | 7.1 / 7.0 | 6.9 / 7.0 | 1.6 / 2.1 | 7.7 / 15 |
 | | 1,024 | 11 / 12 | 11 / 11 | 8.7 / 7.7 | 17 / 28 |
 | | 65,536 | 16 / 16 | 16 / 15 | 6.8 / 5.3 | 20 / 34 |
 | | 1,048,576 | 101 / 100 | 104 / 101 | 26 / 23 | 24 / 40 |

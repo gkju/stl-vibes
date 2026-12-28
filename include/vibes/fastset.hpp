@@ -81,7 +81,7 @@ public:
         int p;
         const auto l = this->locate(k, p);
         if (l == detail::bminus::nowhere) return {};
-        return found<const Key>(core::layout::key(this->tree_.at(l), p));
+        return found<const Key>(this->tree_.keys(l)[p]);
     }
     found<const Key> lower_bound(const Key& k) const { return at(this->template bound<false>(k)); }
     found<const Key> upper_bound(const Key& k) const { return at(this->template bound<true>(k)); }

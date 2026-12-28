@@ -153,7 +153,9 @@ struct lazy_layout {
     static constexpr int leaf_least = leaf_slots / 4; // Fewer merges than with half.
 
     using key_type = Key;
+    using mapped_type = Mapped;
     using end_type = none;
+    using storage = absent<3>;
     using inner_slot = Key;
     using inner_item = none;
     using leaf_slot = Key;
