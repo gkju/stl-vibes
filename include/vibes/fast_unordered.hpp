@@ -4,6 +4,7 @@
 #include "detail/found.hpp"
 #include "detail/segments.hpp"
 
+#include <atomic>
 #include <initializer_list>
 #include <iterator>
 #include <limits>
@@ -48,6 +49,29 @@ struct change_count {
     void erased() noexcept { ++n; }
     void moved() noexcept { n += one_move; }
     static void swapped(change_count& a, change_count& b) noexcept { a.n = b.n = std::max(a.n, b.n) + one_move; }
+};
+
+// Where begin() last found the first element. Otherwise a loop that erases the first element until none is left
+// would search the empty start again each time. Insertions don't have to know about it: an erasure makes the
+// size smaller by one and the change_count larger by one, so their sum only stays the same if nothing was
+// inserted or moved. Several threads may call begin() at once, and then all of them find the same.
+class first_seen {
+    static constexpr std::uint64_t never = ~std::uint64_t{0};
+    mutable std::atomic<std::size_t> at_{0};
+    mutable std::atomic<std::uint64_t> then_{never};
+
+public:
+    first_seen() = default;
+    // Belongs to one container. A copy starts without it.
+    first_seen(const first_seen&) noexcept {}
+    first_seen& operator=(const first_seen&) noexcept { return *this; }
+
+    std::uint64_t then() const noexcept { return then_.load(std::memory_order_acquire); }
+    std::size_t at() const noexcept { return at_.load(std::memory_order_relaxed); }
+    void found(std::size_t at, std::uint64_t now) const noexcept {
+        at_.store(at, std::memory_order_relaxed);
+        then_.store(now, std::memory_order_release);
+    }
 };
 
 // Elements of up to this many bytes may sit in the table itself.
@@ -324,7 +348,15 @@ protected:
     // ------------------------------------------- positions, for iterators
 
     // The number of the element, or of the cell if the elements are inside.
-    std::size_t first() const noexcept { if constexpr (inside) return index_.first(); else return store_.first(); }
+    std::size_t first() const noexcept {
+        const std::uint64_t now = index_.size() + changes_.n;
+        const std::size_t from = first_.then() == now ? first_.at() : 0;
+        std::size_t n;
+        if constexpr (inside) n = index_.first(from);
+        else n = store_.first(from);
+        if (n != from || !from) first_.found(n, now);
+        return n;
+    }
     std::size_t next(std::size_t pos) const noexcept { if constexpr (inside) return index_.next(pos); else return store_.next(pos); }
     bool holds(std::size_t pos) const noexcept { if constexpr (inside) return index_.holds(pos); else return store_.holds(pos); }
     decltype(auto) seen_at(std::size_t pos) const noexcept {
@@ -497,6 +529,7 @@ protected:
     [[no_unique_address]] store store_;
     change_count changes_;
     [[no_unique_address]] detail::move_pace pace_;
+    first_seen first_;
     const Equal& equal() const noexcept { return equal_; }
 };
 

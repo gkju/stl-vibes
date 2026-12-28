@@ -25,6 +25,10 @@ void check_loops() {
         if constexpr (sizeof(T) <= 4)
             CHECK(loop::accumulate(a, b, 7u) == std::accumulate(a, b, 7u));
         CHECK(loop::accumulate(a, b, 7ull) == std::accumulate(a, b, 7ull));
+        CHECK(loop::search_n(a, b, 2, T{0}) == std::search_n(a, b, 2, T{0}));
+        CHECK(loop::find_first_of(a, b, c, other.cend()) == std::find_first_of(a, b, c, other.cend()));
+        CHECK(loop::reduce(a, b, T{}, std::bit_xor<>{}) == std::reduce(a, b, T{}, std::bit_xor<>{}));
+        CHECK(loop::transform_reduce(a, b, c, T{}) == std::transform_reduce(a, b, c, T{}));
         CHECK(loop::equal(a, b, c));
         CHECK(loop::mismatch(a, b, c) == std::mismatch(a, b, c));
         if (n) {
@@ -75,8 +79,27 @@ void check_loops() {
                      [](auto... args) { return std::copy_if(args...); }, pred);
         check_output([](auto... args) { return loop::remove_copy(args...); },
                      [](auto... args) { return std::remove_copy(args...); }, T{0});
+        check_output([](auto... args) { return loop::transform_inclusive_scan(args...); },
+                     [](auto... args) { return std::transform_inclusive_scan(args...); }, std::bit_xor<T>{}, std::bit_not<T>{});
         check_output([](auto... args) { return loop::unique_copy(args...); },
                      [](auto... args) { return std::unique_copy(args...); });
+
+        std::sort(input.begin(), input.end());
+        std::sort(other.begin(), other.end());
+        const auto d = other.cend();
+        x.resize(2 * n);
+        y.resize(2 * n);
+#define CHECK_PAIR(name) do { \
+        auto l = loop::name(a, b, c, d, x.begin()); \
+        auto r = std::name(a, b, c, d, y.begin()); \
+        CHECK(l - x.begin() == r - y.begin() && x == y); \
+    } while (false)
+        CHECK_PAIR(merge);
+        CHECK_PAIR(set_intersection);
+        CHECK_PAIR(set_difference);
+        CHECK_PAIR(set_union);
+        CHECK_PAIR(set_symmetric_difference);
+#undef CHECK_PAIR
     }
 }
 
