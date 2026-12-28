@@ -1,29 +1,92 @@
 # Sorting benchmarks
 
-`vibes::sort` is a vectorised quicksort, `vibes::samplesort` splits into up to 256 buckets at once, and `vibes::parallel_sort` does that on several threads. All timings are from a Ryzen 9 9950X3D under WSL2, with GCC 15.2.0 and Clang 21.1.8.
+`vibes::sort` is a vectorised quicksort, `vibes::samplesort` splits into up to 256 buckets at once, and `vibes::parallel_sort` does that on several threads. `vibes::heap_sort` is what `vibes::sort` falls back to when its pivots are bad. All timings are from a Ryzen 9 9950X3D under WSL2, with GCC 15.2.0 and Clang 21.1.8.
 
-**The timings predate a fix in `vibes::sort`.** Equal keys took about 40 times as long if the array ended right before an unmapped page. In a short check the fix changed the time for random keys by between 5% less and 9% more.
+**The samplesort timings predate two changes in `vibes::sort`**, which it uses for its buckets. One makes short and ordered inputs faster, as described below. The other is a fix: equal keys took about 40 times as long if the array ended right before an unmapped page. In a short check the fix changed the time for random keys by between 5% less and 9% more.
 
 ## vqsort against std::sort
 
-[`vibes::sort`](../../include/vibes/detail/sort.hpp) is a first version that starts from the ideas of [vqsort](https://arxiv.org/abs/2205.05982) and is not tuned further yet. [sort.cpp](sort.cpp) times it against `std::sort` for five key types, 2 to 16,777,216 keys and six input orders. [Every case](9950x3d-sort.csv) is recorded for two rounds on WSL2 CPU 12 with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. Copying the input back between runs is not timed.
+[`vibes::sort`](../../include/vibes/detail/sort.hpp) starts from the ideas of [vqsort](https://arxiv.org/abs/2205.05982). The paper sorts anything up to 256 keys as a matrix of 16 rows, padded if there are fewer keys. That made 2 keys as slow as 16, about 75 ns. Short inputs now have their own code:
 
-Each cell gives the geometric mean speedup over `std::sort`, GCC then Clang. A case counts as faster or slower when both rounds differ by more than 5%.
+- **Up to 8 keys** are loaded one by one into small registers and go through a network of min and max instructions. The number of keys causes no branch, because lengths tend to vary and a wrong guess costs more than the sort. If the compiler knows the length, as in `sort(a, a + 3)`, only the network for that length runs.
+- **Longer inputs** use one vector, or a matrix with 2, 4 or 8 rows. From 9 to 16 vectors, two halves are sorted and merged.
+- **Ordered input** is found on the way. The sort stops if the keys are already ascending, and reverses them if they are descending.
+- **Nothing outside the keys is touched**, not even by a masked load or store. Those took up to 215 ns next to a page that was never used.
 
-| Keys | Random | Few distinct | All equal | Ascending | Descending | 1% swapped |
+[short.cpp](short.cpp) times it against `std::sort` for eight key types, with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. Each array gets new keys, so the branch predictor cannot learn them.
+
+[Every case](9950x3d-short.csv) is recorded for two rounds, on WSL2 CPU 28. Above 1,000 keys these are `i16`, `i32`, `i64` and `f64` only.
+
+Each cell gives the geometric mean speedup over `std::sort`, GCC then Clang:
+
+| Keys | Random | Few distinct | All equal | Ascending | Descending | One pair swapped |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2–16 | 0.32 / 0.36 | 0.31 / 0.35 | 0.03 / 0.05 | 0.03 / 0.05 | 0.13 / 0.15 | 0.03 / 0.05 |
-| 24–64 | 5.20 / 5.39 | 4.73 / 4.91 | 0.31 / 0.32 | 0.43 / 0.42 | 0.38 / 0.48 | 0.45 / 0.45 |
-| 96–256 | 16.7 / 16.9 | 10.9 / 11.4 | 1.71 / 1.82 | 1.51 / 1.57 | 1.24 / 1.43 | 1.76 / 1.84 |
-| 257–1,024 | 15.0 / 15.3 | 7.95 / 8.54 | 7.24 / 10.2 | 1.53 / 1.57 | 1.17 / 1.33 | 1.71 / 1.75 |
-| 4,096 and up | 17.1 / 18.1 | 20.5 / 28.9 | 16.6 / 31.4 | 2.17 / 2.26 | 1.60 / 1.75 | 2.43 / 2.56 |
+| 2–4 | 6.10 / 7.10 | 5.33 / 6.21 | 1.67 / 1.93 | 1.67 / 1.93 | 2.79 / 3.44 | 5.02 / 5.72 |
+| 5–8 | 9.10 / 9.78 | 7.92 / 8.42 | 1.14 / 1.11 | 1.15 / 1.12 | 4.26 / 4.63 | 3.75 / 3.60 |
+| 9–16 | 12.8 / 12.0 | 11.6 / 11.0 | 3.69 / 4.43 | 3.57 / 3.82 | 9.62 / 11.4 | 2.48 / 2.07 |
+| 17–64 | 24.3 / 21.9 | 18.0 / 16.5 | 10.0 / 13.8 | 13.0 / 16.5 | 7.81 / 5.98 | 2.96 / 2.62 |
+| 65–256 | 32.8 / 30.2 | 17.1 / 16.2 | 28.8 / 37.3 | 38.6 / 43.6 | 20.8 / 8.68 | 3.78 / 3.13 |
+| 257–1,000 | 26.3 / 25.2 | 13.9 / 15.5 | 42.8 / 56.3 | 62.4 / 69.2 | 28.7 / 9.96 | 3.17 / 2.84 |
+| 2,048–1,048,576 | 21.5 / 21.2 | 18.4 / 26.6 | 81.9 / 90.2 | 103 / 103 | 52.0 / 17.8 | 2.85 / 2.78 |
 
-Of 694 cases, 374 are faster and 290 slower with GCC, and 387 and 285 with Clang.
+Nanoseconds per call for 32-bit integers with GCC, for `std::sort`, the version before this change, and now:
 
-- **Short inputs lose badly.** Two 32-bit keys take about 75 ns instead of 3–5. The base case always runs the full 16-row network through a buffer, so its cost is nearly the same for any 2 to 16 keys. Random input breaks even at about 16 keys, already ordered input at about 96.
-- **Ordered input gains little.** `std::sort` predicts its branches well there, and this version does not look for existing order. Descending 64-bit integers are slower than `std::sort` at several sizes with GCC, down to 0.60× at 384 keys and still 0.88–0.90× at 1,048,576.
-- **64-bit keys gain about half as much** as 16- and 32-bit keys. On random input of 4,096 keys and up they reach about 10–13×, against 20–28×.
-- **Crossing 256 keys costs a partition.** At 257 random 32-bit keys the time per key doubles from 0.57 to 1.22 ns with GCC. For 64-bit keys the same step comes after 128.
+| Keys | Random order | Ascending |
+| --- | ---: | ---: |
+| 2 | 5.1 / 75 / 1.5 | 2.0 / 75 / 1.5 |
+| 3 or 4, mixed | 14.3 / 75 / 1.5 | 5.4 / 75 / 1.5 |
+| 2 to 8, mixed | 25.3 / 75 / 4.6 | 7.8 / 76 / 4.4 |
+| 2 to 16, mixed | 52.0 / 76 / 6.4 | 11.0 / 76 / 5.5 |
+| 2 to 64, mixed | 379 / 92 / 13.7 | 48.3 / 89 / 3.4 |
+| 256 | 4,523 / 146 / 95 | 477 / 145 / 8.8 |
+| 3, known when compiling | 7.2 / 73 / 0.7 | 0.9 / 74 / 0.7 |
+
+Whole runs of the mesh generator Gmsh, which sorts 3 or 4 integers at a time. Median seconds of 3 to 11 runs with GCC, all with the same mesh:
+
+| Model | `std::sort` | Before | Now | Now against `std::sort` |
+| --- | ---: | ---: | ---: | ---: |
+| lam3d_shell2_indxz | 0.635 | 0.990 | 0.623 | 1.02× |
+| eddyblade3d-1 | 0.688 | 0.801 | 0.671 | 1.02× |
+| vulp5 | 1.218 | 1.271 | 1.207 | 1.01× |
+| CoilAboveACrack | 1.090 | 1.129 | 1.088 | 1.00× |
+| PHX | 1.082 | 1.095 | 1.097 | 0.99× |
+
+**It still loses to `std::sort` in some cases**, by at most about 4 ns. More than 5% slower in every round were 38 of 3,632 cases with GCC and 51 with Clang:
+
+- **Five or six keys that are always in order**, by up to 1 ns. `std::sort` then guesses every branch right, while the network does the same work for any order. The same goes for up to 8 ordered keys of a length known when compiling, by up to 2 ns.
+- **Keys written just before the sort.** Two or three ascending floating-point keys take about 5 ns instead of about 3 with Clang, and 10 or 12 ascending keys about 10 instead of 8.5 to 9.5. From 9 keys on, a vector load has to wait for the separate stores.
+- **Twelve keys copied into place just before**, about 20 instead of 15 to 18 ns, for the same reason.
+- **Many arrays of exactly two keys, back to back**, with GCC. It sorts several of them at once with `std::sort`, at under 0.15 ns each instead of 0.4.
+
+Against the version before this change, no case was more than 5% slower in both rounds. Three with four distinct keys were in one round only. Above 1,000 random keys it is 1.15 to 1.92 times as fast as before.
+
+[sort.cpp](sort.cpp) goes up to 16,777,216 keys. [Its recording](9950x3d-sort.csv) is from before this change.
+
+## Heapsort, the fallback of vqsort
+
+With bad enough pivots `vibes::sort` would take quadratic time, so it hands the rest of the range to a heapsort. That used to be the scalar one of the standard library. Now it is [`vibes::heap_sort`](../../include/vibes/detail/vector_heap.hpp), a binary heap whose nodes are sorted vectors. One trip down the heap places 8 to 32 keys instead of one. The idea is that of the parallel heap by Deo and Prasad (1992). Like the scalar heapsort it needs no extra memory and is not stable.
+
+[heap_sort.cpp](heap_sort.cpp) builds inputs against the fixed seed of the pivot sampling, so that nearly the whole range is left when the fallback starts. The last column is random input, which never needs the fallback. Nanoseconds per key with GCC:
+
+| Keys | `std::sort` | scalar heap | wide heap | `vibes::heap_sort` | *random, no fallback* |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000 × i32 | 20.6 | 19.1 | 18.1 | 5.89 | *1.12* |
+| 100,000 × i32 | 36.9 | 39.4 | 39.2 | 7.59 | *1.72* |
+| 1,000,000 × i32 | 44.1 | 59.3 | 47.0 | 11.0 | *2.36* |
+| 16,777,216 × i32 | 53.2 | 343 | 89.7 | 28.8 | *2.98* |
+| 1,000 × i64 | 19.2 | 25.2 | 25.2 | 8.70 | *2.20* |
+| 100,000 × i64 | 36.6 | 45.2 | 42.1 | 12.3 | *3.38* |
+| 1,000,000 × i64 | 44.5 | 76.0 | 59.7 | 18.8 | *4.58* |
+| 16,777,216 × i64 | 52.1 | 498 | 147 | 72.0 | *6.11* |
+
+These are geometric means of two rounds with the same flags as above, on CPU 14. [Every case](9950x3d-heapsort.csv) is recorded, also for Clang, `float` and `double`. **They were taken before the change to short inputs**, which the heap uses for its first pass.
+
+- **On these inputs the whole sort is 2.7 to 12.9× faster** than with the scalar heap.
+- **It only matters for hostile input.** In 42,390 sorts of random, few distinct, equal, ascending, descending and 1% swapped keys, 300 to 1,000,000 at a time, the fallback never ran.
+- **Ordinary inputs take as long as before on average**, within 0.1% with GCC and 1% with Clang, over 694 cases of [sort.cpp](sort.cpp) and at least six rounds. More than 5% slower were 22 cases with GCC and 54 with Clang, and 9 and 23 were as much faster. Other cores were busy, so part of that is noise. Two differences showed up in every round. Two to four floats with GCC are up to 15% slower, or 0.2 ns per call, where the loop has the same instructions as before but starts at another offset in its cache line. And 257 equal or ascending doubles with Clang take about 17 instead of 15 ns.
+- **It is still a heap.** Beyond the caches it slows down, and 16,777,216 hostile 64-bit keys take longer than with `std::sort`.
+- **On its own it is not a replacement for `vibes::sort`.** In the same two rounds it was never more than 5% faster, and it took 5 to 9 times as long for 16,777,216 random keys.
+- **The wide heap** holds single keys and searches all children of a node with one vector. It exists only in the benchmark.
 
 ## Samplesort and parallel sort
 

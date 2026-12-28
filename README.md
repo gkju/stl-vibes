@@ -32,10 +32,11 @@ Thank you to all of them.
 | Header | Contents |
 | --- | --- |
 | [sort.hpp](include/vibes/sort.hpp) | `vibes::sort`, a vectorised quicksort for 16-, 32- and 64-bit integers, `float` and `double` |
+| [heap_sort.hpp](include/vibes/heap_sort.hpp) | `vibes::heap_sort`, in place and never quadratic. `sort` is faster and falls back to it. |
 | [samplesort.hpp](include/vibes/samplesort.hpp) | `vibes::samplesort`, in place, for 32- and 64-bit keys. On one thread `sort` is faster. |
 | [parallel_sort.hpp](include/vibes/parallel_sort.hpp) | `vibes::parallel_sort`, the same on several threads. Worth it from about a million keys. |
 
-They need C++20 and AVX-512, and take `std::less` or `std::greater`. Everything else goes to `std::sort`. Below about 16 random or 96 ordered keys `std::sort` is faster. See the [measurements](bench/sort/README.md).
+They need C++20 and AVX-512, and take `std::less` or `std::greater`. Everything else goes to `std::sort`. See the [measurements](bench/sort/README.md).
 
 ```sh
 cmake -S tests/sort -B build -G Ninja && cmake --build build && ctest --test-dir build -j8
