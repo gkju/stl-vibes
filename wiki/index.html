@@ -1197,6 +1197,7 @@ Idea">Keep equal keys in one leaf, with overflow leaves behind it</td>
 <li><strong>After a change, an iterator means &quot;the first key not before mine&quot;.</strong> If its key was erased, that is the next one.</li>
 <li><strong>It looks close by first.</strong> It checks its old place, then the rest of that leaf. Only if the key has left the leaf does it search from the top. In a loop like the one above that almost never happens.</li>
 <li><strong>This works for plain keys of up to 16 bytes</strong>, because the iterator carries a copy. With other keys, such as strings, a change ends every iterator. Debug builds check for that.</li>
+<li><strong>Unlike in <code>std</code>, <code>++</code> and <code>--</code> may call the comparator</strong>, on keys already visited too. So don't free or change what it reads during a loop over iterators: <code>for (auto* p : s) delete p;</code> is only safe if the comparator doesn't follow the pointer. Use <code>for_each</code> for that, which never compares while it walks.</li>
 <li><strong><code>*it</code> is a value, not a reference.</strong> <code>&amp;*it</code> doesn't compile, because the key may move at any time.</li>
 <li><strong><code>fastmap</code> gives <code>pair&lt;const Key&amp;, T&amp;&gt;</code></strong>, so <code>it-&gt;second = 5</code> works. Both references last until the next change.</li>
 <li><strong>Hints are accepted but not used</strong>, for instance in <code>emplace_hint</code>. They are there so that code written for <code>std::set</code> and <code>std::map</code> compiles.</li>

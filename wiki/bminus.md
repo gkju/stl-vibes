@@ -220,6 +220,7 @@ for (auto it = s.begin(); it != s.end(); ++it)
 - **After a change, an iterator means "the first key not before mine".** If its key was erased, that is the next one.
 - **It looks close by first.** It checks its old place, then the rest of that leaf. Only if the key has left the leaf does it search from the top. In a loop like the one above that almost never happens.
 - **This works for plain keys of up to 16 bytes**, because the iterator carries a copy. With other keys, such as strings, a change ends every iterator. Debug builds check for that.
+- **Unlike in `std`, `++` and `--` may call the comparator**, on keys already visited too. So don't free or change what it reads during a loop over iterators: `for (auto* p : s) delete p;` is only safe if the comparator doesn't follow the pointer. Use `for_each` for that, which never compares while it walks.
 - **`*it` is a value, not a reference.** `&*it` doesn't compile, because the key may move at any time.
 - **`fastmap` gives `pair<const Key&, T&>`**, so `it->second = 5` works. Both references last until the next change.
 - **Hints are accepted but not used**, for instance in `emplace_hint`. They are there so that code written for `std::set` and `std::map` compiles.
