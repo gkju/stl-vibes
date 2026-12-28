@@ -8,6 +8,30 @@ Our data structures and algorithms start from published ideas, [credited below](
 - **Scope.** The goal is to vectorise everything in the STL that can gain from it, in one library. That includes integer scans and reductions, filtering, sorting, ordered sets and maps, [sets and maps that adapt to how their keys are spread](wiki/profiled-sets.md), and a first version of the hash tables.
 - **Improvements on top.** The [ordered containers](wiki/bminus.md) add erasing, iterators and any key type to the original tree. [Samplesort](bench/sort/README.md#samplesort-and-parallel-sort) finds buckets with vector instructions, where the paper uses a scalar loop.
 
+## What the fast types give up, and how we measure
+
+Each container comes in three versions. The first keeps the guarantees of `std`, the other two drop some of them for speed:
+
+| | Pointers and references to elements | Iterators |
+| --- | --- | --- |
+| `vibes::set`, `map`, `unordered_*` | Valid until the element is erased, as in `std` | As in `std` |
+| `fastset`, `fastmap`, `fast_unordered_*` | Valid only until the container next changes, because elements move | They remember their key and look for it again after a change. In `fastset` and `fastmap` this works for plain keys of up to 16 bytes. With other keys, such as strings, every change ends them. A set's iterator gives a copy of the key |
+| `fastfastset`, `fastfastmap`, `fastfast_unordered_*` | Valid only until the container next changes | None. `for_each` visits the elements |
+
+The [ordered](wiki/bminus.md) and [hash](wiki/our-hash-tables.md) pages have the full rules.
+
+**A relaxed type isn't always faster**, so our headline numbers use the best of the three for each container or program:
+
+- **Relaxed only where the code allows it.** A checker built on Clang reads the program and looks for pointers, references and iterators that are used after a change. We use a relaxed type only where it finds none, and only if the program's output stays the same. The checker can miss a use, for example in code that it doesn't read, so it is strong evidence but not a proof.
+- **Chosen on one input, timed on another.** The choice is made on training inputs. A few programs have only one input, and those are marked in the results.
+- **Both averages.** Next to the headline number we give the average with only the types that keep the guarantees of `std`.
+
+<!-- NUMBERS: fill in before merging -->
+| Average speed over all programs, relative to `std` | |
+| --- | --: |
+| Best of the three versions | *to be added* |
+| Only versions that keep the guarantees of `std` | *to be added* |
+
 ## Acknowledgements
 
 These are the ideas we started from. Our versions differ from them already, and will move further.
