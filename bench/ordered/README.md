@@ -39,7 +39,7 @@ g++ -std=c++20 -O3 -march=native -mprefer-vector-width=512 -Iinclude bench/order
 
 ## Sets and maps with equal keys
 
-`multi.cpp` does the same for `multiset` and `multimap`. It is built like `bench.cpp` and run by the same script. The part after the slash says how often each key occurs, and `all` means that there is only one key:
+`multi.cpp` does what `bench.cpp` does, for `multiset` and `multimap`. It is built like `bench.cpp` and run by the same script. The part after the slash says how often each key occurs, and `all` means that there is only one key:
 
 ```sh
 python3 bench/ordered/run.py gcc=./build-multi --impls std,eastl,vibes \

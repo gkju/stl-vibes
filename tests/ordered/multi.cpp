@@ -210,6 +210,49 @@ void every_small_one() {
     }
 }
 
+// The arguments lie in elements of the container itself, which may go away.
+void own_elements() {
+    for (int copies : {1, 3, 40, 500}) {
+        vibes::multimap<std::string, std::string> s;
+        std::multimap<std::string, std::string> model;
+        for (int i = 0; i < copies; ++i) for (int k = 0; k < 9; ++k) {
+            const std::string key = "the same start and " + std::to_string(k), value = "a value on the heap " + std::to_string(i);
+            s.emplace(key, value);
+            model.emplace(key, value);
+        }
+        std::mt19937_64 gen(static_cast<std::uint64_t>(copies));
+        while (!model.empty()) {
+            const auto at = static_cast<std::ptrdiff_t>(gen() % model.size());
+            const auto it = std::next(s.begin(), at);
+            const auto m = std::next(model.begin(), at);
+            CHECK(s.count(it->first) == model.count(m->first) && s.find(it->first) == s.lower_bound(it->first));
+            CHECK(s.equal_range(it->first).second == s.upper_bound(it->first));
+            const auto what = gen() % 100;
+            if (what < 14) {
+                s.insert(*it);
+                model.insert(*m);
+            } else if (what < 28) {
+                s.insert(it, *it);
+                model.insert(m, *m);
+            } else if (what < 42) {
+                s.emplace(it->first, it->second);
+                model.emplace(m->first, m->second);
+            } else if (what == 42) {
+                CHECK(s.erase(it->first) == model.erase(m->first));
+            } else {
+                s.erase(it);
+                model.erase(m);
+            }
+            CHECK(s.size() == model.size());
+            if (model.size() % 64 == 0) {
+                check_tree(s);
+                CHECK(std::equal(s.begin(), s.end(), model.begin(), model.end()));
+            }
+        }
+        CHECK(s.empty());
+    }
+}
+
 // What std:: also does and maps with unique keys do not cover.
 void interface() {
     using set = vibes::multiset<int>;
@@ -354,6 +397,7 @@ int main() {
     if constexpr (in_part(3)) {
         long_runs();
         every_small_one();
+        own_elements();
         interface();
         exceptions();
         complexity();

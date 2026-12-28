@@ -886,6 +886,7 @@ private:
             if (lo >= g.count || g[lo] != code) return lo;
             // The code of a separator may be older than the key it now stands for.
             const std::string_view there = stored(lo);
+            // There may be more keys equal to q, but only if the next code is the same too.
             if ((pinned || !Separators || prefix_of(there) == code) && same_text(there, std::string_view(q)) && (!Inclusive || lo + 1 >= g.count || g[lo + 1] != code)) return lo + Inclusive;
             return rank_ties<Inclusive>(g, lo, q, code, comp, stored);
         }
