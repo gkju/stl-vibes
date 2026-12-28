@@ -3529,7 +3529,7 @@ Container and keys"><code>map</code>, 29 characters</td>
 <li><strong>All three, keys that count up.</strong> See the table above. <code>unordered</code> and <code>fast</code> are slower than EASTL there on average.</li>
 <li><strong><code>fast</code>, long strings.</strong> Every iterator copies its key, so <code>find</code> and looping are slower than in EASTL. <code>fastfast</code> avoids that.</li>
 <li><strong><code>fast</code>, looping over small or neatly laid out containers.</strong> Each step of its iterator does more work than following a pointer.</li>
-<li><strong>Old iterators.</strong> In <code>std</code> and EASTL an iterator is just a pointer to the element. Ours have to work out the address, and the lazy ones first check that their key is still there.</li>
+<li><strong>Old iterators.</strong> In <code>std</code> and EASTL an iterator is just a pointer to the element. Ours are larger, and the lazy ones first check that their key is still there.</li>
 <li><strong><code>unordered</code>, memory.</strong> It needs a little more than <code>std</code> on average, and nearly twice as much for tiny maps.</li>
 </ul>
 </details>
@@ -3989,7 +3989,7 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 <li>If a key is not in its first group, every group before its own on that path has the key's filter bit set. A search stops at the first group without it.</li>
 <li>Filter bits are never cleared one by one. So each erasure from a group with any bit set lowers <code>limit_</code> by one. When the limit is reached, the table is rebuilt. It keeps its size if it was less than three quarters of the way to its normal limit.</li>
 <li><code>size_ &lt;= limit_</code> always. Several groups are at most 7/8 full. A single group may fill up completely, and with tags it can have room for just 3 or 7 cells.</li>
-<li><code>prepare()</code> finds a cell and <code>commit()</code> takes it. Constructing the element in between may throw.</li>
+<li><code>place()</code> can't fail. The element is built first, since its constructor may throw, and the table gets the pointer last.</li>
 <li>A table without memory points at a shared empty group, so searches need no special case. Nothing may ever write to it.</li>
 </ul>
 <p><strong><code>unordered</code></strong></p>
@@ -3998,7 +3998,7 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 <li>Blocks with room are on a second list, and only the first of those may be empty.</li>
 <li><code>bucket_count()</code> is exactly the number of elements at which an undisturbed table grows, so that the standard's formula, <code>max_load_factor() * bucket_count()</code>, is right.</li>
 <li>Erasures can lower that limit, so the table may be rebuilt or even grow while the formula says it can't. Iterators over one bucket must survive that. They go through the bucket in the order of the elements' addresses, and remember how buckets were numbered when they were made.</li>
-<li>An element knows its number in its block, and that gives the address of the block. The element itself is all an iterator needs to start from.</li>
+<li>A pointer in the table also holds the element's number in its block, in its top 6 bits, which x86-64 doesn't use for addresses. The two together give the address of the block. So erasing changes the block without reading the element first, and elements need no room for the number. On other processors, the number is stored next to the pointer.</li>
 <li>Erasing through an iterator must not throw. So the hash is stored with the element, unless the key is a plain number and hashing it can't throw.</li>
 </ul>
 <p><strong>The table of <code>fast</code> and <code>fastfast</code></strong></p>

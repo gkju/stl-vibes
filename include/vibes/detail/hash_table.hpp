@@ -44,6 +44,11 @@ namespace vibes::detail::hashing {
 
 struct inspect; // Defined by the tests.
 
+// With at most this many keys that are not plain numbers, a search compares them all and hashes nothing.
+#ifndef VIBES_MOST_WITHOUT_HASH
+#define VIBES_MOST_WITHOUT_HASH 4
+#endif
+
 inline constexpr std::size_t npos = ~std::size_t{0};
 
 // Whether the arguments are a single T, or two of which the first is a T. Not
