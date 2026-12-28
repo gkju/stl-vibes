@@ -1,5 +1,7 @@
 #pragma once
 
+#include "checked.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cstddef>
@@ -322,6 +324,7 @@ class node_array {
     index used_ = 0, room_ = 0;
     index free_ = nowhere, free_count_ = 0;
     raw_block<align> block_;
+    [[no_unique_address]] move_pace pace_;
 
 public:
     Node& operator[](index i) noexcept { return data_[i]; }
@@ -333,8 +336,9 @@ public:
     // After this succeeds, k calls to take() cannot fail or move nodes.
     template<class A>
     void reserve(const A& alloc, index k) {
-        if (free_count_ + (room_ - used_) >= k) [[likely]] return;
-        const std::size_t room = std::max<std::size_t>(std::size_t{used_} + k, std::size_t{room_} + room_ / 2);
+        const bool enough = free_count_ + (room_ - used_) >= k;
+        if (enough && !pace_.due(used_)) [[likely]] return;
+        const std::size_t room = enough ? room_ : std::max<std::size_t>(std::size_t{used_} + k, std::size_t{room_} + room_ / 2);
         if (room >= nowhere) throw std::length_error("vibes: too many elements");
         const auto block = raw_block<align>::allocate(alloc, room * sizeof(Node));
         Node* data = reinterpret_cast<Node*>(block.aligned());

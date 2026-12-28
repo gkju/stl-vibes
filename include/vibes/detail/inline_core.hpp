@@ -296,6 +296,7 @@ protected:
         if (!tree_.locate(c, k, comp_)) return 0;
         layout::destroy(tree_.at(c.leaf), c.pos);
         tree_.erase(c, 1);
+        if constexpr (always_move) tree_.moves_soon(alloc_);
         ++version_;
         return 1;
     }
@@ -315,6 +316,7 @@ protected:
             n -= static_cast<size_type>(k);
             settle(c, complete);
         }
+        if constexpr (always_move) tree_.moves_soon(alloc_);
     }
     void settle(cursor& c, bool& complete) const {
         if (c.leaf == nowhere || c.pos < tree_.at(c.leaf).keys.count) return;

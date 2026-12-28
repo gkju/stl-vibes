@@ -279,13 +279,17 @@ public:
     template<class Allocator>
     void prepare(const Allocator& alloc, const cursor& c) {
         if (root_ == null) return leaves_.reserve(alloc, 1);
-        if (!full(c.leaf)) [[likely]] return;
+        if (!full(c.leaf)) [[likely]] return moves_soon(alloc);
         leaves_.reserve(alloc, 1);
         int h = 0;
         while (h < height_ && inners_[c.node[h]].keys.count == capacity - 1) ++h;
         const int inners = h + (h == height_);
         if (inners) inners_.reserve(alloc, static_cast<index>(inners));
     }
+
+    // For the checked build: elements may move at any change.
+    template<class Allocator>
+    void moves_soon(const Allocator& alloc) { if constexpr (always_move && !pinned) leaves_.reserve(alloc, 0); }
 
     // Add an element at c. fill(leaf, pos, handle) writes it into a free place.
     // Returns whether the path in c still holds. Leaf and position always do.

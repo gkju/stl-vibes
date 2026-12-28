@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/checked.hpp"
 #include "detail/hash_table.hpp"
 
 #include <initializer_list>
@@ -219,10 +220,11 @@ protected:
     std::pair<std::size_t, bool> put(K&& k, Args&&... args) {
         const std::uint64_t h = hash_with(hash_, k);
         if (const std::size_t pos = search(k, h); pos != npos) return {pos, false};
-        if (index_.size() >= index_.limit()) [[unlikely]] {
+        const bool full = index_.size() >= index_.limit();
+        if (full || pace_.due(index_.size() / 8)) [[unlikely]] {
             // The arguments may refer to elements that are about to move.
             cell made(std::forward<K>(k), std::forward<Args>(args)...);
-            rebuild(index_.cells_for_one_more());
+            rebuild(full ? index_.cells_for_one_more() : index_.cells());
             if constexpr (is_map) return {add(h, std::move(made.key), std::move(made.value)), true};
             else return {add(h, std::move(made.key)), true};
         }
@@ -359,6 +361,7 @@ protected:
     [[no_unique_address]] Allocator alloc_;
     index index_;
     std::uint64_t changes_ = 0;
+    [[no_unique_address]] detail::move_pace pace_;
 };
 
 template<class Key, class Mapped, class Hash, class Equal, class Allocator>
