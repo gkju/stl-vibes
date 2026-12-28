@@ -2918,14 +2918,6 @@ Program">Sparse polynomial product</td>
 <li><a href="https://www.cidrdb.org/cidr2021/papers/cidr2021_paper20.pdf">Hist-Tree</a> shows how far simple counting into equal buckets goes.</li>
 <li><a href="https://www.vldb.org/pvldb/vol15/p3004-wongkham.pdf">Are Updatable Learned Indexes Ready?</a> measures how such indexes fail when data changes, which is why our benchmarks include wrong and drifting patterns.</li>
 </ul>
-<p>Picking containers from a profile isn't new either:</p>
-<ul>
-<li><a href="https://doi.org/10.1109/CGO.2009.36">Perflint</a>, and libstdc++'s former <a href="https://gcc.gnu.org/onlinedocs/gcc-6.4.0/libstdc++/manual/manual/profile_mode.html">profile mode</a>, advise on the containers of a C++ program after a recorded run.</li>
-<li><a href="https://doi.org/10.1145/1993498.1993509">Brainy</a> guides the choice with learned cost models.</li>
-<li><a href="https://doi.org/10.1145/1542476.1542522">Chameleon</a>, <a href="https://doi.org/10.1145/3168825">CollectionSwitch</a> and <a href="https://arxiv.org/abs/2502.20536">Makor and others</a> pick collections for Java programs, some of them while the program runs.</li>
-<li><a href="https://arxiv.org/abs/1706.03232">Artemis</a> searches for the best choices by running a program's tests, in Java and C++.</li>
-<li><a href="https://arxiv.org/abs/2612.11649">Syndex</a> writes a whole read-only index for one data set.</li>
-</ul>
 <p>pogo++ replays the recorded calls on each candidate, and fits the layout of a container to its recorded keys.</p>
 <h2 id="working-on-the-fitted-sets">Working on the fitted sets</h2>
 <details>
@@ -4218,7 +4210,7 @@ Job"><code>min_element</code>, <code>max_element</code></td>
 <td data-l="
 
 Job"><code>fill</code>, <code>transform</code>, <code>accumulate</code></td>
-<td data-l="How ours does it">Whole vectors for integers. The compiler already does well here, so there is little to gain</td>
+<td data-l="How ours does it">Whole vectors where that keeps the result the same. The compiler already does well here, so there is little to gain</td>
 </tr>
 </tbody>
 </table></div>
@@ -4227,15 +4219,15 @@ Job"><code>fill</code>, <code>transform</code>, <code>accumulate</code></td>
 <p>All of these must be true. Otherwise it runs a plain loop or the <code>std::</code> version, with the same result.</p>
 <ul>
 <li>The program was compiled for a CPU with AVX-512. There is no check when it runs and no AVX2 version.</li>
-<li>The elements are integers of 1, 2, 4 or 8 bytes, side by side in memory. Floats always take the plain path.</li>
-<li>There is at least one full 64-byte block, so 16 ints.</li>
-<li>For the versions that take a condition, it is written as <code>vibes::equal_to{x}</code> or <code>vibes::less_than{x}</code>. SIMD can't look inside an ordinary lambda.</li>
+<li>The elements are integers of 1, 2, 4 or 8 bytes, <code>float</code> or <code>double</code>, side by side in memory. <code>accumulate</code> still adds floats one by one, because the order changes the rounding.</li>
+<li>There are at least eight elements. Some jobs need a full block of 64 bytes.</li>
+<li>For searches that stop at a match, the condition is written as <code>vibes::equal_to{x}</code> or <code>vibes::less_than{x}</code>. A lambda may not be safe to call on the elements after the match. Filters take any condition.</li>
 <li>Filtering 1-byte and 2-byte values also needs the VBMI2 extension.</li>
 </ul>
 </details>
 <details>
 <summary>What was measured so far</summary>
-<p>How many times as fast as GCC's <code>std::</code> version and as a plain loop, for <code>uint32_t</code> on the Ryzen 9 9950X3D. Medians of five repetitions, from the <a href="https://github.com/gkju/stl-vibes/blob/main/bench/sequence/results/9950x3d.csv">recorded timings</a>:</p>
+<p>How many times as fast as GCC's <code>std::</code> version and as a plain loop, for <code>uint32_t</code> on the Ryzen 9 9950X3D. Medians of five repetitions, from the <a href="https://github.com/gkju/stl-vibes/blob/main/bench/sequence/results/9950x3d.csv">recorded timings</a>. They are from before the versions for floats and lambdas:</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -4332,8 +4324,8 @@ Job"><code>fill</code>, <code>transform</code>, <code>accumulate</code></td>
 </table></div>
 <ul>
 <li><strong>A plain loop is often enough.</strong> For <code>min_element</code>, two simple passes are nearly as fast as ours. The gain over <code>std</code> comes from the two passes, not from hand-written SIMD.</li>
-<li><strong>Filtering is left out.</strong> So far we timed <code>copy_if</code> and <code>remove_copy</code> only against loops that branch on every element. Keeping a random half is the worst input for those, so the gain may look far larger than it is against a loop without a branch.</li>
-<li><strong>It can lose on tiny jobs.</strong> When the first element already matches, <code>find</code> takes up to 50% longer. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/sequence/README.md">benchmark page</a> lists where the standard library is faster.</li>
+<li><strong>Filtering is left out.</strong> These timings compare <code>copy_if</code> and <code>remove_copy</code> only with loops that branch on every element. Keeping a random half is the worst input for those. A loop without a branch is much faster on it, and that comparison is being measured.</li>
+<li><strong>It can lose on tiny jobs.</strong> When the first element already matches, <code>find</code> takes 0.3 to 1.8 ns longer. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/sequence/README.md">benchmark page</a> lists where the alternatives are faster.</li>
 </ul>
 </details>
 <h2 id="adding-things-up">Adding things up</h2>
@@ -4344,7 +4336,7 @@ Job"><code>fill</code>, <code>transform</code>, <code>accumulate</code></td>
 <p>Without an execution policy, GCC's <code>reduce</code> adds in groups of four. Clang's is still a plain left-to-right loop.</p>
 <p>With <code>std::execution::par</code>, GCC uses Intel's TBB library if it is installed, and otherwise runs on one thread. Clang's parallel algorithms are still marked experimental.</p>
 </details>
-<p class="ours"><strong>Ours</strong> <code>accumulate</code>, <code>reduce</code>, <code>inner_product</code> and <code>iota</code> use whole vectors for integers, and plain loops for everything else.</p>
+<p class="ours"><strong>Ours</strong> <code>accumulate</code> and <code>iota</code> use whole vectors for integers. <code>reduce</code> does so for floats too, since it may change the order. <code>inner_product</code> leaves the work to the compiler.</p>
 </article>
 <article id="vqsort">
 <h1>vqsort: sorting with SIMD</h1>

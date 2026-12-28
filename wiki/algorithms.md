@@ -74,7 +74,7 @@ This is the baseline we have to beat. It is what came out for `vector<int>` with
 | `copy_if`, `remove`, `unique` | Compare a block, then pack the kept values together |
 | `replace` | Compare a block, overwrite only the matches |
 | `min_element`, `max_element` | One pass for the value, a second to find where it is |
-| `fill`, `transform`, `accumulate` | Whole vectors for integers. The compiler already does well here, so there is little to gain |
+| `fill`, `transform`, `accumulate` | Whole vectors where that keeps the result the same. The compiler already does well here, so there is little to gain |
 
 <details>
 <summary>When the fast path is used</summary>
@@ -82,9 +82,9 @@ This is the baseline we have to beat. It is what came out for `vector<int>` with
 All of these must be true. Otherwise it runs a plain loop or the `std::` version, with the same result.
 
 - The program was compiled for a CPU with AVX-512. There is no check when it runs and no AVX2 version.
-- The elements are integers of 1, 2, 4 or 8 bytes, side by side in memory. Floats always take the plain path.
-- There is at least one full 64-byte block, so 16 ints.
-- For the versions that take a condition, it is written as `vibes::equal_to{x}` or `vibes::less_than{x}`. SIMD can't look inside an ordinary lambda.
+- The elements are integers of 1, 2, 4 or 8 bytes, `float` or `double`, side by side in memory. `accumulate` still adds floats one by one, because the order changes the rounding.
+- There are at least eight elements. Some jobs need a full block of 64 bytes.
+- For searches that stop at a match, the condition is written as `vibes::equal_to{x}` or `vibes::less_than{x}`. A lambda may not be safe to call on the elements after the match. Filters take any condition.
 - Filtering 1-byte and 2-byte values also needs the VBMI2 extension.
 
 </details>
@@ -92,7 +92,7 @@ All of these must be true. Otherwise it runs a plain loop or the `std::` version
 <details>
 <summary>What was measured so far</summary>
 
-How many times as fast as GCC's `std::` version and as a plain loop, for `uint32_t` on the Ryzen 9 9950X3D. Medians of five repetitions, from the [recorded timings](https://github.com/gkju/stl-vibes/blob/main/bench/sequence/results/9950x3d.csv):
+How many times as fast as GCC's `std::` version and as a plain loop, for `uint32_t` on the Ryzen 9 9950X3D. Medians of five repetitions, from the [recorded timings](https://github.com/gkju/stl-vibes/blob/main/bench/sequence/results/9950x3d.csv). They are from before the versions for floats and lambdas:
 
 | | 1,000 elements, against `std` | against a plain loop | 100,000 elements, against `std` | against a plain loop |
 |---|--:|--:|--:|--:|
@@ -107,8 +107,8 @@ How many times as fast as GCC's `std::` version and as a plain loop, for `uint32
 | `fill` | 1.00 | 1.00 | 1.01 | 0.93 |
 
 - **A plain loop is often enough.** For `min_element`, two simple passes are nearly as fast as ours. The gain over `std` comes from the two passes, not from hand-written SIMD.
-- **Filtering is left out.** So far we timed `copy_if` and `remove_copy` only against loops that branch on every element. Keeping a random half is the worst input for those, so the gain may look far larger than it is against a loop without a branch.
-- **It can lose on tiny jobs.** When the first element already matches, `find` takes up to 50% longer. The [benchmark page](https://github.com/gkju/stl-vibes/blob/main/bench/sequence/README.md) lists where the standard library is faster.
+- **Filtering is left out.** These timings compare `copy_if` and `remove_copy` only with loops that branch on every element. Keeping a random half is the worst input for those. A loop without a branch is much faster on it, and that comparison is being measured.
+- **It can lose on tiny jobs.** When the first element already matches, `find` takes 0.3 to 1.8 ns longer. The [benchmark page](https://github.com/gkju/stl-vibes/blob/main/bench/sequence/README.md) lists where the alternatives are faster.
 
 </details>
 
@@ -127,4 +127,4 @@ With `std::execution::par`, GCC uses Intel's TBB library if it is installed, and
 
 </details>
 
-**Ours:** `accumulate`, `reduce`, `inner_product` and `iota` use whole vectors for integers, and plain loops for everything else.
+**Ours:** `accumulate` and `iota` use whole vectors for integers. `reduce` does so for floats too, since it may change the order. `inner_product` leaves the work to the compiler.
