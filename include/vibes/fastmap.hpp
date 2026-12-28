@@ -66,6 +66,12 @@ public:
     fastmap(I first, I last, const Compare& comp = Compare(), const Allocator& alloc = Allocator()) : core(comp, alloc) { insert(first, last); }
     fastmap(std::initializer_list<value_type> values, const Compare& comp = Compare(), const Allocator& alloc = Allocator())
         : fastmap(values.begin(), values.end(), comp, alloc) {}
+    // Keeps the comparator. Without it, a new container with a default one would be assigned.
+    fastmap& operator=(std::initializer_list<value_type> values) {
+        this->clear();
+        insert(values.begin(), values.end());
+        return *this;
+    }
 
     std::pair<iterator, bool> insert(const value_type& v) { return try_emplace(v.first, v.second); }
     std::pair<iterator, bool> insert(value_type&& v) { return try_emplace(std::move(v.first), std::move(v.second)); }
@@ -146,6 +152,12 @@ public:
     fastfastmap(I first, I last, const Compare& comp = Compare(), const Allocator& alloc = Allocator()) : core(comp, alloc) { insert(first, last); }
     fastfastmap(std::initializer_list<value_type> values, const Compare& comp = Compare(), const Allocator& alloc = Allocator())
         : fastfastmap(values.begin(), values.end(), comp, alloc) {}
+    // Keeps the comparator. Without it, a new container with a default one would be assigned.
+    fastfastmap& operator=(std::initializer_list<value_type> values) {
+        this->clear();
+        insert(values.begin(), values.end());
+        return *this;
+    }
 
     template<detail::bminus::input_iterator I>
     void insert(I first, I last) {
