@@ -118,13 +118,41 @@ std::size_t extreme_index_long(const T* p, std::size_t n) {
     return at + position(p + at, length, best);
 }
 
-// Index of the first smallest, or with Max the first largest, element. Requires
-// at least one full vector.
+// Up to 64 elements, one bit each. A search that stops at the first vector with
+// the answer would branch on where that is, and a short input cannot repay a
+// wrong guess. Compare every vector and look at the bits once instead.
+template<class T>
+bits short_matches(const T* p, std::size_t n, __m512i value) {
+    bits found = 0;
+    for (std::size_t i = 0; i < n; i += width<T>) {
+        const auto live = active(std::min(n - i, width<T>));
+        found |= (matches<T>(load_tail(p + i, live), value) & live) << i;
+    }
+    return found;
+}
+
+template<bool Max, class T>
+__m512i short_extreme(const T* p, std::size_t n) {
+    const auto start = broadcast(p[0]);
+    auto best = start;
+    for (std::size_t i = 0; i < n; i += width<T>) best = improve<Max, T>(best, load_up_to(p + i, n - i, start));
+    return spread_extreme<Max, T>(best);
+}
+
+// Index of the first smallest, or with Max the first largest, element.
 template<bool Max, class T>
 std::size_t extreme_index(const T* p, std::size_t n) {
     if (!is_number(p[0])) return 0;
+    if (n <= 64) return std::countr_zero(short_matches(p, n, short_extreme<Max>(p, n)));
     if (n >= 2 * extreme_block<T>) return extreme_index_long<Max>(p, n);
     return position(p, n, spread_extreme<Max, T>(extreme_lanes<Max>(p, n, broadcast(p[0]))));
+}
+
+template<bool Down, class T>
+std::pair<std::size_t, std::size_t> extreme_indices_short(const T* p, std::size_t n) {
+    const auto lo = short_matches(p, n, short_extreme<Down>(p, n));
+    const auto hi = short_matches(p, n, short_extreme<!Down>(p, n));
+    return {std::countr_zero(lo), 63 - std::countl_zero(hi)};
 }
 
 // Lanes that compare unequal and are not NaN.

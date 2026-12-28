@@ -108,8 +108,11 @@ constexpr I partition(I first, I last, P pred) {
                 std::to_address(first), last - first, pred.value, buffer);
         }
     } else if constexpr (detail::block_predicate<I, P> && detail::can_compress<T>) {
-        if (!std::is_constant_evaluated() && last - first >= static_cast<std::iter_difference_t<I>>(2 * detail::width<T>))
-            return first + detail::partition_blocks(first, last - first, pred);
+        if (detail::use_lanes(first, last)) {
+            const auto n = static_cast<std::size_t>(last - first);
+            return first + (n <= 2 * detail::width<T> ? detail::partition_short(first, n, pred)
+                                                      : detail::partition_blocks(first, n, pred));
+        }
     }
 #endif
     return std::partition(first, last, pred);
@@ -120,8 +123,9 @@ I stable_partition(I first, I last, P pred) {
 #if VIBES_AVX512
     using T = std::iter_value_t<I>;
     if constexpr (detail::block_predicate<I, P> && detail::can_compress<T>) {
-        if (detail::use_blocks(first, last)) {
+        if (detail::use_lanes(first, last)) {
             const auto n = static_cast<std::size_t>(last - first);
+            if (n <= 2 * detail::width<T>) return first + detail::partition_short(first, n, pred);
             std::unique_ptr<T[]> rejected(new (std::nothrow) T[n]);
             if (rejected) {
                 T* p = std::to_address(first);

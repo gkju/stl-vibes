@@ -197,10 +197,23 @@ template<class T, class Op, class Term>
 T reduce_lanes(std::size_t n, T init, Op& op, Term term) {
     constexpr auto lanes = 4 * width<T>;
     alignas(64) T acc[lanes];
+    // Without the pragmas both compilers may unroll the inner loops completely
+    // first, and then gather the pieces into vectors of mixed width.
+#if defined(__clang__)
+#define VIBES_KEEP_LOOP _Pragma("clang loop unroll(disable) interleave(disable)")
+#elif defined(__GNUC__)
+#define VIBES_KEEP_LOOP _Pragma("GCC unroll 1")
+#else
+#define VIBES_KEEP_LOOP
+#endif
+    VIBES_KEEP_LOOP
     for (std::size_t j = 0; j < lanes; ++j) acc[j] = term(j);
     std::size_t i = lanes;
-    for (; n - i >= lanes; i += lanes)
+    for (; n - i >= lanes; i += lanes) {
+        VIBES_KEEP_LOOP
         for (std::size_t j = 0; j < lanes; ++j) acc[j] = op(acc[j], term(i + j));
+    }
+#undef VIBES_KEEP_LOOP
     for (auto half = lanes / 2; half; half /= 2)
         for (std::size_t j = 0; j < half; ++j) acc[j] = op(acc[j], acc[j + half]);
     init = op(init, acc[0]);

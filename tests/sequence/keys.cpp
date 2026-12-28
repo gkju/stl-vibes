@@ -123,7 +123,8 @@ void narrow() {
     std::mt19937 rng(8);
     for (int n : test_sizes<T>()) {
         std::vector<T> v(n), got(n + 1, T{1}), want(got);
-        for (auto& x : v) x = static_cast<T>(rng());
+        // Signed sums of int and wider types must not overflow.
+        for (auto& x : v) x = static_cast<T>(sizeof(T) < 4 || std::unsigned_integral<T> ? rng() : rng() % 1000);
         const auto a = v.begin(), b = v.end();
         const auto check = [&](auto op) {
             vibes::partial_sum(a, b, got.begin(), op);

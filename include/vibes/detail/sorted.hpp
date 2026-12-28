@@ -7,8 +7,9 @@ namespace vibes::detail {
 #if VIBES_AVX512
 // Merge two sorted vectors by making one bitonic sequence, splitting it
 // into the low and high halves, and finishing both halves independently.
+// Always inline: GCC otherwise calls it with both vectors in memory.
 template<class Order>
-void merge_pair(__m512i& a, __m512i& b) {
+[[gnu::always_inline]] inline void merge_pair(__m512i& a, __m512i& b) {
     constexpr auto w = Order::lanes;
     b = sorting::swap_lanes<typename Order::key, w - 1>(b);
     Order::exchange(a, b);
@@ -24,6 +25,20 @@ void merge_blocks(const T* a, const T* ae, const T* b, const T* be, T* out) {
     a += w;
     // The later input head is at least as large as every retained key.
     // Always consume a block from the earlier head.
+    // Which head is earlier is unpredictable, so choose with data instead of a
+    // branch, which would cost more than the merge itself.
+    while (ae - a >= w && be - b >= w) {
+        const auto second = std::ptrdiff_t{0} - order::before(*b, *a);
+        const auto from_a = reinterpret_cast<std::uintptr_t>(a), from_b = reinterpret_cast<std::uintptr_t>(b);
+        auto next = _mm512_loadu_si512(reinterpret_cast<const T*>(from_a ^ ((from_a ^ from_b) & second)));
+        a += w & ~second;
+        b += w & second;
+        merge_pair<order>(carry, next);
+        _mm512_storeu_si512(out, carry);
+        out += w;
+        carry = next;
+    }
+    // One input has less than a vector left. Go on while the other is next.
     for (;;) {
         if (a == ae || (b != be && order::before(*b, *a))) {
             std::swap(a, b);

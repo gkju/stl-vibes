@@ -26,7 +26,7 @@ Names in the headers we build, counted in the standard that introduced them.
 | Header | Since | Names | API complete | Conforming | Of which tuned | Work under way |
 |---|---|---|---|---|---|---|
 | `<algorithm>` | C++98/03 | 262 | 0 | 0 | 0 | include/vibes/algorithm.hpp (classic and ranges calls with host policy support and SIMD specialisations) |
-| `<numeric>` | C++98/03 | 27 | 0 | 0 | 0 | include/vibes/numeric.hpp (integer scans and integer and floating-point reductions with host policy support) |
+| `<numeric>` | C++98/03 | 27 | 0 | 0 | 0 | include/vibes/numeric.hpp (integer and floating-point scans and reductions with host policy support) |
 | `<vector>` | C++98/03 | 104 | 0 | 0 | 0 | In progress (not in this repository yet) |
 | `<string>` | C++98/03 | 121 | 0 | 0 | 0 |  |
 | `<bitset>` | C++98/03 | 30 | 0 | 0 | 0 |  |

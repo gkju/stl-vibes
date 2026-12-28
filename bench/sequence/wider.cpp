@@ -1,0 +1,267 @@
+// Times the algorithms that take lambdas, floats and mixed key types against std
+// and against plain loops, which the compiler vectorises where it can. Build with
+// strict floating point. Usage: wider [--ops a,b] [--types f32,i32] [--sizes 1,16]
+// [--ms per-sample] [--rounds n] > out.csv
+#include <vibes/algorithm.hpp>
+#include <vibes/numeric.hpp>
+
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <random>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using clock_type = std::chrono::steady_clock;
+
+// The compiler must assume that this reads the value and changes any memory.
+template<class T>
+void keep(const T& x) { asm volatile("" : : "g"(&x) : "memory"); }
+
+struct options {
+    std::string ops, types, sizes;
+    double ms = 0.4;
+    int rounds = 7;
+} opt;
+
+bool listed(const std::string& list, const std::string& name) {
+    return list.empty() || ("," + list + ",").find("," + name + ",") != std::string::npos;
+}
+
+// A pool of inputs. Each call reads the next one, so that a branch predictor
+// cannot learn a short input by heart. They lie apart like separate allocations,
+// at multiples of 16 bytes and with no two in one vector.
+template<class T>
+struct pool {
+    std::size_t n, stride, count;
+    std::vector<T> a, b, out, work;
+    explicit pool(std::size_t size)
+        : n(size), stride(((n * sizeof(T) + 15) / 16 * 16 + 80) / sizeof(T)),
+          count(std::max<std::size_t>(1, (256 << 10) / sizeof(T) / stride)),
+          a(stride * count), b(stride * count), out(2 * n + 64), work(stride * count) {}
+};
+
+template<class T>
+using operation = std::function<void(pool<T>&, std::size_t calls)>;
+
+template<class T, class F>
+operation<T> each(F f) {
+    return [f](pool<T>& p, std::size_t calls) {
+        std::size_t at = 0;
+        for (std::size_t i = 0; i < calls; ++i) {
+            f(p.a.data() + at, p.a.data() + at + p.n, p.b.data() + at, p.out.data());
+            at += p.stride;
+            if (at == p.a.size()) at = 0;
+        }
+    };
+}
+
+// For algorithms that change their input: work on a copy of the pool, renewed when
+// it has been used up. The copying is timed for every implementation, and "copy"
+// reports it alone. Copying right before each call would make the first load of
+// the call wait for the stores of the copy.
+template<class T, class F>
+operation<T> changing(F f) {
+    return [f](pool<T>& p, std::size_t calls) {
+        std::size_t at = 0;
+        for (std::size_t i = 0; i < calls; ++i) {
+            if (!at) {
+                std::memcpy(p.work.data(), p.a.data(), p.a.size() * sizeof(T));
+                keep(p.work[0]);
+            }
+            f(p.work.data() + at, p.work.data() + at + p.n, p.b.data() + at);
+            at += p.stride;
+            if (at == p.a.size()) at = 0;
+        }
+    };
+}
+
+template<class T>
+void report(const char* type, const char* op, std::size_t n, pool<T>& p,
+            std::initializer_list<std::pair<const char*, operation<T>>> all) {
+    std::vector<std::vector<double>> ns(all.size());
+    std::vector<std::size_t> calls(all.size(), 1);
+    std::size_t k = 0;
+    keep(p.a[0]), keep(p.b[0]), keep(p.out[0]);
+    for (const auto& [name, run] : all) {
+        for (;;) { // enough calls for one sample
+            const auto start = clock_type::now();
+            run(p, calls[k]);
+            const std::chrono::duration<double, std::milli> took = clock_type::now() - start;
+            if (took.count() >= opt.ms / 2) {
+                calls[k] = std::max<std::size_t>(1, static_cast<std::size_t>(calls[k] * opt.ms / took.count()));
+                break;
+            }
+            calls[k] *= 2;
+        }
+        ++k;
+    }
+    for (int round = 0; round < opt.rounds; ++round) { // interleaved, so drift hits all alike
+        k = 0;
+        for (const auto& [name, run] : all) {
+            const auto start = clock_type::now();
+            run(p, calls[k]);
+            const std::chrono::duration<double, std::nano> took = clock_type::now() - start;
+            ns[k].push_back(took.count() / static_cast<double>(calls[k]));
+            ++k;
+        }
+    }
+    k = 0;
+    for (const auto& [name, run] : all) {
+        auto& s = ns[k++];
+        std::sort(s.begin(), s.end());
+        std::printf("%s,%s,%zu,%s,%.4g,%.4g,%.4g\n", op, type, n, name, s[s.size() / 2], s.front(), s.back());
+    }
+    std::fflush(stdout);
+}
+
+template<class T>
+void run(const char* type) {
+    if (!listed(opt.types, type)) return;
+    for (std::size_t n : {1, 2, 4, 7, 8, 15, 16, 17, 24, 32, 63, 64, 100, 256, 1000, 4096, 32768, 1 << 20, 1 << 25}) {
+        if (!listed(opt.sizes, std::to_string(n))) continue;
+        if (opt.sizes.empty() && n > 32768) continue;
+        std::mt19937 rng(11);
+        pool<T> p(n);
+        for (auto& x : p.a) x = static_cast<T>(rng() % 100);
+        for (auto& x : p.b) x = static_cast<T>(rng() % 100);
+        const auto half = [](T x) { return x >= 20 && x < 70; };
+        const auto rare = [](T x) { return x == 7; };
+        // Not vectorisable, to see what an opaque predicate costs.
+        static bool table[100];
+        for (int i = 0; i < 100; ++i) table[i] = i * 7919 % 13 < 6;
+        const auto opaque = [](T x) { return table[static_cast<unsigned>(x)]; };
+#define OP(name, wrap, loop_body, ...) \
+        if (listed(opt.ops, name)) { \
+            report<T>(type, name, n, p, { \
+                {"std", wrap<T>([=]([[maybe_unused]] auto a, [[maybe_unused]] auto e, [[maybe_unused]] auto b, [[maybe_unused]] auto... o) { \
+                    using namespace std; namespace lib = std; __VA_ARGS__ })}, \
+                {"loop", wrap<T>([=]([[maybe_unused]] auto a, [[maybe_unused]] auto e, [[maybe_unused]] auto b, [[maybe_unused]] auto... o) loop_body)}, \
+                {"vibes", wrap<T>([=]([[maybe_unused]] auto a, [[maybe_unused]] auto e, [[maybe_unused]] auto b, [[maybe_unused]] auto... o) { \
+                    namespace lib = vibes; __VA_ARGS__ })}}); \
+        }
+#define FILTER(suffix, pred) \
+        OP("copy_if_" suffix, each, { auto to = (o, ...); for (; a != e; ++a) if (pred(*a)) *to++ = *a; keep(to); }, \
+           keep(lib::copy_if(a, e, (o, ...), pred));) \
+        OP("remove_if_" suffix, changing, { auto to = a; for (; a != e; ++a) if (!pred(*a)) *to++ = *a; keep(to); }, \
+           keep(lib::remove_if(a, e, pred));) \
+        OP("count_if_" suffix, each, { std::ptrdiff_t c = 0; for (; a != e; ++a) if (pred(*a)) ++c; keep(c); }, \
+           keep(lib::count_if(a, e, pred));)
+        OP("copy", changing, { keep(a); }, keep(a);)
+        FILTER("half", half)
+        FILTER("rare", rare)
+        FILTER("opaque", opaque)
+        OP("partition", changing, { while (a != e) { if (half(*a)) ++a; else std::swap(*a, *--e); } keep(a); },
+           keep(lib::partition(a, e, half));)
+        OP("stable_partition", changing, { keep(std::stable_partition(a, e, half)); }, keep(lib::stable_partition(a, e, half));)
+        OP("min_element", each, {
+               T lo = *a; for (auto i = a; i != e; ++i) lo = *i < lo ? *i : lo;
+               auto i = a; while (*i != lo) ++i; keep(i); },
+           keep(lib::min_element(a, e));)
+        OP("minmax_element", each, {
+               T lo = *a; T hi = *a; for (auto i = a; i != e; ++i) { lo = *i < lo ? *i : lo; hi = hi < *i ? *i : hi; }
+               auto i = a; while (*i != lo) ++i; auto j = e; while (*--j != hi) {} keep(i); keep(j); },
+           auto r = lib::minmax_element(a, e); keep(r.first); keep(r.second);)
+        OP("find_int_miss", each, { while (a != e && *a != 101) ++a; keep(a); }, keep(lib::find(a, e, 101));)
+        OP("count_int", each, { std::ptrdiff_t c = 0; for (; a != e; ++a) c += *a == 7; keep(c); }, keep(lib::count(a, e, 7));)
+        OP("inclusive_scan", each, { T s = 0; auto to = (o, ...); for (; a != e; ++a) *to++ = s = static_cast<T>(s + *a); keep(to); },
+           keep(lib::inclusive_scan(a, e, (o, ...)));)
+        OP("exclusive_scan", each, { T s = 0; auto to = (o, ...); for (; a != e; ++a) { const T x = *a; *to++ = s; s = static_cast<T>(s + x); } keep(to); },
+           keep(lib::exclusive_scan(a, e, (o, ...), T{0}));)
+        OP("adjacent_difference", each, { auto to = (o, ...); *to = *a; for (std::ptrdiff_t i = 1; i < e - a; ++i) to[i] = static_cast<T>(a[i] - a[i - 1]); keep(to); },
+           keep(lib::adjacent_difference(a, e, (o, ...)));)
+        const auto other = std::exchange(p.b, p.a);
+        OP("lexicographical_equal", each, { for (; a != e && *a == *b; ++b) ++a; keep(a); },
+           keep(lib::lexicographical_compare(a, e, b, b + (e - a)));)
+        p.b = other;
+        if constexpr (std::floating_point<T>) {
+            const auto square = [](T x) { return (x - 50) * (x - 50); };
+            const auto gap = [](T x, T y) { return std::abs(x - y); };
+            OP("reduce_square", each, { T s = 0; for (; a != e; ++a) s += square(*a); keep(s); },
+               keep(lib::transform_reduce(a, e, T{0}, std::plus<>{}, square));)
+            OP("reduce_gap", each, { T s = 0; for (; a != e; ++a, ++b) s += gap(*a, *b); keep(s); },
+               keep(lib::transform_reduce(a, e, b, T{0}, std::plus<>{}, gap));)
+            const auto larger = [](T x, T y) { return x < y ? y : x; };
+            OP("reduce_max", each, { T s = *a; for (; a != e; ++a) s = larger(s, *a); keep(s); },
+               keep(lib::reduce(a, e, *a, larger));)
+        }
+        if constexpr (sizeof(T) == 1) {
+            OP("find_first_of_8", each, { for (; a != e; ++a) for (int k = 0; k < 8; ++k) if (*a == static_cast<T>(k + 101)) goto done; done: keep(a); },
+               static constexpr T keys[] = {101, 102, 103, 104, 105, 106, 107, 108};
+               keep(lib::find_first_of(a, e, keys, keys + 8));)
+        }
+        // Sorted inputs. Even and odd positions differ, so few keys repeat.
+        for (std::size_t c = 0; c < p.count; ++c) {
+            T* x[] = {p.a.data() + c * p.stride, p.b.data() + c * p.stride};
+            for (T* s : x) {
+                double v = 1;
+                for (std::size_t i = 0; i < n; ++i) s[i] = static_cast<T>(v += 1 + rng() % 3);
+                std::sort(s, s + n);
+            }
+        }
+        if constexpr (sizeof(T) >= 4) {
+#define SORTED(name) OP(#name, each, { keep(std::name(a, e, b, b + (e - a), (o, ...))); }, keep(lib::name(a, e, b, b + (e - a), (o, ...)));)
+            SORTED(merge)
+            SORTED(set_union)
+            SORTED(set_intersection)
+            SORTED(set_difference)
+        }
+        // Too many keys to learn by heart, picked in no order.
+        std::vector<T> keys(1 << 16);
+        for (auto& x : keys) x = p.b[rng() % p.count * p.stride + rng() % n];
+        const T* const wanted = keys.data();
+        std::size_t turn = 0;
+        std::size_t* const next = &turn;
+        OP("lower_bound", each, {
+               const T key = wanted[++*next & 0xffff]; auto lo = a; auto len = e - a;
+               while (len > 1) { const auto h = len / 2; lo += lo[h - 1] < key ? h : 0; len -= h; }
+               lo += *lo < key; keep(lo); },
+           keep(lib::lower_bound(a, e, wanted[++*next & 0xffff]));)
+    }
+}
+
+void packed() {
+    if (!listed(opt.types, "bool")) return;
+    for (int n : {8, 64, 100, 1000, 32768, 1 << 20}) {
+        std::vector<bool> v(n), none(n);
+        std::mt19937 rng(4);
+        for (int i = 0; i < n; ++i) v[i] = rng() % 2;
+        pool<char> p(1);
+        const auto time = [&](const char* op, auto a, auto b) {
+            const auto many = [](auto f) { return [f](pool<char>&, std::size_t calls) { while (calls--) f(); }; };
+            if (listed(opt.ops, op)) report<char>("bool", op, n, p, {{"std", many(a)}, {"vibes", many(b)}});
+        };
+        time("count_bits", [&] { keep(v); keep(std::count(v.begin(), v.end(), true)); },
+             [&] { keep(v); keep(vibes::count(v.begin(), v.end(), true)); });
+        time("find_bit_miss", [&] { keep(none); keep(std::find(none.begin(), none.end(), true)._M_offset); },
+             [&] { keep(none); keep(vibes::find(none.begin(), none.end(), true)._M_offset); });
+    }
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    for (int i = 1; i + 1 < argc; i += 2) {
+        const std::string flag = argv[i], value = argv[i + 1];
+        if (flag == "--ops") opt.ops = value;
+        else if (flag == "--types") opt.types = value;
+        else if (flag == "--sizes") opt.sizes = value;
+        else if (flag == "--ms") opt.ms = std::stod(value);
+        else if (flag == "--rounds") opt.rounds = std::stoi(value);
+        else return std::fprintf(stderr, "unknown option %s\n", argv[i]), 2;
+    }
+    std::puts("op,type,n,impl,ns,ns_min,ns_max");
+    run<std::uint8_t>("u8");
+    run<std::int16_t>("i16");
+    run<int>("i32");
+    run<std::int64_t>("i64");
+    run<float>("f32");
+    run<double>("f64");
+    packed();
+}

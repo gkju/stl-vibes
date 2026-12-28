@@ -2,8 +2,6 @@
 
 #include "simd.hpp"
 
-#include <array>
-
 // Filters and counts under any predicate. The compiler cannot vectorise a filter,
 // because the place of each output depends on the earlier answers. It can
 // vectorise the predicate alone, so the predicate runs over one block at a time
@@ -21,7 +19,7 @@ using flag = std::conditional_t<sizeof(T) == 1, std::uint8_t, std::conditional_t
 template<class I, class P>
 concept block_predicate = lane_range<I> && std::predicate<P&, std::iter_reference_t<I>>;
 
-// The answers for one full vector starting at 'first'.
+// Bit j says whether element j of a full vector passes.
 template<class I, class P>
 bits block_mask(I first, P& pred) {
     using T = std::iter_value_t<I>;
@@ -30,13 +28,18 @@ bits block_mask(I first, P& pred) {
         return static_cast<bool>(pred(first[static_cast<std::iter_difference_t<I>>(j)]));
     };
 #if defined(__GNUC__) && !defined(__clang__)
-    // GCC vectorises a conditional store, but not always a stored answer: that
-    // needs both sides of a && to be safe to compute. Without the pragma it
-    // unrolls short loops before it tries to vectorise them.
-    _mm512_store_si512(flags, _mm512_setzero_si512());
+    if constexpr (std::floating_point<T>) {
+        // GCC does not compute both sides of a && on floats to store an answer,
+        // but it does vectorise a conditional store.
+        _mm512_store_si512(flags, _mm512_setzero_si512());
 #pragma GCC unroll 1
-    for (std::size_t j = 0; j < width<T>; ++j)
-        if (test(j)) flags[j] = 1;
+        for (std::size_t j = 0; j < width<T>; ++j)
+            if (test(j)) flags[j] = 1;
+    } else {
+        // Without the pragma it unrolls short loops before it tries to vectorise them.
+#pragma GCC unroll 1
+        for (std::size_t j = 0; j < width<T>; ++j) flags[j] = test(j);
+    }
 #else
     for (std::size_t j = 0; j < width<T>; ++j) flags[j] = test(j);
 #endif
@@ -47,15 +50,34 @@ bits block_mask(I first, P& pred) {
     else return _mm512_test_epi64_mask(v, v);
 }
 
+// The same for the first n elements, less than a vector. The answers stay in a
+// register, because a wide load would have to wait for narrow stores to retire.
 template<class I, class P>
-std::size_t count_blocks(I first, std::size_t n, P& pred) {
+bits block_mask(I first, P& pred, std::size_t n) {
+    bits mask = 0;
+    for (std::size_t j = 0; j < n; ++j)
+        mask |= bits{static_cast<bool>(pred(first[static_cast<std::iter_difference_t<I>>(j)]))} << j;
+    return mask;
+}
+
+// Count at the width of the elements, where a plain loop would widen every
+// answer to the width of the result.
+template<class I, class P>
+std::iter_difference_t<I> count_blocks(I first, I last, P& pred) {
     using T = std::iter_value_t<I>;
     using D = std::iter_difference_t<I>;
-    std::size_t total = 0, i = 0;
-    for (; n - i >= width<T>; i += width<T>)
-        total += std::popcount(block_mask(first + static_cast<D>(i), pred));
-    for (; i < n; ++i) total += static_cast<bool>(pred(first[static_cast<D>(i)]));
-    return total;
+    D total = 0;
+    for (; last - first >= static_cast<D>(width<T>); first += static_cast<D>(width<T>))
+        total += std::popcount(block_mask(first, pred));
+    // For the rest GCC is faster with a narrow counter, and Clang with a wide one.
+#if defined(__clang__)
+    D hits = 0;
+#else
+    flag<T> hits = 0;
+#endif
+    for (; first != last; ++first)
+        if (pred(*first)) ++hits;
+    return total + static_cast<D>(hits);
 }
 
 // Keep the elements whose answer differs from Invert. For removal in place the
@@ -71,11 +93,22 @@ std::size_t filter_blocks(I first, std::size_t n, std::iter_value_t<I>* dest, P&
         const auto keep = Invert ? hits ^ active(width<T>) : hits;
         // An output with no room at all may be a null pointer.
         if (!keep) continue;
+        // While nothing has been removed, the elements are in place already.
+        if (keep == active(width<T>) && dest + written == p + i) {
+            written += width<T>;
+            continue;
+        }
         compress(dest + written, keep, _mm512_loadu_si512(p + i));
         written += std::popcount(keep);
     }
-    for (; i < n; ++i)
-        if (static_cast<bool>(pred(first[static_cast<D>(i)])) != Invert) dest[written++] = p[i];
+    if (i != n) {
+        const auto live = active(n - i);
+        const auto hits = block_mask(first + static_cast<D>(i), pred, n - i);
+        if (const auto keep = Invert ? hits ^ live : hits) {
+            if (keep != live || dest + written != p + i) compress(dest + written, keep, load_tail(p + i, live));
+            written += std::popcount(keep);
+        }
+    }
     return written;
 }
 
@@ -94,12 +127,40 @@ std::size_t split_blocks(I first, std::size_t n, std::iter_value_t<I>* yes, std:
         if (drop) compress(no + (i - accepted), drop, v);
         accepted += std::popcount(keep);
     }
-    for (; i < n; ++i) {
-        const T x = p[i];
-        if (pred(first[static_cast<D>(i)])) yes[accepted++] = x;
-        else no[i - accepted] = x;
+    if (i != n) {
+        const auto live = active(n - i);
+        const auto keep = block_mask(first + static_cast<D>(i), pred, n - i);
+        const auto v = load_tail(p + i, live);
+        if (keep) compress(yes + accepted, keep, v);
+        if (keep != live) compress(no + (i - accepted), keep ^ live, v);
+        accepted += std::popcount(keep);
     }
     return accepted;
+}
+
+// Partition up to two vectors in place. Both fit in registers, so nothing is lost
+// by writing over them, and the order is kept.
+template<class I, class P>
+std::size_t partition_short(I first, std::size_t n, P& pred) {
+    using T = std::iter_value_t<I>;
+    constexpr auto w = width<T>;
+    T* p = std::to_address(first);
+    const auto n0 = std::min(n, w), n1 = n - n0;
+    const auto keep0 = n0 == w ? block_mask(first, pred) : block_mask(first, pred, n0);
+    const auto second = first + static_cast<std::iter_difference_t<I>>(n0);
+    const auto keep1 = n1 == w ? block_mask(second, pred) : block_mask(second, pred, n1);
+    const auto drop0 = keep0 ^ active(n0), drop1 = n1 ? keep1 ^ active(n1) : 0;
+    const auto v0 = load_tail(p, active(n0));
+    const auto v1 = n1 ? load_tail(p + w, active(n1)) : _mm512_setzero_si512();
+    const auto put = [&](bits mask, __m512i v) {
+        if (mask) compress(p, mask, v);
+        p += std::popcount(mask);
+    };
+    put(keep0, v0);
+    put(keep1, v1);
+    put(drop0, v0);
+    put(drop1, v1);
+    return static_cast<std::size_t>(std::popcount(keep0) + std::popcount(keep1));
 }
 
 // Partition in place, without keeping the order. Reading the first and the last
@@ -134,17 +195,15 @@ std::size_t partition_blocks(I first, std::size_t n, P& pred) {
         const auto keep = block_mask(first + static_cast<D>(at), pred);
         place(_mm512_loadu_si512(p + at), keep);
     }
-    // Fewer than w elements are left. Copy them out, which joins the free room.
-    std::array<T, w> rest;
-    const auto count = r - l;
-    bits answers = 0;
-    for (std::size_t j = 0; j < count; ++j) {
-        rest[j] = p[l + j];
-        answers |= bits{static_cast<bool>(pred(first[static_cast<D>(l + j)]))} << j;
-    }
-    for (std::size_t j = 0; j < count; ++j) {
-        if (answers >> j & 1) p[to++] = rest[j];
-        else p[--from] = rest[j];
+    // Fewer than w elements are left.
+    if (const auto count = r - l) {
+        const auto live = active(count);
+        const auto keep = block_mask(first + static_cast<D>(l), pred, count);
+        const auto rest = load_tail(p + l, live);
+        if (keep) compress(p + to, keep, rest);
+        to += std::popcount(keep);
+        from -= count - std::popcount(keep);
+        if (keep != live) compress(p + from, keep ^ live, rest);
     }
     place(left, left_mask);
     place(right, right_mask);

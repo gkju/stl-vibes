@@ -26,7 +26,7 @@ The [sequence guide](bench/sequence/README.md) lists the classic and ranges algo
 | Header | Contents |
 | --- | --- |
 | [algorithm.hpp](include/vibes/algorithm.hpp) | Classic algorithms including search, filter, replacement, transforms and sort |
-| [numeric.hpp](include/vibes/numeric.hpp) | Integer sums, dot products, scans, differences and iota |
+| [numeric.hpp](include/vibes/numeric.hpp) | Sums, dot products, scans, differences and iota |
 
 ```sh
 cmake -S tests/sequence -B build-seq -G Ninja -DCMAKE_BUILD_TYPE=Release

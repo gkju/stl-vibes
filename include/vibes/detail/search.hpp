@@ -73,12 +73,16 @@ std::size_t bound(const T* a, std::size_t n, T key) {
     std::size_t lo = 0;
     while (n > width<T>) {
         const auto half = n / 2;
-        const auto x = a[lo + half];
+        const auto x = a[lo + half - 1];
         // Stated without equality, so that a NaN key gives the answer std gives.
-        if (Upper ? !(Down ? x < key : key < x) : (Down ? key < x : x < key)) {
-            lo += half + 1;
-            n -= half + 1;
-        } else n = half;
+        const bool before = Upper ? !(Down ? x < key : key < x) : (Down ? key < x : x < key);
+        // Each step halves n whatever the answer, so only data depends on it.
+#if defined(__clang__)
+        lo += __builtin_unpredictable(before) ? half : 0;
+#else
+        lo += half & (std::size_t{0} - before);
+#endif
+        n -= half;
     }
     if (!n) return lo;
     const auto live = active(n);
@@ -177,12 +181,13 @@ constexpr I find_first_of(I first, I last, J begin, J end) {
         if (begin == end) return last;
 #ifdef __AVX512VBMI__
         if constexpr (sizeof(T) == 1) {
-            if (detail::use_blocks(first, last) && end - begin > 4)
+            // Building the set pays off for many needles, or for a few in a long range.
+            if (detail::use_lanes(first, last) && (end - begin > 8 || (end - begin > 4 && last - first >= 128)))
                 return first + detail::find_byte_of(std::to_address(first), last - first,
                                                     std::to_address(begin), end - begin);
         }
 #endif
-        if (detail::use_blocks(first, last) && end - begin <= 32) {
+        if (detail::use_lanes(first, last) && end - begin <= 32) {
             const auto* keys = std::to_address(begin);
             const auto m = end - begin;
             return first + detail::first_match<false>(std::to_address(first), last - first,
@@ -230,7 +235,7 @@ constexpr I lower_bound(I first, I last, const T& key, C comp = {}) {
         if constexpr (detail::ordered_key<V, T>) {
             // A key the element type cannot hold leaves the search to std.
             V same;
-            if (detail::use_blocks(first, last) && (std::same_as<V, T> || detail::exact_key(key, same))) {
+            if (!std::is_constant_evaluated() && (std::same_as<V, T> || detail::exact_key(key, same))) {
                 if constexpr (std::same_as<V, T>) same = key;
                 return first + detail::bound<false, detail::sorting::sorts_down<C, V>>(
                     std::to_address(first), last - first, same);
@@ -249,7 +254,7 @@ constexpr I upper_bound(I first, I last, const T& key, C comp = {}) {
         if constexpr (detail::ordered_key<V, T>) {
             // A key the element type cannot hold leaves the search to std.
             V same;
-            if (detail::use_blocks(first, last) && (std::same_as<V, T> || detail::exact_key(key, same))) {
+            if (!std::is_constant_evaluated() && (std::same_as<V, T> || detail::exact_key(key, same))) {
                 if constexpr (std::same_as<V, T>) same = key;
                 return first + detail::bound<true, detail::sorting::sorts_down<C, V>>(
                     std::to_address(first), last - first, same);

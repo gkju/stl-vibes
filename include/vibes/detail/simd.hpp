@@ -74,6 +74,12 @@ constexpr bool use_blocks(I first, I last) {
            last - first >= static_cast<std::iter_difference_t<I>>(width<std::iter_value_t<I>>);
 }
 
+// Kernels that can finish on a masked vector pay off before a vector is full.
+template<class I>
+constexpr bool use_lanes(I first, I last) {
+    return !std::is_constant_evaluated() && last - first >= 8;
+}
+
 // Low 'n' bits, with 1 <= n <= 64.
 inline bits active(std::size_t n) { return ~bits{0} >> (64 - n); }
 
@@ -124,6 +130,17 @@ bits below(__m512i a, __m512i b) {
         if constexpr (sizeof(T) == 4) return _mm512_cmplt_epu32_mask(a, b);
         return _mm512_cmplt_epu64_mask(a, b);
     }
+}
+
+// Up to one vector. Lanes beyond n repeat 'fill'.
+template<class T>
+__m512i load_up_to(const T* p, std::size_t n, __m512i fill) {
+    if (n >= width<T>) return _mm512_loadu_si512(p);
+    const auto mask = active(n);
+    if constexpr (sizeof(T) == 1) return _mm512_mask_loadu_epi8(fill, mask, p);
+    else if constexpr (sizeof(T) == 2) return _mm512_mask_loadu_epi16(fill, static_cast<__mmask32>(mask), p);
+    else if constexpr (sizeof(T) == 4) return _mm512_mask_loadu_epi32(fill, static_cast<__mmask16>(mask), p);
+    else return _mm512_mask_loadu_epi64(fill, static_cast<__mmask8>(mask), p);
 }
 
 template<class T, class P>

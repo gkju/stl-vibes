@@ -102,6 +102,12 @@ Phases 2 and 3 do not depend on each other and can run in parallel with phase 1.
 
 [CTest](tests/sequence/CMakeLists.txt) now checks the C++20 algorithm and numeric function names against [the inventory](conformance/api.csv), with feature-gated C++23 tests. The [sequence guide](bench/sequence/README.md#current-coverage) distinguishes SIMD specialisations and host fallbacks. Next steps are to verify the remaining overload constraints, add complexity and exception tests, and measure each new kernel against native optimised baselines on both CCDs before marking it tuned.
 
+## Beyond the standard library
+
+Future work, after the phases above. Nothing here is started.
+
+- **Dense linear algebra.** The BLAS routines and similar libraries, tuned like the STL parts: vectorised kernels, better pipelining through independent dependency chains, and no avoidable hazards or unpredictable branches. The baselines would be OpenBLAS and BLIS.
+
 ## Where speed and conformance collide
 
 | Case | What the standard demands | Consequence |

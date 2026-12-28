@@ -20,24 +20,24 @@ These counts describe public names. The [conformance tracker](../../conformance/
 
 ### Handwritten SIMD paths
 
-The table describes ordinary calls without an execution policy. The inputs must be contiguous. Unless stated otherwise, input and output element types must match. Known predicates are `vibes::equal_to{value}` and `vibes::less_than{value}`.
+The table describes ordinary calls without an execution policy. The inputs must be contiguous. Unless stated otherwise, input and output element types must match. Known predicates are `vibes::equal_to{value}` and `vibes::less_than{value}`. "Any predicate" includes lambdas.
 
 | Operation | Accelerated cases |
 | --- | --- |
-| `find`, `count`, predicate scans, `all_of`, `any_of`, `none_of`, `is_partitioned` | 8/16/32/64-bit integers, `float` and `double`. Floating comparisons preserve equal signed zeros and unordered NaNs |
-| `search`, `find_end`, `search_n`, `find_first_of` | Default equality on the same types. Subsequence search screens both ends, then verifies candidates. `find_first_of` compares up to eight needles |
+| `find`, `count`, predicate scans, `all_of`, `any_of`, `none_of`, `is_partitioned` | 8/16/32/64-bit integers, `float` and `double`. Floating comparisons preserve equal signed zeros and unordered NaNs. `find` and `count` take keys of other arithmetic types, and `vector<bool>` with libstdc++. `count_if` takes any predicate on 8/16-bit elements |
+| `search`, `find_end`, `search_n`, `find_first_of` | Default equality on the same types. Subsequence search screens both ends, then verifies candidates. `find_first_of` compares up to 32 needles, and tests bytes against a set of any size with VBMI |
 | `equal`, `mismatch`, `adjacent_find`, `is_sorted[_until]` | Integers and floating point. Sortedness checks support both directions |
-| `min_element`, `max_element`, `minmax_element`, lexicographic comparisons | Integer reductions and mask scans. Extrema preserve first minimum, first maximum and the last maximum for `minmax_element` |
-| `lower_bound`, `upper_bound`, `equal_range`, `binary_search`, `partition_point` | Integer binary search ending in a masked vector. Use `vibes::less_than` for `partition_point` |
-| Filtering, removal, `unique[_copy]`, `partition_copy` | Stable compression of integers and floating point. 8/16-bit lanes require VBMI2 |
-| `partition`, `stable_partition` | Known predicates. The two-ended partitioner handles 16/32/64-bit keys. The stable version keeps the rejected stream in scratch space |
+| `min_element`, `max_element`, `minmax_element`, lexicographic comparisons | Integers and floating point, including NaN and zeros of both signs. Extrema preserve first minimum, first maximum and the last maximum for `minmax_element`. Unsigned bytes compare with the host's `memcmp` |
+| `lower_bound`, `upper_bound`, `equal_range`, `binary_search`, `partition_point` | Branch-free binary search over integers and floating point, ending in a masked vector. The bounds also take keys of other types if the order keeps its meaning. Use `vibes::less_than` for `partition_point` |
+| Filtering, removal, `unique[_copy]`, `partition_copy` | Stable compression of integers and floating point under any predicate, and removal of values of other types. 8/16-bit lanes require VBMI2 |
+| `partition`, `stable_partition` | Any predicate. A two-ended partitioner works in place, and the stable version keeps the rejected stream in scratch space. Up to two vectors are partitioned in registers |
 | Replacement, `fill[_n]`, `reverse[_copy]`, `swap_ranges`, `rotate` | Integer and floating-point blocks. Large rotations reuse reversal, equal halves use a swap |
-| `merge`, `inplace_merge`, `includes`, sorted set operations | 32/64-bit integers, ascending and descending. Merge uses bitonic networks. Intersection, difference and inclusion can use VP2INTERSECT. Repeated keys in overlapping blocks switch to the host multiset logic. Without VP2INTERSECT, overlapping difference uses the host |
-| `sort`, `stable_sort`, `nth_element`, `partial_sort[_copy]`, `is_heap[_until]` | Selection reuses [sort](../sort/README.md) partitioning with a work limit. Stable sorting accelerates plain integer keys. Partial sort copy uses the full sort path if all keys fit. Heap checks compare 32/64-bit integer children with permuted parents |
+| `merge`, `inplace_merge`, `includes`, sorted set operations | 32/64-bit integers and floating point, ascending and descending. Zeros of either sign go through the host, which keeps their order. Merge uses bitonic networks. Intersection, difference and inclusion can use VP2INTERSECT. Repeated keys in overlapping blocks switch to the host multiset logic. Without VP2INTERSECT, overlapping difference uses the host |
+| `sort`, `stable_sort`, `nth_element`, `partial_sort[_copy]`, `is_heap[_until]` | Selection reuses [sort](../sort/README.md) partitioning with a work limit. Stable sorting accelerates integers, and floating point unless it holds zeros of both signs. Partial sort copy uses the full sort path if all keys fit. Heap checks compare 32/64-bit integer children with permuted parents |
 | Unary and binary `transform` | Identity, negation, plus, minus and multiplication on integers and floating point. Also integer bitwise operations. Integer multiply needs 32-bit lanes or 64-bit lanes with DQ |
-| `iota`, `accumulate`, `reduce` | Integer generation and sums, including widening `accumulate`. Also 32/64-bit integer AND, OR and XOR. Floating-point addition only for `reduce` |
-| `inner_product`, `transform_reduce` | Integer products in the input width, with 32-bit or 64-bit accumulation. Unary reductions combine a known integer transform with sum or bitwise reduction. Floating-point dot products only for `transform_reduce` |
-| `partial_sum`, inclusive and exclusive scans and their transform forms, `adjacent_difference` | 32/64-bit integer sums, bitwise prefixes and adjacent subtraction. Scans can fuse identity, negation or bitwise complement. Exact in-place operation supported |
+| `iota`, `accumulate`, `reduce` | Integer generation and sums, including widening `accumulate`. Also 32/64-bit integer AND, OR and XOR. `reduce` takes any operation on floating point |
+| `inner_product`, `transform_reduce` | Integer products in the input width, with 32-bit or 64-bit accumulation. Unary reductions combine a known integer transform with sum or bitwise reduction. On floating point `transform_reduce` takes any operations. `inner_product` stays with the host |
+| `partial_sum`, inclusive and exclusive scans and their transform forms, `adjacent_difference` | Sums and adjacent subtraction on all integer widths and floating point, and bitwise prefixes on 32/64-bit integers. Floating-point `partial_sum` keeps the ordered recurrence. Scans can fuse identity, negation or bitwise complement. Exact in-place operation supported |
 | `uninitialized_fill[_n]`, `uninitialized_value_construct[_n]` | Include `<vibes/memory.hpp>`. Start scalar lifetimes before vector stores. The host handles copying, moving, destruction and constructor rollback for general objects |
 
 ### Dispatch and remaining work
@@ -45,7 +45,10 @@ The table describes ordinary calls without an execution policy. The inputs must 
 - `vibes::ranges` accepts both range and iterator calls. Common contiguous ranges can reuse the kernels. The host handles projections, non-common sentinels, borrowed results that need `dangling`, and algorithms without a specialisation. Result types come from `std::ranges`.
 - Explicit execution policies use the host scheduler when available. The two shifts run sequentially if the library supplies only that form. Include `<vibes/algorithm.hpp>` for the policy overload of `sort`. A libstdc++ installation using TBB may need the TBB library at link time.
 - The [C++23 test](../../tests/sequence/newer.cpp) covers 16 new names. Folds, last-match searches, containment and ranges iota follow the host feature macros. Prefix, suffix and ranges shifts have local fallbacks on C++23 hosts that lack them.
-- General iterators, user operations, small sizes and constant evaluation take scalar or standard-library paths. Bulk copies, sampling, shuffling, heap mutation and permutations use the host. Floating-point `accumulate` and `inner_product` keep the ordered recurrence. Use strict floating-point compilation when testing those semantics.
+- A predicate runs exactly once on every element, in order except for `partition`. Its answers go to an array of flags that the compiler can fill with vector code, and the filter then has no branch on them. A predicate the compiler cannot vectorise still avoids those branches, except that GCC keeps them for floating point.
+- `find_if` and the other searches that stop at a match take only the known predicates, because a lambda may not be safe to call on elements after the match.
+- The compilers already vectorise `transform`, `replace_if`, `clamp`, `reverse`, `count_if` on 32/64-bit elements and integer sums, so any lambda there runs in a plain loop.
+- General iterators, most user operations, very small sizes and constant evaluation take scalar or standard-library paths. Kernels that can end on a masked vector start at eight elements, and binary search at one. Bulk copies, sampling, shuffling, heap mutation and permutations use the host. Floating-point `accumulate` and `inner_product` keep the ordered recurrence. Use strict floating-point compilation when testing those semantics.
 - C++26 parallel ranges algorithms remain future work.
 
 ## Where the standard library is faster
@@ -58,6 +61,15 @@ One run of 1 to 100,000 elements with GCC 15.2 and Clang 21.1.8 on a Ryzen 9 995
 - **17 to 100 elements of 32 bits with Clang**: `accumulate` up to 43%, `replace` up to 24%, and `transform` and `reverse_copy` 26% slower at some lengths.
 - **8-bit integers with GCC**: `equal` 12% to 25% slower from 4 to 100 elements, and `mismatch` 53% slower at 64.
 - **Longer ranges**: with GCC `reverse_copy` 19% slower at 100,000 elements, `replace` 12% at 100,000 and `replace_copy_if` 17% at 1,000. With Clang `replace` 21% and `iota` 18% slower at 1,000.
+
+## Lambdas, floating point and short inputs
+
+[wider.cpp](wider.cpp) compares those paths with `std` and with plain loops that the same compiler may vectorise. It compiles with strict floating point, unlike the runner below. Each call reads another input from a pool, so that a branch predictor cannot learn short inputs by heart. The filters run with a predicate that keeps half of the elements, one that keeps 1%, and one that the compiler cannot vectorise. The timings on both L3 groups are still to come.
+
+```sh
+g++ -std=c++20 -O3 -march=native -mprefer-vector-width=512 -Iinclude -o wider bench/sequence/wider.cpp
+flock /tmp/stl-vibes-bench.lock ./wider --ops copy_if_half,lower_bound --sizes 7,16,1000 > wider.csv
+```
 
 ## Reproduce
 
