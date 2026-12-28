@@ -55,7 +55,7 @@ The table describes ordinary calls without an execution policy. The inputs must 
 
 ## Lambdas, floating point and short inputs
 
-[wider.cpp](wider.cpp) compares those paths with `std` with plain loops that the same compiler may vectorise, and with branch-free scalar loops where a plain loop has a branch that random data makes unpredictable. It compiles with strict floating point, unlike the runner below. Each call reads another input from a pool, so that a branch predictor cannot learn short inputs by heart. The filters run with predicates that keep half of the elements, 1% and 99%, and with one that the compiler cannot vectorise. With `BENCH_EASTL` it also times EASTL.
+[wider.cpp](wider.cpp) compares those paths with `std`, with plain loops that the same compiler may vectorise, and with branch-free scalar loops where a plain loop has a branch that random data makes unpredictable. It compiles with strict floating point, unlike the runner below. Each call reads another input from a pool, so that a branch predictor cannot learn short inputs by heart. The filters run with predicates that keep half of the elements, 1% and 99%, and with one that the compiler cannot vectorise. With `BENCH_EASTL` it also times EASTL.
 
 ```sh
 g++ -std=c++20 -O3 -march=native -mprefer-vector-width=512 -Iinclude -o wider bench/sequence/wider.cpp
@@ -63,6 +63,8 @@ flock /tmp/stl-vibes-bench.lock ./wider --ops copy_if_half,lower_bound --sizes 7
 ```
 
 ### Results
+
+The factors for filters, `partition` and `lower_bound` below predate the branch-free loops, which are much faster than the plain ones on random data. They are being measured again.
 
 Speedup over the fastest of `std`, the plain loop and EASTL 3.27.01 on a Ryzen 9 9950X3D, as geometric means over 8-bit, 32-bit and 64-bit integers, `float` and `double` (8-bit integers, `int` and `float` in the last column). Each cell shows Clang 21.1.8 / GCC 13.2 as native Windows programs pinned to a core with the 96 MiB L3. The 32 MiB group gave nearly the same ratios. On Linux, where the core group is not known, GCC 15.2 came within 15% of the GCC 13.2 ratios or did better, in the three columns measured there. One run, medians of 9 samples (5 for the last column).
 
@@ -109,6 +111,8 @@ flock /tmp/stl-vibes-bench.lock python3 bench/sequence/run.py --built --build-di
   --filter '^(set_intersection|merge|transform_scan_xor|search_n_miss|find_first_of_miss|inner_product_u64)/u32/.*/4096/' --out runs/seq
 python3 bench/sequence/table.py runs/seq/summary.csv --n 4096
 ```
+
+[Timings from this runner](results/9950x3d.csv) cover 1 to 100,000 integers with known predicates, from before the lambda and floating-point paths. They are medians of five repetitions with GCC 15.2 and Clang 21.1.8.
 
 The runner can also configure and build both compilers if `--built` is omitted. On Windows, use an x64 Visual Studio developer environment with Ninja, Python and clang-cl. For a shared WSL host, invoke the native Python runner from WSL under the same lock. Use `--list` to see the physical L3 groups. WSL guest CPU numbers alone cannot select a physical CCD reliably.
 
