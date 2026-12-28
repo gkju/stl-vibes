@@ -1966,7 +1966,7 @@ Program">Sparse polynomial product</td>
 </tbody>
 </table></div>
 <p>Speed relative to std, GCC / Clang. The types were picked by the tool from the small inputs.</p>
-<p>These were measured on one Ryzen 9 9950X3D under WSL, with GCC. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/distribution/README.md">benchmark notes</a> have the method and the raw data. The benchmark notes also have sets of a million keys. 64-bit keys, <code>float</code>, <code>double</code> and Clang have not been timed yet.</p>
+<p>These were measured on one Ryzen 9 9950X3D under WSL, with GCC. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/distribution/README.md">benchmark notes</a> have the method and the raw data. The benchmark notes also have sets of a million keys. There are also 64-bit and <code>double</code> keys, which gain a little less when inserting. <code>float</code> and Clang have not been timed yet.</p>
 <h2 id="where-the-idea-comes-from">Where the idea comes from</h2>
 <p>Computing a position from the key goes back to interpolation search and bucket sort. These papers use it for indexes that learn their data, and shaped this version:</p>
 <ul>

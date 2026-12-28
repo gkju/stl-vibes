@@ -147,7 +147,7 @@ How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are
 
 Speed relative to std, GCC / Clang. The types were picked by the tool from the small inputs.
 
-These were measured on one Ryzen 9 9950X3D under WSL, with GCC. The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/distribution/README.md) have the method and the raw data. The benchmark notes also have sets of a million keys. 64-bit keys, `float`, `double` and Clang have not been timed yet.
+These were measured on one Ryzen 9 9950X3D under WSL, with GCC. The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/distribution/README.md) have the method and the raw data. The benchmark notes also have sets of a million keys. There are also 64-bit and `double` keys, which gain a little less when inserting. `float` and Clang have not been timed yet.
 
 ## Where the idea comes from
 

@@ -34,7 +34,7 @@ How fast are `distset` and `distmap` when the keys follow a known pattern, and w
 
 GCC, 32-bit keys, on one Ryzen 9 9950X3D under WSL. Medians of three rounds, with up to six of the other 31 hardware threads busy. The median spread between rounds was 4%, and 14% for the worst tenth. [results/gcc-u32.csv](results/gcc-u32.csv) has every number.
 
-**Not measured yet by this benchmark:** sets of more than 1,048,576 keys, 64-bit keys, `float` and `double`, maps, and Clang. The tests cover all of these but the size.
+**Not measured yet by this benchmark:** sets of more than 1,048,576 keys, `float`, maps, and Clang. The tests cover all of these but the size.
 
 How many times as fast as `fastset` with 65,536 keys. The bell curve uses `quantiles<>`, dense keys use `dense<>`, and the others use `uniform<>`:
 
@@ -65,6 +65,18 @@ The same against `std::set`:
 | Erase the oldest, insert a new one | 29× | 15× | 4.12× | 49× | 8.23× | 3.00× |
 | Erase the smallest, insert a larger one | 2.86× | 2.03× | 2.05× | 28× | 3.18× | 2.30× |
 | Memory | 4.88× | 4.33× | 5.55× | 80× | 4.46× | 5.57× |
+
+64-bit whole numbers and `double`, also with 65,536 keys and against `fastset`. These are medians of seven rounds, and the median spread between rounds was 7%. [results/gcc-other.csv](results/gcc-other.csv) has every median:
+
+| Operation | 64-bit: uniform | Bell curve | Clustered | `double`: uniform | Bell curve | Clustered |
+|---|--:|--:|--:|--:|--:|--:|
+| Insert into an empty one | 1.67× | 1.03× | 0.76× | 1.45× | 1.09× | 0.81× |
+| Find a key that is there | 4.37× | 1.87× | 0.96× | 3.90× | 1.83× | 0.92× |
+| Find, each waiting for the last | 1.71× | 1.14× | 1.02× | 1.32× | 1.08× | 1.00× |
+| `lower_bound` | 2.37× | 1.29× | 0.83× | 1.65× | 1.11× | 0.77× |
+| Erase the oldest, insert a new one | 6.18× | 3.18× | 0.91× | 6.33× | 3.71× | 1.03× |
+| Walk through everything | 0.84× | 0.65× | 0.83× | 0.80× | 0.66× | 0.80× |
+| Memory | 0.76× | 0.68× | 1.00× | 0.68× | 0.66× | 1.00× |
 
 Uniform keys in nanoseconds, with 65,536 keys:
 
