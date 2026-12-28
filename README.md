@@ -1,5 +1,40 @@
 A microarchitecture-tuned, vectorised reimplementation of selected C++ STL algorithms and data structures. With pogo++, which picks data structures from a recorded profile of your program.
 
+**stl-vibes is a deterministic and general way to speed up a lot of C++ software.** The goal is that programs adopt it automatically, without an LLM, and that the same input always gives the same result. The effort goes into the library and its tools once, not into rewriting each program. For now you replace a standard type or function with ours by changing its name.
+
+It is a convenient, plug-and-play package, meant as a drop-in improvement for the STL. It brings together known techniques from published work and adds some improvements of its own. It is not an improvement over state-of-the-art specialised algorithms. Those may be as fast or faster, and so may code rewritten around the right data structure.
+
+**Experimental.** The library is young, its interfaces may still change, and it may have bugs. Test your program with it before you rely on it. So far it has been tested and timed on one kind of processor, an AMD Zen 5 with AVX-512, under Linux with GCC 15 and Clang 21. We have hardly any timings without AVX-512.
+
+```cpp
+#include <vibes/map.hpp>
+#include <vibes/sort.hpp>
+#include <iostream>
+#include <string>
+#include <vector>
+
+int main() {
+    std::vector<int> numbers = {5, 3, 8, 1};
+    vibes::sort(numbers.begin(), numbers.end()); // Was std::sort.
+
+    vibes::map<std::string, int> stock; // Was std::map.
+    stock["pears"] = 4;
+    stock["apples"] = numbers.front();
+    for (const auto& [fruit, count] : stock) std::cout << fruit << ' ' << count << '\n';
+}
+```
+
+There is nothing to install. The library is only headers, so point the compiler at `include`:
+
+```sh
+git clone https://github.com/gkju/stl-vibes
+g++ -std=c++20 -O3 -march=native -Istl-vibes/include example.cpp -o example
+```
+
+Some of our benchmarks were faulty. We withdrew or relabelled the numbers that came from them, and are measuring them again. The [corrections](bench/CORRECTIONS.md) list each fault.
+
+For questions and bug reports, open an issue or write to root@gkju.dev.
+
 ## Why use it
 
 Our data structures and algorithms start from published ideas, [credited below](#acknowledgements), and build on top of them. What this library adds:
@@ -22,14 +57,6 @@ These are the ideas we started from. Our versions differ from them already, and 
   - [RadixSpline: A Single-Pass Learned Index](https://arxiv.org/abs/2004.14541) by Andreas Kipf, Ryan Marcus, Alexander van Renen, Mihail Stoian, Alfons Kemper, Tim Kraska and Thomas Neumann.
   - PLEX, from [Towards Practical Learned Indexing](https://arxiv.org/abs/2108.05117) by Mihail Stoian, Andreas Kipf, Ryan Marcus and Tim Kraska.
   - [Hist-Tree: Those Who Ignore It Are Doomed to Learn](https://www.cidrdb.org/cidr2021/papers/cidr2021_paper20.pdf) by Andrew Crotty.
-- **pogo++, picking containers from a profile:** others had the idea long before us.
-  - [Perflint: A Context Sensitive Performance Advisor for C++ Programs](https://doi.org/10.1109/CGO.2009.36) by Lixia Liu and Silvius Rus, and libstdc++'s former [profile mode](https://gcc.gnu.org/onlinedocs/gcc-6.4.0/libstdc++/manual/manual/profile_mode.html), which came from the same work.
-  - [Chameleon: Adaptive Selection of Collections](https://doi.org/10.1145/1542476.1542522) by Ohad Shacham, Martin Vechev and Eran Yahav.
-  - [Brainy: Effective Selection of Data Structures](https://doi.org/10.1145/1993498.1993509) by Changhee Jung, Silvius Rus, Brian P. Railing, Nathan Clark and Santosh Pande.
-  - Artemis, from [Darwinian Data Structure Selection](https://arxiv.org/abs/1706.03232) by Michail Basios, Lingbo Li, Fan Wu, Leslie Kanthan and Earl T. Barr.
-  - [CollectionSwitch: A Framework for Efficient and Dynamic Collection Selection](https://doi.org/10.1145/3168825) by Diego Costa and Artur Andrzejak.
-  - [Automated Profile-Guided Replacement of Data Structures to Reduce Memory Allocation](https://arxiv.org/abs/2502.20536) by Lukas Makor, Sebastian Kloibhofer, Peter Hofer, David Leopoldseder and Hanspeter Mössenböck.
-  - Syndex, from [The Case for Synthesizing Dataset-Specific Indexes](https://arxiv.org/abs/2612.11649) by Geoffrey X. Yu, Ryan Marcus and Tim Kraska.
 - **Samplesort and parallel sort:** IPS4o, from [Engineering In-place (Shared-memory) Sorting Algorithms](https://arxiv.org/abs/2009.13569) by Michael Axtmann, Sascha Witt, Daniel Ferizovic and Peter Sanders.
 - **Hash tables:** for `unordered_*`, [Boost's `unordered_flat_map`](https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html) by Joaquín M López Muñoz. For the fast ones, [extendible hashing](https://doi.org/10.1145/320083.320092) by Ronald Fagin, Jurg Nievergelt, Nicholas Pippenger and H. Raymond Strong, and the overflow counts of [F14](https://engineering.fb.com/2019/04/25/developer-tools/f14/) by Nathan Bronson and Xiao Shi.
 

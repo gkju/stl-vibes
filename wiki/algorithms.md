@@ -74,7 +74,7 @@ This is the baseline we have to beat. It is what came out for `vector<int>` with
 | `copy_if`, `remove`, `unique` | Compare a block, then pack the kept values together |
 | `replace` | Compare a block, overwrite only the matches |
 | `min_element`, `max_element` | One pass for the value, a second to find where it is |
-| `fill`, `transform`, `accumulate` | Plain loops, because the compiler already does well |
+| `fill`, `transform`, `accumulate` | Whole vectors where that keeps the result the same. The compiler already does well here, so there is little to gain |
 
 <details>
 <summary>When the fast path is used</summary>
@@ -82,9 +82,9 @@ This is the baseline we have to beat. It is what came out for `vector<int>` with
 All of these must be true. Otherwise it runs a plain loop or the `std::` version, with the same result.
 
 - The program was compiled for a CPU with AVX-512. There is no check when it runs and no AVX2 version.
-- The elements are integers of 1, 2, 4 or 8 bytes, side by side in memory. Floats always take the plain path.
-- There is at least one full 64-byte block, so 16 ints.
-- For the versions that take a condition, it is written as `vibes::equal_to{x}` or `vibes::less_than{x}`. SIMD can't look inside an ordinary lambda.
+- The elements are integers of 1, 2, 4 or 8 bytes, `float` or `double`, side by side in memory. `accumulate` still adds floats one by one, because the order changes the rounding.
+- There are at least eight elements. Some jobs need a full block of 64 bytes.
+- For searches that stop at a match, the condition is written as `vibes::equal_to{x}` or `vibes::less_than{x}`. A lambda may not be safe to call on the elements after the match. Filters take any condition.
 - Filtering 1-byte and 2-byte values also needs the VBMI2 extension.
 
 </details>
@@ -92,20 +92,23 @@ All of these must be true. Otherwise it runs a plain loop or the `std::` version
 <details>
 <summary>What was measured so far</summary>
 
-Times faster than GCC's `std::` version for `uint32_t` on the Ryzen 9 9950X3D. These were recorded during development and were not repeated for this wiki. A newer run was in progress.
+How many times as fast as GCC's `std::` version and as a plain loop, for `uint32_t` on the Ryzen 9 9950X3D. Medians of five repetitions, from the [recorded timings](https://github.com/gkju/stl-vibes/blob/main/bench/sequence/results/9950x3d.csv). They are from before the versions for floats and lambdas:
 
-| | 4,096 elements | 1,048,576 elements |
-|---|---|---|
-| `find`, value absent | 1.49 | 1.02 |
-| `count`, half match | 2.88 | 1.50 |
-| `mismatch`, no difference | 7.85 | 3.30 |
-| `copy_if`, half kept at random | 4.40 | 44.5 |
-| `minmax_element` | 10.3 | 21.5 |
-| `accumulate`, `transform`, `fill` | about 1 | about 1 |
+| | 1,000 elements, against `std` | against a plain loop | 100,000 elements, against `std` | against a plain loop |
+|---|--:|--:|--:|--:|
+| `find`, value absent | 1.58 | 1.62 | 1.14 | 1.27 |
+| `count`, half match | 2.12 | 2.35 | 2.54 | 2.78 |
+| `mismatch`, no difference | 1.07 | 1.07 | 1.08 | 1.01 |
+| `min_element` | 10.2 | 1.09 | 11.9 | 1.05 |
+| `minmax_element` | 11.1 | 3.33 | 34.3 | 1.70 |
+| `inclusive_scan` | 3.68 | 3.85 | 3.43 | 3.47 |
+| `accumulate` | 1.57 | 1.59 | 1.55 | 1.54 |
+| `transform`, adding two ranges | 1.11 | 1.16 | 1.00 | 1.00 |
+| `fill` | 1.00 | 1.00 | 1.01 | 0.93 |
 
-- **The 44.5 is a best case.** Keeping a random half is the worst input for a loop with a branch. With 1% or 99% removed, `remove_copy` gains 4 to 5 times.
-- **`min_element` owes its speed to the two passes**, not to hand-written SIMD. A plain two-pass loop is about as fast.
-- **It can lose on tiny jobs.** When the first element already matches, `find` runs at about 0.68 of the standard speed.
+- **A plain loop is often enough.** For `min_element`, two simple passes are nearly as fast as ours. The gain over `std` comes from the two passes, not from hand-written SIMD.
+- **Filtering is left out.** These timings compare `copy_if` and `remove_copy` only with loops that branch on every element. Keeping a random half is the worst input for those. A loop without a branch is much faster on it, and that comparison is being measured.
+- **It can lose on tiny jobs.** When the first element already matches, `find` takes 0.3 to 1.8 ns longer. The [benchmark page](https://github.com/gkju/stl-vibes/blob/main/bench/sequence/README.md) lists where the alternatives are faster.
 
 </details>
 
@@ -124,4 +127,4 @@ With `std::execution::par`, GCC uses Intel's TBB library if it is installed, and
 
 </details>
 
-**Ours:** `accumulate`, `inner_product` and `iota` are plain loops. `reduce` is not written yet.
+**Ours:** `accumulate` and `iota` use whole vectors for integers. `reduce` does so for floats too, since it may change the order. `inner_product` leaves the work to the compiler.
