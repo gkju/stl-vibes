@@ -42,7 +42,7 @@ target_compile_definitions(tuned_record PRIVATE VIBES_RECORD)
 set(choices ${CMAKE_CURRENT_BINARY_DIR}/choices.hpp)
 add_custom_command(OUTPUT ${choices}
   COMMAND ${CMAKE_COMMAND} -E env VIBES_TRACE=tuned.trace $<TARGET_FILE:tuned_record>
-  COMMAND profile tuned.trace --header ${choices}
+  COMMAND profile tuned.trace --header ${choices} --json choices.json
   DEPENDS tuned_record profile VERBATIM)
 add_executable(tuned_chosen tuned.cpp ${choices})
 target_compile_definitions(tuned_chosen PRIVATE CHOSEN)
@@ -53,3 +53,5 @@ foreach(t record plain chosen)
   add_test(NAME tuned_${t} COMMAND tuned_${t})
   set_tests_properties(tuned_${t} PROPERTIES PASS_REGULAR_EXPRESSION "^8805760289862053333")
 endforeach()
+# The same choices in the form for other tools. Each site has to have a pick.
+add_test(NAME choices_json COMMAND ${CMAKE_COMMAND} -DFILE=${CMAKE_CURRENT_BINARY_DIR}/choices.json -P ${CMAKE_CURRENT_SOURCE_DIR}/choices.cmake)

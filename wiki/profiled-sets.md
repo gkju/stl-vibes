@@ -52,6 +52,8 @@ g++ -include choices.hpp app.cpp -o app
 
 Without the flag, nothing is recorded and nothing is slower.
 
+`profile app.trace --json choices.json` writes the same findings for other tools: for each container its place in the source, what was called, the time of every type and the pick.
+
 <details>
 <summary>What the tool prints</summary>
 

@@ -1599,6 +1599,7 @@ profile app.trace --header choices.hpp
 g++ -include choices.hpp app.cpp -o app
 </code></pre>
 <p>Without the flag, nothing is recorded and nothing is slower.</p>
+<p><code>profile app.trace --json choices.json</code> writes the same findings for other tools: for each container its place in the source, what was called, the time of every type and the pick.</p>
 <details>
 <summary>What the tool prints</summary>
 <pre><code>queue: set of i32,i32

@@ -3,6 +3,7 @@
 //   profile app.trace                        what the program does, fits and timings
 //   profile app.trace --header choices.hpp   also write the choices for tuned.hpp
 //   profile app.trace --test other.trace     fit on one run, time on another
+//   profile app.trace --json choices.json    also write all of it for other tools
 //
 // Traces come from vibes/record.hpp. The timings replay the recorded calls, so they leave
 // out what the program does in between, and its effect on the caches.
@@ -362,6 +363,60 @@ std::pair<std::string, std::string> source(const site& s, const fit& f, int id) 
     return {"vibes::dist::quantiles<" + name + ">", table + "\n    };\n};\n"};
 }
 
+// JSON for one place in the source. Other tools may rely on the names, so only add to them.
+std::string quoted(const std::string& s) {
+    std::string q = "\"";
+    for (const char c : s) {
+        if (c == '"' || c == '\\') (q += '\\') += c;
+        else if (c == '\n') q += "\\n";
+        else if (static_cast<unsigned char>(c) < 32) { char u[8]; std::snprintf(u, sizeof u, "\\u%04x", c); q += u; }
+        else q += c;
+    }
+    return q + '"';
+}
+std::string as_json(const site& s, const profile& p, const std::vector<timing>& t, const fit& f) {
+    std::ostringstream o;
+    const auto field = [&](const char* name, const auto& v) { o << ",\n     " << quoted(name) << ": " << v; };
+    const auto yes = [](bool b) { return b ? "true" : "false"; };
+    const bool map = s.mapped_bytes != 0, hashed = s.order == trace::order::hashed;
+    const auto calls = [&](call c) { return p.calls[static_cast<int>(c)]; };
+    o << "    {\"site\": " << quoted(s.name);
+    field("container", hashed ? "\"hash\"" : map ? "\"map\"" : "\"set\"");
+    field("key", quoted(s.kind));
+    field("mapped_bytes", s.mapped_bytes);
+    field("containers", p.containers);
+    field("calls", p.total);
+    field("largest", p.largest);
+    field("typical", p.typical);
+    o << ",\n     \"operations\": {\"insert\": " << calls(call::insert) + calls(call::load) << ", \"erase\": " << calls(call::erase) << ", \"find\": " << calls(call::find)
+      << ", \"bound\": " << calls(call::bound) << ", \"begin\": " << calls(call::begin) << ", \"steps\": " << p.steps << "}";
+    field("order_used", yes(calls(call::bound) || calls(call::begin) || calls(call::last) || p.steps));
+    field("hot_share", p.hot);
+    if (fits(s) && !p.inserted.empty()) {
+        field("keys", quoted(describe(s, p)));
+        o << ",\n     \"misfits\": {\"uniform\": " << p.piled << ", \"quantiles\": " << p.piled_quantiles << "}";
+    }
+    if (t.empty()) { // No replay, so nothing to go by.
+        field("pick", "null");
+        return o.str() + "}";
+    }
+    o << ",\n     \"ns_per_call\": {";
+    const char* comma = "";
+    for (const timing& x : t) if (x.ns) { o << comma << quoted(x.type) << ": " << x.ns; comma = ", "; }
+    o << "}";
+    const int best = choose(t), tree = tree_of(t);
+    const auto [d, table] = source(s, f, best);
+    const bool plain = d == "void";
+    const std::string what = std::string(plain ? tree == fast_ ? "fast" : "" : "dist") + (map ? "map" : "set");
+    field("pick", quoted("vibes::" + what));
+    field("header", quoted("vibes/" + what + ".hpp"));
+    field("distribution", plain ? "null" : quoted(d));
+    field("definitions", quoted(plain ? "" : table));
+    field("speed_over_std", t[std_].ns / t[static_cast<std::size_t>(plain ? tree : best)].ns);
+    field("speed_over_tree", t[static_cast<std::size_t>(tree)].ns / t[static_cast<std::size_t>(plain ? tree : best)].ns);
+    return o.str() + "}";
+}
+
 void print_quantiles(const site& s, const char* what, const sorted& v) {
     std::printf("  %-10s", what);
     for (const double q : {0.0, 0.01, 0.25, 0.5, 0.75, 0.99, 1.0}) std::printf(" %14s", show(s, quantile(v, q)).c_str());
@@ -373,12 +428,13 @@ void print_quantiles(const site& s, const char* what, const sorted& v) {
 
 int main(int argc, char** argv) try {
     using namespace profile;
-    std::string path, header, test;
+    std::string path, header, json, test;
     int rounds = 3;
     std::size_t least = 1000;
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         if (a == "--header" && i + 1 < argc) header = argv[++i];
+        else if (a == "--json" && i + 1 < argc) json = argv[++i];
         else if (a == "--test" && i + 1 < argc) test = argv[++i];
         else if (a == "--rounds" && i + 1 < argc) rounds = std::atoi(argv[++i]);
         else if (a == "--least" && i + 1 < argc) least = static_cast<std::size_t>(std::atoll(argv[++i]));
@@ -386,7 +442,7 @@ int main(int argc, char** argv) try {
         else path = "", i = argc;
     }
     if (path.empty()) {
-        std::fputs("usage: profile app.trace [--header choices.hpp] [--test other.trace] [--rounds 3] [--least 1000 calls]\n", stderr);
+        std::fputs("usage: profile app.trace [--header choices.hpp] [--json choices.json] [--test other.trace] [--rounds 3] [--least 1000 calls]\n", stderr);
         return 2;
     }
     const recording r = read(path);
@@ -394,7 +450,8 @@ int main(int argc, char** argv) try {
     if (!test.empty()) other = read(test);
     if (r.sample > 1) std::printf("One key in %" PRIu64 " was recorded. Counts are for those keys only, and nothing can be timed.\n", r.sample);
 
-    std::string tables, choices;
+    std::string tables, choices, objects;
+    const auto note = [&](const std::string& object) { (objects += objects.empty() ? "" : ",\n") += object; };
     std::vector<const site*> sites;
     for (const site& s : r.sites) sites.push_back(&s);
     const auto weight = [&](const site* s) {
@@ -415,8 +472,8 @@ int main(int argc, char** argv) try {
                     percent(call::insert) + percent(call::load), hit(call::insert), percent(call::erase), hit(call::erase), percent(call::find), hit(call::find),
                     percent(call::bound), percent(call::begin), static_cast<double>(p.steps) / static_cast<double>(p.total));
         if (!p.calls[static_cast<int>(call::bound)] && !p.calls[static_cast<int>(call::begin)] && !p.steps && s->order != trace::order::hashed) std::puts("  The order of the keys is never used, so a hash container would also do.");
-        if (!fits(*s)) { std::puts("  No distribution can be used with this key type or comparator."); continue; }
-        if (p.inserted.empty()) continue;
+        if (!fits(*s)) { std::puts("  No distribution can be used with this key type or comparator."); note(as_json(*s, p, {}, {})); continue; }
+        if (p.inserted.empty()) { note(as_json(*s, p, {}, {})); continue; }
         std::printf("  %-10s %14s %14s %14s %14s %14s %14s %14s\n", "", "least", "1%", "25%", "50%", "75%", "99%", "most");
         print_quantiles(*s, "inserted", p.inserted);
         if (!p.looked_up.empty()) print_quantiles(*s, "looked up", p.looked_up);
@@ -436,11 +493,12 @@ int main(int argc, char** argv) try {
             std::printf("  dense range %s to %s: %.0f%% of the keys, %.0f%% of the lookups\n", show(*s, f.lo).c_str(), show(*s, f.hi).c_str(), 100 * f.keys, 100 * f.lookups);
         }
         if (p.hot > 0.1) std::printf("  %.0f%% of the lookups go to the 1%% most wanted keys\n", 100 * p.hot);
-        if (r.sample > 1 || other.sample > 1) continue;
+        if (r.sample > 1 || other.sample > 1) { note(as_json(*s, p, {}, {})); continue; }
 
         const fit f = fit_of(p);
         auto t = replay(r, *s, f, rounds);
         const int best = choose(t);
+        note(as_json(*s, p, t, f));
         const auto print = [&](const char* what) {
             std::printf("  %-10s", what);
             for (const timing& x : t) if (x.ns) std::printf(" %s %.1f", x.type, x.ns);
@@ -463,6 +521,11 @@ int main(int argc, char** argv) try {
         std::ofstream out(header);
         out << "// Written by tools/profile. Include it before anything that names the containers,\n// for example with -include.\n#pragma once\n#include <vibes/tuned.hpp>\n\n" << tables << choices;
         if (!out.flush()) throw std::runtime_error("cannot write " + header);
+    }
+    if (!json.empty()) {
+        std::ofstream out(json);
+        out << "{\"version\": 1,\n \"sampled\": " << r.sample << ",\n \"sites\": [\n" << objects << "\n]}\n";
+        if (!out.flush()) throw std::runtime_error("cannot write " + json);
     }
 } catch (const std::exception& e) {
     std::fprintf(stderr, "profile: %s\n", e.what());
