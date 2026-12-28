@@ -206,6 +206,29 @@ struct cuts { // Made for keys nobody inserts.
 };
 #endif
 
+std::size_t allocated = 0;
+template<class T>
+struct counting : std::allocator<T> {
+    template<class U> struct rebind { using other = counting<U>; };
+    counting() = default;
+    template<class U> counting(const counting<U>&) {}
+    T* allocate(std::size_t n) { allocated += n * sizeof(T); return std::allocator<T>::allocate(n); }
+};
+// Most keys are close together and the others anywhere, and only the first are erased.
+// The distribution must not be fitted again and again, which allocates every time.
+template<class Dist>
+void settles() {
+    vibes::distset<int, Dist, std::less<int>, counting<int>> s;
+    std::mt19937_64 rng(5);
+    constexpr std::size_t calls = 200000;
+    allocated = 0;
+    for (std::size_t i = 0; i < calls; ++i) {
+        s.insert(static_cast<int>(rng() % 10 ? rng() % 40000 : rng()));
+        s.erase(static_cast<int>(rng() % 40000));
+    }
+    CHECK(allocated / calls < 1000);
+}
+
 template<class K, class Dist>
 void every_shape() {
     for (int i = 0; i < shapes; ++i) {
@@ -219,6 +242,7 @@ void every_shape() {
 
 int main() {
     namespace dist = vibes::dist;
+    settles<std::conditional_t<VIBES_TEST_PART == 3, dist::dense<>, std::conditional_t<VIBES_TEST_PART == 2, dist::quantiles<>, dist::uniform<>>>>();
 #if VIBES_TEST_PART == 0
     every_shape<std::uint32_t, dist::uniform<>>();
     every_shape<int, dist::uniform<0, 100000, 1000>>();

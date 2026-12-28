@@ -292,7 +292,8 @@ private:
         }
         const std::size_t more = spare(lo, hi) / 2;
         replace(lo, hi, more, more);
-        next_try_ = std::max<std::size_t>(32, size() / 4);
+        // This took time for every key, so wait for as many more in proportion.
+        next_try_ = rest_.size() + std::max<std::size_t>(32, size() / 4);
         return true;
     }
     // A window from lo to hi, wider by the two amounts, and everything in its place.
