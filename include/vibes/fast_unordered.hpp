@@ -65,7 +65,7 @@ constexpr bool sits_in_table() {
     // Some allocators want to see every construction and destruction.
     else if constexpr (requires(Allocator& a, char* c) { a.construct(c); } || requires(Allocator& a, char* c) { a.destroy(c); }) return false;
     else return std::is_nothrow_move_constructible_v<Key> && std::is_nothrow_move_constructible_v<Mapped> && sizeof(Key) <= VIBES_MOST_BYTES_IN_TABLE && sizeof(Mapped) <= VIBES_MOST_BYTES_IN_TABLE &&
-        sizeof(flat_cell<Key, Mapped>) <= VIBES_MOST_BYTES_IN_TABLE + 8;
+        sizeof(flat_cell<Key, Mapped>) <= VIBES_MOST_BYTES_IN_TABLE + 8 && alignof(flat_cell<Key, Mapped>) <= 64;
 }
 
 // Everything the fast and fastfast containers share.
