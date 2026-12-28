@@ -27,6 +27,12 @@ public:
     fastset(I first, I last, const Compare& comp = Compare(), const Allocator& alloc = Allocator()) : core(comp, alloc) { insert(first, last); }
     fastset(std::initializer_list<Key> keys, const Compare& comp = Compare(), const Allocator& alloc = Allocator())
         : fastset(keys.begin(), keys.end(), comp, alloc) {}
+    // Keeps the comparator. Without it, a new container with a default one would be assigned.
+    fastset& operator=(std::initializer_list<Key> keys) {
+        this->clear();
+        insert(keys.begin(), keys.end());
+        return *this;
+    }
 
     std::pair<iterator, bool> insert(const Key& k) { return emplace(k); }
     std::pair<iterator, bool> insert(Key&& k) { return emplace(std::move(k)); }
@@ -68,6 +74,12 @@ public:
     fastfastset(I first, I last, const Compare& comp = Compare(), const Allocator& alloc = Allocator()) : core(comp, alloc) { insert(first, last); }
     fastfastset(std::initializer_list<Key> keys, const Compare& comp = Compare(), const Allocator& alloc = Allocator())
         : fastfastset(keys.begin(), keys.end(), comp, alloc) {}
+    // Keeps the comparator. Without it, a new container with a default one would be assigned.
+    fastfastset& operator=(std::initializer_list<Key> keys) {
+        this->clear();
+        insert(keys.begin(), keys.end());
+        return *this;
+    }
 
     // Whether k was added.
     bool insert(const Key& k) { cursor c; return this->add(c, k); }

@@ -94,6 +94,12 @@ public:
     buffered(I first, I last, const key_compare& comp = key_compare(), const allocator_type& alloc = allocator_type()) : Base(comp, alloc) { insert(first, last); }
     buffered(std::initializer_list<value_type> values, const key_compare& comp = key_compare(), const allocator_type& alloc = allocator_type())
         : buffered(values.begin(), values.end(), comp, alloc) {}
+    // Keeps the comparator. Without it, a new container with a default one would be assigned.
+    buffered& operator=(std::initializer_list<value_type> values) {
+        clear();
+        insert(values.begin(), values.end());
+        return *this;
+    }
     buffered(const buffered& o) : Base(o.settled()) {}
     buffered(buffered&&) = default;
     buffered& operator=(const buffered& o) {
