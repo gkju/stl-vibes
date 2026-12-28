@@ -555,18 +555,13 @@ public:
     // same(cell) decides after the line has. It is not asked about whole keys.
     template<class Key, class Same>
     spot find(std::uint64_t h, const Key& k, Same same) const {
-        std::byte* const s = segment(h);
-        std::size_t g = home(h, mask_);
-        for (std::size_t step = 0;;) {
-            std::byte* const at = s + g * stride;
-            for (unsigned m = Line::match(at, h, k); m; m &= m - 1) {
-                const spot found{at, static_cast<unsigned>(std::countr_zero(m))};
-                if (same(found)) [[likely]] return found;
-            }
-            if (!Line::passed(at, h)) [[likely]] return {};
-            if (++step > mask_) return {};
-            g = (g + step) & mask_;
+        std::byte* const at = segment(h) + home(h, mask_) * stride;
+        for (unsigned m = Line::match(at, h, k); m; m &= m - 1) {
+            const spot found{at, static_cast<unsigned>(std::countr_zero(m))};
+            if (same(found)) [[likely]] return found;
         }
+        if (!Line::passed(at, h)) [[likely]] return {};
+        return find_further<Key>(h, k, same);
     }
 
     // Whether a whole key is here. Whether the group was passed is easy to
@@ -662,6 +657,24 @@ public:
     }
 
 private:
+    // The groups after the first. Apart from find(), so that the common case
+    // needs fewer registers.
+    template<class Key, class Same>
+    [[gnu::noinline]] spot find_further(std::uint64_t h, std::conditional_t<Line::has_keys, Key, const Key&> k, Same same) const {
+        std::byte* const s = segment(h);
+        std::size_t g = home(h, mask_);
+        for (std::size_t step = 1; step <= mask_; ++step) {
+            g = (g + step) & mask_;
+            std::byte* const at = s + g * stride;
+            for (unsigned m = Line::match(at, h, k); m; m &= m - 1) {
+                const spot found{at, static_cast<unsigned>(std::countr_zero(m))};
+                if (same(found)) [[likely]] return found;
+            }
+            if (!Line::passed(at, h)) return {};
+        }
+        return {};
+    }
+
     std::size_t first_from(std::size_t group) const noexcept {
         std::size_t i = group / (mask_ + 1), g = group & mask_;
         while (i < std::size_t{1} << depth_) {

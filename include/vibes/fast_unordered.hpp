@@ -51,7 +51,7 @@ struct change_count {
 
 // Elements of up to this many bytes may sit in the table itself.
 #ifndef VIBES_MOST_BYTES_IN_TABLE
-#define VIBES_MOST_BYTES_IN_TABLE 64
+#define VIBES_MOST_BYTES_IN_TABLE 256
 #endif
 
 // Whether elements sit in the table. They must be small, and moving them must not
