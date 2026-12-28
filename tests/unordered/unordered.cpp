@@ -203,7 +203,7 @@ K make(std::uint64_t r) {
 }
 
 template<class T> constexpr bool is_map = requires { typename T::mapped_type; };
-template<class T> constexpr bool is_stable = requires(const T& t) { t.bucket_count(); };
+template<class T> constexpr bool is_stable = requires(const T& t) { t.bucket_size(0); };
 template<class T> constexpr bool iterates = requires(const T& t) { t.begin(); };
 
 template<class V>
@@ -572,6 +572,82 @@ void fastfast() {
     for (int i = 0; i < 500; ++i) CHECK(lines.at(i) == start);
 }
 
+// The parts of the standard's interface that make sense without fixed places.
+// It runs on the standard's containers too, so that the test itself is right.
+template<template<class...> class Set, template<class...> class Map>
+void like_std() {
+    using set = Set<int>;
+    using map = Map<std::string, int>;
+    using hash = std::hash<int>;
+    using equal = std::equal_to<int>;
+    const std::allocator<int> alloc;
+    const std::vector<int> v{3, 1, 4, 1, 5};
+    const set want{1, 3, 4, 5};
+    CHECK(set(v.begin(), v.end()) == want && set(v.begin(), v.end(), 100) == want && set(v.begin(), v.end(), 1, hash(), equal(), alloc) == want);
+    CHECK(set(v.begin(), v.end(), 1, alloc) == want && set(v.begin(), v.end(), 1, hash(), alloc) == want);
+    CHECK(set({1, 3, 4, 5}, 100) == want && set({1, 3, 4, 5}, 1, hash(), equal(), alloc) == want);
+    CHECK(set({1, 3, 4, 5}, 1, alloc) == want && set({1, 3, 4, 5}, 1, hash(), alloc) == want);
+    CHECK(set(10, alloc).empty() && set(10, hash(), alloc).empty() && set(want, alloc) == want);
+    set from = want;
+    CHECK(set(std::move(from), alloc) == want);
+
+    set s;
+    CHECK(s.bucket_count() >= 1 && s.load_factor() == 0);
+    s = {7, 8, 7};
+    s.insert({8, 9});
+    s.max_load_factor(1);
+    CHECK(s == set({7, 8, 9}) && s.max_load_factor() == 1 && s.max_bucket_count() > 1000);
+    s.rehash(1000);
+    CHECK(s.bucket_count() >= 1000 && s.load_factor() <= 0.003f);
+    s.rehash(0);
+    CHECK(s.bucket_count() < 100 && s.load_factor() > 0 && s == set({7, 8, 9}));
+    for (int i = 0; i < 100000; ++i) s.insert(i);
+    CHECK(s.load_factor() > 0.2f && s.load_factor() <= 1 && s.bucket_count() >= s.size());
+
+    map m;
+    m.insert({"a", 1});
+    m.insert({{"b", 2}, {"a", 3}});
+    m.insert(std::pair<const char*, short>("c", short{3}));
+    m.insert(std::pair<std::string, int>("d", 4));
+    std::pair<std::string, int> pair("e", 5);
+    m.insert(pair);
+    m.emplace(pair);
+    m.emplace("f", 6);
+    CHECK(m == map({{"a", 1}, {"b", 2}, {"c", 3}, {"d", 4}, {"e", 5}, {"f", 6}}) && pair.first == "e");
+    m = {{"z", 26}};
+    CHECK(m.size() == 1 && m.at("z") == 26);
+
+    // Values that can only be moved, in a pair that isn't quite the value_type.
+    Map<int, std::unique_ptr<int>> owners;
+    owners.insert(std::pair<int, std::unique_ptr<int>>(1, new int(5)));
+    owners.insert(std::make_pair(short{2}, std::make_unique<int>(6)));
+    CHECK(*owners.at(1) == 5 && *owners.at(2) == 6);
+}
+template<template<class...> class Set, template<class...> class Map>
+void like_std_with_iterators() {
+    using map = Map<std::string, int>;
+    static_assert(std::is_same_v<decltype(*std::declval<typename map::iterator>()), typename map::reference>);
+    Set<int> s{1, 2, 3};
+    const auto [lo, hi] = s.equal_range(2);
+    CHECK(std::distance(lo, hi) == 1 && *lo == 2);
+    CHECK(s.equal_range(9).first == s.end() && s.equal_range(9).second == s.end());
+    CHECK(*s.insert(s.end(), 20) == 20 && *s.emplace_hint(s.begin(), 21) == 21 && s.size() == 5);
+    CHECK(*s.insert(s.begin(), 20) == 20 && s.size() == 5);
+
+    map m{{"a", 1}};
+    const typename map::value_type b("b", 2);
+    CHECK(m.insert(m.end(), b)->second == 2 && m.insert(m.end(), {"a", 5})->second == 1);
+    CHECK(m.insert(m.end(), std::pair<const char*, short>("c", short{3}))->first == "c");
+    CHECK(m.insert(std::pair<const char*, short>("c", short{4})).first->second == 3);
+    CHECK(m.emplace_hint(m.end(), "d", 4)->second == 4);
+    std::string e = "e";
+    CHECK(m.try_emplace(m.end(), "a", 9)->second == 1 && m.try_emplace(m.end(), std::move(e), 5)->first == "e");
+    CHECK(m.insert_or_assign(m.end(), "a", 9)->second == 9 && m.size() == 5);
+    const std::string a = "a";
+    CHECK(m.insert_or_assign(m.end(), a, 10)->second == 10 && m.try_emplace(m.end(), a, 11)->second == 10);
+    CHECK(std::as_const(m).equal_range("a").first->second == 10);
+}
+
 // ---------------------------------------------------------- allocators
 
 struct ledger { long blocks = 0, objects = 0, fuse = -1; };
@@ -616,6 +692,11 @@ void allocators() {
         T c(a);
         c.clear();
         CHECK(c.get_allocator() == a.get_allocator());
+        T d(a, b.get_allocator());
+        CHECK(d == a && d.get_allocator() == b.get_allocator());
+        const T e1(std::move(d), a.get_allocator()), e2(T(a), a.get_allocator());
+        CHECK(e1 == a && e2 == a && e1.get_allocator() == a.get_allocator());
+        inspect::check(e1);
         if constexpr (Propagate) swap(a, b);
         a.clear();
     }
@@ -799,6 +880,13 @@ void local_iterators(std::size_t largest = 3000) {
     local_iterators<std::uint32_t, std::hash<std::uint32_t>, std::equal_to<>>();
     local_iterators<std::string, std::hash<std::string>, std::equal_to<>>();
     local_iterators<std::uint64_t, few_hashes, std::equal_to<>>(100);
+    like_std<std::unordered_set, std::unordered_map>();
+    like_std<vibes::unordered_set, vibes::unordered_map>();
+    like_std<vibes::fast_unordered_set, vibes::fast_unordered_map>();
+    like_std<vibes::fastfast_unordered_set, vibes::fastfast_unordered_map>();
+    like_std_with_iterators<std::unordered_set, std::unordered_map>();
+    like_std_with_iterators<vibes::unordered_set, vibes::unordered_map>();
+    like_std_with_iterators<vibes::fast_unordered_set, vibes::fast_unordered_map>();
     lazy();
     fastfast();
     allocators<stable_ints, true>();

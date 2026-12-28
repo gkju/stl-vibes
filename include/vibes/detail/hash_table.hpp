@@ -46,6 +46,17 @@ struct inspect; // Defined by the tests.
 
 inline constexpr std::size_t npos = ~std::size_t{0};
 
+// Whether the arguments are a single T, or two of which the first is a T. Not
+// members of the containers, because GCC 13 doesn't take specializations there.
+template<class T, class... Args>
+inline constexpr bool just_one = false;
+template<class T, class A>
+inline constexpr bool just_one<T, A> = std::is_same_v<std::remove_cvref_t<A>, T>;
+template<class T, class... Args>
+inline constexpr bool first_of_two = false;
+template<class T, class A, class B>
+inline constexpr bool first_of_two<T, A, B> = std::is_same_v<std::remove_cvref_t<A>, T>;
+
 // ------------------------------------------------------------------ hashes
 
 // std::hash of an integer is usually the integer. Folding a 128-bit product

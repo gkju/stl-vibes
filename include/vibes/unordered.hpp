@@ -348,8 +348,8 @@ public:
 
     template<class... Args>
     std::pair<iterator, bool> emplace(Args&&... args) {
-        if constexpr (is_value<Args...>) return insert(std::forward<Args>(args)...);
-        else if constexpr (starts_with_key<Args...>) return try_emplace(std::forward<Args>(args)...);
+        if constexpr (just_one<value_type, Args...>) return insert(std::forward<Args>(args)...);
+        else if constexpr (is_map && first_of_two<Key, Args...>) return try_emplace(std::forward<Args>(args)...);
         else {
             // The key is known only once the element exists.
             pending made(*this, std::forward<Args>(args)...);
@@ -559,12 +559,6 @@ public:
     void reserve(size_type n) { if (n > index_.limit()) rebuild(std::max(index::cells_for(n), index_.cells())); }
 
 private:
-    template<class... Args> static constexpr bool is_value = false;
-    template<class A> static constexpr bool is_value<A> = std::is_same_v<std::remove_cvref_t<A>, value_type>;
-
-    template<class... Args> static constexpr bool starts_with_key = false;
-    template<class A, class B>
-    static constexpr bool starts_with_key<A, B> = is_map && std::is_same_v<std::remove_cvref_t<A>, Key>;
 
     // A constructed element that is not in the set yet.
     struct pending {

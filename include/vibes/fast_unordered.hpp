@@ -102,12 +102,16 @@ public:
     flat_table() = default;
     explicit flat_table(size_type n, const Hash& hash = Hash(), const Equal& equal = Equal(), const Allocator& alloc = Allocator())
         : hash_(hash), equal_(equal), alloc_(alloc) { reserve(n); }
+    flat_table(size_type n, const Allocator& alloc) : flat_table(n, Hash(), Equal(), alloc) {}
+    flat_table(size_type n, const Hash& hash, const Allocator& alloc) : flat_table(n, hash, Equal(), alloc) {}
     explicit flat_table(const Allocator& alloc) : alloc_(alloc) {}
 
     flat_table(const flat_table& o)
         : flat_table(0, o.hash_, o.equal_, alloc_traits::select_on_container_copy_construction(o.alloc_)) { copy_elements(o); }
     flat_table(flat_table&& o) noexcept(std::is_nothrow_copy_constructible_v<Hash> && std::is_nothrow_copy_constructible_v<Equal>)
         : hash_(o.hash_), equal_(o.equal_), alloc_(std::move(o.alloc_)) { steal(o); }
+    flat_table(const flat_table& o, const std::type_identity_t<Allocator>& alloc) : flat_table(0, o.hash_, o.equal_, alloc) { copy_elements(o); }
+    flat_table(flat_table&& o, const std::type_identity_t<Allocator>& alloc) : flat_table(0, o.hash_, o.equal_, alloc) { take(o); }
     ~flat_table() { destroy(); }
 
     flat_table& operator=(const flat_table& o) {
@@ -126,11 +130,7 @@ public:
         hash_ = std::move(o.hash_);
         equal_ = std::move(o.equal_);
         if constexpr (alloc_traits::propagate_on_container_move_assignment::value) alloc_ = std::move(o.alloc_);
-        if (alloc_ == o.alloc_) steal(o);
-        else {
-            copy_elements<true>(o);
-            o.destroy();
-        }
+        take(o);
         return *this;
     }
 
@@ -158,6 +158,18 @@ public:
     void shrink_to_fit() {
         if (empty()) destroy();
         else rebuild(size());
+    }
+
+    // There are no buckets with elements of their own, so this is only for code
+    // that looks at how full a table is, or wants to set its size.
+    size_type bucket_count() const noexcept { return std::max<size_type>(1, capacity()); }
+    size_type max_bucket_count() const noexcept { return max_size(); }
+    float load_factor() const noexcept { return static_cast<float>(size()) / static_cast<float>(bucket_count()); }
+    float max_load_factor() const noexcept { return 1.0f; }
+    void max_load_factor(float) noexcept {} // The standard allows ignoring it.
+    void rehash(size_type n) {
+        if (n) reserve(n);
+        else shrink_to_fit();
     }
 
     void swap(flat_table& o) noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_swappable_v<Hash> && std::is_nothrow_swappable_v<Equal>) {
@@ -337,10 +349,11 @@ protected:
     template<class... Args>
     placed put_made(Args&&... args) {
         if constexpr (is_map) {
-            if constexpr (starts_with_key<Args...>) return put(std::forward<Args>(args)...);
+            if constexpr (first_of_two<Key, Args...>) return put(std::forward<Args>(args)...);
+            else if constexpr (just_one<value_type, Args...> || just_one<std::pair<Key, Mapped>, Args...>) return put_value(std::forward<Args>(args)...);
             else return put_value(std::pair<Key, Mapped>(std::forward<Args>(args)...));
         } else {
-            if constexpr (is_key<Args...>) return put(std::forward<Args>(args)...);
+            if constexpr (just_one<Key, Args...>) return put(std::forward<Args>(args)...);
             else return put(Key(std::forward<Args>(args)...));
         }
     }
@@ -352,11 +365,6 @@ protected:
     }
 
 private:
-    template<class... Args> static constexpr bool is_key = false;
-    template<class A> static constexpr bool is_key<A> = std::is_same_v<std::remove_cvref_t<A>, Key>;
-    template<class... Args> static constexpr bool starts_with_key = false;
-    template<class A, class B> static constexpr bool starts_with_key<A, B> = is_key<A>;
-
     found<const Key> key_or_nothing(spot at) const noexcept { return at ? found<const Key>(key_at(at)) : nullptr; }
     found<mapped> value_or_nothing(spot at) const noexcept requires is_map { return at ? found<mapped>(value_at(at)) : nullptr; }
     static spot existing(spot at) {
@@ -429,6 +437,13 @@ private:
         index_.rebuild_for(alloc_, n, hash_of());
         if constexpr (inside) changes_.moved();
     }
+    void take(flat_table& o) {
+        if (alloc_ == o.alloc_) steal(o);
+        else {
+            copy_elements<true>(o);
+            o.destroy();
+        }
+    }
     void steal(flat_table& o) noexcept {
         index_ = std::exchange(o.index_, {});
         if constexpr (!inside) store_ = std::exchange(o.store_, {});
@@ -483,11 +498,25 @@ class fastfast_table : public flat_table<Key, Mapped, Hash, Equal, Allocator> {
 
 public:
     using typename base::value_type;
+    using typename base::size_type;
     using base::base;
     fastfast_table() = default;
-    fastfast_table(std::initializer_list<value_type> values) : fastfast_table(values.begin(), values.end()) {}
+    fastfast_table(std::initializer_list<value_type> values, size_type n = 0, const Hash& hash = Hash(), const Equal& equal = Equal(), const Allocator& alloc = Allocator())
+        : fastfast_table(values.begin(), values.end(), n, hash, equal, alloc) {}
+    fastfast_table(std::initializer_list<value_type> values, size_type n, const Allocator& alloc) : fastfast_table(values, n, Hash(), Equal(), alloc) {}
+    fastfast_table(std::initializer_list<value_type> values, size_type n, const Hash& hash, const Allocator& alloc) : fastfast_table(values, n, hash, Equal(), alloc) {}
     template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
-    fastfast_table(I first, I last) { insert(first, last); }
+    fastfast_table(I first, I last, size_type n = 0, const Hash& hash = Hash(), const Equal& equal = Equal(), const Allocator& alloc = Allocator())
+        : base(n, hash, equal, alloc) { insert(first, last); }
+    template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
+    fastfast_table(I first, I last, size_type n, const Allocator& alloc) : fastfast_table(first, last, n, Hash(), Equal(), alloc) {}
+    template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
+    fastfast_table(I first, I last, size_type n, const Hash& hash, const Allocator& alloc) : fastfast_table(first, last, n, hash, Equal(), alloc) {}
+    fastfast_table& operator=(std::initializer_list<value_type> values) {
+        this->clear();
+        insert(values);
+        return *this;
+    }
 
     // Another name for get().
     auto find(const Key& k) { return this->get(k); }
@@ -498,8 +527,11 @@ public:
     // All of these return true if they added an element.
     bool insert(const value_type& v) { return this->put_value(v).second; }
     bool insert(value_type&& v) { return this->put_value(std::move(v)).second; }
+    template<class P> requires (is_map && std::is_constructible_v<value_type, P&&> && !std::is_same_v<std::remove_cvref_t<P>, value_type>)
+    bool insert(P&& p) { return emplace(std::forward<P>(p)); }
     template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
-    void insert(I first, I last) { for (; first != last; ++first) this->put_value(*first); }
+    void insert(I first, I last) { for (; first != last; ++first) this->put_made(*first); }
+    void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
     template<class... Args>
     bool emplace(Args&&... args) { return this->put_made(std::forward<Args>(args)...).second; }
     template<class M> requires is_map
@@ -631,12 +663,29 @@ public:
     using iterator = lazy_iterator<fast_table>;
     using const_iterator = iterator;
     using difference_type = std::ptrdiff_t;
+    using reference = typename iterator::reference; // A copy, as from the iterators.
+    using const_reference = reference;
+    using pointer = typename iterator::pointer;
+    using const_pointer = pointer;
 
     using base::base;
     fast_table() = default;
-    fast_table(std::initializer_list<value_type> values) : fast_table(values.begin(), values.end()) {}
+    fast_table(std::initializer_list<value_type> values, size_type n = 0, const Hash& hash = Hash(), const Equal& equal = Equal(), const Allocator& alloc = Allocator())
+        : fast_table(values.begin(), values.end(), n, hash, equal, alloc) {}
+    fast_table(std::initializer_list<value_type> values, size_type n, const Allocator& alloc) : fast_table(values, n, Hash(), Equal(), alloc) {}
+    fast_table(std::initializer_list<value_type> values, size_type n, const Hash& hash, const Allocator& alloc) : fast_table(values, n, hash, Equal(), alloc) {}
     template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
-    fast_table(I first, I last) { insert(first, last); }
+    fast_table(I first, I last, size_type n = 0, const Hash& hash = Hash(), const Equal& equal = Equal(), const Allocator& alloc = Allocator())
+        : base(n, hash, equal, alloc) { insert(first, last); }
+    template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
+    fast_table(I first, I last, size_type n, const Allocator& alloc) : fast_table(first, last, n, Hash(), Equal(), alloc) {}
+    template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
+    fast_table(I first, I last, size_type n, const Hash& hash, const Allocator& alloc) : fast_table(first, last, n, hash, Equal(), alloc) {}
+    fast_table& operator=(std::initializer_list<value_type> values) {
+        this->clear();
+        insert(values);
+        return *this;
+    }
 
     iterator begin() const { return iterator(this, this->first()); }
     iterator end() const { return iterator(); }
@@ -645,11 +694,16 @@ public:
 
     iterator find(const Key& k) const { return iterator(this, this->position_of(k)); }
     template<class Q> requires other_key<Q> iterator find(const Q& q) const { return iterator(this, this->position_of(q)); }
+    std::pair<iterator, iterator> equal_range(const Key& k) const { return just(find(k)); }
+    template<class Q> requires other_key<Q> std::pair<iterator, iterator> equal_range(const Q& q) const { return just(find(q)); }
 
     std::pair<iterator, bool> insert(const value_type& v) { return at_new(this->put_value(v)); }
     std::pair<iterator, bool> insert(value_type&& v) { return at_new(this->put_value(std::move(v))); }
+    template<class P> requires (is_map && std::is_constructible_v<value_type, P&&> && !std::is_same_v<std::remove_cvref_t<P>, value_type>)
+    std::pair<iterator, bool> insert(P&& p) { return emplace(std::forward<P>(p)); }
     template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
-    void insert(I first, I last) { for (; first != last; ++first) this->put_value(*first); }
+    void insert(I first, I last) { for (; first != last; ++first) this->put_made(*first); }
+    void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
     template<class... Args>
     std::pair<iterator, bool> emplace(Args&&... args) { return at_new(this->put_made(std::forward<Args>(args)...)); }
     template<class... Args> requires is_map
@@ -660,6 +714,22 @@ public:
     std::pair<iterator, bool> insert_or_assign(const Key& k, M&& m) { return at_new(this->put_or_assign(k, std::forward<M>(m))); }
     template<class M> requires is_map
     std::pair<iterator, bool> insert_or_assign(Key&& k, M&& m) { return at_new(this->put_or_assign(std::move(k), std::forward<M>(m))); }
+
+    // With a hint, which a hash table has no use for.
+    iterator insert(const iterator&, const value_type& v) { return insert(v).first; }
+    iterator insert(const iterator&, value_type&& v) { return insert(std::move(v)).first; }
+    template<class P> requires (is_map && std::is_constructible_v<value_type, P&&> && !std::is_same_v<std::remove_cvref_t<P>, value_type>)
+    iterator insert(const iterator&, P&& p) { return emplace(std::forward<P>(p)).first; }
+    template<class... Args>
+    iterator emplace_hint(const iterator&, Args&&... args) { return emplace(std::forward<Args>(args)...).first; }
+    template<class... Args> requires is_map
+    iterator try_emplace(const iterator&, const Key& k, Args&&... args) { return try_emplace(k, std::forward<Args>(args)...).first; }
+    template<class... Args> requires is_map
+    iterator try_emplace(const iterator&, Key&& k, Args&&... args) { return try_emplace(std::move(k), std::forward<Args>(args)...).first; }
+    template<class M> requires is_map
+    iterator insert_or_assign(const iterator&, const Key& k, M&& m) { return insert_or_assign(k, std::forward<M>(m)).first; }
+    template<class M> requires is_map
+    iterator insert_or_assign(const iterator&, Key&& k, M&& m) { return insert_or_assign(std::move(k), std::forward<M>(m)).first; }
 
     using base::erase;
     // Returns the element after it. Does nothing if it is already gone.
@@ -681,6 +751,11 @@ public:
     friend void swap(fast_table& a, fast_table& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
 private:
+    static std::pair<iterator, iterator> just(iterator it) {
+        iterator after = it;
+        if (it != iterator()) ++after;
+        return {std::move(it), std::move(after)};
+    }
     std::pair<iterator, bool> at_new(const typename base::placed& at) const { return {iterator(this, this->position(at.first, at.hash)), at.second}; }
 };
 
