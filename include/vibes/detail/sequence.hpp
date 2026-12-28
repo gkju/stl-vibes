@@ -19,7 +19,7 @@ inline constexpr bool lane_operation =
     standard_op<F, std::plus, T> || standard_op<F, std::minus, T> ||
     standard_op<F, std::bit_and, T> || standard_op<F, std::bit_or, T> ||
     standard_op<F, std::bit_xor, T> ||
-    (standard_op<F, std::multiplies, T> && (sizeof(T) == 4
+    (standard_op<F, std::multiplies, T> && (sizeof(T) == 4 || std::same_as<T, double>
 #ifdef __AVX512DQ__
                                             || sizeof(T) == 8
 #endif
@@ -36,6 +36,17 @@ __m512i add_lanes(__m512i a, __m512i b) {
 template<class T, class F>
 __m512i binary_lanes(__m512i a, __m512i b) {
     static_assert(lane_operation<T, F>);
+    if constexpr (std::same_as<T, float>) {
+        const auto x = _mm512_castsi512_ps(a), y = _mm512_castsi512_ps(b);
+        if constexpr (standard_op<F, std::plus, T>) return _mm512_castps_si512(_mm512_add_ps(x, y));
+        if constexpr (standard_op<F, std::minus, T>) return _mm512_castps_si512(_mm512_sub_ps(x, y));
+        return _mm512_castps_si512(_mm512_mul_ps(x, y));
+    } else if constexpr (std::same_as<T, double>) {
+        const auto x = _mm512_castsi512_pd(a), y = _mm512_castsi512_pd(b);
+        if constexpr (standard_op<F, std::plus, T>) return _mm512_castpd_si512(_mm512_add_pd(x, y));
+        if constexpr (standard_op<F, std::minus, T>) return _mm512_castpd_si512(_mm512_sub_pd(x, y));
+        return _mm512_castpd_si512(_mm512_mul_pd(x, y));
+    }
     if constexpr (standard_op<F, std::plus, T>) return add_lanes<T>(a, b);
     if constexpr (standard_op<F, std::minus, T>) {
         if constexpr (sizeof(T) == 1) return _mm512_sub_epi8(a, b);
@@ -50,6 +61,33 @@ __m512i binary_lanes(__m512i a, __m512i b) {
     if constexpr (sizeof(T) == 8) return _mm512_mullo_epi64(a, b);
 #endif
     return _mm512_mullo_epi32(a, b);
+}
+
+template<class T, class F>
+inline constexpr bool unary_operation = std::same_as<F, std::identity> ||
+    standard_op<F, std::negate, T> || standard_op<F, std::bit_not, T>;
+
+template<class T, class F>
+__m512i unary_lanes(__m512i x) {
+    static_assert(unary_operation<T, F>);
+    if constexpr (standard_op<F, std::negate, T>) {
+        // Unary minus flips the sign of zero, unlike subtraction from zero.
+        if constexpr (std::floating_point<T>) return _mm512_xor_si512(x, broadcast(-T{0}));
+        else return binary_lanes<T, std::minus<>>(_mm512_setzero_si512(), x);
+    }
+    if constexpr (standard_op<F, std::bit_not, T>) return _mm512_xor_si512(x, _mm512_set1_epi32(-1));
+    return x;
+}
+
+template<class T, class F>
+void transform_blocks(const T* a, T* out, std::size_t n) {
+    std::size_t i = 0;
+    for (; n - i >= width<T>; i += width<T>)
+        _mm512_storeu_si512(out + i, unary_lanes<T, F>(_mm512_loadu_si512(a + i)));
+    if (i != n) {
+        const auto m = active(n - i);
+        masked_store(out + i, m, unary_lanes<T, F>(load_tail(a + i, m)));
+    }
 }
 
 template<class T>

@@ -10,7 +10,7 @@ from statistics import median
 
 # Keep filters from accidentally dropping a competing baseline.
 STD_ONLY = {"copy", "replace_pair"}
-ITEM_BYTES = {"u8": 1, "u16": 2, "u32": 4, "u64": 8}
+ITEM_BYTES = {"u8": 1, "u16": 2, "u32": 4, "u64": 8, "f32": 4, "f64": 8}
 
 
 def mad_pct(samples, center):
@@ -23,7 +23,7 @@ def work_bytes(row, dtype, ns):
     if "bytes_per_second" in row:
         rate = row["bytes_per_second"]
     elif "items_per_second" in row:
-        # SetItemsProcessed already accounts for early exits and two-pass replace.
+        # SetItemsProcessed already accounts for early exits and two-stream sorted cases.
         rate = row["items_per_second"] * ITEM_BYTES[dtype]
     else:
         raise ValueError(f"{row['run_name']}: missing throughput counter")

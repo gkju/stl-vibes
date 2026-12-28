@@ -68,11 +68,13 @@ bits below(__m512i a, __m512i b) {
 template<bool Max, class T>
 __m512i extreme(__m512i a, __m512i b) {
     if constexpr (std::is_signed_v<T>) {
-        if constexpr (sizeof(T) == 2) return Max ? _mm512_max_epi16(a, b) : _mm512_min_epi16(a, b);
+        if constexpr (sizeof(T) == 1) return Max ? _mm512_max_epi8(a, b) : _mm512_min_epi8(a, b);
+        else if constexpr (sizeof(T) == 2) return Max ? _mm512_max_epi16(a, b) : _mm512_min_epi16(a, b);
         else if constexpr (sizeof(T) == 4) return Max ? _mm512_max_epi32(a, b) : _mm512_min_epi32(a, b);
         else return Max ? _mm512_max_epi64(a, b) : _mm512_min_epi64(a, b);
     } else {
-        if constexpr (sizeof(T) == 2) return Max ? _mm512_max_epu16(a, b) : _mm512_min_epu16(a, b);
+        if constexpr (sizeof(T) == 1) return Max ? _mm512_max_epu8(a, b) : _mm512_min_epu8(a, b);
+        else if constexpr (sizeof(T) == 2) return Max ? _mm512_max_epu16(a, b) : _mm512_min_epu16(a, b);
         else if constexpr (sizeof(T) == 4) return Max ? _mm512_max_epu32(a, b) : _mm512_min_epu32(a, b);
         else return Max ? _mm512_max_epu64(a, b) : _mm512_min_epu64(a, b);
     }

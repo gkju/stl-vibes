@@ -90,13 +90,23 @@ The baseline is the compiler's own auto-vectorised code. An algorithm is `tuned`
 |---|---|---|---|
 | 0. Foundations | Namespace and header layout, name checks generated from `api.csv`, tests against the host library, benchmark harness with the baseline above | Every later phase reports through it | CI runs the checks on GCC and Clang |
 | 1. Core | `<vector>` and `<algorithm>`, in progress. [Sequence kernels](bench/sequence/README.md) and [vectorised sort](bench/sort/README.md) are available | Most used, and contiguous data suits SIMD | C++20 names are `done`, hot ones `tuned` |
-| 2. Numeric | `<numeric>` in progress (integer scans, differences and reductions), `<bitset>`, `uninitialized_*` from `<memory>` | Small and regular; `reduce` and the scans allow reordering | C++20 names are `done` |
+| 2. Numeric | `<numeric>` and the [raw storage algorithms](include/vibes/memory.hpp) in progress, then `<bitset>` | Small and regular; `reduce` and the scans allow reordering | C++20 names are `done` |
 | 3. Text | `<string>`, `<charconv>` | Search and number parsing are hard for compilers to vectorise | C++20 names are `done` |
 | 4. Lookup | Ordered and unordered sets and maps, each in a conforming, a fast and a `fastfast` version. The ordered ones and a first version of the unordered ones are in the repository. Then `<flat_map>` and `<flat_set>` | Best fit for the profile-guided and distribution-aware work | The fast types beat their `std::` counterparts, and the C++23 names in these headers are `done` |
 | 5. Other containers | `<deque>`, `<list>`, `<forward_list>`, `<queue>`, `<stack>` | Mostly conformance work with little to gain from SIMD | C++20 names are `done` |
 | 6. Newer standards | Remaining C++23 names, then `<inplace_vector>`, `<hive>`, parallel `ranges::` algorithms and other C++26 names | Wait for C++26 to be published | Each version page has no `todo` left |
 
 Phases 2 and 3 do not depend on each other and can run in parallel with phase 1.
+
+## Sequence coverage
+
+[CTest](tests/sequence/CMakeLists.txt) now checks the C++20 algorithm and numeric function names against [the inventory](conformance/api.csv), with feature-gated C++23 tests. The [sequence guide](bench/sequence/README.md#current-coverage) distinguishes SIMD specialisations and host fallbacks. Next steps are to verify the remaining overload constraints, add complexity and exception tests, and measure each new kernel against native optimised baselines on both CCDs before marking it tuned.
+
+## Beyond the standard library
+
+Future work, after the phases above. Nothing here is started.
+
+- **Dense linear algebra.** The BLAS routines and similar libraries, tuned like the STL parts: vectorised kernels, better pipelining through independent dependency chains, and no avoidable hazards or unpredictable branches. The baselines would be OpenBLAS and BLIS.
 
 ## Where speed and conformance collide
 
