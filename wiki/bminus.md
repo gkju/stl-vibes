@@ -70,18 +70,18 @@ Sets of a few `int` keys, GCC:
 
 | | Elements | `std::set` | `vibes::set` | `fastset` |
 |---|---|---|---|---|
-| Fill one, nanoseconds | 1 | 8.4 | 13.4 | 10.2 |
-| Fill one, nanoseconds | 4 | 55 | 56 | 40 |
-| Fill one, nanoseconds | 16 | 375 | 270 | 220 |
-| Fill one, nanoseconds | 32 | 975 | 554 | 510 |
-| Copy one | 1 | 7.8 | 10.8 | 9.9 |
-| Copy one | 4 | 32 | 17.5 | 9.3 |
-| Copy one | 16 | 268 | 91 | 9.2 |
-| Copy one | 32 | 629 | 251 | 24 |
-| Look up one key | 1 | 0.9 | 2.0 | 1.4 |
-| Look up one key | 4 | 10.2 | 2.1 | 1.5 |
-| Look up one key | 16 | 18.9 | 2.0 | 1.7 |
-| Look up one key | 32 | 25 | 2.4 | 3.6 |
+| Fill one, nanoseconds | 1 | 8.1 | 12.9 | 10.2 |
+| Fill one, nanoseconds | 4 | 54 | 55 | 40 |
+| Fill one, nanoseconds | 16 | 370 | 263 | 218 |
+| Fill one, nanoseconds | 32 | 947 | 548 | 498 |
+| Copy one | 1 | 7.7 | 10.6 | 9.6 |
+| Copy one | 4 | 32 | 17.2 | 9.3 |
+| Copy one | 16 | 264 | 88 | 9.1 |
+| Copy one | 32 | 611 | 244 | 24 |
+| Look up one key | 1 | 0.9 | 1.9 | 1.4 |
+| Look up one key | 4 | 10.2 | 2.0 | 1.5 |
+| Look up one key | 16 | 18.7 | 1.9 | 1.6 |
+| Look up one key | 32 | 25 | 2.3 | 3.6 |
 | Memory of one, bytes | 1 | 96 | 120 | 80 |
 | Memory of one, bytes | 4 | 240 | 232 | 80 |
 | Memory of one, bytes | 16 | 816 | 776 | 176 |

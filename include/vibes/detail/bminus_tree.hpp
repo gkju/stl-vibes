@@ -120,7 +120,12 @@ public:
         if constexpr (!pinned) if (small()) return static_cast<int>(size_);
         return at(l).keys.count;
     }
-    const Key* keys(handle l) const noexcept requires(!pinned) { return small() ? few::keys(nodes_, room_) : std::addressof(Layout::key(at(l), 0)); }
+    const Key* keys(handle l) const noexcept requires(!pinned) {
+        // Without prefixes the keys come first in a leaf and in the block, so
+        // walking need not ask which it is. The block is leaf 0.
+        if constexpr (!few::with_slots) return reinterpret_cast<const Key*>(reinterpret_cast<std::uintptr_t>(nodes_) + sizeof(leaf) * l);
+        else return small() ? few::keys(nodes_, room_) : std::addressof(Layout::key(at(l), 0));
+    }
     auto* mapped(handle l) const noexcept requires(!pinned) { return small() ? few::mapped(nodes_, room_) : std::addressof(const_cast<tree*>(this)->at(l).mapped[0]); }
     const Key& key(const cursor& c) const noexcept {
         if constexpr (pinned) return Layout::key(at(c.leaf), c.pos);

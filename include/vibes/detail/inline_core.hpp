@@ -493,6 +493,7 @@ public:
     lazy_iterator& operator++() {
         if (version_ == core_->version_) [[likely]] {
             if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] return set(leaf_, pos_ + 1);
+            if (core_->tree_.small()) return set(nowhere, 0);
             return set(core_->template bound<true>(here()));
         }
         const auto [l, p] = look<true>(core_, leaf_, pos_, remembered());
@@ -540,7 +541,19 @@ private:
     // Not inlined, and the key is passed by value: otherwise every comparison of
     // iterators carries a search, and loops that change nothing get slower.
     template<bool Inclusive>
-    [[gnu::noinline]] static spot look(const Core* core, index l, int p, std::conditional_t<remembers, Key, const Key&> k) {
+    static spot look(const Core* core, index l, int p, std::conditional_t<remembers, Key, const Key&> k) {
+        if constexpr (Core::layout::leaf_guide == guide::number) return look_at_numbers<Inclusive>(core, l, p, k);
+        else return look_with_comp<Inclusive>(core, l, p, k);
+    }
+    // Pure, as no comparison of the user's is called. GCC does not see that, because
+    // to it a masked load may write. Loops would then check the version at each step.
+    template<bool Inclusive>
+    [[gnu::noinline, gnu::pure]] static spot look_at_numbers(const Core* core, index l, int p, Key k) noexcept {
+        const auto c = core->template bound_near<Inclusive>(l, p, k);
+        return {c.leaf, c.pos};
+    }
+    template<bool Inclusive>
+    [[gnu::noinline]] static spot look_with_comp(const Core* core, index l, int p, std::conditional_t<remembers, Key, const Key&> k) {
         const auto c = core->template bound_near<Inclusive>(l, p, k);
         return {c.leaf, c.pos};
     }
