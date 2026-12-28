@@ -516,11 +516,17 @@ int rank_compare(int lo, int hi, const Q& q, const Compare& comp, At at) {
     }
     return lo;
 }
-// The same for small containers. Nobody can predict the outcomes, so no step
-// branches on its own, and how many steps there are depends only on the size. In a
-// tree, guessing is better: it starts to load the next key from memory early.
+// The same for small containers. Up to four elements are compared from the front, which
+// the CPU guesses best. With more it also guesses, so that it can load the next key before
+// the last comparison ends. Only numbers with a comparator of the user are compared so
+// fast that not branching is better when nobody can predict the outcomes.
 template<bool Inclusive, class Q, class Compare, class At>
 int rank_compare_few(int lo, int hi, const Q& q, const Compare& comp, At at) {
+    if (hi - lo <= 4) {
+        while (lo < hi && (Inclusive ? !comp(q, at(lo)) : comp(at(lo), q))) ++lo;
+        return lo;
+    }
+    if constexpr (!is_number<std::remove_cvref_t<decltype(at(lo))>>) return rank_compare<Inclusive>(lo, hi, q, comp, at);
     int n = hi - lo + 1; // Possible answers.
     while (n > 1) {
         const int middle = n / 2;
