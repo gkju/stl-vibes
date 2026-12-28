@@ -46,6 +46,17 @@ struct inspect; // Defined by the tests.
 
 inline constexpr std::size_t npos = ~std::size_t{0};
 
+// Whether the arguments are a single T, or two of which the first is a T. Not
+// members of the containers, because GCC 13 doesn't take specializations there.
+template<class T, class... Args>
+inline constexpr bool just_one = false;
+template<class T, class A>
+inline constexpr bool just_one<T, A> = std::is_same_v<std::remove_cvref_t<A>, T>;
+template<class T, class... Args>
+inline constexpr bool first_of_two = false;
+template<class T, class A, class B>
+inline constexpr bool first_of_two<T, A, B> = std::is_same_v<std::remove_cvref_t<A>, T>;
+
 // ------------------------------------------------------------------ hashes
 
 // std::hash of an integer is usually the integer. Folding a 128-bit product
@@ -251,7 +262,10 @@ public:
 
     const Key& key(std::size_t pos) const noexcept { return groups_[pos >> shift].key[pos & width]; }
     Cell* cell(std::size_t pos) const noexcept requires (!std::is_void_v<Cell>) {
-        return reinterpret_cast<Cell*>(groups_[pos >> shift].bytes) + (pos & width);
+        return cell_in(pos >> shift, pos & width);
+    }
+    Cell* cell_in(std::size_t g, std::size_t i) const noexcept requires (!std::is_void_v<Cell>) {
+        return reinterpret_cast<Cell*>(groups_[g].bytes) + i;
     }
 
 protected:
@@ -267,8 +281,7 @@ protected:
     unsigned free(std::size_t g) const noexcept { return static_cast<unsigned>(~groups_[g].marks & all); }
 
     // At most one key can match, so same() is not needed.
-    template<class Same>
-    int find_in(std::size_t g, const probe&, const Key& k, Same&) const noexcept {
+    unsigned matches(std::size_t g, const Key& k) const noexcept {
         const group& at = groups_[g];
         unsigned m;
 #if VIBES_HASH_AVX512
@@ -279,7 +292,11 @@ protected:
         m = 0;
         for (unsigned i = 0; i < width; ++i) m |= static_cast<unsigned>(at.key[i] == k) << i;
 #endif
-        m &= static_cast<unsigned>(at.marks & all);
+        return m & used(g);
+    }
+    template<class Same>
+    int find_in(std::size_t g, const probe&, const Key& k, Same&) const noexcept {
+        const unsigned m = matches(g, k);
         return m ? std::countr_zero(m) : -1;
     }
     void expect(std::size_t) const noexcept {}
@@ -371,6 +388,29 @@ public:
     }
 
     // ------------------------------------------------------- lookup
+
+    // For plain keys, whether k is here, or the address of its cell. Neither
+    // packs a position.
+    template<bool Value, class Key>
+    auto lookup_key(std::uint64_t h, const Key& k) const noexcept {
+        const probe p(h);
+        std::size_t g = home(h);
+        for (std::size_t step = 0;;) {
+            const unsigned m = this->matches(g, k);
+            if constexpr (Value) {
+                if (m) return this->cell_in(g, std::countr_zero(m));
+                if (!this->overflowed(g, p)) [[likely]] break;
+            } else {
+                // Whether this group has overflowed is easy to guess. Whether it has the key is not.
+                if (!this->overflowed(g, p)) [[likely]] return m != 0;
+                if (m) return true;
+            }
+            if (++step > mask_) break;
+            g = (g + step) & mask_;
+        }
+        if constexpr (Value) return static_cast<decltype(this->cell_in(0, 0))>(nullptr);
+        else return false;
+    }
 
     // The position of the key, or npos. same(cell) compares one candidate.
     template<class Key, class Same>
