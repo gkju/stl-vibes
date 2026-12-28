@@ -27,6 +27,15 @@ python3 bench/ordered/run.py gcc=./build-bench --out results.csv
 | `fastfast` | `vibes::fastfastset` or `vibes::fastfastmap` |
 | `fastwrite` | `vibes::fastwriteset` or `vibes::fastwritemap` |
 
+On a CPU whose core groups have different L3 caches, also build the probe and say which cache you want. A run then counts only if loads from 64 MB took the expected time before and after it. `run.py` also drops runs during which anything was swapped, and writes the cache, the memory and the load of every run to `results.csv.machine.csv`:
+
+```sh
+g++ -std=c++20 -O2 bench/ordered/l3.cpp -o build-l3
+python3 bench/ordered/run.py gcc=./build-bench --probe ./build-l3 --l3 large --out results.csv
+```
+
+Look at the probe's times on your CPU first. `--large-below` sets where the large cache ends, and its default of 35 ns is a guess for the Ryzen 9 9950X3D.
+
 Times are nanoseconds per element or per lookup, except `range_of_100`, which is per range. `iterate_first` walks a set that nothing has read in order yet. `change_with_10%_walks` is the mean over random calls to one set, of which 10% search for a key and walk 10 keys from there, and the others add or remove one. `bytes` is heap memory per element with `malloc`'s own overhead, plus the container object. Small sizes use many containers with 65,536 elements in total, so they also measure cache misses between containers.
 
 `small.cpp` times lookups in one container of 1 to 100 keys, where nothing misses the cache. It needs no EASTL:
