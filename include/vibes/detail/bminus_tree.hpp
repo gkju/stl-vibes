@@ -173,7 +173,7 @@ public:
         const auto& keys = at(n).keys;
         return matching_cells(keys.at, keys.count, k) != 0;
     }
-    // How many of these keys are in the tree. 16 searches go down side by side, so
+    // How many of these keys are in the tree. Up to 32 searches go down side by side, so
     // that they wait for the memory at the same time.
     template<class Compare>
     std::size_t count_present(std::span<const Key> keys, const Compare& comp) const {
@@ -185,24 +185,28 @@ public:
             return total;
         }
         if constexpr (exact) {
-            constexpr int batch = 16;
-            handle nodes[batch];
-            for (; keys.size() >= batch && height_ > 0; keys = keys.subspan(batch)) {
-                std::fill_n(nodes, batch, root_);
-                for (int h = height_; h-- > 0;) {
-                    for (int i = 0; i < batch; ++i) {
-                        const inner& in = inner_at(nodes[i]);
-                        nodes[i] = in.children[rank_number<false>(in.keys, keys[i])];
-                        const Key* next = h ? inner_at(nodes[i]).keys.at : at(nodes[i]).keys.at;
-                        const int cells = h ? slots : leaf_capacity + 1;
-                        for (int j = 0; j < cells; j += 64 / static_cast<int>(sizeof(Key))) __builtin_prefetch(next + j);
-                    }
+            constexpr std::size_t fewest = 16, most = 32;
+            handle nodes[most];
+            const auto down = [&](const inner& in, int i, bool to_leaf) {
+                const handle n = nodes[i] = in.children[rank_number<false>(in.keys, keys[i])];
+                const Key* next = to_leaf ? at(n).keys.at : inner_at(n).keys.at;
+                const int cells = to_leaf ? leaf_capacity + 1 : slots;
+                for (int j = 0; j < cells; j += 64 / static_cast<int>(sizeof(Key))) __builtin_prefetch(next + j);
+            };
+            while (keys.size() >= fewest && height_ > 0) {
+                const int batch = static_cast<int>(std::min(most, keys.size()));
+                // All start in the same node, so nothing has to be looked up for the first step.
+                const inner& root = inner_at(root_);
+                for (int i = 0; i < batch; ++i) down(root, i, height_ == 1);
+                for (int h = height_ - 1; h-- > 0;) {
+                    for (int i = 0; i < batch; ++i) down(inner_at(nodes[i]), i, h == 0);
                 }
                 for (int i = 0; i < batch; ++i) {
                     const leaf& l = at(nodes[i]);
                     if constexpr (lazy) total += Layout::find(l, keys[i]) >= 0;
                     else total += matching_cells(l.keys.at, l.keys.count, keys[i]) != 0;
                 }
+                keys = keys.subspan(static_cast<std::size_t>(batch));
             }
         }
         for (const Key& k : keys) {
