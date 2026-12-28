@@ -5,7 +5,7 @@
 // "Can be fast" has to mean that every pointer is accounted for. So whatever this
 // file does not know how to follow is written down as an escape or a doubt, and
 // a container whose name it cannot find out counts as any container of that type.
-#include "outside.hpp"
+#include "order.hpp"
 #include "types.hpp"
 
 #include <clang/AST/ASTConsumer.h>
@@ -1846,10 +1846,11 @@ private:
 class visitor : public RecursiveASTVisitor<visitor> {
     file& f_;
     world w_;
+    order order_;
     std::set<sym> done_;
 
 public:
-    explicit visitor(file& f) : f_(f), w_(f) {}
+    explicit visitor(file& f) : f_(f), w_(f), order_(f, w_.others) {}
     bool shouldVisitTemplateInstantiations() const { return true; }
     bool shouldVisitImplicitCode() const { return true; }
     bool shouldVisitLambdaBody() const { return true; }
@@ -1959,6 +1960,7 @@ public:
         f_.describe({k, 0}, name, t, d->getLocation(), true);
         f_.out.places[k].external = key.starts_with("g:") && d->isExternallyVisible();
         const auto* c = f_.container_in(t);
+        if (const auto why = order_.other_than_keys(c); !why.empty()) f_.out.doubts.emplace_back(k, f_.text(why), f_.where(d->getLocation()));
         const auto* args = template_args(c);
         for (unsigned i = 0; args && i < args->size() && i < 2; ++i) if (args->get(i).getKind() == TemplateArgument::Type) made_by(key, args->get(i).getAsType(), 0);
     }

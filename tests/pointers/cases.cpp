@@ -4256,3 +4256,177 @@ int main() {
     m[1][2].k = 3;
     printf("%zu %d\n", m.size(), m[1][2].k);
 }
+
+//# order_by_table: check
+std::vector<int> d(3000);
+struct by_distance { bool operator()(int a, int b) const { return d[a] != d[b] ? d[a] < d[b] : a < b; } };
+int main() {
+    std::set<int, by_distance> s;
+    for (int i = 0; i < 3000; ++i) d[i] = i * 7919 % 1000, s.insert(i);
+    long wrong = 0;
+    for (int i = 0; i < 30000; ++i) {
+        const int v = i * 31 % 3000;
+        wrong += s.erase(v) != 1;
+        d[v] = i * 7919 % 1000;
+        s.insert(v);
+    }
+    printf("%zu %ld\n", s.size(), wrong);
+}
+
+//# order_by_table_multi_and_map: fast, check, check
+std::map<int, int> rank;
+struct by_rank { bool operator()(int a, int b) const { return rank.at(a) < rank.at(b); } };
+int main() {
+    for (int i = 0; i < 9; ++i) rank[i] = 9 - i;
+    std::map<int, long, by_rank> m;
+    std::multiset<int, by_rank> s;
+    m[1] = m[2] = 3, s.insert(4);
+    printf("%d %zu\n", m.begin()->first, s.size());
+}
+
+//# order_through_pointer: check
+struct node { int cost; };
+struct cheaper { bool operator()(const node* a, const node* b) const { return a->cost < b->cost; } };
+int main() {
+    std::vector<node*> all;
+    std::set<node*, cheaper> s;
+    for (int i = 0; i < 2000; ++i) all.push_back(new node{i}), s.insert(all.back());
+    for (int i = 0; i < 2000; i += 2) s.erase(all[i]), delete all[i];
+    for (int i = 1; i < 2000; i += 2) s.erase(all[i]), all[i]->cost = -i, s.insert(all[i]);
+    printf("%zu %d\n", s.size(), (*s.begin())->cost);
+    for (int i = 1; i < 2000; i += 2) delete all[i];
+}
+
+//# order_through_operator: check
+struct node { int cost; };
+struct entry {
+    node* n;
+    bool operator<(const entry& o) const { return n->cost < o.n->cost; }
+};
+int main() {
+    node a{1}, b{2};
+    std::set<entry> s;
+    s.insert({&a}), s.insert({&b});
+    printf("%zu %d\n", s.size(), s.begin()->n->cost);
+}
+
+//# order_through_pair_of_entries: check
+int offset = 0;
+struct entry {
+    int n;
+    friend bool operator<(const entry& a, const entry& b) { return a.n + offset < b.n + offset; }
+};
+int main() {
+    std::set<std::pair<int, entry>> s;
+    s.insert({1, {2}}), s.insert({1, {1}});
+    printf("%zu %d\n", s.size(), s.begin()->second.n);
+}
+
+//# order_of_views: check
+int main() {
+    std::string text = "one two three";
+    std::set<std::string_view> s;
+    for (int i = 0; i + 3 < 13; ++i) s.insert(std::string_view(text).substr(i, 3));
+    printf("%zu\n", s.size());
+}
+
+//# order_with_state: check
+struct towards { bool down; bool operator()(int a, int b) const { return down ? b < a : a < b; } };
+int main() {
+    std::set<int, towards> s(towards{true});
+    s.insert(1), s.insert(2);
+    printf("%d\n", *s.begin());
+}
+
+//# order_by_function_pointer: check, check
+bool larger(int a, int b) { return a > b; }
+int main() {
+    std::set<int, bool (*)(int, int)> s(larger);
+    std::set<int, std::function<bool(int, int)>> t(larger);
+    s.insert(1), s.insert(2), t.insert(5);
+    printf("%d %d\n", *s.begin(), *t.begin());
+}
+
+//# order_by_static_local: check
+int& bias() { static int b = 0; return b; }
+struct biased { bool operator()(int a, int b) const { return (a ^ bias()) < (b ^ bias()); } };
+int main() {
+    std::set<int, biased> s;
+    s.insert(1), s.insert(2);
+    printf("%d\n", *s.begin());
+}
+
+//# order_by_template: check, fast
+int table[9] = {5, 4, 3, 2, 1};
+template<bool Table>
+struct by {
+    template<class T> bool operator()(const T& a, const T& b) const {
+        if constexpr (Table) return table[a] < table[b];
+        else return b < a;
+    }
+};
+int main() {
+    std::set<int, by<true>> s;
+    std::set<int, by<false>> t;
+    s.insert(1), s.insert(2), t.insert(1), t.insert(2);
+    printf("%d %d\n", *s.begin(), *t.begin());
+}
+
+//# order_through_shared_ptr: check, fast
+struct deep { bool operator()(const std::shared_ptr<int>& a, const std::shared_ptr<int>& b) const { return *a < *b; } };
+int main() {
+    std::set<std::shared_ptr<int>, deep> s;
+    std::set<std::shared_ptr<int>> t;
+    s.insert(std::make_shared<int>(2)), s.insert(std::make_shared<int>(1)), t.insert(*s.begin());
+    printf("%d %zu\n", **s.begin(), t.size());
+}
+
+//# order_through_base: check
+int table[9] = {5, 4, 3, 2, 1};
+struct base { bool operator()(int a, int b) const { return table[a] < table[b]; } };
+struct derived : base {};
+int main() {
+    std::set<int, derived> s;
+    s.insert(1), s.insert(2);
+    printf("%d\n", *s.begin());
+}
+
+//# order_by_c_strings: check
+struct text { bool operator()(const char* a, const char* b) const { return strcmp(a, b) < 0; } };
+int main() {
+    std::map<const char*, int, text> m;
+    m["b"] = 1, m["a"] = 2;
+    printf("%d\n", m.begin()->second);
+}
+
+//# order_of_keys_alone: fast, fast, fast, fast, fast, fast, fast, fast
+struct point {
+    int x, y;
+    std::string name;
+    bool operator<(const point& o) const { return std::tie(x, y, name) < std::tie(o.x, o.y, o.name); }
+};
+struct whole {
+    int a[2];
+    std::vector<int> b;
+    auto operator<=>(const whole&) const = default;
+};
+struct no_case {
+    bool operator()(const std::string& a, const std::string& b) const {
+        return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), [](unsigned char x, unsigned char y) { return std::tolower(x) < std::tolower(y); });
+    }
+};
+constexpr int weight[] = {3, 1, 2};
+struct by_weight { bool operator()(int a, int b) const { return weight[a % 3] != weight[b % 3] ? weight[a % 3] < weight[b % 3] : a < b; } };
+int main() {
+    std::set<point> a;
+    std::set<whole> b;
+    std::map<std::string, int, no_case> c;
+    std::set<int, by_weight> d;
+    std::set<std::pair<long, int*>> e;
+    std::set<std::string, std::less<>> f;
+    std::set<std::tuple<int, std::string>, std::greater<>> g;
+    auto last_digit = [](int x, int y) { return std::pair(x % 10, x) < std::pair(y % 10, y); };
+    std::set<int, decltype(last_digit)> h(last_digit);
+    a.insert({1, 2, "x"}), b.insert({{1, 2}, {3}}), c["A"] = c["a"] = 1, d.insert(4), e.insert({1, nullptr}), f.insert("x"), g.insert({1, "y"}), h.insert(12), h.insert(21);
+    printf("%zu %zu %zu %zu %zu %zu %zu %d\n", a.size(), b.size(), c.size(), d.size(), e.size(), f.size(), g.size(), *h.begin());
+}
