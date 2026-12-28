@@ -48,7 +48,7 @@ struct inspect {
         CHECK(walked == n);
     }
     template<class T>
-    static void check(const T& t) requires requires { t.arena_; } {
+    static void check(const T& t) requires requires { t.arena_; t.index_; } {
         check_index(t.index_, [&](std::size_t pos) {
             const auto* e = *t.index_.cell(pos);
             const std::uint64_t h = hash_with(t.hash_, T::key_of(e->value));
@@ -78,9 +78,60 @@ struct inspect {
         }
         CHECK(open == 0);
     }
+    // Each group must have counted exactly the keys that passed it, up to the most a counter holds.
     template<class T>
     static void check(const T& t) {
-        check_index(t.index_, [&](std::size_t pos) { return hash_with(t.hash_, t.key_at(pos)); });
+        using index = typename T::index;
+        using line = typename T::line;
+        const index& in = t.index_;
+        std::map<std::pair<std::byte*, unsigned>, unsigned> passed;
+        std::map<std::byte*, std::size_t> in_segment;
+        std::set<std::uint32_t> numbers;
+        const auto counter_of = [](std::uint64_t h) {
+            alignas(64) std::byte g[64];
+            line::clear(g);
+            line::count(g, h);
+            return static_cast<unsigned>(std::countr_zero(line::marks(g)));
+        };
+        std::map<unsigned, std::uint64_t> kinds; // Each counter, with a hash that uses it.
+        for (std::uint64_t h = 0; h < 256; ++h) kinds.emplace(counter_of(h << 14), h << 14);
+        std::size_t n = 0;
+        in.for_each([&](typename index::spot at) {
+            ++n;
+            const std::uint64_t h = hash_with(t.hash_, t.key_at(at));
+            std::byte* const s = in.segment(h);
+            ++in_segment[s];
+            CHECK(static_cast<std::uint32_t>(t.hash_of()(at)) == static_cast<std::uint32_t>(h));
+            CHECK(in.at(in.number(at, h)).g == at.g && in.holds(in.number(at, h)));
+            std::size_t g = in.home(h, in.mask_), step = 0;
+            for (; s + g * index::stride != at.g; g = (g + ++step) & in.mask_) {
+                CHECK(step <= in.mask_);
+                ++passed[{s + g * index::stride, counter_of(h)}];
+            }
+            if constexpr (!T::inside) {
+                CHECK(numbers.insert(*index::cell_at(at)).second);
+                CHECK(t.store_.holds(*index::cell_at(at)));
+                CHECK(t.store_[*index::cell_at(at)].key == t.key_at(at));
+            }
+        });
+        CHECK(n == in.size());
+        std::size_t covered = 0;
+        if (in.allocated()) in.each_segment([&](std::byte* s) {
+            const auto& head = in.head(s);
+            covered += in.span(s);
+            CHECK(head.size == in_segment[s] && head.size <= head.limit && head.depth <= in.depth_);
+            for (std::size_t g = 0; g <= in.mask_; ++g) {
+                std::byte* const at = s + g * index::stride;
+                for (const auto& [place, h] : kinds) {
+                    const auto real = passed.find({at, place});
+                    CHECK(line::counter(at, h) == line::most || line::counter(at, h) == (real == passed.end() ? 0 : real->second));
+                }
+            }
+        });
+        CHECK(!in.allocated() || covered == std::size_t{1} << in.depth_);
+        std::size_t walked = 0;
+        for (std::size_t pos = t.first(); pos != npos; pos = t.next(pos)) { CHECK(t.holds(pos)); ++walked; }
+        CHECK(walked == n);
     }
 };
 } // namespace vibes::detail::hashing
@@ -766,11 +817,47 @@ void local_iterators(std::size_t largest = 3000) {
     failed_allocations();
 }
 
+// Many keys with one hash among keys with all kinds. The table must make room
+// for both.
+template<std::size_t Bytes>
+struct padded_int {
+    std::uint64_t v;
+    std::byte pad[Bytes - 8];
+    friend bool operator==(const padded_int& a, const padded_int& b) { return a.v == b.v; }
+};
+struct one_in_four_equal {
+    std::size_t operator()(std::uint64_t v) const noexcept { return v % 4 ? std::hash<std::uint64_t>()(v) : 0; }
+    template<std::size_t Bytes>
+    std::size_t operator()(const padded_int<Bytes>& k) const noexcept { return (*this)(k.v); }
+};
+template<class Set, class Make>
+void clump(Make make) {
+    for (const std::uint64_t equal : {40u, 400u, 1500u}) {
+        Set s;
+        for (std::uint64_t i = 0; i < 6000; ++i) CHECK(s.insert(make(4 * i + 1)));
+        for (std::uint64_t i = 0; i < equal; ++i) CHECK(s.insert(make(4 * i)));
+        CHECK(s.size() == 6000 + equal);
+        for (std::uint64_t i = 0; i < 6000; ++i) CHECK(s.contains(make(4 * i + 1)) && !s.contains(make(4 * i + 2)));
+        for (std::uint64_t i = 0; i < equal; ++i) CHECK(s.contains(make(4 * i)));
+        for (std::uint64_t i = 0; i < equal; ++i) CHECK(s.erase(make(4 * i)) == 1);
+        const Set copy = s;
+        CHECK(copy.size() == 6000 && !copy.contains(make(0)) && copy.contains(make(1)));
+        s.reserve(20000);
+        CHECK(s.size() == 6000 && s.contains(make(1)));
+    }
+}
+void clumps() {
+    clump<vibes::fastfast_unordered_set<std::uint64_t, one_in_four_equal>>([](std::uint64_t v) { return v; });
+    clump<vibes::fastfast_unordered_set<padded_int<32>, one_in_four_equal>>([](std::uint64_t v) { return padded_int<32>{v, {}}; });
+    clump<vibes::fastfast_unordered_set<padded_int<128>, one_in_four_equal>>([](std::uint64_t v) { return padded_int<128>{v, {}}; });
+}
+
 } // namespace
 
 int main() {
 #if VIBES_TEST_PART == 0
     basics();
+    clumps();
 #elif VIBES_TEST_PART == 1
     replay_all<int>();
     replay_all<std::uint64_t>();
