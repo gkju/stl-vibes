@@ -31,6 +31,9 @@ void same(const S& s, const Model& model) {
     auto it = s.end();
     for (auto r = model.rbegin(); r != model.rend(); ++r) CHECK(*--it == *r);
     CHECK(it == s.begin());
+    auto back = s.rbegin();
+    for (auto r = model.rbegin(); r != model.rend(); ++r, ++back) CHECK(back != s.rend() && *back == *r);
+    CHECK(back == s.rend());
 }
 
 // An iterator that outlives changes stands for the first key not before its own.
@@ -151,7 +154,10 @@ void maps(shape from, std::uint64_t seed, int steps = 6000) {
         if (op < (growing ? 5 : 1)) {
             const bool fresh = model.emplace(k, v).second;
             CHECK(s.try_emplace(k, std::make_unique<int>(v)).second == fresh);
-            CHECK(text.insert({k, std::to_string(v) + " long enough for the heap"}).second == fresh);
+            const std::string value = std::to_string(v) + " long enough for the heap";
+            if (v % 3 == 0) CHECK(text.insert({k, value}).second == fresh);
+            else if (v % 3 == 1) CHECK(text.insert(text.end(), {k, value})->first == k);
+            else CHECK(text.emplace_hint(text.begin(), k, value)->first == k);
         } else if (op == 5) {
             model[k] = v;
             s[k] = std::make_unique<int>(v);

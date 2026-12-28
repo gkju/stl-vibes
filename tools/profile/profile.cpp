@@ -307,11 +307,14 @@ std::vector<timing> replay(const recording& r, const site& s, const fit& f, int 
     return t;
 }
 
-// The fastest type, but only one that is clearly faster than the tree. A distribution
+// The faster of the two trees.
+int tree_of(const std::vector<timing>& t) { return t[vibes_].ns < t[fast_].ns ? vibes_ : fast_; }
+
+// The fastest type, but only one that is clearly faster than both trees. A distribution
 // that the container finds by itself cannot go out of date, so it wins ties.
 int choose(const std::vector<timing>& t) {
     int best = fast_;
-    double limit = 0.9 * t[fast_].ns;
+    double limit = 0.9 * t[static_cast<std::size_t>(tree_of(t))].ns;
     for (const int id : {uniform_, dense_, quantiles_, uniform_fit, dense_fit, quantiles_fit}) {
         const bool fixed = id == uniform_fit || id == dense_fit || id == quantiles_fit;
         if (t[static_cast<std::size_t>(id)].ns == 0 || t[static_cast<std::size_t>(id)].ns >= limit * (fixed && best != fast_ ? 0.95 : 1)) continue;
@@ -445,11 +448,12 @@ int main(int argc, char** argv) try {
         };
         print("replay");
         const auto [d, table] = source(*s, f, best);
-        std::printf("  -> %s, %.2f times the speed of fastset and %.2f of std\n", d == "void" ? "keep the tree" : d.c_str(), t[fast_].ns / t[static_cast<std::size_t>(best)].ns, t[std_].ns / t[static_cast<std::size_t>(best)].ns);
+        if (d == "void") std::printf("  -> keep the tree, %s is the faster one with %.2f times the speed of std\n", tree_of(t) == vibes_ ? "vibes" : "fast", t[std_].ns / t[static_cast<std::size_t>(tree_of(t))].ns);
+        else std::printf("  -> %s, %.2f times the speed of the faster tree and %.2f of std\n", d.c_str(), t[static_cast<std::size_t>(tree_of(t))].ns / t[static_cast<std::size_t>(best)].ns, t[std_].ns / t[static_cast<std::size_t>(best)].ns);
         if (!test.empty()) for (const site& o : other.sites) if (o.name == s->name && o.kind == s->kind && o.mapped_bytes == s->mapped_bytes) {
             t = replay(other, o, f, rounds);
             print("other run");
-            std::printf("     the choice has %.2f times the speed of fastset there and %.2f of std\n", t[fast_].ns / t[static_cast<std::size_t>(best)].ns, t[std_].ns / t[static_cast<std::size_t>(best)].ns);
+            std::printf("     the choice has %.2f times the speed of the faster tree there and %.2f of std\n", t[static_cast<std::size_t>(tree_of(t))].ns / t[static_cast<std::size_t>(best)].ns, t[std_].ns / t[static_cast<std::size_t>(best)].ns);
         }
         if (s->name.find(':') != s->name.npos) continue; // Not from tuned.hpp.
         tables += table;

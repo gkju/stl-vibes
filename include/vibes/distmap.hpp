@@ -29,6 +29,8 @@ public:
 
     std::pair<iterator, bool> insert(const value_type& v) { return this->add(v.first, v.second); }
     std::pair<iterator, bool> insert(value_type&& v) { return this->add(v.first, std::move(v.second)); }
+    iterator insert(const_iterator, const value_type& v) { return insert(v).first; } // The hint is not used.
+    iterator insert(const_iterator, value_type&& v) { return insert(std::move(v)).first; }
     template<detail::bminus::input_iterator I>
     void insert(I first, I last) {
         for (; first != last; ++first) {
@@ -38,6 +40,8 @@ public:
     }
     template<class K, class... Args>
     std::pair<iterator, bool> emplace(K&& k, Args&&... args) { return this->add(Key(std::forward<K>(k)), std::forward<Args>(args)...); }
+    template<class... Args>
+    iterator emplace_hint(const_iterator, Args&&... args) { return emplace(std::forward<Args>(args)...).first; }
     template<class... Args>
     std::pair<iterator, bool> try_emplace(const Key& k, Args&&... args) { return this->add(k, std::forward<Args>(args)...); }
     template<class M>

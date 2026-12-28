@@ -154,8 +154,10 @@ Some of the [classic programs](../classic/README.md) use a set or map of numbers
 |---|---|--:|--:|--:|--:|
 | Union of intervals | `uniform<>` | 2.40× / 2.37× | 2.49× / 2.67× | **8.71× / 7.39×** | 2.05× / 1.56× |
 | Median of a sliding window | `uniform<66, 999988, 126>` | 1.20× / 1.06× | 1.04× / 0.90× | **2.84× / 2.99×** | 2.44× / 2.57× |
+| Longest increasing subsequence | `uniform<>` | 2.01× / 1.80× | 2.15× / 1.80× | **4.13× / 2.29×** | 2.18× / 1.46× |
+| Dijkstra, a set as the queue | `uniform<>` | 2.30× / 2.30× | 2.49× / 2.45× | **2.63× / 2.77×** | 2.13× / 1.96× |
 
-Not timed yet: longest increasing subsequence, Dijkstra, spanning tree by Manhattan distance, sparse polynomial product.
+Not timed yet: spanning tree by Manhattan distance, sparse polynomial product.
 
 All versions print the same answers. All but std also use `vibes::sort`, so compare the last columns with `fastset` to see what the distribution adds. `closest_pair` cannot use a distribution, because its keys are two 64-bit numbers. Raw data is in [results/classic.csv](results/classic.csv).
 

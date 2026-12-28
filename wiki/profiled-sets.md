@@ -61,10 +61,10 @@ queue: set of i32,i32
   insert 25% (100% new), erase 25% (100% there), find 0%, bound 0%, begin 50%
   Keys are nearly uniform, moving over time.
   replay     std 6.7 vibes 7.0 fast 7.0 uniform<> 4.7 quantiles<> 6.7  (ns a call)
-  -> vibes::dist::uniform<>, 1.48 times the speed of fastset
+  -> vibes::dist::uniform<>, 1.48 times the speed of the faster tree
 ```
 
-It compares the recorded keys with the simple shapes, but doesn't trust that alone. It replays the recorded calls on every type and picks the fastest. If the tree wins, it says to keep the tree.
+It compares the recorded keys with the simple shapes, but doesn't trust that alone. It replays the recorded calls on every type and picks the fastest. A fitted type has to be at least 10% faster than both `vibes::set` and `fastset`. If none is, the tool says to keep the tree, and which of the two was faster.
 
 </details>
 
@@ -139,6 +139,8 @@ How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are
 |---|---|--:|--:|--:|--:|
 | Union of intervals | `uniform<>` | 2.40× / 2.37× | 2.49× / 2.67× | **8.71× / 7.39×** | 2.05× / 1.56× |
 | Median of a sliding window | `uniform<66, 999988, 126>` | 1.20× / 1.06× | 1.04× / 0.90× | **2.84× / 2.99×** | 2.44× / 2.57× |
+| Longest increasing subsequence | `uniform<>` | 2.01× / 1.80× | 2.15× / 1.80× | **4.13× / 2.29×** | 2.18× / 1.46× |
+| Dijkstra, a set as the queue | `uniform<>` | 2.30× / 2.30× | 2.49× / 2.45× | **2.63× / 2.77×** | 2.13× / 1.96× |
 
 Speed relative to std, GCC / Clang. The types were picked by the tool from the small inputs.
 

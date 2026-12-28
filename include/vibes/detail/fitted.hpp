@@ -121,6 +121,7 @@ public:
     using const_iterator = fitted_iterator<fitted, true>;
     using iterator = std::conditional_t<is_map, fitted_iterator<fitted, false>, const_iterator>;
     using reverse_iterator = std::reverse_iterator<iterator>;
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
     using value_type = typename iterator::value_type;
     using reference = typename iterator::reference;
     using const_reference = typename const_iterator::reference;
@@ -172,6 +173,12 @@ public:
     iterator end() noexcept { return iterator(this, spot{}, 0); }
     const_iterator end() const noexcept { return const_iterator(this, spot{}, 0); }
     const_iterator cend() const noexcept { return end(); }
+    reverse_iterator rbegin() { return reverse_iterator(end()); }
+    const_reverse_iterator rbegin() const { return const_reverse_iterator(end()); }
+    const_reverse_iterator crbegin() const { return rbegin(); }
+    reverse_iterator rend() { return reverse_iterator(begin()); }
+    const_reverse_iterator rend() const { return const_reverse_iterator(begin()); }
+    const_reverse_iterator crend() const { return rend(); }
 
     // Call f(key), or f(key, value), in order. f may return false to stop. Faster than
     // iterators. The second form is for keys that are not before lo, but before hi.

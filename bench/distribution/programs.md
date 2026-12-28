@@ -35,9 +35,12 @@ From the recordings, before any timing:
 | Program | What the recording shows | Picked |
 |---|---|---|
 | bedtools `intersect` | Lookups, half of them for 7 keys. The rest of the keys lie in dense ranges | `dense<73, 314715>` |
-| SymEngine `series` | 499 exponents without gaps, and 98% of the calls change one that is there | `dense<>` |
+| SymEngine `series` | 499 exponents without gaps, and 98% of the calls change one that is there | First `dense<>`, now the tree, see below |
 | Ninja, `map<Edge*, Want>` | 40,900 addresses, almost uniform. A third of the lookups go to 1% of them | The tree |
 | Ninja, running commands, `map<const Edge*, int64_t>` | 24,400 addresses, almost uniform. Each is added, looked up and erased once | `uniform<>` |
 | Gmsh | 128 keys or fewer in each set, on a smooth curve | The tree |
+| GEOS | About 800 addresses in each set, nearly uniform, and only ever inserted | The tree |
 
-GEOS is still to be recorded. Fixed ranges and tables are not offered for addresses, because these change with every run. In Gmsh and Ninja only the containers listed here are swapped, and their output stays the same.
+The tool notes that bedtools, Gmsh, GEOS and the second map of Ninja never use the order, so a hash table would also do there. Fixed ranges and tables are not offered for addresses, because these change with every run. Only the containers listed here are swapped, and the output of every version is the same as the original's.
+
+**A change after a first look at SymEngine.** The tool compared its choice only with `fastmap`. Its replay had `dense<>` 1.37 times as fast as that, but no faster than `vibes::map`. A trial run of the program then showed `vibes::map` ahead of `dense<>`. So the tool now asks a fitted type to beat both trees. All versions of SymEngine will be timed, also the first choice. The other choices stay the same.

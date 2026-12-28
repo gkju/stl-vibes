@@ -33,6 +33,8 @@ public:
     void insert(I first, I last) { for (; first != last; ++first) this->add(*first); }
     template<class... Args>
     std::pair<iterator, bool> emplace(Args&&... args) { return this->add(Key(std::forward<Args>(args)...)); }
+    template<class... Args>
+    iterator emplace_hint(const_iterator, Args&&... args) { return emplace(std::forward<Args>(args)...).first; }
 
     template<class P>
     friend std::size_t erase_if(distset& s, P pred) {
