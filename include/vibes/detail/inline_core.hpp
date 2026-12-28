@@ -173,15 +173,11 @@ public:
     // not change which keys there are.
     template<class F>
     void for_each(F f) const {
-        cursor c;
-        tree_.first(c);
-        run(c, past_end(), f);
+        run_all(f);
     }
     template<class F> requires is_map
     void for_each(F f) {
-        cursor c;
-        tree_.first(c);
-        run(c, past_end(), f);
+        run_all(f);
     }
     // The same for keys that are not before lo, but before hi.
     template<class F>
@@ -288,18 +284,33 @@ protected:
         }
     }
     template<class F>
+    void run_all(F& f) const {
+        if (tree_.small()) {
+            if (!empty()) run_leaf(0, size_type{0}, size(), f);
+            return;
+        }
+        cursor c;
+        for (bool more = tree_.first(c); more; more = tree_.next_leaf(c)) {
+            if (!run_leaf(c.leaf, 0, tree_.count(c.leaf), f)) break;
+        }
+    }
+    template<class I, class F>
+    bool run_leaf(index i, I p, I last, F& f) const {
+        const Key* keys = tree_.keys(i);
+        Mapped* values = values_of(tree_, i);
+        for (; p < last; ++p) {
+            if constexpr (!is_map) {
+                if (!go_on(f, keys[p])) return false;
+            } else if constexpr (std::is_invocable_v<F&, const Key&, Mapped&>) {
+                if (!go_on(f, keys[p], values[p])) return false;
+            } else if (!go_on(f, keys[p], std::as_const(values[p]))) return false;
+        }
+        return true;
+    }
+    template<class F>
     void run(const cursor& from, const cursor& to, F& f) const {
         tree_.each_leaf(from, to, [&](index i, int p, int last) {
-            const Key* keys = tree_.keys(i);
-            Mapped* values = values_of(tree_, i);
-            for (; p < last; ++p) {
-                if constexpr (!is_map) {
-                    if (!go_on(f, keys[p])) return false;
-                } else if constexpr (std::is_invocable_v<F&, const Key&, Mapped&>) {
-                    if (!go_on(f, keys[p], values[p])) return false;
-                } else if (!go_on(f, keys[p], std::as_const(values[p]))) return false;
-            }
-            return true;
+            return run_leaf(i, p, last, f);
         });
     }
     template<class F>

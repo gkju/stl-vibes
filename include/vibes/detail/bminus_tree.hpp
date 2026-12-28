@@ -793,9 +793,29 @@ public:
         few::close(few::mapped(nodes_, room_), p, n, k);
         size_ -= static_cast<std::size_t>(k);
     }
+    // Two arrays of numeric cells. Share a scalar loop for short tails.
+    template<class A, class B>
+    static void shift_pair(A* a, B* b, int p, int n) noexcept {
+        if (n - p <= 8) {
+            for (std::ptrdiff_t i = n; i > p; --i) {
+                ::new (static_cast<void*>(a + i)) A(one_by_one(a[i - 1]));
+                ::new (static_cast<void*>(b + i)) B(b[i - 1]);
+            }
+        } else {
+            shift_up_many(a, p, n);
+            shift_up_many(b, p, n);
+        }
+    }
     void insert_few(int p, Key&& k, auto&& m) noexcept requires(!pinned) {
         const int n = static_cast<int>(size_++);
         Key* keys = few::keys(nodes_, room_);
+        if constexpr (Layout::leaf_guide == guide::number && is_number<typename few::Mapped>) {
+            auto* mapped = few::mapped(nodes_, room_);
+            shift_pair(mapped, keys, p, n);
+            ::new (static_cast<void*>(keys + p)) Key(std::move(k));
+            ::new (static_cast<void*>(mapped + p)) typename few::Mapped(std::move(m));
+            return;
+        }
         if constexpr (few::with_slots) {
             shift_up_some(few::slots_of(nodes_), p, n);
             ::new (static_cast<void*>(few::slots_of(nodes_) + p)) typename few::slot(Layout::slot_of(k));
@@ -810,14 +830,42 @@ public:
     }
     void insert_few(int p, link* e) noexcept requires(pinned) {
         const int n = static_cast<int>(size_++);
+        // Shift a short numeric tail in one pass. The end marker has no key.
+        if constexpr (Layout::leaf_guide == guide::number) {
+            link** l = list();
+            slot* keys = few::keys(root_, room_);
+            void* home = few::tag(root_);
+            seal();
+            shift_pair(l, keys, p, n);
+            l[p] = e;
+            ::new (static_cast<void*>(keys + p)) slot(Layout::key_of(e));
+            e->home = home;
+            return;
+        }
         shift_up_some(list(), p, n + 1);
         list()[p] = e;
         few::insert_key(few::keys(root_, room_), p, n, Layout::slot_of(Layout::key_of(e)));
         e->home = few::tag(root_);
     }
+#if defined(__clang__)
+    // Otherwise even a single erase pays for a call and a variable gap.
+    [[gnu::always_inline]]
+#endif
     void erase_few(int p, int k) noexcept requires(pinned) {
         const int n = static_cast<int>(size_);
         link** l = list();
+        if constexpr (Layout::leaf_guide == guide::number) {
+            if (k == 1 && n <= 9) {
+                slot* keys = few::keys(root_, room_);
+                for (std::ptrdiff_t i = p + 1; i < n; ++i) {
+                    l[i - 1] = one_by_one(l[i]);
+                    keys[i - 1] = keys[i];
+                }
+                --size_;
+                seal();
+                return;
+            }
+        }
         for (int i = p + k; i <= n; ++i) l[i - k] = l[i];
         for (int i = n - k + 1; i < n; ++i) l[i] = no_element();
         few::close_keys(few::keys(root_, room_), p, n, k);
