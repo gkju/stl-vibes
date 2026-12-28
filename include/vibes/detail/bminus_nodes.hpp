@@ -1,5 +1,7 @@
 #pragma once
 
+#include "failure.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cstddef>
@@ -621,7 +623,7 @@ public:
     void reserve(const A& alloc, index k) {
         if (free_count_ + (room_ - used_) >= k) [[likely]] return;
         const std::size_t room = std::max<std::size_t>(std::size_t{used_} + k, std::size_t{room_} + room_ / 2);
-        if (room >= nowhere) throw std::length_error("vibes: too many elements");
+        if (room >= nowhere) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
         const auto block = raw_block<align>::allocate(alloc, room * sizeof(Node));
         Node* data = reinterpret_cast<Node*>(block.aligned());
         for (index i = 0; i < used_; ++i) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "failure.hpp"
 #include "hash_table.hpp"
 
 #include <limits>
@@ -330,15 +331,15 @@ private:
         lender<A> l{alloc};
         if (depth) l.dir = create_directory(alloc, depth);
         std::size_t done = 0;
-        try {
+        VIBES_TRY {
             for (; done < std::size_t{1} << depth; ++done) {
                 std::byte* s = create(alloc, groups, limit, depth);
                 if (depth) l.dir[done] = s;
                 else one_ = s;
             }
-        } catch (...) {
+        } VIBES_CATCH(...) {
             while (done) drop(alloc, l.dir[--done]);
-            throw;
+            VIBES_THROW_AGAIN;
         }
         if (depth) one_ = l.dir[0];
         dir_ = std::exchange(l.dir, nullptr);
@@ -521,18 +522,18 @@ public:
             lender<A> l{alloc};
             l.dir = create_directory(alloc, o.depth_);
             std::size_t i = 0;
-            try {
+            VIBES_TRY {
                 while (i < std::size_t{1} << o.depth_) {
                     std::byte* const s = copy_segment(alloc, o.dir_[i], groups);
                     for (std::size_t n = o.span(s); n; --n) l.dir[i++] = s;
                 }
-            } catch (...) {
+            } VIBES_CATCH(...) {
                 for (std::size_t j = 0; j < i;) {
                     std::byte* const s = l.dir[j];
                     j += o.span(s);
                     drop(alloc, s);
                 }
-                throw;
+                VIBES_THROW_AGAIN;
             }
             fresh.dir_ = std::exchange(l.dir, nullptr);
             fresh.one_ = fresh.dir_[0];
@@ -542,17 +543,17 @@ public:
         if constexpr (!copies_bytes) {
             // The lines are there already, but no cell is in use yet.
             std::size_t done = 0;
-            try {
+            VIBES_TRY {
                 o.for_each_pair(fresh, [&](spot from, spot to) {
                     ::new (static_cast<void*>(cell_at(to))) cell(static_cast<std::conditional_t<Move, cell&&, const cell&>>(*cell_at(from)));
                     Line::copy(to.g, to.i, from.g, from.i);
                     Line::use(to.g, to.i);
                     ++done;
                 });
-            } catch (...) {
+            } VIBES_CATCH(...) {
                 fresh.size_ = done;
                 fresh.for_each([](spot at) { cell_at(at)->~cell(); });
-                throw;
+                VIBES_THROW_AGAIN;
             }
         }
         fresh.size_ = o.size_;
@@ -807,7 +808,7 @@ class element_store {
             chunk_room_ = more;
         }
         const std::uint64_t n = count(chunk_count_);
-        if (std::uint64_t{end_} + n > none - 8) throw std::length_error("vibes: too many elements");
+        if (std::uint64_t{end_} + n > none - 8) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
         auto* chunk = static_cast<std::byte*>(hashing::allocate(alloc, n * room + (n + 63) / 64 * 8, align));
         chunks_[chunk_count_] = chunk - n * room;
         std::memset(live(chunk_count_), 0, (n + 63) / 64 * 8);

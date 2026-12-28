@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/failure.hpp"
 #include "detail/hash_table.hpp"
 
 #include <algorithm>
@@ -602,14 +603,14 @@ public:
     void max_load_factor(float) noexcept {}
 
     void rehash(size_type buckets) {
-        if (buckets > max_size()) throw std::length_error("vibes: too many buckets");
+        if (buckets > max_size()) ::vibes::detail::fail<std::length_error>("vibes: too many buckets");
         if (!index_.allocated() && buckets <= most_unplaced) return;
         const size_type cells = index::cells_for(std::max(size(), buckets));
         if (cells > index_.cells() || (buckets == 0 && cells < index_.cells())) rebuild(cells);
     }
     // Erasures may have lowered the limit of a table that is large enough.
     void reserve(size_type n) {
-        if (n > max_size()) throw std::length_error("vibes: too many elements");
+        if (n > max_size()) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
         if (!index_.allocated() && n <= most_unplaced) return;
         if (n > index_.limit()) rebuild(std::max(index::cells_for(n), index_.cells()));
     }
@@ -708,7 +709,7 @@ private:
     static iterator to(place_of e) noexcept { return e.get() ? iterator(e) : iterator(); }
     place_of existing(const Key& k) const {
         const place_of e = find_key<const_iterator>(k).get();
-        if (!e.get()) throw std::out_of_range("vibes::unordered_map::at");
+        if (!e.get()) ::vibes::detail::fail<std::out_of_range>("vibes::unordered_map::at");
         return e;
     }
     static iterator writable(const_iterator it) noexcept {
