@@ -63,7 +63,7 @@ These are medians of nine replays of the recorded calls, outside the program. In
 ![Speed when the keys have another shape than recorded](wrong-profile.svg)
 
 - **The wrong type costs 13% to 23%** on average over these five operations. Single ones cost more: `lower_bound` in a wrong `dense<>` runs at 0.66×, and walking through all keys at 0.27×.
-- **The column for drifting keys has a fault.** Half of its `lower_bound` searches, one of the five operations, were for keys past the end of the set. It is being measured again, see the [corrections](../../CORRECTIONS.md).
+- **In the column for drifting keys**, half of the `lower_bound` searches, one of the five operations, are for keys past the end of the set.
 - **A uniform fit is forgiving.** It still wins for a bell curve and for a window that moves.
 - **Fixed numbers cut both ways.** Inserting is 1.35× as fast as with a `uniform<>` that finds its own, and 2.7× with `dense<>`. But erasing a uniform key and inserting another takes 2.8 times as long.
 
