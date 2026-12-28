@@ -522,11 +522,17 @@ public:
     }
     pointer operator->() const { return pointer{**this}; }
 
-    lazy_iterator& operator++() {
+    // Inlined by force, with real calls only for the rare steps. If those saw the
+    // iterator's address, it would have to live in memory in every loop.
+    [[gnu::always_inline]] lazy_iterator& operator++() {
         if (version_ == core_->version_) [[likely]] {
-            if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] return set(leaf_, pos_ + 1);
-            if (core_->tree_.small()) return set(nowhere, 0);
-            return set(core_->template bound<true>(here()));
+            if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] {
+                ++pos_;
+                if constexpr (remembers) key_ = here();
+                return *this;
+            }
+            const auto [l, p] = after_leaf(core_, leaf_, pos_);
+            return set(l, p);
         }
         const auto [l, p] = look<true>(core_, leaf_, pos_, remembered());
         return set(l, p);
@@ -565,8 +571,14 @@ private:
             return here();
         }
     }
+    // The first element after the last one of a leaf.
+    [[gnu::noinline]] static spot after_leaf(const Core* core, index l, int p) {
+        if (core->tree_.small()) return {nowhere, 0};
+        const auto c = core->template bound<true>(core->tree_.keys(l)[p]);
+        return {c.leaf, c.pos};
+    }
     // Where the iterator is now. Leaves it unchanged, so reading stays thread-safe.
-    spot place() const {
+    [[gnu::always_inline]] spot place() const {
         if (!core_ || leaf_ == nowhere || version_ == core_->version_) [[likely]] return {leaf_, pos_};
         return look<false>(core_, leaf_, pos_, remembered());
     }

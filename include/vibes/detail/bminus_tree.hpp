@@ -629,7 +629,7 @@ public:
     link** list() const noexcept requires(pinned) { return few::list(root_); }
 
     template<bool Inclusive, class Q, class Compare>
-    int rank_few(const Q& q, const Compare& comp) const {
+    [[gnu::always_inline]] int rank_few(const Q& q, const Compare& comp) const {
         constexpr guide g = Layout::leaf_guide;
         const int n = static_cast<int>(size_);
         const auto* keys = few_slots();
@@ -666,7 +666,7 @@ public:
     }
     // Whether k is there. p is its place, if so.
     template<class Compare>
-    bool lookup_few(int& p, const Key& k, const Compare& comp) const {
+    [[gnu::always_inline]] bool lookup_few(int& p, const Key& k, const Compare& comp) const {
         const int n = static_cast<int>(size_);
         if (n == 0) return false;
         if constexpr (Layout::leaf_guide == guide::number) p = find_some(few_slots(), n, k);

@@ -391,7 +391,7 @@ int rank_number(const guides<K, true, D>& g, K q) noexcept {
 
 // The same for the first n of up to 63 cells, reading nothing after them.
 template<bool Inclusive, direction D, class K>
-int rank_some(const K* a, int n, K q) noexcept {
+[[gnu::always_inline]] inline int rank_some(const K* a, int n, K q) noexcept {
 #if VIBES_BMINUS_AVX512
     constexpr bool up = D == direction::up;
     constexpr int lanes = 64 / sizeof(K);
@@ -456,7 +456,7 @@ int rank_fresh(const K* a, int n, K q) noexcept {
 
 // Where q is among the first n of up to 63 cells, or 64 if it is not there.
 template<class K>
-int find_some(const K* a, int n, K q) noexcept {
+[[gnu::always_inline]] inline int find_some(const K* a, int n, K q) noexcept {
 #if VIBES_BMINUS_AVX512
     if constexpr (is_number<K>) {
         constexpr int lanes = 64 / sizeof(K);
