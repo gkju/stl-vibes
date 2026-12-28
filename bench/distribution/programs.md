@@ -61,4 +61,4 @@ Whole programs, GCC, medians of 11 runs in random order. Speed relative to std:
 - **SymEngine with the first choice of the tool**, `dense<>`, runs at 1.19×, so slower than both trees.
 - **Ninja** differs by less between the last three versions than between two runs of the same one.
 
-The middle half of the runs lies within 4% of the median for every version, except `fastmap` in SymEngine with 9%. The inputs were not the ones recorded. The sets are small enough for the L2 cache, except perhaps the 40,900 entries of Ninja, and it is not known which core group and L3 cache the runs were on. [results/real.csv](results/real.csv) has every run.
+The middle half of the runs spans at most 4% of the median for every version, except `fastmap` in SymEngine with 9%. The inputs were not the ones recorded. It is not known which core group, and so which of the two L3 caches, the runs were on. [results/real.csv](results/real.csv) has every run.
