@@ -21,9 +21,9 @@ flags = ["-std=c++20", "-fno-implicit-inline-templates", "-fmodules-ts", "-fmodu
 wrong = []
 
 
-def run(root, *args):
+def run(root, *args, errors=False):
     r = subprocess.run([tool, "--json", f"--root={root}", *map(str, args)], capture_output=True, text=True)
-    if r.returncode:
+    if r.returncode != (2 if errors else 0):
         sys.exit(f"{args[0]}: {r.stderr}")
     return r.stdout
 
@@ -86,6 +86,20 @@ with tempfile.TemporaryDirectory() as tmp:
     got = {c["declared"].split(":")[0]: c["verdict"] for c in json.loads(run(tmp, "-p", tmp))}
     for name in list(files)[1:]:
         check(name, "fast" if name.startswith("quiet") else "stable", got.get(name))
+answers += 3
+
+# A program with a file that Clang rejects. What that file may use is not proven.
+files = {
+    "shared.hpp": "#include <map>\nstruct both { std::map<int, int> m; };\nextern both b;\n",
+    "good.cpp": '#include "shared.hpp"\nboth b;\nvoid other();\nint main() { std::map<int, int> mine; mine[1] = 2; b.m[1] = 2; other(); }\n',
+    "bad.cpp": '#include "shared.hpp"\nstruct holder { holder(int k) : m(), x(k) { int& a = b.m[k]; b.m[k + 1] = 2; m[a] = 3; } std::map<int, int> m; missing x; };\nvoid other() { holder h(1); }\n',
+}
+with tempfile.TemporaryDirectory() as tmp:
+    for name, text in files.items():
+        Path(tmp, name).write_text(text, encoding="utf-8")
+    got = {c["name"]: c["verdict"] for c in json.loads(run(tmp, Path(tmp, "good.cpp"), Path(tmp, "bad.cpp"), "--", *flags, errors=True))}
+    for name, answer in {"mine": "fast", "both::m": "check", "holder::m": "check"}.items():
+        check(f"{name}, with a file that has errors", answer, got.get(name))
 answers += 3
 
 print("\n".join(wrong) or f"All {answers} answers are as expected.")

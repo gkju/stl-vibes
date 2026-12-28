@@ -230,7 +230,9 @@ public:
         CFG::BuildOptions o;
         o.setAllAlwaysAdd();
         o.AddInitializers = o.AddImplicitDtors = o.AddTemporaryDtors = o.AddCXXDefaultInitExprInCtors = true;
-        const auto cfg = seen_.strange.empty() ? CFG::buildCFG(at_, body_, &f_.ast, o) : nullptr;
+        // Clang can crash here if the file has errors.
+        const bool sound = seen_.strange.empty() && !f_.ast.getDiagnostics().hasUncompilableErrorOccurred();
+        const auto cfg = sound ? CFG::buildCFG(at_, body_, &f_.ast, o) : nullptr;
         if (!cfg) return blind();
         for (const auto* v : seen_.shared) pinned_.insert(v);
         pinned_.insert(&result_);
