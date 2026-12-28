@@ -63,9 +63,9 @@ long kept() {
     a = 5;
     return m[1];
 }
-// With fastmap, p would be a pair of references, and the map would change.
+// With fastmap, p would be a pair of references, so the loop goes over vibes::values_of(m).
 int changes_a_copy() {
-    std::map<int, int> m{{1, 2}, {3, 4}}; // becomes: map
+    std::map<int, int> m{{1, 2}, {3, 4}}; // becomes: fastmap
     int n = 0;
     for (auto p : m) p.second *= 2, n += p.second;
     return n + m[1];
