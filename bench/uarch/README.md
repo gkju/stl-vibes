@@ -29,9 +29,11 @@ What got slower:
 - `fastset` with 32-bit keys and GCC, by 12% with one key and 4% with 31 keys, when half of the lookups hit.
 - `fastmap` with 64-bit keys, by 6% to 9% with up to 31 keys, GCC and only misses, and by 8% with 65,536 keys, Clang and only hits.
 
-Loops where each lookup needs the key found by the one before take 61% to 78% less time in `fastset` and `fastfastset`, from 1 to 16 keys with both compilers and up to 65,536 keys with GCC. The exception is `fastset` with 32-bit keys and GCC, which was already as fast.
+Loops where each lookup needs the key found by the one before take 61% to 78% less time in `fastset` and `fastfastset`, from 1 to 16 keys with both compilers and up to 65,536 keys with GCC. **This is not a faster search.** The compiler learns that the key it found equals the one asked for, so these lookups no longer wait for each other. Programs that need something they don't know yet, such as the value in a map, gain nothing from it. The exception is `fastset` with 32-bit keys and GCC, where main already did this.
 
 With 65,536 keys `count_present` takes 18% to 76% less time than single lookups, and with 16,777,216 keys 67% to 78% less.
+
+The raw timings are in [results](results). `lookups-*.csv` has every round, `original_ns` is `bcf7e6d`, and `std_ns` was not measured. `dependent.csv` has the medians for the loops above and for other lookups, and ends with a second, longer run of `fastset` with 1 and 4 keys. `small-containers-gcc.csv` has the medians of all operations on containers of 1, 4 and 16 elements. The lookup and small container files are from before the extra comparison in `find`, so the `find_dependent` rows of the latter are out of date for sets.
 
 ## What did not help
 
