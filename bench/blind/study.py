@@ -3,8 +3,10 @@
 
     study.py root DIR                       make the root folder that everything runs in
     study.py tool DIR REPOSITORY COMMIT     build the switching tool and take the library from one commit
-    study.py prepare DIR PACKAGE...         build dependencies, the original and the C++20 build, their tests
-    study.py switch DIR PACKAGE...          switch, build and test. Needs the project's entry in workloads.json
+    study.py candidate DIR PACKAGE...       install build dependencies in a layer, build the original
+    study.py profile DIR PACKAGE...         apply the filter. Needs the project's entry in workloads.json
+    study.py baseline DIR PACKAGE...        build as C++20, and run the tests of this and the original
+    study.py switch DIR PACKAGE...          switch, build and test
     study.py time DIR PACKAGE...            time all builds of the projects
     study.py shell DIR PACKAGE BUILD CMD    run a command in a build, to find out how a workload is started
 
@@ -16,6 +18,9 @@ import csv, datetime, resource, xml.etree.ElementTree
 HERE = pathlib.Path(__file__).resolve().parent
 BASE = 'https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-base-26.04-base-amd64.tar.gz'
 KEYRING = '/usr/share/keyrings/ubuntu-archive-keyring.gpg'
+# What a candidate has to meet, see README.md.
+FILTER = {'busy': lambda x: x >= .9, 'kernel': lambda x: x <= .25, 'bandwidth': lambda x: x < .5, 'stl_share': lambda x: x >= .1}
+LINES = 'l2_fill_rsp_src.dram_io_near:u'
 TARGETS = {'v3': '-march=x86-64-v3', 'zn5': '-march=znver5'}
 SWITCHES = {'compliant': ['--stable-only'], 'relaxed': []}
 BUILDS = ['original-v3'] + [f'{source}-{target}' for source in ('cxx20', *SWITCHES) for target in TARGETS]
@@ -70,7 +75,7 @@ def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limi
     if build.split('-')[0] in SWITCHES:
         argv += ['--ro-bind', study.work / 'tool' / 'include', '/study/vibes']
     settings = {'PATH': '/study/cc:/usr/bin:/usr/sbin', 'HOME': '/study/home', 'LC_ALL': 'C.UTF-8', 'QT_QPA_PLATFORM': 'offscreen',
-                'CC': 'gcc', 'CXX': 'g++', 'STUDY_FLAGS': TARGETS[build.split('-')[1]], 'STUDY_CXX20': '' if build.startswith('original') else '1'} | env
+                'CC': 'gcc', 'CXX': 'g++', 'STUDY_FLAGS': TARGETS[build.split('-')[1]] + (' -g' if build.startswith('original') else ''), 'STUDY_CXX20': '' if build.startswith('original') else '1'} | env
     argv += ['--clearenv', *(x for item in settings.items() for x in ('--setenv', *item)), *map(str, binds), '--chdir', '/study/build', 'bash', '-c', command]
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     try:
@@ -84,6 +89,10 @@ def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limi
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
     done.cpu = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
     return done
+
+
+def workload(package):
+    return json.loads((HERE / 'workloads.json').read_text())[package]['programs']
 
 
 def source_of(study, package, build):
@@ -114,7 +123,7 @@ def make_root(study):
              'fakeroot-sysv apt-get install -y build-essential cmake ninja-build meson pkgconf python3 fakeroot dpkg-dev file']
     done = install(study, 'packages', ['base'], ' && '.join(steps))
     print(done.stdout[-600:], done.stderr[-1500:])
-    done = install(study, 'llvm', ['base', 'packages'], 'fakeroot-sysv apt-get install -y clang-21 libclang-21-dev llvm-21-dev')
+    done = install(study, 'llvm', ['base', 'packages'], 'fakeroot-sysv apt-get install -y clang-21 libclang-21-dev llvm-21-dev linux-perf')
     print(done.stdout[-300:], done.stderr[-1500:])
 
 
@@ -226,7 +235,7 @@ def test(study, package, build):
     return results
 
 
-def prepare(study, package, version):
+def candidate(study, package, version):
     if not dependencies(study, package, version):
         return study.record(package, outcome='needs packages')
     build = 'original-v3'
@@ -242,8 +251,14 @@ def prepare(study, package, version):
         if outcome['result'] in ('ok', 'too large'):
             break
     if outcome['result'] != 'ok':
-        return study.record(package, outcome='not usable: ' + outcome['result'])
-    return add_build(study, package, 'original-v3', compiled=outcome) and add_build(study, package, 'cxx20-v3') and add_build(study, package, 'cxx20-zn5')
+        study.record(package, outcome='original ' + outcome['result'])
+    print(package, study.state(package)['attempt'], options, outcome, flush=True)
+
+
+def baseline(study, package):
+    add_build(study, package, 'original-v3', compiled=study.state(package)['builds']['original-v3'])
+    for target in TARGETS:
+        add_build(study, package, f'cxx20-{target}')
 
 
 def add_build(study, package, build, compiled=None):
@@ -264,8 +279,6 @@ def tests_summary(tests):
 
 def switch(study, package):
     state = study.state(package)
-    if package not in json.loads((HERE / 'workloads.json').read_text()):
-        sys.exit(f'{package}: the workload has to be fixed before the switch')
     if state.get('builds', {}).get('cxx20-v3', {}).get('result') != 'ok':
         return print(package, 'has no C++20 build to start from')
     for kind, options in SWITCHES.items():
@@ -298,6 +311,52 @@ def broken_tests(state, build):
     baseline = state['builds'][f"cxx20-{build.split('-')[1]}"]['tests']
     now = state['builds'][build].get('tests', {})
     return sorted(name for name, runs in baseline.items() if len(runs) == 3 and all(runs) and not (len(now.get(name, [])) == 3 and all(now[name])))
+
+
+# The filter
+
+def bandwidth_of_loop(study, cpu):
+    """Cache lines a second that the loop in bandwidth.cpp loads from memory."""
+    start = time.perf_counter()
+    done = subprocess.run(['taskset', '-c', str(cpu), 'perf', 'stat', '-x,', '-e', LINES, study.work / 'bandwidth'], capture_output=True, text=True, check=True)
+    return int(done.stderr.split(',')[0]) / (time.perf_counter() - start)
+
+
+def profile(study, package, cpu=12):
+    """Runs each program of the workload three times: to load its files, to count, and to sample."""
+    build, rows = 'original-v3', []
+    with open('/tmp/stl-vibes-bench.lock', 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        wait_until_quiet()
+        for job in workload(package):
+            request = json.dumps(job | {'padding': 0})
+            command = ('mkdir -p /study/scratch; cat > /tmp/job; python3 -I /study/timer.py < /tmp/job > /dev/null; '
+                       f'perf stat -x, -o /tmp/counts -e cycles:u,{LINES} python3 -I /study/timer.py < /tmp/job && cat /tmp/counts; '
+                       'cycles=$(grep -o "^[0-9]*,,cycles" /tmp/counts | cut -d, -f1); '
+                       'perf record -q -e cycles:u -c $((cycles / 4000 + 1)) -m 128 --call-graph dwarf,16384 --user-callchains -o /tmp/perf.data python3 -I /study/timer.py < /tmp/job > /dev/null 2>/tmp/perf.err; '
+                       'python3 -I /study/stacks.py /tmp/perf.data; tail -c 300 /tmp/perf.err >&2')
+            before = bandwidth_of_loop(study, cpu)
+            os.sched_setaffinity(0, {cpu})
+            output = study.folder('profiles') / f"{package}-{job['name'].replace('/', '_')}.out"
+            output.touch()
+            done = sandbox(study, package, build, command, layers=['llvm'], input=request, limit=1800,
+                           binds=['--ro-bind', HERE / 'stacks.py', '/study/stacks.py', '--bind', output, '/study/output'])
+            os.sched_setaffinity(0, range(os.cpu_count()))
+            loop = (before + bandwidth_of_loop(study, cpu)) / 2
+            lines = done.stdout.splitlines()
+            try:
+                facts, stacks = json.loads(lines[0]), json.loads(lines[-1])
+                counts = {line.split(',')[2]: int(line.split(',')[0]) for line in lines[1:-1] if re.match(r'\d+,', line)}
+            except (IndexError, ValueError):
+                rows.append({'program': job['name'], 'error': (done.stdout + done.stderr)[-1500:]})
+                continue
+            rows.append({'program': job['name'], 'failed': facts['failed'], 'wall': round(facts['wall'], 3), 'busy': round(facts['cpu'] / facts['wall'], 3),
+                         'kernel': round(facts['kernel'] / facts['cpu'], 3), 'bandwidth': round(counts[LINES] / facts['wall'] / loop, 3), **stacks})
+    good = [row for row in rows if 'error' not in row and not row['failed']]
+    average = {name: round(statistics.fmean(row[name] for row in good), 3) for name in FILTER} if good else {}
+    failed = [name for name, enough in FILTER.items() if good and not enough(average[name])] if good else ['workload']
+    study.record(package, profile={'programs': rows, 'average': average, 'fails': failed})
+    print(package, average, 'fails ' + ', '.join(failed) if failed else 'passes', [row['error'] for row in rows if 'error' in row], flush=True)
 
 
 # Timing
@@ -378,7 +437,7 @@ def run_once(study, package, build, copy, job, rng):
 
 
 def time_package(study, package, rounds):
-    state, jobs_ = study.state(package), json.loads((HERE / 'workloads.json').read_text())[package]['programs']
+    state, jobs_ = study.state(package), workload(package)
     builds = [(build, '') for build in BUILDS if state['builds'].get(build, {}).get('result') == 'ok'] + [('cxx20-v3', '-again'), ('cxx20-zn5', '-again')]
     rng, rows = random.Random(package), []
     with open('/tmp/stl-vibes-bench.lock', 'a') as lock:
@@ -405,7 +464,7 @@ def time_package(study, package, rounds):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('step', choices=['root', 'tool', 'prepare', 'switch', 'time', 'shell'])
+    parser.add_argument('step', choices=['root', 'tool', 'candidate', 'profile', 'baseline', 'switch', 'time', 'shell'])
     parser.add_argument('work', type=lambda x: pathlib.Path(x).resolve())
     parser.add_argument('rest', nargs='*')
     parser.add_argument('--rounds', type=int, default=10)
@@ -417,12 +476,14 @@ def main():
         done = sandbox(study, package, build, command)
         print(done.stdout + done.stderr, end='')
         return done.returncode
-    if args.step == 'time':
+    if args.step in ('profile', 'time'):
+        for name in ('probe', 'bandwidth'):
+            subprocess.run(['g++', '-O3', '-march=x86-64-v3', HERE / f'{name}.cpp', '-o', study.work / name], check=True)
         for package in args.rest:
-            time_package(study, package, args.rounds)
+            profile(study, package) if args.step == 'profile' else time_package(study, package, args.rounds)
         return
     os.nice(19)
-    versions = {row['package']: row['version'] for row in csv.DictReader((HERE / 'drawn.csv').open())} if (HERE / 'drawn.csv').exists() else {}
+    versions = {row['package']: row['version'] for name in ('drawn.csv', 'pilot.csv') if (HERE / name).exists() for row in csv.DictReader((HERE / name).open())}
     with open('/tmp/stl-vibes-build.lock', 'a') as lock:
         if args.step in ('root', 'tool'):
             fcntl.flock(lock, fcntl.LOCK_EX)
@@ -431,7 +492,7 @@ def main():
             if args.until and datetime.datetime.now().strftime('%H:%M') >= args.until:
                 return print('stopped before', package)
             fcntl.flock(lock, fcntl.LOCK_EX) # Taken for each project, so that others get their turn in between.
-            prepare(study, package, versions[package]) if args.step == 'prepare' else switch(study, package)
+            candidate(study, package, versions[package]) if args.step == 'candidate' else {'baseline': baseline, 'switch': switch}[args.step](study, package)
             fcntl.flock(lock, fcntl.LOCK_UN)
 
 

@@ -1,0 +1,5 @@
+package,version,verdict,workload,reason
+librime,1.16.1+dfsg1-1build1,yes,B,rime_deployer builds the dictionaries that come with the source
+bullet,3.24+dfsg-5,no,-,its only benchmark needs OpenCL
+rocs,4:25.12.3-0ubuntu1,yes,A,qualitybenchmark lays out graphs that it generates
+qt6-grpc,6.10.2-1,yes,A,benchmarks of protobuf reading and writing
