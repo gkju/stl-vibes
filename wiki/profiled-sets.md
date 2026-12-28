@@ -23,7 +23,7 @@
 
 ## When keys don't follow the pattern
 
-Nothing breaks. Speed is all that a wrong guess can cost.
+Nothing breaks. Speed is all that a wrong guess can cost. The one key that must stay out is `NaN`, which has no place in an order and can hide other keys.
 
 - **A full bucket** sends its largest keys to an ordinary [B− tree](bminus.md) on the side. The bucket remembers that, so other searches skip the tree.
 - **Too many of those**, and the set looks at the keys it holds now and lays the buckets out again.
@@ -41,7 +41,7 @@ Give the containers you care about a name, once:
 vibes::tuned_set<"queue", std::pair<int, int>> queue;   // a fastset for now
 ```
 
-Then record, choose and build again:
+A name stands for one choice, so use it for one type of key. Then record, choose and build again:
 
 ```sh
 g++ -DVIBES_RECORD app.cpp -o app-recorded
@@ -178,7 +178,7 @@ Choosing a type by replaying a recording is our addition here. Picking container
 | `include/vibes/detail/fitted.hpp` | Iterators and the rest of the interface |
 | `include/vibes/record.hpp`, `tuned.hpp` | The recorder, and the types with a name |
 | `tools/profile/` | The tool that reads a trace |
-| `tests/distribution/` | Random calls replayed against `std::set`, mostly with the wrong distribution, and the whole loop from recording to rebuilding |
+| `tests/distribution/` | Random calls replayed against `std::set`, mostly with the wrong distribution, allocations that fail, damaged traces, and the whole loop from recording to rebuilding |
 | `bench/distribution/` | The measurements above, and more |
 
 ```sh
@@ -201,9 +201,9 @@ cmake -S tests/distribution -B build -G Ninja && cmake --build build && ctest --
 <summary>Limits, and what is left to do</summary>
 
 - Keys are integers, pointers, `float`, `double`, or pairs of two numbers of at most 4 bytes each, with `std::less` or `std::greater`. `-0.0` becomes `0.0`, and `NaN` is not allowed. A pair that starts with a `float` is placed by the value of that `float` alone.
-- If memory runs out while a map with complicated values grows, elements can be lost.
+- If memory runs out during an insertion, it throws and nothing has changed. `dense<lo, hi>` with a range too large for memory keeps all keys in the tree.
 - Each growth copies everything at once, so single insertions into a large set can take long.
-- The recorder logs neither `merge` nor `extract`, and iterator steps only as counts.
+- The recorder logs neither `merge` nor `extract` nor comparing two sets, and iterator steps only as counts.
 - Whole shapes are recorded, but not yet how keys follow each other. A set that learns which key usually comes next is not written.
 
 </details>

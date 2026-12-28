@@ -235,7 +235,8 @@ inline std::string place(const std::source_location& at) {
 } // namespace trace
 
 // Base is a set or map with the interface of std::set or std::map, or one of the
-// unordered ones. Extraction and merging are not logged.
+// unordered ones, and for_each of our own. Extraction, merging and comparing two
+// containers are not logged.
 template<class Base>
 class recorded : public Base {
     template<class, class> friend class trace::stepper;
@@ -270,6 +271,20 @@ private:
         if constexpr (is_map) return sizeof(typename Base::mapped_type);
         else return 0;
     }
+    static constexpr bool has_for_each = requires(const Base& b) { b.for_each([](const auto&...) {}); };
+    static constexpr bool has_range = requires(const Base& b, const key_type& k) { b.equal_range(k); };
+    template<class F>
+    auto steps(F& f) const {
+        return [this, &f](auto&&... element) -> decltype(auto) {
+            log_.step(call::forward);
+            return f(std::forward<decltype(element)>(element)...);
+        };
+    }
+    static auto range(auto& self, const key& k) {
+        const auto r = static_cast<std::conditional_t<std::is_const_v<std::remove_reference_t<decltype(self)>>, const Base&, Base&>>(self).equal_range(k);
+        self.log_(ordered ? call::bound : call::find, ordered ? r.first != static_cast<const Base&>(self).end() : r.first != r.second, k);
+        return std::pair(self.own(r.first), self.own(r.second));
+    }
     static const key& key_of(const auto& v) {
         if constexpr (is_map) return v.first;
         else return v;
@@ -289,7 +304,8 @@ public:
     recorded(I first, I last, where at = where::current()) : Base(first, last), log_(trace::place(at), way, mapped()) { load(); }
     recorded(std::initializer_list<value_type> l, where at = where::current()) : Base(l), log_(trace::place(at), way, mapped()) { load(); }
     recorded(const recorded& o) : Base(o), log_(o.log_.another()) { load(); }
-    recorded(recorded&& o) : Base(static_cast<Base&&>(o)), log_(std::move(o.log_)) { o.log_ = log_.another(); }
+    // Without noexcept a growing std::vector would copy its elements, and log that.
+    recorded(recorded&& o) noexcept(std::is_nothrow_move_constructible_v<Base>) : Base(static_cast<Base&&>(o)), log_(std::move(o.log_)) { o.log_ = log_.another(); }
     recorded& operator=(const recorded& o) {
         if (this == &o) return *this;
         Base::operator=(o);
@@ -304,7 +320,13 @@ public:
         o.log_(call::clear);
         return *this;
     }
-    recorded& operator=(std::initializer_list<value_type> l) { return *this = recorded(l); }
+    recorded& operator=(std::initializer_list<value_type> l) {
+        Base::clear();
+        log_(call::clear);
+        for (const auto& v : l) Base::insert(v);
+        load();
+        return *this;
+    }
 
     // Lookups.
     iterator find(const key& k) { auto i = Base::find(k); log_(call::find, i != Base::end(), k); return own(i); }
@@ -315,6 +337,8 @@ public:
     const_iterator lower_bound(const key& k) const requires ordered { auto i = Base::lower_bound(k); log_(call::bound, i != Base::end(), k); return own(i); }
     iterator upper_bound(const key& k) requires ordered { auto i = Base::upper_bound(k); log_(call::bound, i != Base::end(), k); return own(i); }
     const_iterator upper_bound(const key& k) const requires ordered { auto i = Base::upper_bound(k); log_(call::bound, i != Base::end(), k); return own(i); }
+    std::pair<iterator, iterator> equal_range(const key& k) requires has_range { return range(*this, k); }
+    std::pair<const_iterator, const_iterator> equal_range(const key& k) const requires has_range { return range(*this, k); }
     auto& at(const key& k) requires is_map { log_(call::find, Base::count(k) != 0, k); return Base::at(k); }
     const auto& at(const key& k) const requires is_map { log_(call::find, Base::count(k) != 0, k); return Base::at(k); }
 
@@ -330,6 +354,16 @@ public:
     const_reverse_iterator rbegin() const requires ordered { log_(call::last); return const_reverse_iterator(end()); }
     reverse_iterator rend() requires ordered { return reverse_iterator(own(Base::begin())); }
     const_reverse_iterator rend() const requires ordered { return const_reverse_iterator(own(Base::begin())); }
+
+    // Logged as the loop that it replaces.
+    template<class F> requires(has_for_each)
+    void for_each(F f) const { log_(call::begin); Base::for_each(steps(f)); }
+    template<class F> requires(has_for_each && is_map)
+    void for_each(F f) { log_(call::begin); Base::for_each(steps(f)); }
+    template<class F> requires(has_for_each && ordered)
+    void for_each(const key& lo, const key& hi, F f) const { static_cast<void>(lower_bound(lo)); Base::for_each(lo, hi, steps(f)); }
+    template<class F> requires(has_for_each && ordered && is_map)
+    void for_each(const key& lo, const key& hi, F f) { static_cast<void>(lower_bound(lo)); Base::for_each(lo, hi, steps(f)); }
 
     // Changes.
     auto insert(const value_type& v) { auto r = Base::insert(v); return added(r, key_of(v)); }

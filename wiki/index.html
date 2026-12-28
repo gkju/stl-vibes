@@ -2104,7 +2104,7 @@ File in include/vibes/"><code>set.hpp</code>, <code>map.hpp</code>, <code>fastse
 <li><strong>A bucket is one cache line</strong> with up to 15 sorted 32-bit keys, or two lines with 64-bit ones. It is compared all at once.</li>
 </ul>
 <h2 id="when-keys-dont-follow-the-pattern">When keys don't follow the pattern</h2>
-<p>Nothing breaks. Speed is all that a wrong guess can cost.</p>
+<p>Nothing breaks. Speed is all that a wrong guess can cost. The one key that must stay out is <code>NaN</code>, which has no place in an order and can hide other keys.</p>
 <ul>
 <li><strong>A full bucket</strong> sends its largest keys to an ordinary <a href="#bminus">B− tree</a> on the side. The bucket remembers that, so other searches skip the tree.</li>
 <li><strong>Too many of those</strong>, and the set looks at the keys it holds now and lays the buckets out again.</li>
@@ -2117,7 +2117,7 @@ File in include/vibes/"><code>set.hpp</code>, <code>map.hpp</code>, <code>fastse
 <pre><code class="language-cpp">#include &lt;vibes/tuned.hpp&gt;
 vibes::tuned_set&lt;&quot;queue&quot;, std::pair&lt;int, int&gt;&gt; queue;   // a fastset for now
 </code></pre>
-<p>Then record, choose and build again:</p>
+<p>A name stands for one choice, so use it for one type of key. Then record, choose and build again:</p>
 <pre><code class="language-sh">g++ -DVIBES_RECORD app.cpp -o app-recorded
 VIBES_TRACE=app.trace ./app-recorded
 profile app.trace --header choices.hpp
@@ -2560,7 +2560,7 @@ File"><code>tools/profile/</code></td>
 <td data-l="
 
 File"><code>tests/distribution/</code></td>
-<td data-l="What is in it">Random calls replayed against <code>std::set</code>, mostly with the wrong distribution, and the whole loop from recording to rebuilding</td>
+<td data-l="What is in it">Random calls replayed against <code>std::set</code>, mostly with the wrong distribution, allocations that fail, damaged traces, and the whole loop from recording to rebuilding</td>
 </tr>
 <tr>
 <td data-l="
@@ -2586,9 +2586,9 @@ File"><code>bench/distribution/</code></td>
 <summary>Limits, and what is left to do</summary>
 <ul>
 <li>Keys are integers, pointers, <code>float</code>, <code>double</code>, or pairs of two numbers of at most 4 bytes each, with <code>std::less</code> or <code>std::greater</code>. <code>-0.0</code> becomes <code>0.0</code>, and <code>NaN</code> is not allowed. A pair that starts with a <code>float</code> is placed by the value of that <code>float</code> alone.</li>
-<li>If memory runs out while a map with complicated values grows, elements can be lost.</li>
+<li>If memory runs out during an insertion, it throws and nothing has changed. <code>dense&lt;lo, hi&gt;</code> with a range too large for memory keeps all keys in the tree.</li>
 <li>Each growth copies everything at once, so single insertions into a large set can take long.</li>
-<li>The recorder logs neither <code>merge</code> nor <code>extract</code>, and iterator steps only as counts.</li>
+<li>The recorder logs neither <code>merge</code> nor <code>extract</code> nor comparing two sets, and iterator steps only as counts.</li>
 <li>Whole shapes are recorded, but not yet how keys follow each other. A set that learns which key usually comes next is not written.</li>
 </ul>
 </details>

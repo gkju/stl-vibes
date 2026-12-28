@@ -15,7 +15,8 @@
 
 // How keys are expected to be spread. distset and distmap use this to compute where a
 // key is instead of searching for it. A wrong distribution costs time and never
-// changes an answer.
+// changes an answer. Keys must not be NaN, which has no place in an order. std::set
+// does not allow it either, and here one NaN can hide other keys.
 //
 //   uniform<>                every value between the smallest and the largest key is as likely
 //   uniform<lo, hi, count>   the same with a known range, and the usual number of keys

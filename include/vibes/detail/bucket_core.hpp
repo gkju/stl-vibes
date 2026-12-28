@@ -475,13 +475,17 @@ private:
 
     template<class... Args>
     [[gnu::noinline]] std::pair<spot, bool> add_slowly(bits k, Args&&... args) {
-        if (inside_ >= limit_ && count_) { // Full, unless k is there already.
+        const bool full = inside_ >= limit_ && count_;
+        if (full || spills_ >= patience_ || moving()) {
             if (const spot s = find(k); !s.at_end()) return {s, false};
-            rebuild(size() + 1, false);
-        } else if (spills_ >= patience_ || moving()) {
-            if (const spot s = find(k); !s.at_end()) return {s, false};
-            rebuild(size() + 1, count_ || !rest_.empty());
+            Mapped m(std::forward<Args>(args)...); // First, because args may refer to a value in here.
+            rebuild(size() + 1, !full && (count_ || !rest_.empty()));
+            return add_here(k, std::move(m));
         }
+        return add_here(k, std::forward<Args>(args)...);
+    }
+    template<class... Args>
+    std::pair<spot, bool> add_here(bits k, Args&&... args) {
         if (!count_) {
             const auto [p, added] = rest_.insert(k, std::forward<Args>(args)...);
             spills_ += added;
@@ -500,7 +504,7 @@ private:
         Mapped m(std::forward<Args>(args)...);
         if (b.count == room) { // The largest key makes way.
             const int end = room - 1;
-            if constexpr (is_map) rest_.insert(b.keys[end], std::move(b.mapped[end]));
+            if constexpr (is_map) rest_.insert_moved(b.keys[end], b.mapped[end]);
             else rest_.insert(b.keys[end]);
             b.spilled = 1;
             count_spill(i, true);
@@ -608,7 +612,7 @@ private:
         typename rest::cursor end;
         bool known = false;
         std::size_t i = ~std::size_t{0};
-        walk(first(), nullptr, [&](bits k, auto&... value) {
+        try { walk(first(), nullptr, [&](bits k, auto&... value) {
             if (count) {
                 const std::size_t to = next.places_.place(k);
                 bucket& b = next.buckets_[to];
@@ -624,7 +628,10 @@ private:
             }
             if constexpr (is_map) next.rest_.append(end, known, k, std::move(value...));
             else next.rest_.append(end, known, k, Mapped());
-        });
+        }); } catch (...) {
+            give_back(*this, next);
+            throw;
+        }
         next.limit_ = count <= 1 ? count * room : count * 17 / 2;
         next.failures_ = failures_;
         next.fitted_ = fitted_;
