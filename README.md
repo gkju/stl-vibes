@@ -59,6 +59,7 @@ Our headline numbers follow these rules:
 
 - **Hash containers are always the ones that keep the guarantees of `std`.** Real programs use those guarantees. An LRU cache, for example, keeps pointers to its elements.
 - **Ordered containers use the best of the three versions** for each container or program, because a relaxed one isn't always faster.
+- **An ordered container stays ordered.** Where a program never uses the order, a hash table can be faster, but swapping one in would compare two different things. No headline number does that.
 - **An ordered container is relaxed only where the code allows it.** A checker built on Clang reads the program and looks for pointers, references and iterators that are used after a change. We use a relaxed type only where it finds none, and only if the program's output stays the same. The checker can miss a use, for example in code that it doesn't read, so it is strong evidence but not a proof.
 - **Chosen on one input, timed on another.** The choice is made on training inputs. A few programs have only one input, and those are marked in the results.
 - **Both averages.** Next to the headline number we give the average with only the types that keep the guarantees of `std`.
@@ -132,7 +133,7 @@ cmake -S tests/unordered -B build -G Ninja && cmake --build build && ctest --tes
 
 ## pogo++ and sets that know your data
 
-**pogo++ picks data structures from a recorded profile.** A compiler's profile-guided optimisation (PGO) arranges code by what a program did in a test run. pogo++ does that for containers: it records the calls and their keys, replays them on trees, hash tables and the sets below, and names the fastest.
+**pogo++ picks data structures from a recorded profile.** A compiler's profile-guided optimisation (PGO) arranges code by what a program did in a test run. pogo++ does that for containers: it records the calls and their keys, replays them on trees, hash tables and the sets below, and names the fastest. It never swaps an ordered container for a hash table by itself.
 
 | Header | Contents |
 | --- | --- |
