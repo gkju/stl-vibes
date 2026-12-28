@@ -48,11 +48,14 @@ std::size_t scan(const C* p, std::size_t n, F test) {
             return at + (Last ? 63 - std::countl_zero(hits) : std::countr_zero(hits));
     }
     if (done == n) return npos;
-    const auto live = active(n - done);
-    const auto at = Last ? 0 : done;
-    if (const bits hits = test(load_tail(p + at, live), live))
-        return at + (Last ? 63 - std::countl_zero(hits) : std::countr_zero(hits));
-    return npos;
+    if (n >= 64) { // Overlaps the block before, which needs no mask. What is seen twice did not match.
+        const auto at = Last ? 0 : n - 64;
+        const bits hits = test(_mm512_loadu_si512(p + at), ~bits{0});
+        return hits ? at + (Last ? 63 - std::countl_zero(hits) : std::countr_zero(hits)) : npos;
+    }
+    const auto live = active(n);
+    const bits hits = test(load_tail(p, live), live);
+    return hits ? (Last ? 63 - std::countl_zero(hits) : std::countr_zero(hits)) : npos;
 }
 
 // The low half of a byte picks a table entry, and bits 4 to 6 pick a bit in that entry.
@@ -152,7 +155,7 @@ struct both_ends {
     }
 };
 
-// Starting points i to end - 1, from the first on.
+// Starting points i to end - 1, from the first on. 'end' is at least 64.
 template<class C>
 VIBES_TEXT_NOINLINE std::size_t find_between(const C* p, std::size_t i, std::size_t end, const C* q, std::size_t m) {
     const both_ends ends(q, m);
@@ -163,9 +166,12 @@ VIBES_TEXT_NOINLINE std::size_t find_between(const C* p, std::size_t i, std::siz
             if (const auto pos = first_same<false>(p + i + 64, i + 64, b, q, m); pos != npos) return pos;
         }
     }
-    for (; i < end; i += 64)
-        if (const auto hits = ends.partial(p + i, std::min<std::size_t>(end - i, 64)))
-            if (const auto pos = first_same<false>(p + i, i, hits, q, m); pos != npos) return pos;
+    // As in scan(), the last block may overlap.
+    for (; i < end; i += 64) {
+        const auto at = std::min(i, end - 64);
+        if (const auto hits = ends.full(p + at))
+            if (const auto pos = first_same<false>(p + at, at, hits, q, m); pos != npos) return pos;
+    }
     return npos;
 }
 
@@ -191,9 +197,17 @@ std::size_t find(const C* p, std::size_t n, const C* q, std::size_t m) {
     if (m > n) return npos;
     if (m < 2) return std::basic_string_view<C>(p, n).find(q, 0, m);
     const auto count = n - m + 1;
-    if (const auto hits = both_ends(q, m).partial(p, std::min<std::size_t>(count, 64)))
+    const both_ends ends(q, m);
+    if (count < 64) {
+        const auto hits = ends.partial(p, count);
+        return hits ? first_same<false>(p, 0, hits, q, m) : npos;
+    }
+    if (const auto hits = ends.full(p))
         if (const auto pos = first_same<false>(p, 0, hits, q, m); pos != npos) return pos;
-    if (count <= 64) return npos;
+    if (count <= 128) {
+        const auto hits = ends.full(p + count - 64);
+        return hits ? first_same<false>(p + count - 64, count - 64, hits, q, m) : npos;
+    }
     const auto pos = find_between(p, 64, std::min<std::size_t>(count, 256), q, m);
     return pos != npos || count <= 256 ? pos : find_far(p, 256, count, q, m);
 #else
@@ -246,10 +260,12 @@ std::size_t rfind(const C* p, std::size_t n, const C* q, std::size_t m, std::siz
         if (!count) return npos;
     }
     const both_ends ends(q, m);
+    const auto all = count;
     for (; count >= 64; count -= 64)
         if (const auto hits = ends.full(p + count - 64))
             if (const auto pos = first_same<true>(p + count - 64, count - 64, hits, q, m); pos != npos) return pos;
-    const auto hits = count ? ends.partial(p, count) : 0;
+    if (!count) return npos;
+    const auto hits = all >= 64 ? ends.full(p) : ends.partial(p, count); // As in scan().
     return hits ? first_same<true>(p, 0, hits, q, m) : npos;
 #else
     return std::basic_string_view<C>(p, n).rfind(q, from, m);

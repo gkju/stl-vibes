@@ -9,5 +9,5 @@ g++ -std=c++20 -O3 -march=native -Iinclude bench/text/bench.cpp -o text && ./tex
 It prints two times per search. In the first, the searches are independent of each other. In the second, each waits for the answer to the one before, as when a parser goes on from where it found something.
 
 - **Where it helps.** Text of 64 bytes and more, unless the answer is within the first few bytes.
-- **Where it can lose.** Searching for a word whose first letter does not occur in a text of about 100 to 1000 bytes. `std` then makes a single call to `memchr`, which has only one stream to read. Longer texts switch to `memchr` as well.
+- **Where it can lose.** Searching for a word whose first letter does not occur in a text of 100 to 1000 bytes. `std` then makes a single call to `memchr`, which has only one stream to read. Ours takes up to 10 ns more. Longer texts switch to `memchr` as well.
 - **Without AVX-512** only the searches for sets of more than a few characters change. They use a table instead of a nested loop.
