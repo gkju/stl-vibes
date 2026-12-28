@@ -7,9 +7,10 @@ namespace vibes::ranges {
 namespace impl {
 
 // Check the host constraints and result type for every call. Use a classic
-// kernel only for a common contiguous range with the same result. Projections,
+// kernel only for a common contiguous range with the same result, or with Bits for
+// a whole vector<bool>. Projections,
 // non-common sentinels, and temporary ranges needing dangling stay with the host.
-template<auto& Standard, auto Kernel, bool Middle = false>
+template<auto& Standard, auto Kernel, bool Middle = false, bool Bits = false>
 struct algorithm {
 private:
     template<class First, detail::lane_range I, class... A>
@@ -33,6 +34,14 @@ private:
         return Kernel(std::ranges::begin(r), std::ranges::end(r), std::forward<A>(args)...);
     }
 
+#if VIBES_BIT_VECTOR
+    template<class R, class... A>
+        requires Bits && std::ranges::common_range<R> && detail::bit_range<std::ranges::iterator_t<R>>
+    static constexpr auto run(R&& r, A&&... args) {
+        return Kernel(std::ranges::begin(r), std::ranges::end(r), std::forward<A>(args)...);
+    }
+#endif
+
 public:
     template<class... A>
         requires std::invocable<decltype(Standard), A...>
@@ -47,24 +56,24 @@ public:
 } // namespace impl
 
 inline constexpr impl::algorithm<std::ranges::find,
-    [](auto a, auto b, const auto& x) { return vibes::find(a, b, x); }> find{};
+    [](auto a, auto b, const auto& x) { return vibes::find(a, b, x); }, false, true> find{};
 inline constexpr impl::algorithm<std::ranges::count,
-    [](auto a, auto b, const auto& x) { return vibes::count(a, b, x); }> count{};
+    [](auto a, auto b, const auto& x) { return vibes::count(a, b, x); }, false, true> count{};
 
-#define VIBES_RANGE_PREDICATE(name) \
+#define VIBES_RANGE_PREDICATE(name, supported) \
     inline constexpr impl::algorithm<std::ranges::name, \
-        []<class I, class P>(I a, I b, P p) requires detail::bound_comparison<I, P> { \
+        []<class I, class P>(I a, I b, P p) requires detail::supported<I, P> { \
             return vibes::name(a, b, p); \
         }> name{};
 
-VIBES_RANGE_PREDICATE(find_if)
-VIBES_RANGE_PREDICATE(find_if_not)
-VIBES_RANGE_PREDICATE(all_of)
-VIBES_RANGE_PREDICATE(any_of)
-VIBES_RANGE_PREDICATE(none_of)
-VIBES_RANGE_PREDICATE(count_if)
-VIBES_RANGE_PREDICATE(is_partitioned)
-VIBES_RANGE_PREDICATE(partition_point)
+VIBES_RANGE_PREDICATE(find_if, bound_comparison)
+VIBES_RANGE_PREDICATE(find_if_not, bound_comparison)
+VIBES_RANGE_PREDICATE(all_of, bound_comparison)
+VIBES_RANGE_PREDICATE(any_of, bound_comparison)
+VIBES_RANGE_PREDICATE(none_of, bound_comparison)
+VIBES_RANGE_PREDICATE(count_if, block_predicate)
+VIBES_RANGE_PREDICATE(is_partitioned, bound_comparison)
+VIBES_RANGE_PREDICATE(partition_point, bound_comparison)
 #undef VIBES_RANGE_PREDICATE
 
 #define VIBES_RANGE_DEFAULT(name) \
@@ -86,6 +95,48 @@ inline constexpr impl::algorithm<std::ranges::minmax_element,
         return std::ranges::minmax_element_result<I>{lo, hi};
     }> minmax_element{};
 
+// The values themselves. Which of several equal elements it is shows only in the
+// sign of a zero, so integers need no position.
+namespace impl {
+template<int Part, class I>
+constexpr auto extremes(I a, I b) {
+    using T = std::iter_value_t<I>;
+#if VIBES_AVX512
+    if constexpr (std::integral<T>) {
+        if (detail::use_blocks(a, b)) {
+            const auto [lo, hi] = detail::extreme_values<false>(std::to_address(a), static_cast<std::size_t>(b - a));
+            if constexpr (Part == 0) return lo;
+            else if constexpr (Part == 1) return hi;
+            else return std::ranges::minmax_result<T>{lo, hi};
+        }
+    }
+#endif
+    if constexpr (Part == 0) return T(*vibes::min_element(a, b));
+    else if constexpr (Part == 1) return T(*vibes::max_element(a, b));
+    else {
+        const auto [lo, hi] = vibes::minmax_element(a, b);
+        return std::ranges::minmax_result<T>{*lo, *hi};
+    }
+}
+
+// Braces do not deduce a forwarding reference.
+template<auto& Standard, class Base>
+struct takes_list : Base {
+    using Base::operator();
+    template<class T, class... A> requires std::invocable<decltype(Standard), std::initializer_list<T>, A...>
+    constexpr auto operator()(std::initializer_list<T> list, A... args) const {
+        return Base::operator()(list, std::move(args)...);
+    }
+};
+} // namespace impl
+#define VIBES_RANGE_VALUE(name, part) \
+    inline constexpr impl::takes_list<std::ranges::name, impl::algorithm<std::ranges::name, \
+        [](auto a, auto b) { return impl::extremes<part>(a, b); }>> name{};
+VIBES_RANGE_VALUE(min, 0)
+VIBES_RANGE_VALUE(max, 1)
+VIBES_RANGE_VALUE(minmax, 2)
+#undef VIBES_RANGE_VALUE
+
 inline constexpr impl::algorithm<std::ranges::lower_bound,
     [](auto a, auto b, const auto& key) { return vibes::lower_bound(a, b, key); }> lower_bound{};
 inline constexpr impl::algorithm<std::ranges::upper_bound,
@@ -100,13 +151,13 @@ inline constexpr impl::algorithm<std::ranges::binary_search,
 
 inline constexpr impl::algorithm<std::ranges::copy_if,
     []<class I, class O, class P>(I a, I b, O out, P p)
-        requires detail::bound_comparison<I, P> && detail::same_lanes<I, O> {
+        requires detail::block_predicate<I, P> && detail::same_lanes<I, O> {
         return std::ranges::copy_if_result<I, O>{b, vibes::copy_if(a, b, out, p)};
     }> copy_if{};
 
 inline constexpr impl::algorithm<std::ranges::remove_copy_if,
     []<class I, class O, class P>(I a, I b, O out, P p)
-        requires detail::bound_comparison<I, P> && detail::same_lanes<I, O> {
+        requires detail::block_predicate<I, P> && detail::same_lanes<I, O> {
         return std::ranges::remove_copy_if_result<I, O>{b, vibes::remove_copy_if(a, b, out, p)};
     }> remove_copy_if{};
 inline constexpr impl::algorithm<std::ranges::remove_copy,
@@ -152,14 +203,14 @@ inline constexpr impl::algorithm<std::ranges::rotate_copy,
 
 inline constexpr impl::algorithm<std::ranges::partition_copy,
     []<class I, class O, class J, class P>(I a, I b, O yes, J no, P p)
-        requires detail::bound_comparison<I, P> && detail::same_lanes<I, O> && detail::same_lanes<I, J> {
+        requires detail::block_predicate<I, P> && detail::same_lanes<I, O> && detail::same_lanes<I, J> {
         auto [y, n] = vibes::partition_copy(a, b, yes, no, p);
         return std::ranges::partition_copy_result<I, O, J>{b, y, n};
     }> partition_copy{};
 
 #define VIBES_RANGE_SPLIT(name) \
     inline constexpr impl::algorithm<std::ranges::name, \
-        []<class I, class P>(I a, I b, P p) requires detail::bound_comparison<I, P> { \
+        []<class I, class P>(I a, I b, P p) requires detail::block_predicate<I, P> { \
             return std::ranges::subrange(vibes::name(a, b, p), b); \
         }> name{};
 
@@ -311,11 +362,8 @@ using std::ranges::in_out_out_result;
 using std::ranges::in_out_result;
 using std::ranges::is_permutation;
 using std::ranges::make_heap;
-using std::ranges::max;
 using std::ranges::merge_result;
-using std::ranges::min;
 using std::ranges::min_max_result;
-using std::ranges::minmax;
 using std::ranges::minmax_element_result;
 using std::ranges::minmax_result;
 using std::ranges::mismatch_result;
@@ -349,11 +397,18 @@ using std::ranges::unary_transform_result;
 using std::ranges::unique_copy_result;
 
 #ifdef __cpp_lib_ranges_contains
-using std::ranges::contains;
-using std::ranges::contains_subrange;
+inline constexpr impl::algorithm<std::ranges::contains,
+    [](auto a, auto b, const auto& x) { return vibes::find(a, b, x) != b; }, false, true> contains{};
+inline constexpr impl::algorithm<std::ranges::contains_subrange, impl::two_inputs<
+    [](auto a, auto ae, auto b, auto be) { return b == be || vibes::search(a, ae, b, be) != ae; }>{}> contains_subrange{};
 #endif
 #ifdef __cpp_lib_ranges_find_last
-using std::ranges::find_last;
+inline constexpr impl::algorithm<std::ranges::find_last,
+    []<class I>(I a, I b, const auto& x) {
+        const auto rend = std::reverse_iterator(a);
+        const auto i = vibes::find(std::reverse_iterator(b), rend, x);
+        return std::ranges::subrange(i == rend ? b : std::prev(i.base()), b);
+    }> find_last{};
 using std::ranges::find_last_if;
 using std::ranges::find_last_if_not;
 #endif

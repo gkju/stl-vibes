@@ -169,6 +169,10 @@ void run(const char* type) {
                auto i = a; while (*i != lo) ++i; auto j = e; while (*--j != hi) {} keep(i); keep(j); },
            auto r = lib::minmax_element(a, e); keep(r.first); keep(r.second);)
         OP("find_int_miss", each, { while (a != e && *a != 101) ++a; keep(a); }, keep(lib::find(a, e, 101));)
+        OP("find_reverse_miss", each, { while (a != e && e[-1] != 101) --e; keep(e); },
+           keep(lib::find(std::reverse_iterator(e), std::reverse_iterator(a), 101).base());)
+        OP("max_value", each, { T hi = *a; for (; a != e; ++a) hi = hi < *a ? *a : hi; keep(hi); },
+           keep(lib::ranges::max(std::ranges::subrange(a, e)));)
         OP("count_int", each, { std::ptrdiff_t c = 0; for (; a != e; ++a) c += *a == 7; keep(c); }, keep(lib::count(a, e, 7));)
         OP("inclusive_scan", each, { T s = 0; auto to = (o, ...); for (; a != e; ++a) *to++ = s = static_cast<T>(s + *a); keep(to); },
            keep(lib::inclusive_scan(a, e, (o, ...)));)

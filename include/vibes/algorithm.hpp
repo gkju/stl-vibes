@@ -38,8 +38,10 @@ std::size_t last_equal(const T* p, std::size_t n, T value) {
         const bits hits = matches<T>(_mm512_loadu_si512(p + i), needle);
         if (hits) return i + 63 - std::countl_zero(hits);
     }
-    while (i) {
-        if (p[--i] == value) return i;
+    if (i) {
+        const auto live = active(i);
+        const bits hits = live & matches<T>(load_tail(p, live), needle);
+        if (hits) return 63 - std::countl_zero(hits);
     }
     return n;
 }
@@ -68,6 +70,15 @@ constexpr I find(I first, I last, const T& value) {
             std::iter_value_t<I> key;
             if (!detail::exact_key(value, key)) return last;
             return first + detail::scan<false>(std::to_address(first), last - first, equal_to{key});
+        }
+    } else if constexpr (detail::reversed_range<I, T>) {
+        // The last match of the range underneath.
+        if (detail::use_lanes(first, last)) {
+            std::iter_value_t<I> key;
+            if (!detail::exact_key(value, key)) return last;
+            const auto n = static_cast<std::size_t>(last - first);
+            const auto i = detail::last_equal(std::to_address(last.base()), n, key);
+            return i == n ? last : first + static_cast<std::iter_difference_t<I>>(n - 1 - i);
         }
     }
 #endif
@@ -188,6 +199,11 @@ constexpr bool equal(I first, I last, J second) {
     if constexpr (detail::same_lanes<I, J>) {
         if (detail::use_lanes(first, last))
             return vibes::mismatch(first, last, second).first == last;
+    }
+#endif
+#if VIBES_BIT_VECTOR
+    if constexpr (detail::bit_range<I> && detail::bit_range<J>) {
+        if (!std::is_constant_evaluated()) return detail::same_bits(first, last, second);
     }
 #endif
     return std::equal(first, last, second);

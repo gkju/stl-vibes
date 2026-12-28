@@ -10,14 +10,14 @@
 // and in order.
 namespace vibes::detail {
 
+template<class I, class P>
+concept block_predicate = lane_range<I> && std::predicate<P&, std::iter_reference_t<I>>;
+
 #if VIBES_AVX512
 
 template<class T>
 using flag = std::conditional_t<sizeof(T) == 1, std::uint8_t, std::conditional_t<sizeof(T) == 2, std::uint16_t,
              std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t>>>;
-
-template<class I, class P>
-concept block_predicate = lane_range<I> && std::predicate<P&, std::iter_reference_t<I>>;
 
 // Bit j says whether element j of a full vector passes.
 template<class I, class P>

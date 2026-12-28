@@ -19,6 +19,13 @@ concept convertible_key = std::same_as<V, K> ||
 template<class I, class K>
 concept keyed_range = lane_range<I> && convertible_key<std::iter_value_t<I>, K>;
 
+template<class I>
+inline constexpr bool is_reversed = false;
+template<class I>
+inline constexpr bool is_reversed<std::reverse_iterator<I>> = lane_range<I>;
+template<class I, class K>
+concept reversed_range = is_reversed<I> && convertible_key<std::iter_value_t<I>, K>;
+
 // Set 'out' to the one element value equal to the key, or return false.
 template<class V, class K>
 constexpr bool exact_key(const K& key, V& out) {

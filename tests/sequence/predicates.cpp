@@ -32,6 +32,24 @@ void filters(const std::vector<T>& input, P pred) {
     std::remove_copy_if(a, b, want_rest.begin(), pred);
     CHECK(same(got_rest, want_rest));
 
+    // The ranges forms, with their own result types.
+    namespace r = vibes::ranges;
+    CHECK(r::count_if(input, pred) == hits);
+    std::fill(got.begin(), got.end(), T{});
+    const auto copied = r::copy_if(input, got.begin(), pred);
+    CHECK(copied.in == b && copied.out == got.end() && same(got, want));
+    CHECK(r::remove_copy_if(a, b, got_rest.begin(), pred).out == got_rest.end() && same(got_rest, want_rest));
+    auto kept = input;
+    const auto gone = r::remove_if(kept, pred);
+    CHECK(gone.end() == kept.end() && gone.begin() == kept.begin() + (n - hits));
+    kept.erase(gone.begin(), gone.end());
+    CHECK(same(kept, want_rest));
+    kept = input;
+    CHECK(r::stable_partition(kept, pred).begin() == kept.begin() + hits);
+    CHECK(std::equal(kept.begin(), kept.begin() + hits, want.begin(), [](T x, T y) { return x == y || x != x; }));
+    kept = input;
+    CHECK(r::partition(kept, pred).begin() == kept.begin() + hits && r::is_partitioned(kept, pred));
+
     std::vector<T> yes(hits), no(n - hits);
     const auto ends = vibes::partition_copy(a, b, yes.begin(), no.begin(), pred);
     CHECK(ends.first == yes.end() && ends.second == no.end());

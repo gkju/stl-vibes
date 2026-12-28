@@ -1,6 +1,7 @@
 #include <vibes/algorithm.hpp>
 #include <vibes/numeric.hpp>
 #include "check.hpp"
+#include "sizes.hpp"
 
 #include <array>
 #include <forward_list>
@@ -18,6 +19,23 @@ int main() {
     CHECK(vibes::ranges::find_last(a, 1).begin() == a.begin() + 2);
     CHECK(vibes::ranges::find_last_if(a, [](int x) { return x < 3; }).size() == 2);
     CHECK(vibes::ranges::find_last_if_not(a, [](int x) { return x == 3; }).size() == 2);
+#endif
+#if defined(__cpp_lib_ranges_contains) && defined(__cpp_lib_ranges_find_last)
+    for (int n : test_sizes<int>()) {
+        std::vector<int> v(n), part;
+        for (int i = 0; i < n; ++i) v[i] = i * 7919 % 50;
+        for (int key : {0, 1, 49, 50}) {
+            CHECK(vibes::ranges::contains(v, key) == std::ranges::contains(v, key));
+            CHECK(vibes::ranges::find_last(v, key).begin() == std::ranges::find_last(v, key).begin());
+            CHECK(vibes::ranges::find_last(v.begin(), v.end(), key).end() == v.end());
+        }
+        CHECK(vibes::ranges::contains_subrange(v, part));
+        if (n > 3) part.assign(v.end() - 3, v.end());
+        CHECK(vibes::ranges::contains_subrange(v, part));
+        part.push_back(50);
+        CHECK(!vibes::ranges::contains_subrange(v, part));
+    }
+    static_assert(std::same_as<decltype(vibes::ranges::find_last(std::vector<int>{}, 1)), std::ranges::dangling>);
 #endif
 #ifdef __cpp_lib_ranges_fold
     CHECK(vibes::ranges::fold_left(a, 1, std::plus{}) == 8);

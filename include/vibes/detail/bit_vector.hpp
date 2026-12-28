@@ -57,5 +57,24 @@ I find_bit(I first, I last, bool value) {
     return last;
 }
 
+// The next 64 or fewer bits from an offset. Reads the second word only if some of
+// those bits are in it.
+inline bit_word bits_at(const bit_word* p, unsigned offset, unsigned n) {
+    const auto low = *p >> offset;
+    const auto have = word_bits - offset;
+    return n > have ? low | p[1] << have : low;
+}
+
+template<bit_range I, bit_range J>
+bool same_bits(I a, I ae, J b) {
+    const bit_word *p = a._M_p, *q = b._M_p;
+    auto n = ae - a;
+    for (; n >= std::ptrdiff_t{word_bits}; n -= word_bits, ++p, ++q)
+        if (bits_at(p, a._M_offset, word_bits) != bits_at(q, b._M_offset, word_bits)) return false;
+    if (!n) return true;
+    const auto rest = static_cast<unsigned>(n);
+    return !((bits_at(p, a._M_offset, rest) ^ bits_at(q, b._M_offset, rest)) & low_bits(rest));
+}
+
 } // namespace vibes::detail
 #endif

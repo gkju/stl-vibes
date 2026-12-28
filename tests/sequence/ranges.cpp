@@ -1,9 +1,14 @@
 #include <vibes/algorithm.hpp>
 #include <vibes/numeric.hpp>
 #include "check.hpp"
+#include "sizes.hpp"
 
 #include <array>
+#include <cstdint>
+#include <cstring>
 #include <forward_list>
+#include <limits>
+#include <random>
 #include <span>
 #include <vector>
 
@@ -24,7 +29,44 @@ constexpr bool constant() {
 }
 static_assert(constant());
 
+// Values, compared as bytes so that the sign of a zero and NaN count.
+template<class T>
+void extremes() {
+    std::mt19937 rng(23);
+    const auto same = [](T x, T y) { return !std::memcmp(&x, &y, sizeof x); };
+    for (int n : test_sizes<T>()) {
+        if (!n) continue;
+        for (int round = 0; round < 4; ++round) {
+            std::vector<T> v(n);
+            for (auto& x : v) x = static_cast<T>(rng() >> (round & 1 ? 30 : 0));
+            if constexpr (std::floating_point<T>)
+                for (auto& x : v) {
+                    if (x == 0 && rng() % 2) x = -x;
+                    if (round == 3 && rng() % 9 == 0) x = std::numeric_limits<T>::quiet_NaN();
+                }
+            CHECK(same(vibes::ranges::min(v), std::ranges::min(v)));
+            CHECK(same(vibes::ranges::max(v), std::ranges::max(v)));
+            CHECK(same(vibes::ranges::max(v, std::ranges::greater{}), std::ranges::max(v, std::ranges::greater{})));
+            // With NaN there is no order, and the standard leaves the result open.
+            if (round == 3) continue;
+            const auto got = vibes::ranges::minmax(v), want = std::ranges::minmax(v);
+            CHECK(same(got.min, want.min) && same(got.max, want.max));
+        }
+    }
+}
+
 int main() {
+    extremes<std::uint8_t>();
+    extremes<std::int16_t>();
+    extremes<int>();
+    extremes<std::uint64_t>();
+    extremes<float>();
+    extremes<double>();
+    static_assert(vibes::ranges::min({3, 1, 2}) == 1 && vibes::ranges::max({3, 1, 2}, std::ranges::greater{}) == 1);
+    static_assert(vibes::ranges::minmax({3, 1, 2}).max == 3 && vibes::ranges::min(4, 2) == 2);
+    const int two[] = {5, 6};
+    const int *const low = two, *const high = two + 1; // two values here, not a range
+    CHECK(vibes::ranges::max(low, high) == high);
     std::array<item, 3> records{{{2}, {7}, {4}}};
     CHECK(vibes::ranges::find(records, 7, &item::key) == records.begin() + 1);
     vibes::ranges::sort(records, std::ranges::greater{}, &item::key);

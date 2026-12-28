@@ -80,6 +80,26 @@ void key_types() {
     CHECK(vibes::remove(x.begin(), x.end(), x[3]) - x.begin() == std::remove(y.begin(), y.end(), y[3]) - y.begin());
 }
 
+// Searches from the back.
+template<class T>
+void backwards() {
+    std::mt19937 rng(17);
+    for (int n : test_sizes<T>()) {
+        for (int range : {3, 60}) {
+            std::vector<T> v(n);
+            for (auto& x : v) x = static_cast<T>(rng() % range);
+            if constexpr (std::floating_point<T>)
+                if (n) v[n / 2] = -T{0};
+            const auto& c = v;
+            const auto check = [&](auto key) {
+                CHECK(vibes::find(v.rbegin(), v.rend(), key) == std::find(v.rbegin(), v.rend(), key));
+                CHECK(vibes::find(c.rbegin(), c.rend(), key) == std::find(c.rbegin(), c.rend(), key));
+            };
+            for (int key : {0, 1, 2, 59, 99, -1}) check(key), check(static_cast<T>(key));
+        }
+    }
+}
+
 void packed() {
     std::mt19937 rng(9);
     for (int density : {0, 1, 50, 99, 100}) {
@@ -87,6 +107,8 @@ void packed() {
             std::vector<bool> v(n);
             for (int i = 0; i < n; ++i) v[i] = static_cast<int>(rng() % 100) < density;
             const auto& c = v;
+            CHECK(vibes::ranges::count(v, true) == std::count(v.begin(), v.end(), true));
+            CHECK(vibes::ranges::find(c, true) == std::find(c.begin(), c.end(), true));
             for (int i = 0; i <= n; i += 1 + static_cast<int>(rng() % 7)) {
                 for (int j = i; j <= n; j += 1 + static_cast<int>(rng() % 31)) {
                     for (bool key : {false, true}) {
@@ -95,6 +117,14 @@ void packed() {
                     }
                     CHECK(vibes::count(v.begin() + i, v.begin() + j, 1) == std::count(v.begin() + i, v.begin() + j, 1));
                     CHECK(vibes::find(v.begin() + i, v.begin() + j, 2) == v.begin() + j);
+                    // The same bits at another offset, then with one of them changed.
+                    std::vector<bool> w(rng() % 70);
+                    const auto at = static_cast<std::ptrdiff_t>(w.size());
+                    w.insert(w.end(), v.begin() + i, v.begin() + j);
+                    CHECK(vibes::equal(v.begin() + i, v.begin() + j, w.cbegin() + at));
+                    if (i == j) continue;
+                    w[at + static_cast<int>(rng() % (j - i))].flip();
+                    CHECK(!vibes::equal(v.begin() + i, v.begin() + j, w.begin() + at));
                 }
             }
         }
@@ -155,6 +185,12 @@ int main() {
     key_types<std::int64_t>();
     key_types<float>();
     key_types<double>();
+    backwards<std::uint8_t>();
+    backwards<std::int16_t>();
+    backwards<int>();
+    backwards<std::uint64_t>();
+    backwards<float>();
+    backwards<double>();
     packed();
     byte_sets<char>();
     byte_sets<std::uint8_t>();

@@ -17,55 +17,122 @@ template<class Order>
     b = sorting::merge_lanes<Order, w / 2>(b);
 }
 
-template<class T, bool Down>
-void merge_blocks(const T* a, const T* ae, const T* b, const T* be, T* out) {
+// A merge of two inputs of at least one vector each. 'carry' holds the later half
+// of the last pair, so the later input head is at least as large as every key in it.
+// Floats of one sign order like their bits, or in reverse if Negative, and integer
+// lanes need fewer instructions. The zeros are merged elsewhere.
+template<class T, bool Down, bool Negative>
+struct block_merge {
     using order = sorting::order<T, Down>;
-    constexpr auto w = std::ptrdiff_t(width<T>);
-    auto carry = _mm512_loadu_si512(a);
-    a += w;
-    // The later input head is at least as large as every retained key.
-    // Always consume a block from the earlier head.
-    // Which head is earlier is unpredictable, so choose with data instead of a
-    // branch, which would cost more than the merge itself.
-    while (ae - a >= w && be - b >= w) {
+    using lane = std::conditional_t<std::integral<T>, T, std::conditional_t<sizeof(T) == 4, std::int32_t, std::int64_t>>;
+    static constexpr auto w = std::ptrdiff_t(width<T>);
+    const T *a, *ae, *b, *be;
+    T* out;
+    __m512i carry;
+
+    block_merge(const T* a0, const T* a1, const T* b0, const T* b1, T* to)
+        : a(a0 + w), ae(a1), b(b0), be(b1), out(to), carry(_mm512_loadu_si512(a0)) {}
+
+    [[gnu::always_inline]] bool full() const { return ae - a >= w && be - b >= w; }
+
+    [[gnu::always_inline]] void take(__m512i next) {
+        merge_pair<sorting::order<lane, Down != Negative>>(carry, next);
+        _mm512_storeu_si512(out, carry);
+        out += w;
+        carry = next;
+    }
+
+    // Consume a vector from the input with the earlier head. Which one that is
+    // is unpredictable, so choose it with data instead of a branch, which would
+    // cost more than the merge itself.
+    [[gnu::always_inline]] void step() {
         const auto second = std::ptrdiff_t{0} - order::before(*b, *a);
         const auto from_a = reinterpret_cast<std::uintptr_t>(a), from_b = reinterpret_cast<std::uintptr_t>(b);
-        auto next = _mm512_loadu_si512(reinterpret_cast<const T*>(from_a ^ ((from_a ^ from_b) & second)));
+        const auto next = _mm512_loadu_si512(reinterpret_cast<const T*>(from_a ^ ((from_a ^ from_b) & second)));
         a += w & ~second;
         b += w & second;
-        merge_pair<order>(carry, next);
-        _mm512_storeu_si512(out, carry);
-        out += w;
-        carry = next;
+        take(next);
     }
-    // One input has less than a vector left. Go on while the other is next.
-    for (;;) {
-        if (a == ae || (b != be && order::before(*b, *a))) {
-            std::swap(a, b);
-            std::swap(ae, be);
+
+    void finish() {
+        while (full()) step();
+        // One input has less than a vector left. Go on while the other is next.
+        for (;;) {
+            if (a == ae || (b != be && order::before(*b, *a))) {
+                std::swap(a, b);
+                std::swap(ae, be);
+            }
+            if (ae - a < w) break;
+            const auto next = _mm512_loadu_si512(a);
+            a += w;
+            take(next);
         }
-        if (ae - a < w) break;
-        auto next = _mm512_loadu_si512(a);
-        a += w;
-        merge_pair<order>(carry, next);
-        _mm512_storeu_si512(out, carry);
-        out += w;
-        carry = next;
+        alignas(64) T tail[w];
+        _mm512_store_si512(tail, carry);
+        for (T x : tail) {
+            while (a != ae && order::before(*a, x)) *out++ = *a++;
+            *out++ = x;
+        }
+        std::merge(a, ae, b, be, out, order::before);
     }
-    alignas(64) T tail[w];
-    _mm512_store_si512(tail, carry);
-    for (T x : tail) {
-        while (a != ae && order::before(*a, x)) *out++ = *a++;
-        *out++ = x;
+};
+
+// How many of the first 'count' keys of the merged output come from a.
+template<class T, bool Down>
+std::ptrdiff_t merge_split(const T* a, std::ptrdiff_t na, const T* b, std::ptrdiff_t nb, std::ptrdiff_t count) {
+    auto lo = std::max<std::ptrdiff_t>(0, count - nb), n = std::min(count, na) - lo;
+    while (n > 0) {
+        const auto i = lo + n / 2;
+        const bool more = !sorting::order<T, Down>::before(b[count - i - 1], a[i]);
+#if defined(__clang__)
+        lo = __builtin_unpredictable(more) ? i + 1 : lo;
+        n = __builtin_unpredictable(more) ? n - n / 2 - 1 : n / 2;
+#else
+        lo = more ? i + 1 : lo;
+        n = more ? n - n / 2 - 1 : n / 2;
+#endif
     }
-    std::merge(a, ae, b, be, out, order::before);
+    return lo;
+}
+
+// Every step of a merge waits for the one before. Find what belongs in each of
+// Chains equal parts of the output, and merge the parts side by side. The output
+// must not overlap the inputs. Returns false if a part has less than a vector of
+// either input.
+template<int Chains, bool Down, bool Negative, class T>
+bool merge_parts(const T* a, std::ptrdiff_t na, const T* b, std::ptrdiff_t nb, T* out) {
+    constexpr auto w = std::ptrdiff_t(width<T>);
+    const auto part = (na + nb) / Chains;
+    std::ptrdiff_t at[Chains + 1];
+    at[0] = 0;
+    at[Chains] = na;
+    for (int k = 1; k < Chains; ++k) at[k] = merge_split<T, Down>(a, na, b, nb, k * part);
+    const auto from_b = [&](int k) { return k == Chains ? nb : k * part - at[k]; };
+    for (int k = 0; k < Chains; ++k)
+        if (at[k + 1] - at[k] < w || from_b(k + 1) - from_b(k) < w) return false;
+    [&]<std::size_t... K>(std::index_sequence<K...>) {
+        block_merge<T, Down, Negative> chain[] = {{a + at[K], a + at[K + 1], b + from_b(K), b + from_b(K + 1), out + std::ptrdiff_t(K) * part}...};
+        while ((chain[K].full() && ...)) (chain[K].step(), ...);
+        (chain[K].finish(), ...);
+    }(std::make_index_sequence<Chains>{});
+    return true;
+}
+
+template<bool Down, bool Negative, class T>
+void merge_blocks(const T* a, const T* ae, const T* b, const T* be, T* out) {
+    const auto na = ae - a, nb = be - b;
+    const auto vectors = (na + nb) / std::ptrdiff_t(width<T>);
+    if (vectors >= 64 && merge_parts<4, Down, Negative>(a, na, b, nb, out)) return;
+    if (vectors >= 16 && merge_parts<2, Down, Negative>(a, na, b, nb, out)) return;
+    block_merge<T, Down, Negative>(a, ae, b, be, out).finish();
 }
 
 // Zeros of either sign compare equal, so a merge must keep their order, and the
 // set operations must take them from the right input. Equal numbers are otherwise
 // identical. Handle the numbers before the zeros, the zeros, and the rest in turn.
-// NaN has no place in a sorted range.
-template<class T, bool Down, class Blocks, class Host>
+// NaN has no place in a sorted range. With Signs the numbers of either sign come
+// apart even if there are no zeros between them.
+template<class T, bool Down, bool Signs = false, class Blocks, class Host>
 void around_zeros(const T* a, const T* ae, const T* b, const T* be, Blocks blocks, Host host) {
     if constexpr (std::floating_point<T>) {
         const auto zeros = [](const T* p, const T* end) {
@@ -75,7 +142,7 @@ void around_zeros(const T* a, const T* ae, const T* b, const T* be, Blocks block
         };
         const auto [a0, a1] = zeros(a, ae);
         const auto [b0, b1] = zeros(b, be);
-        if (a0 != a1 || b0 != b1) {
+        if (Signs || a0 != a1 || b0 != b1) {
             blocks(a, a0, b, b0);
             host(a0, a1, b0, b1);
             blocks(a1, ae, b1, be);
@@ -214,10 +281,11 @@ void merge_all(const T* a, const T* ae, const T* b, const T* be, T* out) {
     const auto host = [&](const T* x, const T* xe, const T* y, const T* ye) {
         out = std::merge(x, xe, y, ye, out, sorting::order<T, Down>::before);
     };
-    around_zeros<T, Down>(a, ae, b, be, [&](const T* x, const T* xe, const T* y, const T* ye) {
+    around_zeros<T, Down, true>(a, ae, b, be, [&](const T* x, const T* xe, const T* y, const T* ye) {
         constexpr auto w = static_cast<std::ptrdiff_t>(width<T>);
         if (xe - x < w || ye - y < w) return host(x, xe, y, ye);
-        merge_blocks<T, Down>(x, xe, y, ye, out);
+        if (std::floating_point<T> && *x < 0) merge_blocks<Down, true>(x, xe, y, ye, out);
+        else merge_blocks<Down, false>(x, xe, y, ye, out);
         out += (xe - x) + (ye - y);
     }, host);
 }
