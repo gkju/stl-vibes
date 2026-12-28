@@ -1,0 +1,28 @@
+name: Generated pages
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  current:
+    name: Up to date
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Conformance pages
+        run: python3 conformance/render.py --check
+      - name: Wiki
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet markdown-it-py==3.0.0
+          "$RUNNER_TEMP/venv/bin/python" wiki/build.py
+          git add --intent-to-add wiki
+          git diff --exit-code --stat -- wiki || { echo "::error::Run python wiki/build.py and commit the result"; exit 1; }
