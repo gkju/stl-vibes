@@ -5,7 +5,7 @@ A microarchitecture-tuned, vectorised reimplementation of selected C++ STL algor
 Our data structures and algorithms start from published ideas, [credited below](#acknowledgements), and build on top of them. What this library adds:
 
 - **Ease of use.** The compliant versions target drop-in replacement of `std`. `vibes::sort` takes the same iterators and comparisons as `std::sort`. `vibes::set`, `vibes::map` and their `unordered` counterparts follow the C++11 rules, including stable pointers and iterators. The [conformance tracker](conformance/README.md) shows what is still missing. The `fast` and `fastfast` containers are opt-in, and trade parts of the interface for more speed.
-- **Scope.** The goal is to vectorise everything in the STL that can gain from it, in one library. So far that covers sorting, the ordered sets and maps, and a first version of the hash tables.
+- **Scope.** The goal is to vectorise everything in the STL that can gain from it, in one library. So far that covers sorting, the ordered sets and maps, [sets and maps that adapt to how their keys are spread](wiki/profiled-sets.md), and a first version of the hash tables.
 - **Improvements on top.** The [ordered containers](wiki/bminus.md) add erasing, iterators and any key type to the original tree. [Samplesort](bench/sort/README.md#samplesort-and-parallel-sort) finds buckets with vector instructions, where the paper uses a scalar loop.
 
 ## Acknowledgements
@@ -14,7 +14,7 @@ These are the ideas we started from. Our versions differ from them already, and 
 
 - **Sorting:** vqsort, from [Vectorized and performance-portable Quicksort](https://arxiv.org/abs/2205.05982) by Mark Blacher, Joachim Giesen, Peter Sanders and Jan Wassenberg. The authors' own code is part of [Highway](https://github.com/google/highway/tree/master/hwy/contrib/sort).
 - **Ordered sets and maps:** the [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/) by Sergey Slotin, from his book [Algorithms for Modern Hardware](https://en.algorithmica.org/hpc/).
-- **Sets and maps that adapt to how their keys are spread** (in progress): ideas from work on learned indexes.
+- **Sets and maps that adapt to how their keys are spread**: ideas from work on learned indexes.
   - [The Case for Learned Index Structures](https://arxiv.org/abs/1712.01208) by Tim Kraska, Alex Beutel, Ed H. Chi, Jeffrey Dean and Neoklis Polyzotis.
   - [ALEX: An Updatable Adaptive Learned Index](https://arxiv.org/abs/1905.08898) by Jialin Ding, Umar Farooq Minhas, Jia Yu, Chi Wang, Jaeyoung Do, Yinan Li, Hantian Zhang, Badrish Chandramouli, Johannes Gehrke, Donald Kossmann, David Lomet and Tim Kraska.
   - [The PGM-index: a fully-dynamic compressed learned index with provable worst-case bounds](https://doi.org/10.14778/3389133.3389135) by Paolo Ferragina and Giorgio Vinciguerra.
