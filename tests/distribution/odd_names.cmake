@@ -1,0 +1,16 @@
+# What the tool has to say about odd_names.cpp.
+cmake_minimum_required(VERSION 3.20)
+file(READ ${FILE} text)
+string(JSON sites LENGTH "${text}" sites)
+math(EXPR last "${sites} - 1")
+foreach(i RANGE ${last})
+  foreach(name site keys order_used)
+    string(JSON ${name} GET "${text}" sites ${i} ${name})
+  endforeach()
+  message(STATUS "${site}: ${keys}, order used: ${order_used}")
+  if(site STREQUAL "walked" AND NOT order_used) # Only by for_each.
+    message(FATAL_ERROR "The loop is missing")
+  elseif(site STREQUAL "large" AND (order_used OR NOT keys MATCHES "uniform"))
+    message(FATAL_ERROR "Keys above 2^53 are not told apart")
+  endif()
+endforeach()

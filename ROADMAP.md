@@ -37,7 +37,7 @@ These are candidates, each decided when work on the container starts:
 
 `std::set` and `std::map` promise that iterators and pointers to elements survive inserts and erases of other elements. Few programs rely on that, and it rules out packing elements together inside B-tree nodes. So the default types drop the promise, and a separate version keeps it.
 
-All versions use one B-tree that follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/). They are in `include/vibes`, and the [wiki](wiki/bminus.md) explains how they work.
+All versions use one B-tree that builds on Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/). They are in `include/vibes`, and the [wiki](wiki/bminus.md) explains how they work.
 
 | Types | Elements | Iterators | Role |
 |---|---|---|---|
