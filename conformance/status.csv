@@ -7,3 +7,4 @@ map,,wip,First version in include/vibes/map.hpp,"C++11 guarantees, with multimap
 set,,wip,First version in include/vibes/set.hpp,"C++11 guarantees, with multiset"
 unordered_map,,wip,First version in include/vibes/unordered.hpp,"C++11 guarantees, no multimap, design still open"
 unordered_set,,wip,First version in include/vibes/unordered.hpp,"C++11 guarantees, no multiset, design still open"
+string,,wip,include/vibes/string.hpp,std::basic_string with its own searches for one-byte characters

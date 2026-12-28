@@ -28,7 +28,7 @@ Names in the headers we build, counted in the standard that introduced them.
 | `<algorithm>` | C++98/03 | 262 | 0 | 0 | 0 | include/vibes/algorithm.hpp (classic and ranges calls with host policy support and SIMD specialisations) |
 | `<numeric>` | C++98/03 | 27 | 0 | 0 | 0 | include/vibes/numeric.hpp (integer and floating-point scans and reductions with host policy support) |
 | `<vector>` | C++98/03 | 104 | 0 | 0 | 0 | In progress (not in this repository yet) |
-| `<string>` | C++98/03 | 121 | 0 | 0 | 0 |  |
+| `<string>` | C++98/03 | 121 | 0 | 0 | 0 | include/vibes/string.hpp (std::basic_string with its own searches for one-byte characters) |
 | `<bitset>` | C++98/03 | 30 | 0 | 0 | 0 |  |
 | `<deque>` | C++98/03 | 56 | 0 | 0 | 0 |  |
 | `<list>` | C++98/03 | 60 | 0 | 0 | 0 |  |

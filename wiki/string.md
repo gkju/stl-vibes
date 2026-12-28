@@ -46,4 +46,8 @@ Before GCC 5, copies of a string shared one heap buffer until somebody changed o
 
 </details>
 
-**Ours:** Not started. It is phase 3 of the roadmap, where the interest is in faster searching and number parsing.
+**Ours:** `vibes::string` and `vibes::string_view` are the standard ones with their own searches, so they can be passed to code that expects the standard types.
+
+- **Words:** compare the first and the last letter at 64 positions at once, and look at the rest only where both match.
+- **Sets of characters**, as in `find_first_of(" \t\n")`: test 64 characters at once. The standard version checks them one by one.
+- **Near answers**, as when trimming spaces: the first eight characters are checked one by one, because starting the vector code would take longer.

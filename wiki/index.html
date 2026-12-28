@@ -106,7 +106,7 @@ td:first-child{display:block;font-weight:700}td:first-child::before{content:none
 
 Type"><a href="#string"><code>string</code></a></td>
 <td data-l="How it usually works">Short text lives inside the object, longer text on the heap</td>
-<td data-l="Ours">Not started</td>
+<td data-l="Ours">The standard one, with searches written with AVX-512</td>
 </tr>
 <tr>
 <td data-l="
@@ -326,7 +326,12 @@ python wiki/build.py
 <summary>The old GCC string</summary>
 <p>Before GCC 5, copies of a string shared one heap buffer until somebody changed one of them (copy-on-write). All empty strings pointed to one shared static zero. C++11 ruled this design out, but the code is still there for old binaries.</p>
 </details>
-<p class="ours"><strong>Ours</strong> Not started. It is phase 3 of the roadmap, where the interest is in faster searching and number parsing.</p>
+<p class="ours"><strong>Ours</strong> <code>vibes::string</code> and <code>vibes::string_view</code> are the standard ones with their own searches, so they can be passed to code that expects the standard types.</p>
+<ul>
+<li><strong>Words:</strong> compare the first and the last letter at 64 positions at once, and look at the rest only where both match.</li>
+<li><strong>Sets of characters</strong>, as in <code>find_first_of(&quot; \t\n&quot;)</code>: test 64 characters at once. The standard version checks them one by one.</li>
+<li><strong>Near answers</strong>, as when trimming spaces: the first eight characters are checked one by one, because starting the vector code would take longer.</li>
+</ul>
 </article>
 <article id="vector">
 <h1>Vectors</h1>

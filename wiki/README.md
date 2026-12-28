@@ -10,7 +10,7 @@ In every diagram, amber is your data, blue is a pointer, grey is bookkeeping and
 
 | Type | How it usually works | Ours |
 |---|---|---|
-| [`string`](string.md) | Short text lives inside the object, longer text on the heap | Not started |
+| [`string`](string.md) | Short text lives inside the object, longer text on the heap | The standard one, with searches written with AVX-512 |
 | [`vector`](vector.md) | One heap array that doubles when it is full | Written, same design |
 | [`vector<bool>`](vector.md#stdvectorbool) | Packed, one bit per value | Written, plain bools instead |
 | [`inplace_vector`](vector.md#stdinplace_vector) | A fixed-size array inside the object, no heap | Not started |
