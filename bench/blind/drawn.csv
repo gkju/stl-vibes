@@ -95,3 +95,323 @@ visited,package,version,section,upstream,cxx_lines,cxx_share,verdict,workload,re
 94,wayland,1.24.0-2,x11,wayland,3,0.00,no,,size or share of C++
 95,gnome-software,50.0-1,universe/misc,gnome-software,0,0.00,no,,size or share of C++
 96,apt,3.2.0,admin,apt,73768,1.00,yes,B,"apt-ftparchive and apt-sortpkgs read archives and package lists, and the tests come with some"
+97,matekbd-keyboard-display,23.11.1-1build3,universe/misc,tari.in,0,0.00,no,,size or share of C++
+98,libinih,61-1ubuntu1,misc,github.com/benhoyt,190,0.16,no,,size or share of C++
+99,dbus,1.16.2-2ubuntu4,devel,dbus.freedesktop.org,48,0.00,no,,size or share of C++
+100,ktimer,4:25.12.3-0ubuntu1,universe/kde,kde.org,640,1.00,no,,size or share of C++
+101,kimageformats,5.116.0-1ubuntu1,universe/kde,kde.org,15425,1.00,no,,no benchmark and no command-line program
+102,kmenuedit,4:6.6.4-0ubuntu1,universe/libs,kde.org,4457,1.00,no,,size or share of C++
+103,msgraph,0.3.3-3build1,libs,gnome.org,0,0.00,no,,size or share of C++
+104,kunitconversion,5.116.0-1ubuntu1,universe/libs,kde.org,8562,1.00,no,,no benchmark and no command-line program
+105,geos,3.14.1-2,universe/science,geos,,,no,,excluded
+106,kdegraphics-mobipocket,4:25.12.3-0ubuntu1,universe/kde,kde.org,1284,1.00,no,,size or share of C++
+107,qhull,2020.2-8,universe/libs,qhull,9898,0.13,no,,size or share of C++
+108,cantor,4:25.12.3-0ubuntu1,universe/math,kde.org,48883,0.98,no,,no benchmark and no command-line program
+109,plasma-discover,6.6.4-0ubuntu1,universe/kde,kde.org,33951,0.82,no,,no benchmark and no command-line program
+110,qtermwidget,2.3.0-0ubuntu1,universe/misc,github.com/lxqt,20054,0.74,no,,no tests
+111,power-profiles-daemon,0.30-2,admin,power-profiles-daemon,0,0.00,no,,size or share of C++
+112,kf6-kunitconversion,6.24.0-0ubuntu1,universe/misc,kde.org,9097,1.00,no,,no benchmark and no command-line program
+113,libportal,0.9.1-2build1,misc,github.com/flatpak,843,0.05,no,,size or share of C++
+114,libgovirt,0.3.11-2,universe/misc,libgovirt,0,0.00,no,,size or share of C++
+115,libnice,0.1.23-2,universe/libs,libnice,0,0.00,no,,size or share of C++
+116,swaybg,1.2.1-1build1,universe/misc,github.com/swaywm,0,0.00,no,,size or share of C++
+117,kcalutils,4:25.12.3-0ubuntu1,universe/libs,kde.org,6121,1.00,no,,no benchmark and no command-line program
+118,rpm,6.0.1-1build1,universe/admin,rpm.org,67383,0.85,no,,no tests
+119,kalgebra,4:25.12.3-0ubuntu1,universe/kde,kde.org,2883,0.73,no,,size or share of C++
+120,gnome-clocks,50.0-1,gnome,gnome-clocks,0,0.00,no,,size or share of C++
+121,k3b,25.12.3-0ubuntu1,universe/otherosfs,kde.org,116165,1.00,no,,no benchmark and no command-line program
+122,simdjson,4.2.4-1,universe/misc,simdjson,272150,0.99,yes,A,benchmark/ parses the JSON files that come with the source
+123,knotifyconfig,5.116.0-1ubuntu1,universe/libs,kde.org,902,1.00,no,,size or share of C++
+124,foot,1.25.0-1,universe/misc,foot,0,0.00,no,,size or share of C++
+125,handbrake,1.11.0~us1-0ubuntu1,universe/misc,handbrake.fr,0,0.00,no,,size or share of C++
+126,librsync,2.3.4-1.1ubuntu3,universe/utils,github.com/librsync,0,0.00,no,,size or share of C++
+127,kf6-kwindowsystem,6.24.0-0ubuntu1,universe/misc,kde.org,24027,1.00,no,,no benchmark and no command-line program
+128,libgit2,1.9.1+ds-1ubuntu1,libs,github.com,0,0.00,no,,size or share of C++
+129,webp-pixbuf-loader,0.2.7-3,misc,webp-pixbuf-loader,0,0.00,no,,size or share of C++
+130,llvm-toolchain-18,1:18.1.8-20ubuntu8,universe/devel,llvm.org,9425415,0.75,no,,size or share of C++
+131,codec2,1.2.0-4,universe/misc,codec2,3048,0.01,no,,size or share of C++
+132,audacity,3.7.7+dfsg-1,universe/sound,audacity,568973,0.85,no,,size or share of C++
+133,libvdpau,1.5-4,libs,libvdpau,10165,0.94,no,,no benchmark and no command-line program
+134,eventviews,4:25.12.3-0ubuntu1,universe/misc,kde.org,19370,1.00,no,,no benchmark and no command-line program
+135,kmag,4:25.12.3-0ubuntu1,universe/kde,kde.org,2766,1.00,no,,size or share of C++
+136,openxr-sdk-source,1.1.47~ds-2build1,universe/misc,github.com/khronosgroup,16272,0.36,no,,size or share of C++
+137,kdialog,4:25.12.3-0ubuntu1,universe/kde,kde.org,1508,1.00,no,,size or share of C++
+138,grim,1.4.0+ds-2build3,universe/misc,emersion.fr,0,0.00,no,,size or share of C++
+139,kpkpass,25.12.3-0ubuntu1,universe/misc,kde.org,1411,1.00,no,,size or share of C++
+140,libtorrent-rasterbar,2.0.12-1,universe/libs,libtorrent-rasterbar,238779,0.97,yes,A,checking_benchmark checks the pieces of a torrent that it makes
+141,cairomm,1.14.5-3,libs,cairomm,11436,1.00,no,,no benchmark and no command-line program
+142,intel-ipsec-mb,2.0.1+dfsg-1,universe/misc,intel-ipsec-mb,0,0.00,no,,size or share of C++
+143,epiphany-browser,49.2-3ubuntu1,universe/gnome,gnome.org,0,0.00,no,,size or share of C++
+144,libpeas,1.38.1-4ubuntu1,libs,gnome.org,0,0.00,no,,size or share of C++
+145,timeshift,25.12.4-1,universe/misc,timeshift,0,0.00,no,,size or share of C++
+146,opencc,1.1.9+ds1-4build1,libs,github.com/byvoid,6463,0.91,yes,A,Performance.cpp converts texts between Chinese scripts
+147,coin3,4.0.6+ds-1,universe/graphics,coin3,438371,0.97,no,,no benchmark and no command-line program
+148,opensubdiv,3.6.0-3build1,universe/misc,pixar.com,177366,0.96,yes,A,far_perf times the refinement of its own shapes on the processor
+149,openjpeg2,2.5.4-1,misc,openjpeg2,7961,0.09,no,,size or share of C++
+150,xdg-desktop-portal-xapp,1.1.3-1,universe/misc,xdg-desktop-portal-xapp,0,0.00,no,,size or share of C++
+151,katomic,4:25.12.3-0ubuntu1,universe/games,kde.org,2690,1.00,no,,size or share of C++
+152,roct-thunk-interface,6.2.4+ds-1,universe/misc,roct-thunk-interface,50523,0.81,no,,no tests
+153,qt6-webchannel,6.10.2-1,universe/misc,qt.io,4844,0.70,no,,size or share of C++
+154,cinnamon-desktop,6.4.2-1,universe/misc,cinnamon-desktop,0,0.00,no,,size or share of C++
+155,xnnpack,0.0~git20241108.4ea82e5-2build1,universe/misc,github.com/google,414153,0.15,no,,size or share of C++
+156,kfind,4:25.12.3-0ubuntu1,universe/kde,kde.org,2483,1.00,no,,size or share of C++
+157,yyjson,0.12.0+ds-1,universe/misc,yyjson,12,0.00,no,,size or share of C++
+158,kqtquickcharts,4:25.12.3-0ubuntu1,universe/kde,kde.org,2794,0.69,no,,size or share of C++
+159,kdeclarative,5.116.0-1ubuntu1,universe/libs,kde.org,10771,0.86,no,,no benchmark and no command-line program
+160,zxing-cpp,2.3.0-5,universe/misc,zxing-cpp,55968,0.94,yes,B,ZXingWriter makes barcodes and ZXingReader reads them
+161,gnome-sushi,46.0-3,universe/gnome,gnome-sushi,0,0.00,no,,size or share of C++
+162,sso-mib,0.8.0+ds-1,universe/libdevel,sso-mib,0,0.00,no,,size or share of C++
+163,sddm-kcm,4:6.6.4-0ubuntu1,universe/kde,kde.org,1744,0.77,no,,size or share of C++
+164,cppcheck,2.19.0-3,universe/devel,cppcheck,,,no,,excluded
+165,breeze,4:6.6.4-0ubuntu1,universe/kde,kde.org,21610,1.00,no,,no tests
+166,folks,0.15.12-1,universe/libs,folks,0,0.00,no,,size or share of C++
+167,zziplib,0.13.78+dfsg.1-0.2,universe/libs,zziplib,0,0.00,no,,size or share of C++
+168,goldendict-ng,26.1.1-1,universe/misc,goldendict-ng,67839,0.25,no,,size or share of C++
+169,dcmtk,3.7.0+really3.6.9-1,universe/science,dcmtk,1215354,0.94,no,,size or share of C++
+170,nemo-fileroller,6.4.0-1build1,universe/misc,github.com/linuxmint,0,0.00,no,,size or share of C++
+171,kf6-syntax-highlighting,6.24.0-0ubuntu1,universe/misc,kde.org,15764,0.67,no,,enough candidates of this upstream
+172,hardinfo,2.2.16-1,universe/x11,hardinfo,0,0.00,no,,size or share of C++
+173,featherpad,1.6.3-0ubuntu1,universe/misc,github.com/tsujan,33647,0.27,no,,size or share of C++
+174,i3-wm,4.25.1-1,universe/utils,i3-wm,0,0.00,no,,size or share of C++
+175,srt,1.5.4-3,universe/misc,srt,69222,0.93,no,-,its programs send data over a network
+176,gnome-autoar,0.4.5-5,misc,gnome-autoar,0,0.00,no,,size or share of C++
+177,gdal,3.12.2+dfsg-1build2,universe/science,gdal.org,1554910,0.86,no,,size or share of C++
+178,draco,1.5.7+dfsg-2,universe/misc,draco,,,no,,excluded
+179,libkml,1.3.0-13,universe/science,libkml,67979,0.95,no,,no benchmark and no command-line program
+180,xfce4-panel,4.20.7-1,universe/x11,xfce4-panel,0,0.00,no,,size or share of C++
+181,intel-gpu-tools,2.3-1,universe/x11,intel-gpu-tools,0,0.00,no,,size or share of C++
+182,texstudio,4.9.1+ds-1,universe/editors,texstudio,129468,0.21,no,,size or share of C++
+183,libkomparediff2,4:25.12.3-0ubuntu1,universe/libs,kde.org,6361,1.00,no,,no benchmark and no command-line program
+184,onednn,3.9.1+ds-2,universe/misc,onednn,922799,0.99,no,,size or share of C++
+185,libktorrent,25.12.3-0ubuntu2,universe/libs,kde.org,49897,1.00,no,,no benchmark and no command-line program
+186,kf6-kio,6.24.0-0ubuntu1,universe/misc,kde.org,130620,1.00,no,,enough candidates of this upstream
+187,google-glog,0.6.0-3,universe/libs,google-glog,13136,1.00,no,,no benchmark and no command-line program
+188,tidy-html5,2:5.8.0-2.1,misc,tidy-html5,40,0.00,no,,size or share of C++
+189,mlt,7.36.1-1ubuntu3,universe/libs,mltframework.org,72227,0.37,no,,size or share of C++
+190,mimetreeparser,25.12.3-0ubuntu1,universe/misc,kde.org,7677,0.89,no,,no benchmark and no command-line program
+191,prison-kf5,5.116.0-1build1,universe/libs,kde.org,5367,0.98,no,,no benchmark and no command-line program
+192,libexecs,1.4-2build2,universe/misc,virtualsquare.org,0,0.00,no,,size or share of C++
+193,qtcurve,1.9-9,universe/misc,qtcurve,79526,1.00,no,,no benchmark and no command-line program
+194,parley,4:25.12.3-0ubuntu1,universe/kde,kde.org,19544,1.00,no,,no benchmark and no command-line program
+195,kf6-threadweaver,6.24.0-0ubuntu1,universe/misc,kde.org,9788,1.00,no,,enough candidates of this upstream
+196,libsecret,0.21.7-2build1,devel,gnome.org,0,0.00,no,,size or share of C++
+197,nlopt,2.7.1-7.1ubuntu1,universe/devel,github.com/stevengj,3471,0.10,no,,size or share of C++
+198,qpdf,12.3.2-1,libs,qpdf,,,no,,excluded
+199,libwebsockets,4.3.5-3ubuntu1,universe/misc,libwebsockets.org,812,0.00,no,,size or share of C++
+200,dbus-python,1.4.0-1build2,devel,freedesktop.org,0,0.00,no,,size or share of C++
+201,kf6-sonnet,6.24.0-0ubuntu1,universe/misc,kde.org,9769,0.99,no,,enough candidates of this upstream
+202,libdeflate,1.23-2ubuntu1,misc,github.com/ebiggers,0,0.00,no,,size or share of C++
+203,gtksourceview4,4.8.4-9,universe/misc,gtksourceview4,7,0.00,no,,size or share of C++
+204,yaml-cpp,0.8.0+dfsg-9,devel,yaml-cpp,24896,0.99,no,,no benchmark and no command-line program
+205,librsvg,2.61.3+dfsg-3,libdevel,librsvg,0,0.00,no,,size or share of C++
+206,nautilus-python,4.1.0-1build1,universe/gnome,nautilus-python,0,0.00,no,,size or share of C++
+207,ccache,4.12.3-1,universe/devel,ccache,31834,1.00,no,-,"only starts a compiler, or returns what the compiler said before"
+208,quadrapassel,1:49.2.3-2,universe/games,quadrapassel,0,0.00,no,,size or share of C++
+209,libappimage,1.0.4-5-7build1,universe/misc,github.com/appimagecommunity,6695,0.85,no,,no benchmark and no command-line program
+210,gobject-introspection,1.86.0-6build1,devel,gnome.org,574,0.00,no,,size or share of C++
+211,xss-lock,0.4.0-1,universe/misc,xss-lock,0,0.00,no,,size or share of C++
+212,mbox-importer,4:25.12.3-0ubuntu1,universe/kde,kde.org,421,1.00,no,,size or share of C++
+213,rtkit,0.14-1,admin,rtkit,0,0.00,no,,size or share of C++
+214,gamemode,1.8.2-2build1,misc,github.com/feralinteractive,0,0.00,no,,size or share of C++
+215,qt6-quicktimeline,6.10.2-1,universe/misc,qt.io,2569,0.55,no,,size or share of C++
+216,kf6-bluez-qt,6.24.0-0ubuntu1,universe/misc,kde.org,22837,0.96,no,,no benchmark and no command-line program
+217,libpng1.6,1.6.57-1,misc,libpng1.6,0,0.00,no,,size or share of C++
+218,granatier,4:25.12.3-0ubuntu1,universe/games,kde.org,9739,1.00,no,,no tests
+219,konquest,4:25.12.3-0ubuntu1,universe/games,kde.org,5095,1.00,no,,no tests
+220,libxmlb,0.3.24-2,misc,libxmlb,0,0.00,no,,size or share of C++
+221,soqt,1.6.4+ds1-1,universe/libs,soqt,15701,1.00,no,,no tests
+222,weechat,4.8.1-1,universe/net,weechat,58284,0.18,no,,size or share of C++
+223,xsimd,14.0.0-6ubuntu1,universe/misc,github.com/xtensor-stack,47898,1.00,yes,A,benchmark/main.cpp
+224,okteta,5:0.26.25-2,universe/kde,okteta,105980,1.00,no,,no benchmark and no command-line program
+225,systemd,259.5-0ubuntu3,admin,systemd.io,0,0.00,no,,size or share of C++
+226,phodav,3.0-10,universe/misc,phodav,0,0.00,no,,size or share of C++
+227,gst-python1.0,1.28.2-1,universe/misc,gst-python1.0,0,0.00,no,,size or share of C++
+228,qjackctl,1.0.4-1build1,universe/sound,qjackctl.sourceforge.io,28603,0.30,no,,size or share of C++
+229,cinnamon-menus,6.6.0-1,universe/misc,cinnamon-menus,0,0.00,no,,size or share of C++
+230,kontact,4:25.12.3-0ubuntu1,universe/kde,kde.org,2819,1.00,no,,size or share of C++
+231,xserver-xorg-video-amdgpu,25.0.0-1,universe/x11,xserver-xorg-video-amdgpu,0,0.00,no,,size or share of C++
+232,gcab,1.6-2,universe/misc,gcab,0,0.00,no,,size or share of C++
+233,kf6-networkmanager-qt,6.24.0-0ubuntu1,universe/misc,kde.org,40190,1.00,no,,no benchmark and no command-line program
+234,kf6-ktextwidgets,6.24.0-0ubuntu1,universe/misc,kde.org,7687,1.00,no,,no benchmark and no command-line program
+235,kf6-kdeclarative,6.24.0-0ubuntu1,universe/misc,kde.org,3980,0.87,no,,size or share of C++
+236,libzen,0.4.41-4,universe/libs,libzen,13540,0.76,no,,no tests
+237,grantlee5,5.3.1-6,universe/libs,grantlee5,32079,0.79,no,-,dh_grantlee is a helper for making packages
+238,opencamlib,2023.01.11-7,universe/misc,opencamlib,12925,0.62,no,,no tests
+239,sratom,0.6.20-1,universe/libs,sratom,0,0.00,no,,size or share of C++
+240,x265,4.1-4,universe/misc,x265,131869,0.85,no,,no tests
+241,knights,25.12.3-0ubuntu1,universe/games,kde.org,7599,1.00,no,,no tests
+242,freeglut,3.4.0-6,universe/graphics,freeglut,61,0.00,no,,size or share of C++
+243,kf6-prison,6.24.0-0ubuntu1,universe/misc,kde.org,6126,0.98,no,,no benchmark and no command-line program
+244,jose,14-2build1,universe/misc,github.com/latchset,0,0.00,no,,size or share of C++
+245,kinit,5.116.0-1ubuntu1,universe/libs,kde.org,4809,0.88,no,,size or share of C++
+246,gflags,2.2.2-3,universe/libs,gflags,5222,1.00,no,,no benchmark and no command-line program
+247,baloo-widgets,4:25.12.3-0ubuntu1,universe/misc,kde.org,3879,1.00,no,,size or share of C++
+248,kdsoap-ws-discovery-client,0.4.0-2ubuntu2,universe/libs,kde.org,957,1.00,no,,size or share of C++
+249,kf6-kconfig,6.24.0-0ubuntu1,universe/misc,kde.org,24472,1.00,no,,enough candidates of this upstream
+250,libkolabxml,1.2.1-5.2,universe/libs,libkolabxml,11630,0.96,no,,no benchmark and no command-line program
+251,libkgapi,25.12.3-0ubuntu1,universe/libs,kde.org,47347,0.96,no,,no benchmark and no command-line program
+252,game-music-emu,0.6.4-1,universe/sound,game-music-emu,32069,0.99,no,,no benchmark and no command-line program
+253,kdeconnect,25.12.3-0ubuntu1,universe/misc,kde.org,26380,0.86,no,,no benchmark and no command-line program
+254,fish,4.2.1-3.2,universe/shells,fish,0,0.00,no,,size or share of C++
+255,konqueror,4:25.12.3-0ubuntu1,universe/kde,kde.org,72930,0.98,no,,no benchmark and no command-line program
+256,gnome-logs,49.0-1,misc,gnome-logs,0,0.00,no,,size or share of C++
+257,xdg-desktop-portal-gtk,1.15.3-2ubuntu1,misc,flatpak.org,0,0.00,no,,size or share of C++
+258,hackrf,2026.01.3-1,universe/misc,hackrf,0,0.00,no,,size or share of C++
+259,clevis,20-1ubuntu2,universe/misc,github.com/latchset,0,0.00,no,,size or share of C++
+260,sweeper,4:25.12.3-0ubuntu1,universe/kde,kde.org,587,1.00,no,,size or share of C++
+261,kbounce,4:25.12.3-0ubuntu1,universe/games,kde.org,2193,1.00,no,,size or share of C++
+262,airspyone-host,1.0.10-5,universe/misc,airspyone-host,0,0.00,no,,size or share of C++
+263,kf6-kdbusaddons,6.24.0-0ubuntu1,universe/misc,kde.org,1279,1.00,no,,size or share of C++
+264,metis,5.1.0.dfsg-8,universe/misc,metis,0,0.00,no,,size or share of C++
+265,libsdl3,3.4.2+ds-1ubuntu1,universe/misc,libsdl.org,8714,0.01,no,,size or share of C++
+266,libesmtp,1.1.0-3.2build1,universe/libs,libesmtp.github.io,0,0.00,no,,size or share of C++
+267,kf6-kdav,6.24.0-0ubuntu1,universe/misc,kde.org,5941,1.00,no,,no benchmark and no command-line program
+268,kcompletion,5.116.0-1ubuntu1,universe/libs,kde.org,8652,1.00,no,,no benchmark and no command-line program
+269,kdbusaddons,5.116.0-2,universe/libs,kdbusaddons,1734,1.00,no,,size or share of C++
+270,level-zero,1.28.2-2,universe/misc,level-zero,213915,0.92,no,,no benchmark and no command-line program
+271,pocl,6.0-7build1,universe/misc,portablecl.org,62828,0.33,no,,size or share of C++
+272,bpfcc,0.35.0+ds-1ubuntu2,misc,github.com/iovisor,23577,0.02,no,,size or share of C++
+273,kaccounts-providers,4:25.12.3-0ubuntu1,universe/kde,kde.org,735,0.70,no,,size or share of C++
+274,ksystemstats,6.6.4-0ubuntu1,universe/kde,kde.org,5468,1.00,no,,enough candidates of this upstream
+275,pugixml,1.14-2build1,universe/misc,pugixml.org,25740,1.00,no,,no benchmark and no command-line program
+276,qmmp,2.3.1-1,universe/sound,qmmp,95625,0.23,no,,size or share of C++
+277,kcharselect,4:25.12.3-0ubuntu1,universe/kde,kde.org,401,1.00,no,,size or share of C++
+278,kompare,4:25.12.3-0ubuntu1,universe/kde,kde.org,6147,1.00,no,,no tests
+279,gedit-plugins,48.1-3build2,universe/gnome,gedit-text-editor.org,0,0.00,no,,size or share of C++
+280,gsettings-desktop-schemas,50.0-1ubuntu2,gnome,gnome.org,0,0.00,no,,size or share of C++
+281,kde-inotify-survey,25.12.3-0ubuntu1,universe/misc,kde.org,460,1.00,no,,size or share of C++
+282,xfce4-pulseaudio-plugin,0.5.1-1,universe/misc,xfce4-pulseaudio-plugin,0,0.00,no,,size or share of C++
+283,evolution-data-server,3.56.2-8,gnome,evolution-data-server,519,0.00,no,,size or share of C++
+284,gnome-2048,50~alpha-2,universe/misc,gnome-2048,0,0.00,no,,size or share of C++
+285,ark,4:25.12.3-0ubuntu1,universe/kde,kde.org,21946,0.99,no,,no benchmark and no command-line program
+286,audiocd-kio,4:25.12.3-0ubuntu1,universe/kde,kde.org,3239,1.00,no,,size or share of C++
+287,lightsoff,1:48.1-3,universe/games,lightsoff,0,0.00,no,,size or share of C++
+288,akonadi-mime,4:25.12.3-0ubuntu1,universe/libs,kde.org,9515,1.00,no,,enough candidates of this upstream
+289,kf6-kcalendarcore,6.24.0-0ubuntu1,universe/misc,kde.org,33848,0.99,no,,no benchmark and no command-line program
+290,kf6-attica,6.24.0-0ubuntu1,universe/misc,kde.org,13699,1.00,no,,no benchmark and no command-line program
+291,plasma-firewall,6.6.4-0ubuntu1,universe/misc,kde.org,5126,0.82,no,,no benchmark and no command-line program
+292,qt6-5compat,6.10.2-1,universe/misc,qt.io,70930,0.90,yes,A,"benchmarks of text codecs, QRegExp and string building"
+293,openbabel,3.1.1+dfsg-11ubuntu5,universe/science,openbabel.org,,,no,,excluded
+294,plasma-activities-stats,6.6.4-0ubuntu1,universe/misc,kde.org,5806,0.98,no,,no benchmark and no command-line program
+295,libmpdclient,2.22-1.1build2,universe/libs,musicpd.org,0,0.00,no,,size or share of C++
+296,kimap,25.12.3-0ubuntu1,universe/libs,kde.org,15678,1.00,no,,no benchmark and no command-line program
+297,snapd-glib,1.72-0ubuntu3,libs,github.com/snapcore,12203,0.22,no,,size or share of C++
+298,gpsbabel,1.10.0+ds-2build1,universe/utils,gpsbabel.org,124880,0.85,yes,B,"converts GPS files, and its tests come with many"
+299,efl,1.28.1-1.1build2,universe/misc,enlightenment.org,69376,0.05,no,,size or share of C++
+300,plasma5support,4:6.6.4-0ubuntu1,universe/misc,kde.org,16085,1.00,no,,no benchmark and no command-line program
+301,picom,12.5-1build1,universe/misc,github.com/yshui,0,0.00,no,,size or share of C++
+302,cinnamon-control-center,6.4.2-1,universe/x11,cinnamon-control-center,0,0.00,no,,size or share of C++
+303,simplescreenrecorder,0.4.4-7,universe/misc,simplescreenrecorder,18393,0.21,no,,size or share of C++
+304,uriparser,0.9.8+dfsg-2build1,universe/libs,uriparser.github.io,2939,0.26,no,,size or share of C++
+305,kwidgetsaddons,5.116.0-1ubuntu1,universe/libs,kde.org,44747,0.98,no,,no benchmark and no command-line program
+306,phonon-backend-vlc,0.12.0-3build5,universe/sound,kde.org,6375,0.99,no,,no tests
+307,termit,3.2-1,universe/misc,termit,0,0.00,no,,size or share of C++
+308,libcacard,1:2.8.1-2,misc,libcacard,0,0.00,no,,size or share of C++
+309,kseexpr,4.0.4.0-8,universe/misc,kseexpr,33074,0.99,no,,no benchmark and no command-line program
+310,fltk1.3,1.3.11-3,universe/libs,fltk1.3,176006,0.69,no,,no tests
+311,gnote,49.2-1,universe/gnome,gnote,36530,1.00,no,,no benchmark and no command-line program
+312,geoclue-2.0,2.7.2-2ubuntu3,misc,gitlab.freedesktop.org/geoclue,0,0.00,no,,size or share of C++
+313,libgnome-games-support1,1.8.2-7,universe/misc,libgnome-games-support1,0,0.00,no,,size or share of C++
+314,mesa,26.0.3-1ubuntu1,libs,mesa3d.org,540590,0.15,no,,size or share of C++
+315,llvm-toolchain-21,1:21.1.8-6ubuntu1,misc,llvm.org,10546770,0.77,no,,size or share of C++
+316,qca2,2.3.10-2,universe/libs,qca2,77069,0.99,yes,B,"qcatool reads keys and certificates, and the tests come with some"
+317,spirv-tools,2026.1-1,universe/libdevel,spirv-tools,558722,0.91,no,,size or share of C++
+318,openscenegraph,3.6.5+dfsg1-11build3,universe/devel,openscenegraph.org,456056,0.94,no,,no tests
+319,plasma-nm,4:6.6.4-0ubuntu1,universe/kde,kde.org,31152,0.89,no,,no benchmark and no command-line program
+320,plocate,1.1.23-1ubuntu3,universe/misc,sesse.net,6201,1.00,no,,no tests
+321,kio-fuse,5.1.1-1,universe/misc,kio-fuse,3668,1.00,no,,size or share of C++
+322,libsigc++-3.0,3.6.0-2build1,misc,libsigcplusplus.github.io,11215,0.98,yes,A,tests/benchmark.cc times the emission of signals
+323,kwayland,4:6.6.4-0ubuntu1,universe/libs,kde.org,29617,1.00,no,,no tests
+324,gnome-settings-daemon,50.0-1ubuntu1,gnome,gnome.org,0,0.00,no,,size or share of C++
+325,libvirt,12.0.0-1ubuntu5,devel,libvirt.org,0,0.00,no,,size or share of C++
+326,libgedit-tepl,6.13.0-3build1,universe/misc,gedit-text-editor.org,0,0.00,no,,size or share of C++
+327,cairomm1.16,1.18.0-3,misc,cairomm1.16,10900,1.00,no,,no benchmark and no command-line program
+328,umbrello,4:25.12.3-0ubuntu1,universe/kde,kde.org,181943,0.65,no,,enough candidates of this upstream
+329,kfilemetadata-kf5,5.116.0-4build1,universe/kde,kde.org,11073,0.99,no,,no benchmark and no command-line program
+330,libebur128,1.2.6-2,universe/misc,libebur128,95,0.03,no,,size or share of C++
+331,libva,2.23.0-1ubuntu1,libs,github.com/intel,0,0.00,no,,size or share of C++
+332,hitori,44.0-4,universe/games,hitori,0,0.00,no,,size or share of C++
+333,clutter-1.0,1.26.4+git2779b932+dfsg-8,universe/libs,clutter-1.0,0,0.00,no,,size or share of C++
+334,milou,4:6.6.4-0ubuntu1,universe/kde,kde.org,144,0.17,no,,size or share of C++
+335,embree,4.4.0+dfsg-1,universe/misc,embree,247808,1.00,yes,A,buildbench builds search trees over its own scenes
+336,muffin,6.4.1-1build1,universe/misc,github.com/linuxmint,0,0.00,no,,size or share of C++
+337,fcft,3.3.2-1,universe/misc,fcft,0,0.00,no,,size or share of C++
+338,rocr-runtime,7.1.0+dfsg-0ubuntu9,universe/misc,github.com/rocm,199939,0.93,no,,no tests
+339,ndctl,81-1ubuntu1,libs,github.com/pmem,0,0.00,no,,size or share of C++
+340,libubootenv,0.3.5-0.2,misc,libubootenv,0,0.00,no,,size or share of C++
+341,mousepad,0.7.0-1,universe/editors,mousepad,0,0.00,no,,size or share of C++
+342,simple-scan,48.1-0ubuntu3,gnome,gnome.org,0,0.00,no,,size or share of C++
+343,qqc2-breeze-style,6.6.4-0ubuntu1,universe/misc,kde.org,2091,0.30,no,,size or share of C++
+344,pango1.0,1.57.0-1,libs,pango1.0,793,0.01,no,,size or share of C++
+345,audacious,4.5.1-1,universe/sound,audacious,37418,0.92,no,-,graphical player and a remote control for it
+346,lilv,0.26.2-1,universe/libs,lilv,358,0.02,no,,size or share of C++
+347,webcamoid,9.2.3-1ubuntu2,universe/misc,webcamoid.github.io,111754,0.47,no,,size or share of C++
+348,keditbookmarks,25.12.3-0ubuntu1,universe/kde,kde.org,6473,1.00,no,,no benchmark and no command-line program
+349,googletest,1.17.0-1build1,universe/misc,github.com/google,74984,0.93,no,,no benchmark and no command-line program
+350,libksane,25.12.3-0ubuntu1,universe/misc,kde.org,7810,1.00,no,,no benchmark and no command-line program
+351,gnome-calendar,50.0-1,gnome,gnome-calendar,0,0.00,no,,size or share of C++
+352,klettres,4:25.12.3-0ubuntu1,universe/kde,kde.org,1557,0.97,no,,size or share of C++
+353,kf6-kcrash,6.24.0-0ubuntu1,universe/misc,kde.org,1541,1.00,no,,size or share of C++
+354,libdbusmenu-lxqt,0.3.0-0ubuntu1,universe/libs,github.com/lxqt,3532,1.00,no,,size or share of C++
+355,librist,0.2.11+dfsg-1build1,universe/misc,videolan.org,0,0.00,no,,size or share of C++
+356,pymol,3.1.0+dfsg-1build3,universe/science,pymol.org,487174,0.82,no,,no tests
+357,qgpgme,2.0.0-3,universe/misc,qgpgme,23776,1.00,no,,no benchmark and no command-line program
+358,woff2,1.0.2-3,universe/misc,woff2,4105,1.00,no,,size or share of C++
+359,libva-utils,2.22.0+ds1-2build1,universe/misc,github.com/intel,13242,0.21,no,,size or share of C++
+360,knetwalk,4:25.12.3-0ubuntu1,universe/games,kde.org,1291,0.82,no,,size or share of C++
+361,qps,2.12.0-0ubuntu1,universe/misc,github.com/lxqt,14271,0.17,no,,size or share of C++
+362,libadwaita-1,1.9.0-0ubuntu1,misc,gnome.org,0,0.00,no,,size or share of C++
+363,minuet,25.12.3-0ubuntu1,universe/kde,kde.org,2052,0.59,no,,size or share of C++
+364,gtksourceview5,5.18.0-3,misc,gtksourceview5,7,0.00,no,,size or share of C++
+365,kded,5.116.0-1ubuntu1,universe/libs,kde.org,988,1.00,no,,size or share of C++
+366,libkdcraw,25.12.3-0ubuntu1,universe/misc,kde.org,2150,1.00,no,,size or share of C++
+367,pixman,0.46.4-1,devel,pixman,0,0.00,no,,size or share of C++
+368,gthumb,3:3.12.10-1,universe/gnome,gthumb,1512,0.01,no,,size or share of C++
+369,nautilus-sendto,3.8.6-8ubuntu1,misc,nautilus-sendto,0,0.00,no,,size or share of C++
+370,shaderc,2026.1-1,universe/misc,shaderc,13068,0.64,no,-,"glslc compiles shaders, but the source comes with none as files"
+371,libksysguard,4:6.6.4-0ubuntu1,universe/libs,kde.org,16239,0.83,no,,no benchmark and no command-line program
+372,kf6-kauth,6.24.0-0ubuntu1,universe/misc,kde.org,3982,1.00,no,,size or share of C++
+373,flac,1.5.0+ds-5,sound,flac,10789,0.14,no,,size or share of C++
+374,grpc,1.51.1-8ubuntu1,universe/misc,grpc.io,371572,0.71,no,,no tests
+375,multitail,7.1.5-2build1,universe/utils,multitail,0,0.00,no,,size or share of C++
+376,gnome-system-monitor,49.1-2,universe/gnome,gnome-system-monitor,8833,0.78,no,,no benchmark and no command-line program
+377,libcbor,0.10.2-2ubuntu3,misc,github.com/pjk,102,0.01,no,,size or share of C++
+378,ffmpegthumbs,4:25.12.3-0ubuntu1,universe/kde,kde.org,1689,1.00,no,,size or share of C++
+379,libudfread,1.2.0-2,universe/misc,libudfread,0,0.00,no,,size or share of C++
+380,kcalcore,5:5.116.0-2,universe/libs,kcalcore,33206,0.99,no,,no benchmark and no command-line program
+381,kmouth,4:25.12.3-0ubuntu1,universe/kde,kde.org,5240,1.00,no,,no tests
+382,kf6-ktexttemplate,6.24.0-0ubuntu1,universe/misc,kde.org,23083,0.73,no,,no benchmark and no command-line program
+383,rnp,0.18.1-1build1,universe/misc,rnpgp.com,92644,0.90,yes,B,"encrypts, signs and lists OpenPGP files, and the tests come with many"
+384,kcron,4:25.12.3-0ubuntu1,universe/kde,kde.org,4386,0.79,no,,size or share of C++
+385,fluidsynth,2.4.8+dfsg-1,universe/sound,fluidsynth,1769,0.03,no,,size or share of C++
+386,kf6-kdoctools,6.24.0-0ubuntu1,universe/misc,kde.org,919,1.00,no,,size or share of C++
+387,kio-extras,4:25.12.3-0ubuntu1,universe/libs,kde.org,34877,0.94,no,,no benchmark and no command-line program
+388,libsigc++-2.0,2.12.1-4build1,devel,libsigcplusplus.github.io,6103,0.96,yes,A,tests/benchmark.cc times the emission of signals
+389,kamera,4:25.12.3-0ubuntu1,universe/graphics,kde.org,2270,1.00,no,,size or share of C++
+390,gstreamer1.0,1.28.2-1,libs,gstreamer1.0,96,0.00,no,,size or share of C++
+391,gtk-vnc,1.5.0-1build1,universe/gnome,gnome.org,0,0.00,no,,size or share of C++
+392,low-memory-monitor,2.1-3,universe/misc,low-memory-monitor,0,0.00,no,,size or share of C++
+393,kalzium,4:25.12.3-0ubuntu1,universe/kde,kde.org,19285,1.00,no,,no tests
+394,plasma-browser-integration,6.6.4-0ubuntu1,universe/misc,kde.org,3538,0.52,no,,size or share of C++
+395,kconfig,5.116.0-2,universe/libs,kconfig,22687,1.00,yes,B,"kreadconfig5 looks up a key in a configuration file, and the tests come with some"
+396,assimp,6.0.4+ds-1build1,universe/graphics,assimp.org,,,no,,excluded
+397,fontforge,1:20230101~dfsg-8build1,universe/x11,fontforge.github.io,58,0.00,no,,size or share of C++
+398,libaec,1.1.5-1,universe/misc,libaec,36,0.01,no,,size or share of C++
+399,kuserfeedback,1.3.0-9build1,universe/misc,kde.org,14675,0.84,no,,no benchmark and no command-line program
+400,librabbitmq,0.15.0-1build2,libs,github.com/alanxz,0,0.00,no,,size or share of C++
+401,gnome-terminal,3.58.0-1ubuntu1,universe/gnome,gnome.org,23646,0.99,no,,no benchmark and no command-line program
+402,libei,1.5.0-3,x11,libei,13,0.00,no,,size or share of C++
+403,compiz,1:0.9.14.2+25.10.20250930-0ubuntu3,universe/x11,launchpad.net,203501,0.85,no,-,ccsm is a settings window
+404,libyuv,0.0.1922.20260106-1,misc,libyuv,122954,0.99,no,,no tests
+405,mpv,0.41.0-2ubuntu4,universe/misc,mpv.io,492,0.00,no,,size or share of C++
+406,kwin,4:6.6.4-0ubuntu1,universe/libs,kde.org,284976,0.97,no,,no benchmark and no command-line program
+407,libquazip1-qt6,1.5-1,universe/misc,libquazip1-qt6,10544,0.75,no,,no benchmark and no command-line program
+408,fmtlib,10.1.1+ds1-4build1,universe/misc,fmt.dev,23896,0.99,no,,no benchmark and no command-line program
+409,flashrom,1.6.0-2ubuntu1,electronics,flashrom.org,0,0.00,no,,size or share of C++
+410,shotcut,26.1.30+ds-2ubuntu1,universe/misc,shotcut.org,87182,0.08,no,,size or share of C++
+411,libplacebo,7.360.0-3,universe/misc,libplacebo,320,0.00,no,,size or share of C++
+412,apache-arrow,23.0.1-9,universe/libdevel,apache-arrow,771727,0.82,no,,size or share of C++
+413,polkit-qt-1,0.200.0-4ubuntu1,universe/libs,kde.org,5139,1.00,no,,no benchmark and no command-line program
+414,libpodofo,0.9.8+dfsg-3.3,universe/libdevel,libpodofo,92864,1.00,yes,B,"its tools read and rewrite PDF files, and the source comes with three"
+415,wireplumber,0.5.13-1ubuntu1,misc,gitlab.freedesktop.org/pipewire,0,0.00,no,,size or share of C++
+416,dav1d,1.5.3-1,universe/misc,dav1d,0,0.00,no,,size or share of C++

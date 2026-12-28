@@ -1,5 +1,5 @@
 """Runs inside the sandbox: starts the commands of one run, and prints their time and memory as JSON."""
-import json, os, sys, time
+import glob, hashlib, json, os, sys, time
 
 job = json.load(sys.stdin)
 out = os.open('/study/output', os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
@@ -16,4 +16,8 @@ for _ in range(job.get('repeat', 1)):
         peak, cpu = max(peak, usage.ru_maxrss), cpu + usage.ru_utime + usage.ru_stime
         kernel += usage.ru_stime
         failed += status != job.get('status', 0)
-print(json.dumps({'wall': time.perf_counter() - start, 'cpu': cpu, 'kernel': kernel, 'peak_kb': peak, 'failed': failed}))
+wall = time.perf_counter() - start
+digest = hashlib.sha256()
+for path in ['/study/output', *sorted(x for pattern in job.get('writes', []) for x in glob.glob(pattern))]:
+    digest.update(open(path, 'rb').read())
+print(json.dumps({'wall': wall, 'cpu': cpu, 'kernel': kernel, 'peak_kb': peak, 'failed': failed, 'output': digest.hexdigest()[:16]}))

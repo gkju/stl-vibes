@@ -320,13 +320,6 @@ def switch(study, package):
             add_build(study, package, f'{kind}-{target}')
 
 
-def broken_tests(state, build):
-    """Tests that always pass in the C++20 build of the same target, and not always in this one."""
-    baseline = state['builds'][f"cxx20-{build.split('-')[1]}"]['tests']
-    now = state['builds'][build].get('tests', {})
-    return sorted(name for name, runs in baseline.items() if len(runs) == 3 and all(runs) and not (len(now.get(name, [])) == 3 and all(now[name])))
-
-
 # The filter
 
 def bandwidth_of_loop(study, cpu):
@@ -468,7 +461,7 @@ def time_package(study, package, rounds):
                     rows.append({'package': package, 'program': job['name'], 'build': build + copy, 'round': number} | facts)
             os.sched_setaffinity(0, range(os.cpu_count()))
     shutil.rmtree(study.work / 'fresh' / package, ignore_errors=True)
-    fields = ['package', 'program', 'build', 'round', 'value', 'wall', 'cpu', 'peak_kb', 'failed', 'l3_mb', 'available_mb', 'swap_used_mb', 'error']
+    fields = ['package', 'program', 'build', 'round', 'value', 'wall', 'cpu', 'peak_kb', 'failed', 'output', 'l3_mb', 'available_mb', 'swap_used_mb', 'error']
     with (study.folder('times') / f'{package}.csv').open('w', newline='') as file:
         writer = csv.DictWriter(file, fields, lineterminator='\n')
         writer.writeheader()

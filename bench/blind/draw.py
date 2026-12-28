@@ -2,10 +2,10 @@
 """Draws the candidates of the blind study. README.md has the rule.
 
     draw.py lists DIR            download the package lists, check Ubuntu's signature, write frame.csv
-    draw.py next DIR             visit packages in the drawn order up to the next ten that need a decision
+    draw.py next DIR             visit packages in the drawn order up to at least the next ten that need a decision
     draw.py decide DIR PACKAGE yes|no A|B|- REASON
 """
-import argparse, collections, concurrent.futures, csv, functools, gzip, hashlib, json, lzma, pathlib, re, subprocess, sys, tarfile, urllib.parse, urllib.request
+import argparse, collections, concurrent.futures, csv, functools, gzip, hashlib, json, lzma, os, pathlib, re, shutil, subprocess, sys, tarfile, urllib.parse, urllib.request
 
 ARCHIVE = 'https://archive.ubuntu.com/ubuntu'
 SUITE = f'{ARCHIVE}/dists/resolute'
@@ -132,23 +132,28 @@ def fetch(source, folder):
         digest, _, name = line.split()
         path = folder / name
         if not path.exists():
-            subprocess.run(['curl', '-sfL', '--retry', '5', '-o', path, f"{ARCHIVE}/{source['Directory']}/{name}"], check=True)
+            part = path.with_name(f'{name}.{os.getpid()}')
+            subprocess.run(['curl', '-sfL', '--retry', '5', '-o', part, f"{ARCHIVE}/{source['Directory']}/{name}"], check=True)
+            part.rename(path)
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             sys.exit(f'{name}: wrong checksum')
     root = folder / 'source'
     if not root.exists():
-        subprocess.run(['dpkg-source', '--no-check', '-x', next(folder.glob('*.dsc')), root], check=True, stdout=subprocess.DEVNULL)
+        part = folder / f'source.{os.getpid()}'
+        subprocess.run(['dpkg-source', '--no-check', '-x', next(folder.glob('*.dsc')), part], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            part.rename(root)
+        except OSError: # Another process was faster.
+            shutil.rmtree(part)
     return root
 
 
-def examine(source, work, taken, excluded):
-    """The row of one package. An empty verdict means that condition 5 needs a decision."""
+def examine(source, work, excluded):
+    """The row of one package, without condition 4. An empty verdict means that condition 5 needs a decision."""
     package = source['Package']
     row = {'package': package, 'version': source['Version'], 'section': source['Section'], 'upstream': upstream(source)}
     if excluded.fullmatch(package):
         return row | {'verdict': 'no', 'reason': 'excluded'}
-    if taken[row['upstream']] >= PER_UPSTREAM:
-        return row | {'verdict': 'no', 'reason': 'enough candidates of this upstream'}
     root = fetch(source, work / 'projects' / package)
     lines = code_lines(root)
     share = lines['c++'] / max(1, lines.total())
@@ -161,6 +166,13 @@ def examine(source, work, taken, excluded):
     if not bench and not tools:
         return row | {'verdict': 'no', 'reason': 'no benchmark and no command-line program'}
     return row | {'verdict': '', 'reason': json.dumps({'benchmarks': bench, 'programs': tools})}
+
+
+def save(table, rows):
+    with table.open('w', newline='') as file:
+        writer = csv.DictWriter(file, FIELDS, lineterminator='\n')
+        writer.writeheader()
+        writer.writerows(rows)
 
 
 def main():
@@ -203,18 +215,16 @@ def main():
         excluded = re.compile('|'.join(line for line in pathlib.Path(__file__).with_name('exclude.txt').read_text().split('\n') if line and line[0] != '#'))
         if any(not row['verdict'] for row in rows):
             sys.exit('decide first: ' + ' '.join(row['package'] for row in rows if not row['verdict']))
-        while sum(not row['verdict'] for row in rows) < BATCH:
-            if len(rows) % 24 == 0:
-                with concurrent.futures.ThreadPoolExecutor(4) as pool:
-                    list(pool.map(lambda s: excluded.fullmatch(s['Package']) or fetch(s, args.work / 'projects' / s['Package']), order[len(rows):len(rows) + 24]))
-            taken = collections.Counter(row['upstream'] for row in rows if row['verdict'] == 'yes')
-            if taken.total() == WANTED or len(rows) == len(order):
-                break
-            rows.append({'visited': len(rows) + 1} | examine(order[len(rows)], args.work, taken, excluded))
-    with args.table.open('w', newline='') as file:
-        writer = csv.DictWriter(file, FIELDS, lineterminator='\n')
-        writer.writeheader()
-        writer.writerows(rows)
+        taken = collections.Counter(row['upstream'] for row in rows if row['verdict'] == 'yes')
+        with concurrent.futures.ProcessPoolExecutor(4) as pool:
+            while sum(not row['verdict'] for row in rows) < BATCH and taken.total() < WANTED and len(rows) < len(order):
+                some = order[len(rows):len(rows) + 16]
+                for row in pool.map(examine, some, [args.work] * len(some), [excluded] * len(some)):
+                    if not row['verdict'] and taken[row['upstream']] >= PER_UPSTREAM:
+                        row |= {'verdict': 'no', 'reason': 'enough candidates of this upstream'}
+                    rows.append({'visited': len(rows) + 1} | row)
+                save(args.table, rows)
+    save(args.table, rows)
 
 
 if __name__ == '__main__':
