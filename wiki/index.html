@@ -942,10 +942,18 @@ Key">Anything else</td>
 <li><strong>Adding in ascending order</strong> is about even with GCC from 1,024 elements on. With Clang it is about 25% slower than in <code>std::multiset</code> at 65,536.</li>
 <li><strong>Long runs gain most.</strong> Counting 64 equal keys among 65,536 elements takes 32 ns instead of 703, and counting 1,024 equal keys 57 ns instead of 2,169.</li>
 <li><strong>Walking through equal keys and erasing every third</strong> is only about as fast as in <code>std::multiset</code> when all 1,024 keys are equal.</li>
-<li><strong>Multimaps have only been tested so far, not timed.</strong></li>
-<li><strong>Measured</strong> on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs, taken while at most two other cores were busy.</li>
-<li><strong>Don't rely on two groups:</strong> 16 elements with 64 equal keys, or with only equal keys. Many of their runs differ several times over. The columns ending in <code>_spread</code> show the largest result divided by the smallest, for every number.</li>
-<li><strong>Not measured yet:</strong> a million elements, all keys equal at 65,536, all keys different at 4, and multimaps.</li>
+<li><strong>Multimaps with small keys</strong> behave like multisets. From 32-bit keys to <code>double</code>, with 65,536 elements and GCC, adding takes 58 ns instead of 131 and counting 19 instead of 123. With 4 elements they lose in the same way.</li>
+<li><strong>Multimaps with strings as keys</strong> (each 4 times) gain less, because a search has to visit elements. With 65,536 elements, adding takes 91 ns instead of 190 and counting 103 instead of 211. They lose in more places:
+<ul>
+<li>Adding in ascending order at 65,536 elements is 25% slower with GCC and 41% with Clang.</li>
+<li>With 16 elements, <code>count</code> and <code>equal_range</code> are 15 to 23% slower, copying 18 to 32%, and walking while erasing about 1.4 to 1.6 times as long. Each element takes 115 bytes instead of 83.</li>
+<li>With 1,024 elements, each takes 108 bytes instead of 80.</li>
+<li>With 4 elements, <code>equal_range</code> took about 10 times as long, and <code>find</code> 5 times. That was on a busy machine and needs to be repeated.</li>
+</ul>
+</li>
+<li><strong>Measured</strong> on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs. For multisets at most two other cores were busy, for multimaps up to 3.5.</li>
+<li><strong>Don't rely on six groups.</strong> Most of the numbers differ by more than half between runs for only equal keys in a multiset of 16, and for different keys in a multimap of 1,024. Many do for different keys in a multimap of 4, strings in a multimap of 4 or 1,024, and 64 equal keys in a multiset of 16. The columns ending in <code>_spread</code> show the largest result divided by the smallest, for every number.</li>
+<li><strong>Not measured yet:</strong> a million elements, and for multisets all keys equal at 65,536 and all keys different at 4.</li>
 <li><strong>All results</strong> are in <a href="https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results/multi.csv"><code>multi.csv</code></a>.</li>
 </ul>
 </details>

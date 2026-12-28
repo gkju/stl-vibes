@@ -130,10 +130,15 @@ Multisets of 32-bit keys, where each key occurs 4 times. Nanoseconds each, GCC, 
 - **Adding in ascending order** is about even with GCC from 1,024 elements on. With Clang it is about 25% slower than in `std::multiset` at 65,536.
 - **Long runs gain most.** Counting 64 equal keys among 65,536 elements takes 32 ns instead of 703, and counting 1,024 equal keys 57 ns instead of 2,169.
 - **Walking through equal keys and erasing every third** is only about as fast as in `std::multiset` when all 1,024 keys are equal.
-- **Multimaps have only been tested so far, not timed.**
-- **Measured** on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs, taken while at most two other cores were busy.
-- **Don't rely on two groups:** 16 elements with 64 equal keys, or with only equal keys. Many of their runs differ several times over. The columns ending in `_spread` show the largest result divided by the smallest, for every number.
-- **Not measured yet:** a million elements, all keys equal at 65,536, all keys different at 4, and multimaps.
+- **Multimaps with small keys** behave like multisets. From 32-bit keys to `double`, with 65,536 elements and GCC, adding takes 58 ns instead of 131 and counting 19 instead of 123. With 4 elements they lose in the same way.
+- **Multimaps with strings as keys** (each 4 times) gain less, because a search has to visit elements. With 65,536 elements, adding takes 91 ns instead of 190 and counting 103 instead of 211. They lose in more places:
+  - Adding in ascending order at 65,536 elements is 25% slower with GCC and 41% with Clang.
+  - With 16 elements, `count` and `equal_range` are 15 to 23% slower, copying 18 to 32%, and walking while erasing about 1.4 to 1.6 times as long. Each element takes 115 bytes instead of 83.
+  - With 1,024 elements, each takes 108 bytes instead of 80.
+  - With 4 elements, `equal_range` took about 10 times as long, and `find` 5 times. That was on a busy machine and needs to be repeated.
+- **Measured** on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs. For multisets at most two other cores were busy, for multimaps up to 3.5.
+- **Don't rely on six groups.** Most of the numbers differ by more than half between runs for only equal keys in a multiset of 16, and for different keys in a multimap of 1,024. Many do for different keys in a multimap of 4, strings in a multimap of 4 or 1,024, and 64 equal keys in a multiset of 16. The columns ending in `_spread` show the largest result divided by the smallest, for every number.
+- **Not measured yet:** a million elements, and for multisets all keys equal at 65,536 and all keys different at 4.
 - **All results** are in [`multi.csv`](https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results/multi.csv).
 
 </details>
