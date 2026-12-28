@@ -1,0 +1,50 @@
+// Copies of elements, for code that was written for std::map.
+#pragma once
+
+#include <iterator>
+#include <type_traits>
+#include <utility>
+
+namespace vibes {
+
+// What `auto x = *it` gives with std::map: a copy of the element. fastmap's iterators
+// return a pair of references, so there `auto x = *it` still refers to the map.
+template<class T>
+constexpr std::decay_t<T> value_of(T&& x) { return std::forward<T>(x); }
+template<class K, class V>
+constexpr std::pair<const K, std::remove_cv_t<V>> value_of(std::pair<const K&, V&>&& x) { return {x.first, x.second}; }
+
+namespace detail {
+
+template<class R>
+class values {
+    R range_; // A reference, or the range itself if it was a temporary.
+
+public:
+    template<class I>
+    struct iterator {
+        I at;
+        constexpr decltype(auto) operator*() const { return value_of(*at); }
+        constexpr iterator& operator++() { ++at; return *this; }
+        template<class E>
+        constexpr bool operator!=(const E& end) const { return at != end; }
+    };
+
+    constexpr explicit values(R&& r) : range_(std::forward<R>(r)) {}
+    constexpr auto begin() {
+        using std::begin;
+        return iterator<decltype(begin(range_))>{begin(range_)};
+    }
+    constexpr auto end() {
+        using std::end;
+        return end(range_);
+    }
+};
+
+} // namespace detail
+
+// for (auto [key, value] : values_of(map)) copies each element, as with std::map.
+template<class R>
+constexpr detail::values<R> values_of(R&& range) { return detail::values<R>(std::forward<R>(range)); }
+
+} // namespace vibes

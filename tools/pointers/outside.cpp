@@ -89,6 +89,9 @@ public:
 };
 
 bool outside::known(const FunctionDecl* d) const {
+    // These keep what they are given.
+    if (d->isExternC() && d->getIdentifier() && in(d->getName(), {"setvbuf", "setbuf", "setbuffer", "putenv", "strtok", "signal", "sigaction", "atexit", "at_quick_exit", "on_exit", "thrd_create", "tss_set", "sigaltstack", "hsearch", "tsearch", "tfind", "twalk",
+              "aio_read", "aio_write", "lio_listio", "epoll_ctl", "timer_create", "mq_notify", "bsearch", "lsearch", "lfind", "fopencookie", "fmemopen", "open_memstream", "makecontext", "setjmp", "longjmp", "bindtextdomain"})) return false;
     if (d->getBuiltinID() || d->isNoReturn() || d->isReplaceableGlobalAllocationFunction()) return true;
     if (d->isImplicit() || d->isDefaulted() || d->isDeleted()) return true;
     const DeclContext* c = d->getDeclContext();
@@ -100,8 +103,6 @@ bool outside::known(const FunctionDecl* d) const {
     const auto n = d->getName();
     if (n.starts_with("__") || n.starts_with("_mm")) return !n.contains("thread");
     if (n.starts_with("pthread_") || n.starts_with("sem_")) return !in(n, {"pthread_create", "pthread_setspecific", "pthread_atfork", "pthread_cleanup_push"});
-    if (in(n, {"setvbuf", "setbuf", "setbuffer", "putenv", "strtok", "signal", "sigaction", "atexit", "at_quick_exit", "on_exit", "thrd_create", "tss_set", "sigaltstack", "hsearch", "tsearch", "tfind", "twalk",
-              "aio_read", "aio_write", "lio_listio", "epoll_ctl", "timer_create", "mq_notify", "bsearch", "lsearch", "lfind", "fopencookie", "fmemopen", "open_memstream", "makecontext", "setjmp", "longjmp", "bindtextdomain"})) return false;
     // By header, since there are many.
     const auto path = f_.sm.getFilename(f_.sm.getExpansionLoc(d->getLocation()));
     for (const llvm::StringRef h : {"/string.h", "/strings.h", "/stdio.h", "/stdlib.h", "/math.h", "/ctype.h", "/wchar.h", "/wctype.h", "/time.h", "/unistd.h", "/fcntl.h", "/errno.h", "/assert.h", "/locale.h", "/inttypes.h",

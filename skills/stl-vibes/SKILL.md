@@ -26,7 +26,7 @@ stl-vibes is a header-only C++20 library in `include/vibes`, with faster version
 Any insertion or erasure may move elements. So, unlike with `std`:
 
 1. **Don't keep a pointer or reference to an element over a change.** This is wrong: `auto& a = m[1]; m[2] = b; use(a);`. So is `m[1] == m[2]` if the second key may be new. Use `at()` or `find()` there.
-2. **Loop over a `fastmap` with `auto&&` or `const auto&`, not `auto&`.** Its iterators return a pair of references, not a reference to a pair. `auto p = *it` is not a copy of the value: changing `p.second` changes the map.
+2. **Loop over a `fastmap` with `auto&&` or `const auto&`, not `auto&`.** Its iterators return a pair of references, not a reference to a pair. `auto p = *it` is not a copy of the value: changing `p.second` changes the map. For a copy, write `auto p = vibes::value_of(*it)` or `for (auto p : vibes::values_of(m))`.
 3. **Don't change values through a `fast_unordered_map` iterator.** It returns copies. Use `at(key)` or `[key]`.
 4. **Old iterators.** After a change, `fastset` and `fastmap` iterators find their key again if it is at most 16 bytes of plain data. With other keys, such as strings, every change ends them. `fast_unordered` iterators always find their key again.
 5. **Hash tables have another order than `std`'s.** Check that no output depends on it.

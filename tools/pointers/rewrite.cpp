@@ -133,6 +133,7 @@ class rewriter {
     std::vector<group> groups_;
     std::map<sym, int> group_of_;
     std::map<sym, std::pair<sym, sym>> named_;                 // Sites whose type is looked for by name: why, where.
+    std::map<sym, sym> unwritten_;                             // Sites with one of facts::references in this file, which may not change.
     std::map<edit, std::string> algorithms_;                   // The replacement.
     std::map<std::string, std::string> refused_algorithms_;    // Place, why.
 
@@ -185,7 +186,7 @@ private:
     const std::string& t(sym s) const { return a_.text[s]; }
     bool changeable(const std::string& path) const {
         const auto in = [&](const std::string& f) { return path == f || (path.starts_with(f) && (f.ends_with("/") || path[f.size()] == '/')); };
-        return in(o_.root) && std::none_of(o_.kept.begin(), o_.kept.end(), in);
+        return in(o_.root) && std::none_of(o_.kept.begin(), o_.kept.end(), in) && llvm::sys::fs::can_write(path);
     }
     std::string shown(const std::string& path) const { return !o_.root.empty() && path.starts_with(o_.root) ? path.substr(o_.root.size()) : path; }
     const std::string& text(const std::string& path) {
@@ -199,6 +200,7 @@ private:
     void make_groups() {
         std::map<sym, std::pair<sym, sym>> why;
         for (const auto& [k, w, l] : a_.keyed) why.try_emplace(k, w, l);
+        for (const auto& [e, s] : a_.references) if (!changeable(t(e.file))) unwritten_.emplace(s, e.file);
         for (const auto& [s, k] : a_.keys) if (const auto it = why.find(k); it != why.end()) named_.emplace(s, it->second);
         std::map<sym, sym> up;
         for (const auto& [k, s] : a_.sites) up[k] = k;
@@ -239,26 +241,29 @@ private:
         if (g.places.empty()) g.why.insert("no container with this type was found");
         else if (!all([&](const type_site& s) { return s.was == a_.sites.at(g.sites[0]).was; })) g.why.insert("the same code is used with different kinds of containers");
         else if (!all([](const type_site& s) { return !s.fixed; })) g.why.insert("the type is written in a macro, or is a base class");
-        else if (!inside) g.why.insert("the type is written in a file that has to stay as it is");
+        else if (!inside) g.why.insert("the type is written in a file that has to stay as it is, or cannot be written");
         else {
             verdict worst = verdict::movable;
-            bool copies = false, handles = false;
+            bool copies = false;
+            std::string only;
             for (const sym p : g.places) {
                 const auto& r = reports_.at(p);
-                handles |= !r.std_only.empty();
+                if (!r.std_only.empty()) only = shown(t(r.std_only.begin()->second)) + " " + t(r.std_only.begin()->first);
                 copies |= !r.copies.empty();
                 if (r.answer != verdict::unsure || !accepted(p)) worst = std::max(worst, r.answer);
             }
             const auto here = [&](sym s) { return group_of_.count(s) && &groups_[static_cast<std::size_t>(group_of_[s])] == &g; };
             std::array<std::string, 3> obstacle; // Fast trees, fast hash tables, all of our types.
             for (const auto& o : a_.obstacles) if (here(o.site)) obstacle[static_cast<std::size_t>(o.types)] = shown(t(o.loc)) + " " + t(o.why);
+            for (const sym s : g.sites) if (const auto it = unwritten_.find(s); it != unwritten_.end()) obstacle[0] = obstacle[1] = "code that would have to change with it is in " + shown(t(it->second)) + ", which has to stay as it is";
             for (const sym s : g.sites) if (const auto it = named_.find(s); it != named_.end()) obstacle[2] = shown(t(it->second.second)) + " " + t(it->second.first);
             for (const auto& [f, s, l] : a_.given) if (!a_.functions.contains(f) && here(s)) obstacle[2] = shown(t(l)) + " passes it to code that is not among the files";
+            if (!a_.counts.empty() && std::any_of(g.sites.begin(), g.sites.end(), [&](sym s) { return a_.shares.count(s) != 0; })) obstacle[1] = shown(t(*a_.counts.begin())) + " calls use_count(), and the fast type's iterators return copies of a shared_ptr";
             const auto try_type = [&](const std::string& name) { if (!header_of(name).empty()) g.types.push_back("vibes::" + name); };
             const bool basic = all([&](const type_site& s) { return s.written == (map ? 2 : 1); });
             const auto order_seen = std::find_if(g.sites.begin(), g.sites.end(), [&](sym s) { return a_.uses_order.count(s) != 0; });
             const bool multi = has(was, "multi");
-            if (handles) g.why.insert("it uses extract or merge");
+            if (!only.empty()) g.why.insert(only);
             else if (!obstacle[2].empty()) g.why.insert(obstacle[2]);
             else {
                 if (o_.stable_only) {}

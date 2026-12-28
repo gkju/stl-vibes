@@ -35,8 +35,9 @@ public:
 // "[]" at the end stands for the containers inside another object.
 // object says whose member it is, empty if that is not known. It starts with P<i>
 // for parameter i (0 is `this`), L<name> for a local variable, G<name> for another
-// variable or R<name> for what a pointer refers to. Then follow .member and, for
-// what a member that is a pointer or reference refers to, >member.
+// variable or R<name> for what a pointer refers to. Then follows each member, after
+// one of these characters, which no name contains.
+inline constexpr char member = 1, pointed = 2; // pointed: what a member that is a pointer or reference refers to.
 struct place {
     sym key = 0, object = 0;
     auto operator<=>(const place&) const = default;
@@ -88,6 +89,7 @@ struct call_site {
     sym callee = 0, loc = 0;
     std::vector<argument> args; // args[0] is `this`.
     std::vector<live_loan> live; // Still needed when the call returns.
+    std::vector<place> busy; // Called by a member function of these containers, which may be in the middle of a change.
     bool outside = false; // Called by the standard library, with arguments that are not known exactly.
     bool listed = false; // Has its arguments filled in.
     bool operator==(const call_site&) const = default;
@@ -167,8 +169,11 @@ struct facts {
     std::set<std::pair<sym, sym>> same;       // Sites that have to name the same type.
     std::set<std::pair<sym, sym>> holds;      // Site, key of a container with that type.
     std::map<sym, std::set<sym>> near;        // Line of the source: sites that matter there.
-    std::set<std::pair<edit, sym>> references; // auto& that must be auto&& if the site gets a fast type.
+    std::set<sym> shares; // Sites of containers with a shared_ptr in their elements.
+    std::set<sym> counts; // Where use_count() is called. Another copy of an element shows there.
+    std::set<std::pair<edit, sym>> references; // What to write differently if the site gets a fast type.
     std::set<edit> algorithms;                // std:: names, with the name alone as `to`.
+    std::set<obstacle> copied; // Copies of an element that `references` changes, for the notes.
     std::set<obstacle> obstacles;
     std::set<std::pair<sym, sym>> keys;            // Site, a name for the type there, without its comparison and allocator.
     std::set<std::tuple<sym, sym, sym>> keyed;     // Such a name: why containers with that type have to stay in std, where.
