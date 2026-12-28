@@ -12,6 +12,7 @@ namespace clang::tooling { class CompilationDatabase; }
 struct rewrite_options {
     std::string vibes;                   // Folder that has vibes/fastset.hpp.
     std::string root;                    // Files outside of it stay as they are.
+    std::vector<std::string> kept;       // Files and folders in it that stay as they are too.
     std::vector<std::string> accepted;   // Containers that a person has checked: a name, or file:line.
     bool stable_only = false;            // Only the types whose elements stay in place.
     bool stable_in_std = false;          // Leave containers that need stable elements in std.

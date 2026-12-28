@@ -31,10 +31,11 @@ cl::opt<bool> json("json", cl::desc("Print JSON"), cl::cat(category));
 cl::opt<bool> everything("all", cl::desc("Print every place, not only the first three per container"), cl::cat(category));
 cl::opt<bool> strict("strict", cl::desc("Exit with status 1 unless every container may use a fast type"), cl::cat(category));
 cl::opt<unsigned> jobs("j", cl::Prefix, cl::desc("Files to read at once (default: one per core)"), cl::init(0), cl::cat(category));
-cl::opt<std::string> root("root", cl::desc("Print paths relative to this folder"), cl::cat(category));
+cl::opt<std::string> root("root", cl::desc("The program's source folder. Paths are relative to it, and files outside of it are never changed (default: what CMake wrote in the build folder)"), cl::cat(category));
 cl::list<std::string> also("container", cl::desc("Another template to treat like the one in std with the same name, such as boost::container::map"), cl::cat(category));
 cl::opt<bool> show("rewrite", cl::desc("Print a patch that uses this library's containers and algorithms"), cl::cat(category));
 cl::opt<bool> apply("apply", cl::desc("Like --rewrite, but change the files"), cl::cat(category));
+cl::list<std::string> leave("leave", cl::desc("Don't change this file or folder of the source folder, such as a copy of another project"), cl::value_desc("path"), cl::cat(category));
 cl::list<std::string> accept("accept", cl::desc("Let this container move its elements, although the tool is not sure: its name, or file:line"), cl::cat(category));
 cl::opt<bool> stable_only("stable-only", cl::desc("Use only containers whose elements stay in place, like those in std"), cl::cat(category));
 cl::opt<bool> stable_in_std("keep-std", cl::desc("Leave containers that need elements to stay in place in std"), cl::cat(category));
@@ -103,7 +104,14 @@ struct printer {
             explain(r->proof);
             for (const auto& [how, at] : r->std_only) note(at, text(how) + " takes elements out of the container without moving them");
             if (r->answer != verdict::stable) explain(r->maybe);
-            if (r->answer == verdict::unsure) for (const auto& [who, at] : r->unseen) note(at, "is passed to a function whose body was not among the files");
+            if (r->answer == verdict::unsure && (i.kind == family::ordered_set || i.kind == family::unordered_set) && !r->copies.empty()) {
+                explain(r->copies);
+                note(r->copies.begin()->kept_at, to + "'s iterators return copies, so this pointer would be left without its key");
+            }
+            if (r->answer == verdict::unsure) {
+                std::size_t n = 0;
+                for (const auto& [why, at] : r->doubts) if (everything || n++ < 3) note(at ? at : i.loc, text(why));
+            }
             if (r->answer == verdict::movable && !r->searches.empty()) {
                 const auto& f = *r->searches.begin();
                 note(f.taken, std::to_string(r->searches.size()) + (r->searches.size() == 1 ? " iterator is" : " iterators are") + " used after a change, such as this one; " + to + "'s find their key again, at the price of a search");
@@ -128,13 +136,13 @@ struct printer {
         llvm::json::Array all;
         for (const auto& [k, r] : reports) {
             const auto& i = a.places.at(k);
-            llvm::json::Array unseen, only;
-            for (const auto& [w, at] : r.unseen) unseen.push_back(text(at));
+            llvm::json::Array doubts, only;
+            for (const auto& [why, at] : r.doubts) doubts.push_back(llvm::json::Object{{"why", text(why)}, {"at", text(at)}});
             for (const auto& [w, at] : r.std_only) only.push_back(text(at));
             all.push_back(llvm::json::Object{{"name", text(i.name)}, {"type", text(i.type)}, {"declared", text(i.loc)},
                 {"verdict", r.answer == verdict::movable ? "fast" : r.answer == verdict::stable ? "stable" : "check"}, {"fast_type", fast(i)},
-                {"proof", list(r.proof)}, {"maybe", list(r.maybe)}, {"iterators_that_search_again", list(r.searches)}, {"references_to_copies", list(i.kind == family::unordered_map ? r.copies : std::set<finding>())},
-                {"passed_to_unseen_code", std::move(unseen)}, {"node_handles", std::move(only)}});
+                {"proof", list(r.proof)}, {"maybe", list(r.maybe)}, {"iterators_that_search_again", list(r.searches)}, {"references_to_copies", list(i.kind == family::ordered_map ? std::set<finding>() : r.copies)},
+                {"doubts", std::move(doubts)}, {"node_handles", std::move(only)}});
         }
         llvm::outs() << llvm::formatv("{0:2}\n", llvm::json::Value(std::move(all)));
     }
@@ -162,6 +170,25 @@ bool picks(const std::string& file, std::map<std::string, rewrite_options::faste
     return true;
 }
 
+// The source folder that a CMake build folder was made from.
+std::string source_folder(const std::string& folder) {
+    const auto text = llvm::MemoryBuffer::getFile(folder + "/CMakeCache.txt");
+    if (!text) return "";
+    llvm::StringRef rest = (*text)->getBuffer(), line;
+    while (!rest.empty()) {
+        std::tie(line, rest) = rest.split('\n');
+        if (line.consume_front("CMAKE_HOME_DIRECTORY:INTERNAL=")) return line.trim().str();
+    }
+    return "";
+}
+std::string full(const std::string& path, const std::string& from = "") {
+    llvm::SmallString<256> p(path);
+    if (from.empty()) p = getAbsolutePath(path);
+    else llvm::sys::fs::make_absolute(from, p);
+    llvm::sys::path::remove_dots(p, true);
+    return p.str().str();
+}
+
 } // namespace
 
 int main(int argc, const char** argv) {
@@ -177,13 +204,14 @@ int main(int argc, const char** argv) {
         return 2;
     }
     options opts;
-    if (!root.empty()) {
-        llvm::SmallString<256> full(getAbsolutePath(root));
-        llvm::sys::path::remove_dots(full, true);
-        opts.root = full.str();
-    }
+    if (!root.empty()) opts.root = full(root);
+    else if (!build.empty()) opts.root = source_folder(build);
     if (!opts.root.empty() && opts.root.back() != '/') opts.root += '/';
     const bool change = show || apply;
+    if (change && opts.root.empty()) {
+        llvm::errs() << "Give the folder with the files that may change, with --root.\n";
+        return 2;
+    }
     opts.types = change;
     opts.also.assign(also.begin(), also.end());
 
@@ -207,7 +235,12 @@ int main(int argc, const char** argv) {
             auto one = std::make_unique<facts>();
             ClangTool tool(*commands, files[i], std::make_shared<clang::PCHContainerOperations>(), llvm::vfs::createPhysicalFileSystem());
             tool.appendArgumentsAdjuster(getInsertArgumentAdjuster({"-w", "-Wno-error", "-ferror-limit=5", "-Qunused-arguments", "-resource-dir", CLANG_RESOURCE_DIR}, ArgumentInsertPosition::END));
-            if (tool.run(collector(*one, opts).get())) ++failed;
+            if (tool.run(collector(*one, opts).get())) {
+                ++failed;
+                llvm::StringRef name = files[i];
+                if (!opts.root.empty() && name.starts_with(opts.root)) name = name.drop_front(opts.root.size());
+                one->broken.push_back(one->text(name.str()));
+            }
             for (const auto& [k, s] : one->sites) reads[i].insert(one->text[s.file]);
             for (const auto& e : one->algorithms) reads[i].insert(one->text[e.file]);
             const std::lock_guard hold(lock);
@@ -225,9 +258,10 @@ int main(int argc, const char** argv) {
     const auto reports = link(all);
     const printer p{all, reports};
     if (change) {
-        llvm::SmallString<256> library(getAbsolutePath(vibes));
-        llvm::sys::path::remove_dots(library, true);
-        rewrite_options how{library.str().str(), opts.root, {accept.begin(), accept.end()}, stable_only, stable_in_std, pick, tuned, {}, threads_wanted};
+        std::vector<std::string> kept;
+        for (const auto& f : leave) kept.push_back(full(f, opts.root));
+        if (!build.empty() && full(build) + "/" != opts.root) kept.push_back(full(build)); // Generated files.
+        rewrite_options how{full(vibes), opts.root, std::move(kept), {accept.begin(), accept.end()}, stable_only, stable_in_std, pick, tuned, {}, threads_wanted};
         if (!measured.empty() && !picks(measured, how.measured)) return 2;
         if (!llvm::sys::fs::exists(how.vibes + "/vibes/fastset.hpp")) {
             llvm::errs() << "No vibes/fastset.hpp in " << how.vibes << ". Give its folder with --vibes.\n";

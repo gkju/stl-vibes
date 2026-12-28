@@ -29,10 +29,14 @@ public:
 // A container, or a name for one. The first letter of the key says which:
 //   v  a local variable         g  a global or static variable
 //   f  a member, of any object  p  what parameter i of a function refers to
-//   r  what a function returns  t  some container of this type, not known which
+//   r  what a function returns  n  one made with new, by its place in the source
+//   t  any container of this type
+//   i  any container of this type that lies inside another object
 // "[]" at the end stands for the containers inside another object.
-// object says whose member it is: P<i> for parameter i (0 is `this`) or L<name>
-// for a local variable, then the path from there. Empty if that is not known.
+// object says whose member it is, empty if that is not known. It starts with P<i>
+// for parameter i (0 is `this`), L<name> for a local variable, G<name> for another
+// variable or R<name> for what a pointer refers to. Then follow .member and, for
+// what a member that is a pointer or reference refers to, >member.
 struct place {
     sym key = 0, object = 0;
     auto operator<=>(const place&) const = default;
@@ -41,10 +45,14 @@ struct place {
 enum class family { ordered_set, ordered_map, unordered_set, unordered_map };
 struct place_info {
     sym name = 0, type = 0, loc = 0;
+    sym canon = 0;          // The container's type, spelled in one way.
     family kind = family::ordered_set;
     bool multi = false;     // Holds equal keys.
     bool remembers = false; // An ordered fast iterator finds its key again after a change.
     bool declared = false;  // By value, in the program's own code: something one could replace.
+    bool alias = false;     // A pointer or reference to a container that has other names.
+    bool constant = false;  // It cannot change.
+    bool external = false;  // A global variable that other files can name.
 };
 
 // A pointer, reference or iterator that may point to an element.
@@ -67,36 +75,49 @@ using loans = std::vector<int>; // Sorted numbers of loans in function::table.
 struct live_loan {
     int which = 0;
     sym holder = 0, use = 0;
+    bool operator==(const live_loan&) const = default;
 };
 struct argument {
     loans held;
+    loans later; // A local variable passed by reference: all that it ever holds.
     std::vector<place> containers;
     sym object = 0;
+    bool operator==(const argument&) const = default;
 };
 struct call_site {
     sym callee = 0, loc = 0;
     std::vector<argument> args; // args[0] is `this`.
     std::vector<live_loan> live; // Still needed when the call returns.
+    bool outside = false; // Called by the standard library, with arguments that are not known exactly.
     bool listed = false; // Has its arguments filled in.
+    bool operator==(const call_site&) const = default;
 };
 struct change {
     place of;
+    bool moves = false; // The container itself moves, so iterators cannot search in it.
     sym how = 0, loc = 0;
     std::vector<live_loan> live;
+    bool operator==(const change&) const = default;
 };
 struct escape {
     loans held;
     sym where = 0, loc = 0;
+    bool named = false; // function::copies: holds no copy that has no name.
+    bool operator==(const escape&) const = default;
 };
 
 struct function {
     sym name = 0;
+    sym base = 0; // Its key, or that of another function with the same name, from another program.
     std::vector<loan> table;
     std::vector<call_site> calls;
     std::vector<change> changes;
     std::vector<escape> escapes;
-    std::vector<escape> copies; // References bound to what an unordered map's iterator returned.
+    std::vector<escape> held;   // Put in a variable or returned.
+    std::set<sym> touches;      // Containers that it uses.
+    std::vector<escape> copies; // Pointers to what an iterator returned.
     loans returned;
+    bool operator==(const function&) const = default;
 };
 
 // ------------------------------------------ for rewriting, from types.cpp
@@ -117,10 +138,11 @@ struct edit {
     sym to = 0;
     auto operator<=>(const edit&) const = default;
 };
-// Something that changes its meaning, without an error, with a fast type.
+// Something that changes its meaning, without an error, with some of our types.
+enum class against { fast_trees, fast_tables, all };
 struct obstacle {
     sym site = 0;
-    bool hashed = false; // With the fast hash tables, or with the fast trees.
+    against types = against::fast_trees;
     sym why = 0, loc = 0;
     auto operator<=>(const obstacle&) const = default;
 };
@@ -132,8 +154,13 @@ struct facts {
     std::vector<std::pair<sym, place>> names;                 // The first is another name for the second.
     std::vector<std::pair<sym, sym>> overriders;              // Virtual function, what overrides it.
     std::map<sym, std::vector<std::pair<sym, loans>>> stored; // Captured variable: function, loans it put there.
-    std::vector<sym> unread;                                  // Functions that Clang could not make a flow graph for.
-    std::vector<std::tuple<place, sym, sym>> handed_out;      // Container, unseen function that may change it, where.
+    std::vector<sym> unread;                                  // Functions that the tool cannot follow.
+    std::vector<std::tuple<sym, sym, sym>> doubts;            // Container, why nothing can be proved about it, where.
+    std::map<sym, sym> called;                                // Functions of the program without a body here: name.
+    std::map<sym, std::set<sym>> reach;                       // For those, containers that their arguments lead to.
+    std::set<std::pair<sym, sym>> makes;                      // Container, constructor of something in its elements.
+    std::set<std::pair<sym, sym>> threads;                    // Function that another thread or a signal may run, where it starts.
+    std::vector<sym> broken;                                  // Files that could not be read in full.
     std::vector<std::tuple<place, sym, sym>> std_only;        // Container, member the replacements lack, where.
 
     std::map<sym, type_site> sites;
@@ -143,5 +170,8 @@ struct facts {
     std::set<std::pair<edit, sym>> references; // auto& that must be auto&& if the site gets a fast type.
     std::set<edit> algorithms;                // std:: names, with the name alone as `to`.
     std::set<obstacle> obstacles;
+    std::set<std::pair<sym, sym>> keys;            // Site, a name for the type there, without its comparison and allocator.
+    std::set<std::tuple<sym, sym, sym>> keyed;     // Such a name: why containers with that type have to stay in std, where.
+    std::set<std::tuple<sym, sym, sym>> given; // Function without a body here, site of a container that it gets, where.
     std::map<sym, sym> uses_order;            // Sites of containers whose order the program sees: where.
 };

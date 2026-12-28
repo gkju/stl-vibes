@@ -1,9 +1,11 @@
 """Lets the tool rewrite programs, then compiles and runs them before and after.
 
-    switch.py <element-pointers> [--compiler c++] [--sanitize] [--classic]
+    switch.py <element-pointers> [--compiler c++] [--sanitize] [--cases | --classic]
 
-Without --classic it takes switch.cpp, and compares the types with its comments. With
---classic it takes the programs in bench/classic, written with std.
+By itself it takes switch.cpp, and compares the types with its comments. With --cases
+it takes every program in cases.cpp, and builds them so that a pointer that should not
+have been kept always fails. With --classic it takes the programs in bench/classic,
+written with std.
 """
 
 import argparse
@@ -16,12 +18,15 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from together import outputs
+
 here = Path(__file__).resolve().parent
 root = here.parent.parent
 p = argparse.ArgumentParser()
 p.add_argument("tool")
 p.add_argument("--compiler", default="c++")
 p.add_argument("--classic", action="store_true")
+p.add_argument("--cases", action="store_true")
 p.add_argument("--sanitize", action="store_true")
 args = p.parse_args()
 library = root / "include"
@@ -102,6 +107,35 @@ def small(tmp):
             wrong.append(f"{options}: the program prints something else")
 
 
+def cases(tmp):
+    start, *parts = re.split(r"^//# (\S+): (.*)\n", (here / "cases.cpp").read_text(encoding="utf-8"), flags=re.M)
+    names = parts[::3]
+    includes, helpers = start.split("using std::printf;")
+
+    def one(name, answers, text):
+        # Many go into one executable, so none has a real main().
+        text = re.sub(r"\bint main\(\)", "int program(int = 1, char** = nullptr)", text)
+        text = re.sub(r"\bint main\(int c, char\*\*\)", "int program(int c = 1, char** = nullptr)", text)
+        text = f"{includes}namespace {name} {{\nusing std::printf;{helpers}{text.rstrip().removesuffix('}')}    return 0;\n}}\n}}\n"
+        for side in ("before", "after"):
+            (tmp / side / name).mkdir(parents=True)
+            (tmp / side / name / "p.cpp").write_text(text, encoding="utf-8")
+        report = switch(tmp / "after" / name, "p.cpp", *re.findall(r"--\S+", answers))
+        if "does not compile as C++20" in report:
+            wrong.append(report)
+        for side in ("before", "after"): # The tool must not see what is in these functions.
+            file = tmp / side / name / "p.cpp"
+            text = file.read_text(encoding="utf-8")
+            file.write_text(text + "".join(f"namespace {name} {{ {f} {{}} }}\n" for f in re.findall(r"^(void unseen\(.*\));", text, flags=re.M)), encoding="utf-8")
+
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(one, names, parts[1::3], parts[2::3]))
+    result = [outputs(tmp / side, [(n, f"{n}/p.cpp", f"{n}::program") for n in names], args.compiler, [f"-I{library}", *more]) for side, more in (("before", []), ("after", ["-DVIBES_CHECK_POINTERS"]))]
+    for n in names:
+        if result[0][n].startswith("failed") or result[0][n] != result[1][n]:
+            wrong.append(f"{n}: prints {result[0][n]!r}, and after switching {result[1][n]!r}")
+
+
 def classic(tmp):
     sizes = [l.split(",") for l in (root / "bench/classic/sizes.csv").read_text().splitlines()]
     column = {name: i for i, name in enumerate(sizes[0])}
@@ -128,6 +162,6 @@ def classic(tmp):
 
 
 with tempfile.TemporaryDirectory() as t:
-    (classic if args.classic else small)(Path(t))
+    (classic if args.classic else cases if args.cases else small)(Path(t))
 print("\n".join(wrong) or "Same output before and after.")
 sys.exit(bool(wrong))

@@ -61,6 +61,7 @@ struct file {
     PrintingPolicy policy = ast.getPrintingPolicy();
     llvm::DenseMap<const CXXRecordDecl*, std::optional<family>> families;
     llvm::DenseMap<const Type*, bool> carrying;
+    llvm::DenseMap<const Decl*, std::string> ids;
 
     file(ASTContext& a, facts& o, const options& p) : ast(a), out(o), opts(p) {
         policy.SuppressInlineNamespace = true;
@@ -78,6 +79,17 @@ struct file {
         llvm::StringRef name = path;
         if (!opts.root.empty() && name.starts_with(opts.root)) name = name.drop_front(opts.root.size());
         return text((name + ":" + std::to_string(p.getLine()) + ":" + std::to_string(p.getColumn())).str());
+    }
+    // Names a declaration for the whole program. Two files may each have a static
+    // function, or a main, with the same name.
+    const std::string& id(const Decl* d) {
+        d = d->getCanonicalDecl();
+        if (const auto it = ids.find(d); it != ids.end()) return it->second;
+        std::string s = usr(d);
+        const auto* n = dyn_cast<NamedDecl>(d);
+        const auto* f = dyn_cast<FunctionDecl>(d);
+        if ((n && !n->isExternallyVisible()) || (f && f->isMain())) s += "@" + text_of(d->getLocation());
+        return ids[d] = std::move(s);
     }
     // Not part of the program: the standard library and other system headers.
     bool foreign(const Decl* d) const { return d->getLocation().isInvalid() || sm.isInSystemHeader(sm.getExpansionLoc(d->getLocation())); }
@@ -124,7 +136,23 @@ struct file {
     static bool iterator_like(const CXXRecordDecl* r) {
         if (!r || !r->getIdentifier()) return false;
         const auto n = r->getName();
-        return n.contains("iterator") && !in(n, {"istream_iterator", "ostream_iterator", "istreambuf_iterator", "ostreambuf_iterator"});
+        return (n.contains("iterator") || n.contains("Iterator")) && !in(n, {"istream_iterator", "ostream_iterator", "istreambuf_iterator", "ostreambuf_iterator"});
+    }
+    // In std::ranges, or a class inside one of those.
+    static bool in_ranges(const CXXRecordDecl* r) {
+        for (const DeclContext* c = r->getDeclContext(); c; c = c->getParent())
+            if (const auto* n = dyn_cast<NamespaceDecl>(c); n && n->getIdentifier() && in(n->getName(), {"ranges", "views"})) return true;
+        return false;
+    }
+    template<class F>
+    static bool any_type_arg(const CXXRecordDecl* r, F f) {
+        const auto* args = template_args(r);
+        if (args) for (const auto& a : args->asArray()) {
+            if (a.getKind() == TemplateArgument::Type && f(a.getAsType())) return true;
+            if (a.getKind() == TemplateArgument::Pack)
+                for (const auto& b : a.pack_elements()) if (b.getKind() == TemplateArgument::Type && f(b.getAsType())) return true;
+        }
+        return false;
     }
     // Whether a value of this type can point to an element of a container.
     bool carries(QualType t, int depth = 0) {
@@ -132,25 +160,81 @@ struct file {
         if (t->isReferenceType()) return true;
         t = t.getCanonicalType().getUnqualifiedType();
         if (t->isPointerType()) return !t->getPointeeType()->isFunctionType();
+        if (t->isMemberPointerType()) return false;
         if (t->isArrayType()) return carries(QualType(t->getArrayElementTypeNoTypeQual(), 0), depth);
         const auto* r = record(t);
-        if (!r || depth > 5) return false;
+        if (!r) return false;
+        if (depth > 8) return true;
         if (const auto it = carrying.find(t.getTypePtr()); it != carrying.end()) return it->second;
-        carrying[t.getTypePtr()] = false;
+        carrying[t.getTypePtr()] = false; // For types that contain themselves, by way of a container.
+        const auto part = [&](QualType a) { return carries(a, depth + 1); };
         bool yes = r->isLambda();
         if (!yes && foreign(r)) {
-            yes = iterator_like(r) || (r->getIdentifier() && in(r->getName(), {"reference_wrapper", "span", "basic_string_view", "initializer_list", "function"}));
-            if (const auto* args = template_args(r); args && !yes)
-                for (const auto& a : args->asArray()) {
-                    if (a.getKind() == TemplateArgument::Type) yes |= carries(a.getAsType(), depth + 1);
-                    if (a.getKind() == TemplateArgument::Pack)
-                        for (const auto& b : a.pack_elements()) yes |= b.getKind() == TemplateArgument::Type && carries(b.getAsType(), depth + 1);
-                }
-        } else if (!yes && r->hasDefinition()) {
-            for (const auto* f : r->fields()) yes |= carries(f->getType(), depth + 1);
-            for (const auto& b : r->bases()) yes |= carries(b.getType(), depth + 1);
-        }
+            const llvm::StringRef n = r->getIdentifier() ? r->getName() : "";
+            const bool standard = r->isInStdNamespace();
+            yes = iterator_like(r) || in_ranges(r) || in(n, {"reference_wrapper", "span", "basic_string_view", "initializer_list", "function", "move_only_function", "any", "shared_ptr", "weak_ptr",
+                                                             "thread", "jthread", "future", "shared_future", "promise", "packaged_task", "coroutine_handle", "_Bind", "_Bind_result", "exception_ptr"});
+            if (!yes && n == "unique_ptr") {
+                // Something else than the element itself, which it would delete.
+                const auto to = type_arg(r, 0);
+                const auto* x = record(to);
+                yes = to.isNull() || to->isVoidType() || (x && x->hasDefinition() && x->isPolymorphic()) || carries(type_arg(r, 1), depth + 1);
+            }
+            yes = yes || any_type_arg(r, part);
+            if (!yes && !standard) yes = r->hasDefinition() ? parts(r, part) : true;
+        } else if (!yes) yes = r->hasDefinition() && parts(r, part);
         return carrying[t.getTypePtr()] = yes;
+    }
+    template<class F>
+    static bool parts(const CXXRecordDecl* r, F f) {
+        for (const auto* x : r->fields()) if (f(x->getType())) return true;
+        for (const auto& b : r->bases()) if (f(b.getType())) return true;
+        return false;
+    }
+    // Whether an object of type t has one of type of inside it, by value, or is one.
+    // Something that a unique_ptr owns counts, since nothing else owns it.
+    bool contains(QualType t, QualType of, int depth = 0) {
+        if (t.isNull() || of.isNull()) return false;
+        t = t.getNonReferenceType().getCanonicalType().getUnqualifiedType();
+        of = of.getNonReferenceType().getCanonicalType().getUnqualifiedType();
+        if (t == of) return true;
+        if (depth > 6 || t->isPointerType()) return false;
+        if (t->isArrayType()) return contains(QualType(t->getArrayElementTypeNoTypeQual(), 0), of, depth + 1);
+        const auto* r = record(t);
+        if (!r || !r->hasDefinition()) return false;
+        if (const auto* o = record(of); o && o->hasDefinition() && (r->isDerivedFrom(o) || o->isDerivedFrom(r))) return true;
+        if (iterator_like(r) || (r->getIdentifier() && in(r->getName(), {"shared_ptr", "weak_ptr", "reference_wrapper", "span", "function"}))) return false;
+        const auto part = [&](QualType a) { return !a->isReferenceType() && contains(a, of, depth + 1); };
+        if (any_type_arg(r, part)) return true;
+        return (!foreign(r) || !r->isInStdNamespace()) && parts(r, part);
+    }
+    // Whether something of type t could refer to a variable of type to.
+    bool refers(QualType t, QualType to, int depth = 0) {
+        if (t.isNull() || depth > 6) return !t.isNull();
+        t = t.getCanonicalType();
+        if (t->isReferenceType() || t->isPointerType()) {
+            const auto p = t->getPointeeType();
+            return !p->isFunctionType() && (p->isVoidType() || contains(to, p) || (!p->isBuiltinType() && refers(p, to, depth + 1)));
+        }
+        if (t->isArrayType()) return refers(QualType(t->getArrayElementTypeNoTypeQual(), 0), to, depth + 1);
+        const auto* r = record(t);
+        if (!r || !r->hasDefinition()) return false;
+        if (r->isLambda()) return true;
+        const llvm::StringRef n = r->getIdentifier() ? r->getName() : "";
+        if (foreign(r) && in(n, {"function", "any", "move_only_function", "thread", "jthread", "_Bind", "packaged_task"})) return true;
+        if (n == "reference_wrapper" || n == "span") return contains(to, type_arg(r, 0));
+        const auto part = [&](QualType a) { return refers(a, to, depth + 1); };
+        return any_type_arg(r, part) || (!foreign(r) && parts(r, part));
+    }
+    // What an iterator or pointer of this type points to. Null if that is not known.
+    static QualType pointee(QualType t) {
+        t = t.getNonReferenceType().getCanonicalType();
+        if (t->isPointerType()) return t->getPointeeType();
+        const auto* r = record(t);
+        if (!iterator_like(r)) return {};
+        const auto a = type_arg(r, 0);
+        if (a.isNull()) return {};
+        return a->isPointerType() || iterator_like(record(a)) ? pointee(a) : a;
     }
     // What the fast types return when an iterator of this type is dereferenced.
     enum class followed { other, reference, references_to_parts, copy };
@@ -186,18 +270,23 @@ struct file {
         i.type = text(t.getNonReferenceType().getUnqualifiedType().getAsString(policy));
         i.loc = where(l);
         i.kind = *container(c);
+        i.canon = text(canon(c));
+        i.alias = t->isReferenceType() || t->isPointerType();
+        i.constant = !i.alias && t.isConstQualified();
         i.multi = c->getName().contains("multi");
         i.remembers = remembered(type_arg(c, 0));
     }
+    std::string canon(const CXXRecordDecl* r) { return QualType(r->getTypeForDecl(), 0).getCanonicalType().getUnqualifiedType().getAsString(policy); }
     std::string function_key(const DeclContext* c) {
         while (c && !isa<FunctionDecl>(c)) c = c->getParent();
-        return c ? usr(cast<FunctionDecl>(c)) : "";
+        return c ? id(cast<FunctionDecl>(c)) : "";
     }
     std::string key(const VarDecl* v) {
         if (const auto* p = dyn_cast<ParmVarDecl>(v); p && (v->getType()->isReferenceType() || v->getType()->isPointerType()))
             return "p:" + std::to_string(p->getFunctionScopeIndex() + 1) + ":" + function_key(v->getDeclContext());
-        if (!v->isLocalVarDeclOrParm()) return "g:" + usr(v);
-        return (v->hasLocalStorage() ? "v:" : "g:") + function_key(v->getDeclContext()) + "#" + v->getNameAsString() + "@" + text_of(v->getLocation());
+        if (!v->isLocalVarDeclOrParm()) return "g:" + id(v);
+        // What a lambda captured lasts from one call to the next, like a static variable.
+        return (v->hasLocalStorage() && !v->isInitCapture() ? "v:" : "g:") + function_key(v->getDeclContext()) + "#" + v->getNameAsString() + "@" + text_of(v->getLocation());
     }
     std::string text_of(SourceLocation l) { return out.text[where(l)]; }
 };

@@ -1,12 +1,17 @@
 // First pass: reads one source file and writes down, for each function, which
 // variables and temporaries may point into which container, and which of them are
 // still needed when a container may change.
-#include "source.hpp"
+//
+// "Can be fast" has to mean that every pointer is accounted for. So whatever this
+// file does not know how to follow is written down as an escape or a doubt, and
+// a container whose name it cannot find out counts as any container of that type.
+#include "outside.hpp"
 #include "types.hpp"
 
 #include <clang/AST/ASTConsumer.h>
 #include <clang/AST/ParentMap.h>
 #include <clang/AST/RecursiveASTVisitor.h>
+#include <clang/AST/StmtOpenMP.h>
 #include <clang/Analysis/Analyses/PostOrderCFGView.h>
 #include <clang/Analysis/CFG.h>
 #include <clang/Frontend/CompilerInstance.h>
@@ -17,71 +22,285 @@
 
 namespace {
 
+// Functions that are not in the source under a name of their own.
+std::string end_of(file& f, const CXXRecordDecl* r) { return "~:" + f.id(r); }      // What happens when an r is destroyed.
+std::string start_of(file& f, const Decl* d) { return "=:" + f.id(d); }             // An initialiser or default argument.
+constexpr const char* any_function = "*";          // One that the program took the address of or gave away.
+constexpr const char* any_cleanup = "*~";          // One that a std::function or std::shared_ptr calls at its end.
+std::string any_of_type(file& f, const FunctionProtoType* t) {
+    std::string s = "*:" + t->getReturnType().getCanonicalType().getAsString(f.policy) + "(";
+    for (const auto p : t->param_types()) s += p.getCanonicalType().getUnqualifiedType().getAsString(f.policy) + ",";
+    return s + ")";
+}
+const VarDecl* variable(const ValueDecl* d) {
+    if (const auto* b = dyn_cast_or_null<BindingDecl>(d)) return dyn_cast_or_null<VarDecl>(b->getDecomposedDecl());
+    return dyn_cast_or_null<VarDecl>(d);
+}
+
+// What one file knows about the functions outside the program.
+struct world {
+    file& f;
+    outside others{f};
+    std::set<const FunctionDecl*> kept_;
+
+    explicit world(file& x) : f(x) {}
+    // d may be called by code that got a pointer to it.
+    void given_away(const FunctionDecl* d, const std::string& to = any_function) {
+        if (f.foreign(d)) return kept(d, to);
+        const sym id = f.text(f.id(d));
+        f.out.overriders.emplace_back(f.text(to), id);
+        if (const auto* t = d->getType()->getAs<FunctionProtoType>()) f.out.overriders.emplace_back(f.text(any_of_type(f, t)), id);
+    }
+    // The library keeps its function d, and will call it later.
+    void kept(const FunctionDecl* d, const std::string& to) {
+        if (!kept_.insert(d->getCanonicalDecl()).second) return;
+        const auto& e = others.of(d);
+        const sym t = f.text(to);
+        for (const auto* g : e.calls) f.out.overriders.emplace_back(t, f.text(f.id(g)));
+        for (const auto* r : e.destroys) f.out.overriders.emplace_back(t, f.text(end_of(f, r)));
+        if (e.indirect && to != any_function) f.out.overriders.emplace_back(t, f.text(any_function));
+        if (e.cleans_up && to != any_cleanup) f.out.overriders.emplace_back(t, f.text(any_cleanup));
+        for (const auto* g : e.later) kept(g, any_function);
+        for (const auto* g : e.cleanup) kept(g, any_cleanup);
+        if (e.changes.empty()) return;
+        const sym x = f.text(to + "!" + f.id(d));
+        f.out.overriders.emplace_back(t, x);
+        auto& fn = f.out.functions[x];
+        fn.name = f.text("a function of the standard library");
+        for (const auto& [r, moves] : e.changes) fn.changes.push_back({.of = {f.text((moves ? "i:" : "t:") + f.canon(r)), 0}, .moves = moves, .how = f.text(d->getNameAsString()), .loc = f.where(d->getLocation()), .live = {}});
+    }
+};
+
 // ------------------------------------------------------------- one function
+
+// Looks through a function's source for things that the reader has to know first.
+class scan : public RecursiveASTVisitor<scan> {
+    file& f_;
+    outside& o_;
+
+public:
+    std::set<const VarDecl*> shared;   // Someone else may read or write it: its address was taken, or a lambda refers to it.
+    std::set<const VarDecl*> changed;  // Pointers and iterators that do not always mean what they were made from.
+    std::set<const ValueDecl*> uses;   // Variables and members with containers.
+    std::string strange;               // Something that the reader cannot follow.
+    std::set<const FunctionDecl*> calls;
+    std::map<const Stmt*, const Expr*> argument_of;
+
+    scan(file& f, outside& o) : f_(f), o_(o) {}
+    bool shouldVisitImplicitCode() const { return true; }
+
+    static const VarDecl* named(const Expr* e) {
+        for (;;) {
+            e = e->IgnoreParenImpCasts();
+            if (const auto* m = dyn_cast<MemberExpr>(e); m && !m->isArrow() && isa<FieldDecl>(m->getMemberDecl())) e = m->getBase();
+            else if (const auto* a = dyn_cast<ArraySubscriptExpr>(e)) e = a->getBase();
+            else break;
+        }
+        const auto* d = dyn_cast<DeclRefExpr>(e);
+        return d ? variable(d->getDecl()) : nullptr;
+    }
+    bool TraverseLambdaExpr(LambdaExpr* l) {
+        for (const auto& c : l->captures()) if (c.capturesVariable()) if (const auto* v = variable(c.getCapturedVar())) {
+            if (c.getCaptureKind() == LCK_ByRef) shared.insert(v), changed.insert(v);
+            uses.insert(v);
+            if (v->isInitCapture() && v->getInit()) TraverseStmt(const_cast<Expr*>(v->getInit()));
+        }
+        return true;
+    }
+    bool TraverseUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr*) { return true; }
+    bool TraverseCXXNoexceptExpr(CXXNoexceptExpr*) { return true; }
+
+    bool VisitUnaryOperator(UnaryOperator* u) {
+        if (u->getOpcode() == UO_AddrOf && !argument_of.count(u)) if (const auto* v = named(u->getSubExpr())) shared.insert(v), changed.insert(v);
+        return true;
+    }
+    bool VisitVarDecl(VarDecl* v) {
+        if (v->getType()->isReferenceType() && v->getInit() && !v->isImplicit()) if (const auto* w = named(v->getInit())) shared.insert(w), changed.insert(w);
+        if (f_.mentions_container(v->getType())) uses.insert(v);
+        return true;
+    }
+    bool VisitInitListExpr(InitListExpr* l) {
+        if (const auto* r = record(l->getType()); r && !l->isSemanticForm() && l->getSemanticForm()) return true;
+        if (const auto* r = record(l->getType()); r && l->isSemanticForm()) {
+            unsigned i = 0;
+            for (const auto* x : r->fields()) {
+                if (i + r->getNumBases() >= l->getNumInits()) break;
+                if (x->getType()->isReferenceType()) if (const auto* v = named(l->getInit(i + r->getNumBases()))) shared.insert(v), changed.insert(v);
+                ++i;
+            }
+        }
+        return true;
+    }
+    void arguments(const Expr* call, const FunctionDecl* d, llvm::ArrayRef<const Expr*> args, unsigned skip) {
+        // An unseen function could keep the address. The linker finds out about others.
+        const bool keeps = isa<CXXConstructExpr>(call) && d && !f_.foreign(d);
+        for (unsigned i = 0; i < args.size(); ++i) {
+            const auto* e = args[i]->IgnoreParenImpCasts();
+            const auto* u = dyn_cast<UnaryOperator>(e);
+            const bool address = u && u->getOpcode() == UO_AddrOf;
+            if (address) argument_of[u] = call;
+            const auto* v = named(address ? u->getSubExpr() : e);
+            if (!v) continue;
+            const QualType p = d && i >= skip && i - skip < d->getNumParams() ? d->getParamDecl(i - skip)->getType() : QualType();
+            const bool reference = address || p.isNull() || p->isReferenceType();
+            if (!reference) continue;
+            if (address || p.isNull() || !p->getPointeeType().isConstQualified()) changed.insert(v);
+            if ((keeps && (address || f_.refers(call->getType(), v->getType()))) || f_.refers(call->isGLValue() ? f_.ast.getLValueReferenceType(call->getType()) : call->getType(), v->getType())) {
+                // A reference to something else than the variable: v.front(), *it.
+                const auto* m = d ? dyn_cast<CXXMethodDecl>(d) : nullptr;
+                if (d && f_.foreign(d) && ((m && m->isInstance() && i < skip + 1) || (d->getIdentifier() && in(d->getName(), {"get", "forward", "move", "as_const", "max", "min", "begin", "end", "cbegin", "cend", "rbegin", "rend", "data", "size", "next", "prev", "make_pair", "back_inserter", "inserter"})))) continue;
+                shared.insert(v), changed.insert(v);
+            }
+        }
+    }
+    bool VisitCallExpr(CallExpr* c) {
+        const auto* d = c->getDirectCallee();
+        const auto* m = dyn_cast_or_null<CXXMethodDecl>(d);
+        const bool with_object = isa<CXXOperatorCallExpr>(c) && m && m->isInstance();
+        arguments(c, d, {c->getArgs(), c->getNumArgs()}, with_object);
+        if (const auto* o = dyn_cast<CXXOperatorCallExpr>(c); o && o->getOperator() == OO_Equal) if (const auto* v = named(o->getArg(0))) changed.insert(v);
+        if (d && !f_.foreign(d)) calls.insert(d);
+        if (d && d->getIdentifier() && d->getName().ends_with("setjmp")) strange = "setjmp";
+        return true;
+    }
+    bool VisitCXXConstructExpr(CXXConstructExpr* c) {
+        if (!f_.foreign(c->getConstructor())) calls.insert(c->getConstructor());
+        return arguments(c, c->getConstructor(), {c->getArgs(), c->getNumArgs()}, 0), true;
+    }
+    bool VisitBinaryOperator(BinaryOperator* b) {
+        if (b->getOpcode() == BO_Assign) if (const auto* v = named(b->getLHS())) changed.insert(v);
+        return true;
+    }
+    bool VisitDeclRefExpr(DeclRefExpr* d) {
+        if (const auto* v = variable(d->getDecl()); v && f_.mentions_container(v->getType())) uses.insert(v);
+        return true;
+    }
+    bool VisitMemberExpr(MemberExpr* m) {
+        if (f_.mentions_container(m->getMemberDecl()->getType()) && !isa<FunctionDecl>(m->getMemberDecl())) uses.insert(m->getMemberDecl());
+        return true;
+    }
+    bool VisitStmt(Stmt* s) {
+        if (isa<AsmStmt>(s)) strange = "assembly";
+        else if (isa<CoroutineBodyStmt, CoawaitExpr, CoyieldExpr, CoreturnStmt>(s)) strange = "a coroutine";
+        else if (isa<OMPExecutableDirective>(s)) strange = "OpenMP";
+        else if (isa<CXXInheritedCtorInitExpr>(s)) strange = "an inherited constructor";
+        else if (isa<SEHTryStmt, IndirectGotoStmt>(s)) strange = "a jump";
+        return true;
+    }
+};
 
 class reader {
     using vars = std::set<const void*>;
     using state = std::map<const void*, loans>;
 
+    world& w_;
     file& f_;
-    const FunctionDecl* fn_;
+    const FunctionDecl* fn_; // Null for the initialiser of a variable or member.
+    const Decl* at_;
+    Stmt* body_;
     std::string id_;
     function& to_;
     ParentMap parents_;
+    scan seen_;
     std::map<loan, int> numbers_;
-    std::map<const Expr*, int> sites_;
+    std::map<std::pair<const void*, const void*>, int> sites_;
     std::set<const VarDecl*> captured_;
+    std::set<const Expr*> parts_; // What a constructor makes its bases and members with.
+    vars pinned_; // Always needed.
+    vars temporaries_; // Those whose end does something.
+    state all_;   // Everything that each variable ever holds.
+    const Expr* initial_ = nullptr;
     bool writing_ = false;
-    static constexpr char this_ = 0;
+    static constexpr char this_ = 0, result_ = 0;
 
 public:
-    reader(file& f, const FunctionDecl* fn, function& to) : f_(f), fn_(fn), id_(usr(fn)), to_(to), parents_(fn->getBody()) {
-        if (const auto* c = dyn_cast<CXXConstructorDecl>(fn)) for (const auto* i : c->inits()) if (i->getInit()) parents_.addStmt(i->getInit());
+    reader(world& w, const FunctionDecl* fn, function& to) : reader(w, fn, fn, fn->getBody(), w.f.id(fn), to) {
+        if (const auto* c = dyn_cast<CXXConstructorDecl>(fn)) for (const auto* i : c->inits()) if (Expr* e = i->getInit()) {
+            if (const auto* d = dyn_cast<CXXDefaultInitExpr>(e)) e = const_cast<Expr*>(d->getExpr());
+            const Expr* x = e;
+            while (isa<FullExpr, CXXBindTemporaryExpr>(x)) x = isa<FullExpr>(x) ? cast<FullExpr>(x)->getSubExpr() : cast<CXXBindTemporaryExpr>(x)->getSubExpr();
+            parts_.insert(x);
+            parents_.addStmt(e);
+            seen_.TraverseStmt(e);
+        }
     }
+    reader(world& w, const Decl* at, const FunctionDecl* fn, Stmt* body, const std::string& id, function& to) : w_(w), f_(w.f), fn_(fn), at_(at), body_(body), id_(id), to_(to), parents_(body), seen_(w.f, w.others) { seen_.TraverseStmt(body); }
 
     void run() {
         CFG::BuildOptions o;
         o.setAllAlwaysAdd();
-        o.AddInitializers = true;
-        const auto cfg = CFG::buildCFG(fn_, fn_->getBody(), &f_.ast, o);
-        if (!cfg) return f_.out.unread.push_back(to_.name);
-        for (const auto* b : *cfg) for (const auto& e : *b) if (const auto s = e.getAs<CFGStmt>())
-            if (const auto* l = dyn_cast<LambdaExpr>(s->getStmt())) for (const auto& c : l->captures()) if (c.capturesVariable()) if (const auto* v = dyn_cast<VarDecl>(c.getCapturedVar())) captured_.insert(v);
+        o.AddInitializers = o.AddImplicitDtors = o.AddTemporaryDtors = o.AddCXXDefaultInitExprInCtors = true;
+        const auto cfg = seen_.strange.empty() ? CFG::buildCFG(at_, body_, &f_.ast, o) : nullptr;
+        if (!cfg) return blind();
+        for (const auto* v : seen_.shared) pinned_.insert(v);
+        pinned_.insert(&result_);
+        for (const auto* b : *cfg) for (const auto& e : *b) if (const auto s = e.getAs<CFGStmt>()) {
+            if (const auto* l = dyn_cast<LambdaExpr>(s->getStmt())) for (const auto& c : l->captures()) if (c.capturesVariable()) if (const auto* v = variable(c.getCapturedVar())) captured_.insert(v);
+            if (const auto* d = dyn_cast<DeclStmt>(s->getStmt())) for (const auto* x : d->decls()) if (const auto* v = dyn_cast<VarDecl>(x); v && f_.carries(v->getType()) && !w_.others.death(v->getType().getNonReferenceType()).none()) pinned_.insert(v);
+            if (const auto* t = dyn_cast<CXXBindTemporaryExpr>(s->getStmt()); t && f_.carries(t->getType()) && !w_.others.death(t->getType()).none()) pinned_.insert(t), temporaries_.insert(t);
+        }
 
         std::map<const CFGBlock*, state> before;
         state& start = before[&cfg->getEntry()];
-        if (method()) start[&this_] = {number({.from = loan::parameter, .index = 0})};
-        for (const auto* p : fn_->parameters()) if (f_.carries(p->getType())) {
+        if (method()) start[&this_] = {number({.from = loan::parameter, .index = 0}), number({.from = loan::parameter, .index = 0, .within = true, .stored = true})};
+        if (fn_) for (const auto* p : fn_->parameters()) if (f_.carries(p->getType())) {
             const int i = static_cast<int>(p->getFunctionScopeIndex()) + 1;
             start[p] = {number({.from = loan::parameter, .index = i})};
-            if (p->getType()->isReferenceType() && f_.carries(p->getType()->getPointeeType())) add(start[p], {number({.from = loan::parameter, .index = i, .within = true, .stored = true})});
+            const auto t = p->getType();
+            if ((t->isReferenceType() || t->isPointerType()) && f_.carries(t->getPointeeType())) add(start[p], {number({.from = loan::parameter, .index = i, .within = true, .stored = true})});
         }
-
         for (const auto* b : *cfg) for (const auto& e : *b) if (const auto c = e.getAs<CFGStmt>()) if (const auto* d = dyn_cast<DeclRefExpr>(c->getStmt()))
-            if (const auto* v = dyn_cast<VarDecl>(d->getDecl()); v && !mine(v) && v->hasLocalStorage() && f_.carries(v->getType())) start[v] = of_variable(v, {});
+            if (const auto* v = variable(d->getDecl()); v && !mine(v) && v->hasLocalStorage() && (f_.carries(v->getType()) || halves(v))) {
+                start[v] = of_variable(v, {});
+                pinned_.insert(v); // The function around the lambda may need it afterwards.
+            }
+
+        if (!fn_) { // An initialiser: its value goes back.
+            initial_ = dyn_cast<Expr>(body_);
+        }
+        const PostOrderCFGView view(cfg.get());
+        std::vector<const CFGBlock*> order(view.begin(), view.end()); // Each block after those before it, except in loops.
+        const std::set<const CFGBlock*> reached(order.begin(), order.end());
+        for (const auto* b : *cfg) if (!reached.count(b)) order.push_back(b);
+        // An exception may come from anywhere.
+        std::vector<const CFGBlock*> handlers;
+        for (const auto* b : order) if (isa_and_nonnull<CXXCatchStmt>(b->getLabel())) handlers.push_back(b);
 
         // Forwards: what each variable may point to.
-        const PostOrderCFGView view(cfg.get());
-        const std::vector<const CFGBlock*> order(view.begin(), view.end()); // Each block after those before it, except in loops.
         for (bool again = true; again;) {
             again = false;
+            const auto join = [&](const CFGBlock* n, const state& s) {
+                auto& into = before[n];
+                for (const auto& [v, l] : s) {
+                    auto& old = into[v];
+                    const auto size = old.size();
+                    add(old, l);
+                    again |= old.size() != size;
+                }
+            };
             for (const auto* b : order) {
                 state s = before[b];
-                for (const auto& e : *b) step(e, s);
-                for (const auto& n : b->succs()) {
-                    if (!n) continue;
-                    auto& into = before[n];
-                    for (const auto& [v, l] : s) {
-                        auto& old = into[v];
-                        const auto size = old.size();
-                        add(old, l);
-                        again |= old.size() != size;
-                    }
+                for (const auto& e : *b) {
+                    for (const auto* h : handlers) join(h, s);
+                    step(e, s);
                 }
+                for (const auto* h : handlers) join(h, s);
+                for (const auto& n : b->succs()) if (n) join(n, s);
+                for (const auto& [v, l] : s) add(all_[v], l);
+            }
+        }
+        for (const auto* b : order) {
+            state s = before[b];
+            for (const auto& e : *b) {
+                step(e, s);
+                for (const auto& [v, l] : s) add(all_[v], l);
             }
         }
         // Backwards: which variables are still needed.
         std::map<const CFGBlock*, vars> needed;
+        const auto handled = [&](vars& v) {
+            for (const auto* h : handlers) if (const auto it = needed.find(h); it != needed.end()) v.insert(it->second.begin(), it->second.end());
+        };
         const auto at_end = [&](const CFGBlock* b) {
             vars v;
             for (const auto& n : b->succs()) if (n) if (const auto it = needed.find(n); it != needed.end()) v.insert(it->second.begin(), it->second.end());
@@ -91,7 +310,8 @@ public:
             again = false;
             for (const auto* b : llvm::reverse(order)) {
                 vars v = at_end(b);
-                for (const auto& e : llvm::reverse(*b)) unstep(e, v);
+                handled(v);
+                for (const auto& e : llvm::reverse(*b)) unstep(e, v), handled(v);
                 auto& old = needed[b];
                 if (old != v) old = std::move(v), again = true;
             }
@@ -101,22 +321,45 @@ public:
         for (const auto* b : order) {
             std::vector<vars> after(b->size());
             vars v = at_end(b);
+            handled(v);
             for (std::size_t i = b->size(); i-- > 0;) {
                 after[i] = v;
-                unstep((*b)[static_cast<unsigned>(i)], v);
+                after[i].insert(pinned_.begin(), pinned_.end());
+                unstep((*b)[static_cast<unsigned>(i)], v), handled(v);
             }
             state s = before[b];
             for (std::size_t i = 0; i < b->size(); ++i) {
                 const auto& e = (*b)[static_cast<unsigned>(i)];
-                if (const auto c = e.getAs<CFGStmt>()) if (const auto* x = dyn_cast<Expr>(c->getStmt())) note(x, s, after[i], b, i);
+                if (const auto c = e.getAs<CFGStmt>()) {
+                    if (const auto* x = dyn_cast<Expr>(c->getStmt())) note(x, s, after[i], b, i);
+                } else if (const auto d = e.getAs<CFGImplicitDtor>()) ending(e, s, after[i], b, i);
                 step(e, s);
             }
+            if (initial_ && llvm::is_contained(cfg->getExit().preds(), b)) give_back(initial_, makes, s);
         }
+    }
+    QualType makes; // For an initialiser: the type of what it is for.
+    // Nothing is known about this function.
+    void blind() {
+        const sym why = f_.text(seen_.strange.empty() ? "is used in a function that Clang makes no flow graph for" : "is used in a function with " + seen_.strange);
+        for (const auto* g : seen_.calls) {
+            if (seen_.strange == "OpenMP") f_.out.threads.emplace(f_.text(f_.id(g)), f_.where(body_->getBeginLoc()));
+            call_site c;
+            c.callee = f_.text(f_.id(g)), c.loc = f_.where(body_->getBeginLoc()), c.listed = c.outside = true;
+            to_.calls.push_back(std::move(c));
+        }
+        for (const auto* v : seen_.uses) {
+            if (f_.foreign(v)) continue;
+            const auto* x = dyn_cast<VarDecl>(v);
+            const std::string k = x ? f_.key(x) : "f:" + f_.id(v);
+            for (const auto* end : {"", "[]"}) f_.out.doubts.emplace_back(f_.text(k + end), why, f_.where(body_->getBeginLoc()));
+        }
+        f_.out.unread.push_back(f_.text(id_));
     }
 
 private:
-    bool method() const { const auto* m = dyn_cast<CXXMethodDecl>(fn_); return m && m->isInstance() && !m->getParent()->isLambda(); }
-    bool mine(const VarDecl* v) const { return v->getDeclContext() == fn_; }
+    bool method() const { const auto* m = dyn_cast_or_null<CXXMethodDecl>(fn_); return m && m->isInstance() && !m->getParent()->isLambda(); }
+    bool mine(const VarDecl* v) const { return fn_ && v->getDeclContext() == fn_; }
 
     int number(const loan& l) {
         const auto [it, added] = numbers_.try_emplace(l, static_cast<int>(to_.table.size()));
@@ -155,12 +398,18 @@ private:
         std::copy_if(from.begin(), from.end(), std::back_inserter(r), [&](int i) { return to_.table[static_cast<std::size_t>(i)].within; });
         return each(r, [](loan& l) { l.within = false; });
     }
-    loans call_result(const Expr* e) { return {number({.from = loan::call, .index = site(e)})}; }
-    int site(const Expr* e) {
-        const auto [it, added] = sites_.try_emplace(e, static_cast<int>(to_.calls.size()));
+    // What is stored in the thing itself, and in what that leads to.
+    loans both(const loans& from) {
+        auto r = from;
+        add(r, within(from));
+        return r;
+    }
+    int site(const void* e, const void* f = nullptr) {
+        const auto [it, added] = sites_.try_emplace({e, f}, static_cast<int>(to_.calls.size()));
         if (added) to_.calls.emplace_back();
         return it->second;
     }
+    loans call_result(const Expr* e, const void* f = nullptr) { return {number({.from = loan::call, .index = site(e, f)})}; }
 
     // ----------------------------------------------------------- containers
 
@@ -168,36 +417,53 @@ private:
 
     // Names of objects, to tell a.m from b.m. See facts.hpp.
     std::string object(const Expr* e, int depth = 0) {
+        if (depth > 6 || turned(e)) return "";
         e = e->IgnoreParenCasts();
         if (const auto* c = dyn_cast<ExprWithCleanups>(e)) e = c->getSubExpr()->IgnoreParenCasts();
-        if (depth > 6) return "";
-        if (isa<CXXThisExpr>(e)) return method() ? "P0" : "Lthis";
+        if (isa<CXXThisExpr>(e)) return method() ? "P0" : fn_ ? "Rthis" : "";
         if (const auto* u = dyn_cast<UnaryOperator>(e); u && (u->getOpcode() == UO_Deref || u->getOpcode() == UO_AddrOf)) return object(u->getSubExpr(), depth + 1);
         if (const auto* m = dyn_cast<MemberExpr>(e); m && isa<FieldDecl>(m->getMemberDecl())) {
             const auto b = object(m->getBase(), depth + 1);
-            return b.empty() ? b : b + "." + m->getMemberDecl()->getNameAsString();
+            const auto t = m->getMemberDecl()->getType();
+            return b.empty() ? b : b + (t->isPointerType() || t->isReferenceType() ? ">" : ".") + m->getMemberDecl()->getNameAsString();
         }
         if (const auto* d = dyn_cast<DeclRefExpr>(e)) if (const auto* v = dyn_cast<VarDecl>(d->getDecl())) {
-            if (const auto* p = dyn_cast<ParmVarDecl>(v); p && mine(v)) return "P" + std::to_string(p->getFunctionScopeIndex() + 1);
-            if (v->getType()->isReferenceType()) return v->getInit() && !v->isCXXForRangeDecl() ? object(v->getInit(), depth + 1) : "L" + f_.key(v);
-            return "L" + f_.key(v);
+            if (v->getType()->isReferenceType() && v->getInit() && !isa<ParmVarDecl>(v)) return v->isCXXForRangeDecl() ? "R" + f_.key(v) : object(v->getInit(), depth + 1);
+            const auto* p = dyn_cast<ParmVarDecl>(v);
+            const bool leads = v->getType()->isReferenceType() || v->getType()->isPointerType();
+            if (p && mine(v) && (leads ? !seen_.changed.count(v) || v->getType()->isReferenceType() : true)) return (leads ? "P" : "L") + (leads ? std::to_string(p->getFunctionScopeIndex() + 1) : f_.key(v));
+            return (leads ? "R" : v->hasLocalStorage() && mine(v) ? "L" : "G") + f_.key(v);
         }
         return "";
     }
 
     using places = std::vector<place>;
+    struct named_place { place p; QualType type; };
     place make(const std::string& key, const std::string& object = "") { return {f_.text(key), f_.text(object)}; }
+    // Some container of this type.
+    place some(QualType t) {
+        t = t.getNonReferenceType();
+        while (t->isPointerType()) t = t->getPointeeType();
+        const auto* c = f_.container_in(t);
+        if (!c) return {};
+        const place p = make("t:" + f_.canon(c));
+        f_.describe(p, "a container", t, {}, false);
+        return p;
+    }
 
     // A container inside something else: an element of a vector, a pair's half.
     places inside(const Expr* base, QualType t, SourceLocation l) {
-        places r = root(base);
-        if (r.empty()) r = {make("t:" + t.getNonReferenceType().getCanonicalType().getUnqualifiedType().getAsString(f_.policy))};
-        for (auto& p : r) {
+        places r;
+        if (t.getNonReferenceType()->isPointerType()) return {some(t)}; // It may point elsewhere.
+        for (const auto& [p, type] : root(base)) {
             const std::string k = f_.out.text[p.key];
-            if (k.starts_with("t:") || k.ends_with("[]")) continue;
-            p = make(k + "[]");
-            f_.describe(p, name(base) + "[]", t, l, false);
+            if (k.starts_with("t:") || k.starts_with("i:") || !f_.contains(type, t)) return {some(t)};
+            const place q = k.ends_with("[]") ? p : make(k + "[]");
+            f_.describe(q, name(base) + "[]", t.getNonReferenceType(), l, false);
+            f_.out.places[q.key].alias |= k.starts_with("r:") || k.starts_with("p:") || f_.out.places[p.key].alias;
+            r.push_back(q);
         }
+        if (r.empty()) r.push_back(some(t));
         return r;
     }
     std::string name(const Expr* e) {
@@ -210,93 +476,219 @@ private:
         if (const auto* c = dyn_cast<CXXOperatorCallExpr>(e)) return name(c->getArg(0)) + (c->getOperator() == OO_Subscript ? "[]" : "");
         return isa<CXXThisExpr>(e) ? "this" : "an object";
     }
+    // Library functions that return something in, or an iterator to, their first argument.
+    static bool leads_to_first(const FunctionDecl* d) {
+        return d->getIdentifier() && in(d->getName(), {"begin", "cbegin", "rbegin", "crbegin", "end", "cend", "rend", "crend", "data", "get", "move", "forward", "as_const", "move_if_noexcept", "next", "prev", "back_inserter", "front_inserter", "inserter", "addressof",
+                                                       "make_move_iterator", "make_reverse_iterator", "launder"});
+    }
+    // Whether e makes one kind of object out of another, such as out of a void*.
+    static bool turned(const Expr* e) {
+        while (true) {
+            e = e->IgnoreParens();
+            const auto* c = dyn_cast<CastExpr>(e);
+            if (!c) return false;
+            const auto k = c->getCastKind();
+            if (k == CK_IntegralToPointer || k == CK_LValueBitCast || k == CK_LValueToRValueBitCast) return true;
+            if (k == CK_BitCast) {
+                const auto to = c->getType(), from = c->getSubExpr()->getType();
+                if (!to->isPointerType() || !from->isPointerType() || !to->getPointeeType().getCanonicalType().getUnqualifiedType().getTypePtr()->isVoidType()) return true;
+            }
+            e = c->getSubExpr();
+        }
+    }
     // What an expression reaches into: the variable or member it starts from.
-    places root(const Expr* e, int depth = 0) {
-        if (depth > 8) return {};
+    // Empty if that is not known.
+    std::vector<named_place> root(const Expr* e, int depth = 0) {
+        if (depth > 12 || turned(e)) return {};
         e = e->IgnoreParenCasts();
         if (const auto* c = dyn_cast<FullExpr>(e)) return root(c->getSubExpr(), depth + 1);
         if (const auto* m = dyn_cast<MaterializeTemporaryExpr>(e)) return root(m->getSubExpr(), depth + 1);
-        if (const auto* c = dyn_cast<CXXConstructExpr>(e)) return c->getNumArgs() ? root(c->getArg(0), depth + 1) : places{};
+        if (const auto* c = dyn_cast<CXXBindTemporaryExpr>(e)) return root(c->getSubExpr(), depth + 1);
+        if (const auto* c = dyn_cast<CXXConstructExpr>(e)) return c->getNumArgs() == 1 ? root(c->getArg(0), depth + 1) : std::vector<named_place>{};
         if (const auto* d = dyn_cast<DeclRefExpr>(e)) {
-            const VarDecl* v = dyn_cast<VarDecl>(d->getDecl());
-            if (const auto* b = dyn_cast<BindingDecl>(d->getDecl())) v = dyn_cast<VarDecl>(b->getDecomposedDecl());
+            const auto* v = variable(d->getDecl());
             if (!v) return {};
-            const bool view = v->getType()->isReferenceType() || v->getType()->isPointerType() || file::iterator_like(record(v->getType())) || isa<DecompositionDecl>(v);
-            if (view && v->getInit() && !isa<ParmVarDecl>(v)) return root(v->getInit(), depth + 1);
-            return {make(f_.key(v), "L" + f_.key(v))};
+            const auto t = v->getType();
+            const bool view = t->isReferenceType() || t->isPointerType() || file::iterator_like(record(t)) || isa<DecompositionDecl>(v);
+            if (view && !isa<ParmVarDecl>(v)) {
+                if (!v->getInit() || (!t->isReferenceType() && (seen_.changed.count(v) || !mine(v)) && !t.isConstQualified())) return {};
+                return root(v->getInit(), depth + 1);
+            }
+            if (view && !t->isReferenceType() && seen_.changed.count(v)) return {};
+            return {{make(f_.key(v), "L" + f_.key(v)), t->isPointerType() ? t->getPointeeType() : t}};
         }
         if (const auto* m = dyn_cast<MemberExpr>(e)) {
             const auto* f = dyn_cast<FieldDecl>(m->getMemberDecl());
-            if (f && !f_.foreign(f)) return {make("f:" + usr(f), object(m->getBase()))};
-            return f ? root(m->getBase(), depth + 1) : places{};
+            if (!f) return {};
+            if (f_.foreign(f)) return root(m->getBase(), depth + 1);
+            if (f->getType()->isPointerType() || f->getType()->isReferenceType() || file::iterator_like(record(f->getType()))) return {};
+            return {{make("f:" + f_.id(f), object(m->getBase())), f->getType()}};
         }
         if (const auto* u = dyn_cast<UnaryOperator>(e)) return root(u->getSubExpr(), depth + 1);
         if (const auto* a = dyn_cast<ArraySubscriptExpr>(e)) return root(a->getBase(), depth + 1);
-        if (const auto* c = dyn_cast<CXXMemberCallExpr>(e)) {
-            if (const auto* m = c->getMethodDecl(); m && !f_.foreign(m)) return {make("r:" + usr(m))};
-            return root(c->getImplicitObjectArgument(), depth + 1);
-        }
         if (const auto* c = dyn_cast<CallExpr>(e)) {
             const auto* d = c->getDirectCallee();
-            if (d && !f_.foreign(d)) return {make("r:" + usr(d))};
-            return c->getNumArgs() ? root(c->getArg(0), depth + 1) : places{};
+            if (!d) return {};
+            if (!f_.foreign(d)) return {{make("r:" + f_.id(d)), d->getReturnType()}};
+            if (const auto* o = self(c)) return root(o, depth + 1);
+            return c->getNumArgs() && leads_to_first(d) ? root(c->getArg(0), depth + 1) : std::vector<named_place>{};
         }
         return {};
     }
     // The containers that an expression of container (or pointer to container) type may be.
     places which(const Expr* e, int depth = 0) {
-        if (depth > 8) return {};
         const QualType t = e->getType();
+        if (depth > 12 || turned(e)) return {some(t)};
         e = e->IgnoreParenCasts();
         if (const auto* c = dyn_cast<FullExpr>(e)) return which(c->getSubExpr(), depth + 1);
-        if (isa<MaterializeTemporaryExpr, CXXConstructExpr, CXXNewExpr, InitListExpr>(e)) return {}; // A new one.
-        if (isa<CXXThisExpr>(e)) return {make("p:0:" + id_, "P0")};
+        if (const auto* c = dyn_cast<CXXBindTemporaryExpr>(e)) return which(c->getSubExpr(), depth + 1);
+        if (const auto* c = dyn_cast<CXXDefaultInitExpr>(e)) return which(c->getExpr(), depth + 1);
+        if (const auto* n = dyn_cast<CXXNewExpr>(e)) return n->getNumPlacementArgs() ? places{some(t)} : places{describe_new(n)};
+        if (isa<MaterializeTemporaryExpr, CXXConstructExpr, InitListExpr, CXXNullPtrLiteralExpr, ImplicitValueInitExpr, IntegerLiteral, GNUNullExpr, CXXScalarValueInitExpr>(e)) return {}; // A new one, or none.
+        if (isa<CXXThisExpr>(e)) return method() ? used({make("p:0:" + id_, "P0")}) : places{some(t)};
+        if (e->getType()->isArrayType()) return used(inside(e, QualType(e->getType()->getArrayElementTypeNoTypeQual(), 0), e->getExprLoc()));
         if (const auto* d = dyn_cast<DeclRefExpr>(e)) {
             const auto* v = dyn_cast<VarDecl>(d->getDecl());
-            if (const auto* b = dyn_cast<BindingDecl>(d->getDecl())) return inside(d, t, b->getLocation());
-            if (!v) return {};
-            if (v->getType()->isReferenceType() && v->getInit() && !isa<ParmVarDecl>(v)) return which(v->getInit(), depth + 1);
+            if (const auto* b = dyn_cast<BindingDecl>(d->getDecl())) return used(inside(d, t, b->getLocation()));
+            if (!v) return {some(t)};
+            if (v->getType()->isReferenceType() && v->getInit() && !isa<ParmVarDecl>(v) && !temporary(v)) return which(v->getInit(), depth + 1);
             const auto k = f_.key(v);
             const place p = make(k, k.starts_with("p:") ? object(d) : "L" + k);
             f_.describe(p, v->getNameAsString(), v->getType(), v->getLocation(), false);
-            return {p};
+            return used({p});
         }
         if (const auto* m = dyn_cast<MemberExpr>(e)) {
-            if (const auto* v = dyn_cast<VarDecl>(m->getMemberDecl())) return {make(f_.key(v))};
+            if (const auto* v = dyn_cast<VarDecl>(m->getMemberDecl())) {
+                const place p = make(f_.key(v));
+                f_.describe(p, v->getQualifiedNameAsString(), v->getType(), v->getLocation(), false);
+                return used({p});
+            }
             const auto* f = dyn_cast<FieldDecl>(m->getMemberDecl());
-            if (!f) return {};
-            if (f_.foreign(f)) return inside(m->getBase(), t, m->getExprLoc());
-            const place p = make("f:" + usr(f), object(m->getBase()));
+            if (!f) return {some(t)};
+            if (f_.foreign(f)) return used(inside(m->getBase(), t, m->getExprLoc()));
+            const place p = make("f:" + f_.id(f), object(m->getBase()));
             f_.describe(p, f->getQualifiedNameAsString(), f->getType(), f->getLocation(), false);
-            return {p};
+            return used({p});
         }
-        if (const auto* u = dyn_cast<UnaryOperator>(e)) if (u->getOpcode() == UO_AddrOf || (u->getOpcode() == UO_Deref && u->getSubExpr()->getType()->isPointerType())) return which(u->getSubExpr(), depth + 1);
+        if (const auto* u = dyn_cast<UnaryOperator>(e)) if (u->getOpcode() == UO_AddrOf || (u->getOpcode() == UO_Deref && u->getSubExpr()->getType()->isPointerType() && !t->isPointerType())) return which(u->getSubExpr(), depth + 1);
         if (const auto* c = dyn_cast<ConditionalOperator>(e)) {
             auto r = which(c->getTrueExpr(), depth + 1);
             const auto s = which(c->getFalseExpr(), depth + 1);
             r.insert(r.end(), s.begin(), s.end());
             return r;
         }
-        if (const auto* b = dyn_cast<BinaryOperator>(e)) return which(b->getOpcode() == BO_Comma ? b->getRHS() : b->getLHS(), depth + 1);
+        if (const auto* b = dyn_cast<BinaryOperator>(e)) return b->getOpcode() == BO_Comma ? which(b->getRHS(), depth + 1) : b->isAssignmentOp() ? which(b->getLHS(), depth + 1) : places{some(t)};
         if (const auto* c = dyn_cast<CallExpr>(e)) {
             const auto* d = c->getDirectCallee();
-            if (!d) return {make("t:" + t.getNonReferenceType().getCanonicalType().getUnqualifiedType().getAsString(f_.policy))};
+            if (!d) return {some(t)};
             const QualType result = d->getReturnType();
-            if (!result->isReferenceType() && !result->isPointerType() && !isa<CXXOperatorCallExpr>(c)) return {}; // Returned by value: a new one.
-            if (!f_.foreign(d)) return {make("r:" + usr(d))};
-            if (d->getIdentifier() && in(d->getName(), {"move", "forward", "as_const", "addressof", "exchange"})) return which(c->getArg(0), depth + 1);
+            if (!result->isReferenceType() && !result->isPointerType()) return {}; // Returned by value: a new one.
+            if (!f_.foreign(d)) {
+                const place p = make("r:" + f_.id(d));
+                f_.describe(p, d->getNameAsString(), result, d->getLocation(), false);
+                return used({p});
+            }
+            if (d->getIdentifier() && in(d->getName(), {"move", "forward", "as_const", "addressof", "move_if_noexcept"}) && c->getNumArgs() == 1) return which(c->getArg(0), depth + 1);
             if (const auto* o = dyn_cast<CXXOperatorCallExpr>(c); o && o->getOperator() == OO_Equal) return which(o->getArg(0), depth + 1);
+            return used(inside(e, t, e->getExprLoc()));
         }
-        return inside(e, t, e->getExprLoc());
+        if (isa<ArraySubscriptExpr, UnaryOperator>(e)) return used(inside(e, t, e->getExprLoc()));
+        return used({some(t)});
+    }
+    places used(places r) {
+        if (writing_) for (const auto& p : r) to_.touches.insert(p.key);
+        return r;
+    }
+    place describe_new(const CXXNewExpr* n) {
+        const place p = make("n:" + f_.text_of(n->getBeginLoc()));
+        f_.describe(p, "a new container", n->getAllocatedType(), n->getBeginLoc(), false);
+        return p;
     }
     // x now refers to what e does.
     void name_for(const std::string& key, const Expr* e) {
         if (!writing_) return;
-        for (const auto& p : which(e)) f_.out.names.emplace_back(f_.text(key), p);
+        for (const auto& p : which(e)) if (p.key) f_.out.names.emplace_back(f_.text(key), p);
+    }
+    // A pointer or reference to a container: its key, if it has one.
+    std::string alias(const Expr* e) {
+        e = bare(e);
+        if (const auto* d = dyn_cast<DeclRefExpr>(e)) if (const auto* v = dyn_cast<VarDecl>(d->getDecl())) {
+            // A reference to a pointer.
+            if (v->getType()->isReferenceType() && v->getType()->getPointeeType()->isPointerType()) return v->getInit() && !isa<ParmVarDecl>(v) ? alias(v->getInit()) : "";
+            return f_.key(v);
+        }
+        if (const auto* m = dyn_cast<MemberExpr>(e)) {
+            if (const auto* v = dyn_cast<VarDecl>(m->getMemberDecl())) return f_.key(v);
+            if (isa<FieldDecl>(m->getMemberDecl()) && !f_.foreign(m->getMemberDecl())) return "f:" + f_.id(m->getMemberDecl());
+        }
+        return "";
     }
 
     // --------------------------------------------------------------- loans
 
+    // Whether v names a temporary object that lives as long as v.
+    static bool temporary(const VarDecl* v) { return !isa<ParmVarDecl>(v) && v->getInit() && v->getType()->isReferenceType() && isa<MaterializeTemporaryExpr>(v->getInit()->IgnoreParenImpCasts()->IgnoreImplicit()); }
+
+    // The local variable that holds what e names. Null if there may be another one.
+    const VarDecl* owner(const Expr* e, int depth = 0) {
+        if (depth > 12) return nullptr;
+        e = e->IgnoreParenCasts();
+        if (const auto* c = dyn_cast<FullExpr>(e)) return owner(c->getSubExpr(), depth + 1);
+        if (const auto* d = dyn_cast<DeclRefExpr>(e)) {
+            const auto* v = variable(d->getDecl());
+            if (!v || !v->hasLocalStorage()) return nullptr;
+            if (!v->getType()->isReferenceType() || temporary(v)) return v;
+            return v->getInit() && !isa<ParmVarDecl>(v) ? owner(v->getInit(), depth + 1) : nullptr;
+        }
+        if (const auto* m = dyn_cast<MemberExpr>(e)) return m->isArrow() ? target(m->getBase(), depth + 1) : m->getMemberDecl()->getType()->isReferenceType() ? nullptr : owner(m->getBase(), depth + 1);
+        if (const auto* a = dyn_cast<ArraySubscriptExpr>(e)) return target(a->getBase(), depth + 1);
+        if (const auto* u = dyn_cast<UnaryOperator>(e)) return u->getOpcode() == UO_Deref ? target(u->getSubExpr(), depth + 1) : u->isIncrementDecrementOp() ? owner(u->getSubExpr(), depth + 1) : nullptr;
+        if (const auto* c = dyn_cast<CallExpr>(e)) {
+            const auto* d = c->getDirectCallee();
+            if (!d || !f_.foreign(d) || !c->isGLValue()) return nullptr;
+            if (const auto* o = self(c)) {
+                const auto t = o->getType();
+                if (t->isPointerType()) return target(o, depth + 1);
+                const auto* r = record(t);
+                if (file::iterator_like(r) && in_list(d->getOverloadedOperator(), {OO_Star, OO_Arrow, OO_Subscript})) return target(o, depth + 1);
+                if (!r || !r->getIdentifier() || in(r->getName(), {"shared_ptr", "weak_ptr", "reference_wrapper", "span"})) return nullptr;
+                return owner(o, depth + 1);
+            }
+            return c->getNumArgs() && leads_to_first(d) ? owner(c->getArg(0), depth + 1) : nullptr;
+        }
+        return nullptr;
+    }
+    // The same for what the pointer or iterator e points to.
+    const VarDecl* target(const Expr* e, int depth = 0) {
+        if (depth > 12) return nullptr;
+        e = e->IgnoreParens();
+        while (const auto* c = dyn_cast<CastExpr>(e)) {
+            if (c->getCastKind() == CK_ArrayToPointerDecay) return owner(c->getSubExpr(), depth + 1);
+            e = c->getSubExpr()->IgnoreParens();
+        }
+        if (const auto* c = dyn_cast<FullExpr>(e)) return target(c->getSubExpr(), depth + 1);
+        if (const auto* c = dyn_cast<CXXBindTemporaryExpr>(e)) return target(c->getSubExpr(), depth + 1);
+        if (const auto* m = dyn_cast<MaterializeTemporaryExpr>(e)) return target(m->getSubExpr(), depth + 1);
+        if (const auto* c = dyn_cast<CXXConstructExpr>(e)) return c->getNumArgs() == 1 ? target(c->getArg(0), depth + 1) : nullptr;
+        if (const auto* u = dyn_cast<UnaryOperator>(e)) return u->getOpcode() == UO_AddrOf ? owner(u->getSubExpr(), depth + 1) : u->isIncrementDecrementOp() ? target(u->getSubExpr(), depth + 1) : nullptr;
+        if (const auto* b = dyn_cast<BinaryOperator>(e)) return b->isAdditiveOp() ? target(b->getLHS()->getType()->isPointerType() ? b->getLHS() : b->getRHS(), depth + 1) : nullptr;
+        if (const auto* d = dyn_cast<DeclRefExpr>(e)) {
+            const auto* v = dyn_cast<VarDecl>(d->getDecl());
+            if (!v || isa<ParmVarDecl>(v) || !v->getInit() || !mine(v) || (seen_.changed.count(v) && !v->getType().isConstQualified())) return nullptr;
+            return target(v->getInit(), depth + 1);
+        }
+        if (const auto* c = dyn_cast<CallExpr>(e)) {
+            const auto* d = c->getDirectCallee();
+            if (!d || !f_.foreign(d)) return nullptr;
+            if (const auto* o = self(c)) {
+                if (o->getType()->isPointerType()) return nullptr;
+                return file::iterator_like(record(o->getType())) ? target(o, depth + 1) : owner(o, depth + 1);
+            }
+            if (!c->getNumArgs() || !leads_to_first(d)) return nullptr;
+            return file::iterator_like(record(c->getArg(0)->getType())) || c->getArg(0)->getType()->isPointerType() ? target(c->getArg(0), depth + 1) : owner(c->getArg(0), depth + 1);
+        }
+        return nullptr;
+    }
     const VarDecl* holder_of(const VarDecl* v, int depth) {
         if (v && v->getType()->isReferenceType() && v->getInit() && !isa<ParmVarDecl>(v)) if (const auto* w = holder(v->getInit(), depth + 1)) return w;
         return v;
@@ -321,8 +713,6 @@ private:
         if (const auto* c = dyn_cast<CXXMemberCallExpr>(e)) if (const auto* d = c->getMethodDecl(); d && f_.foreign(d) && d->getReturnType()->isReferenceType()) return holder(c->getImplicitObjectArgument(), depth + 1);
         return nullptr;
     }
-    // Whether v names a temporary object that lives as long as v.
-    static bool temporary(const VarDecl* v) { return !isa<ParmVarDecl>(v) && v->getInit() && isa<MaterializeTemporaryExpr>(v->getInit()->IgnoreParenImpCasts()->IgnoreImplicit()); }
     // Whether e gets to an object through an iterator of a set or map. Then what the
     // iterator points to is not what the object points to.
     bool in_element(const Expr* e, int depth = 0) {
@@ -343,36 +733,53 @@ private:
         if (const auto it = s.find(v); it != s.end()) r = it->second;
         // A lambda's own body sees what the outer function put in, and the outer
         // function sees what lambdas put in.
-        if (!mine(v) || captured_.count(v)) if (v->hasLocalStorage() && f_.carries(v->getType()))
+        if (!mine(v) || captured_.count(v)) if (v->hasLocalStorage() && (f_.carries(v->getType()) || halves(v)))
             add(r, {number({.from = loan::captured, .variable = f_.text((mine(v) ? "in " : "out ") + f_.key(v))})});
         return r;
     }
     // What the object that e names points to, if it is a pointer, an iterator or holds some.
+    // Objects that no variable here holds need no answer: whatever was put there was
+    // written down as an escape.
     loans content(const Expr* e, const state& s) {
         e = e->IgnoreParens();
         if (e->isPRValue()) return value(e, s);
+        if (const auto* c = dyn_cast<FullExpr>(e)) return content(c->getSubExpr(), s);
         if (const auto* m = dyn_cast<MaterializeTemporaryExpr>(e->IgnoreImpCasts())) return value(m->getSubExpr(), s);
-        if (const auto* c = dyn_cast<ConditionalOperator>(bare(e))) {
+        const auto* x = bare(e);
+        if (const auto* c = dyn_cast<ConditionalOperator>(x)) {
             auto r = content(c->getTrueExpr(), s);
             add(r, content(c->getFalseExpr(), s));
             return r;
         }
-        if (const auto* c = dyn_cast<CallExpr>(bare(e))) { // std::move(it), ++it
-            const auto* d = c->getDirectCallee();
-            if (d && f_.foreign(d) && c->getNumArgs() && f_.carries(e->getType().getNonReferenceType())) {
-                if (d->getIdentifier() && in(d->getName(), {"move", "forward", "as_const"})) return content(c->getArg(0), s);
-                if (const auto* o = dyn_cast<CXXOperatorCallExpr>(c); o && in_list(o->getOperator(), {OO_PlusPlus, OO_MinusMinus, OO_PlusEqual, OO_MinusEqual})) return moved(content(c->getArg(0), s));
-            }
-        }
-        if (const auto* v = holder(e)) {
+        if (const auto* b = dyn_cast<BinaryOperator>(x)) return content(b->getOpcode() == BO_Comma ? b->getRHS() : b->getLHS(), s);
+        if (const auto* i = dyn_cast<CXXDefaultInitExpr>(x)) return i->isGLValue() ? starts(i, i->getField()) : loans{};
+        if (const auto* i = dyn_cast<CXXDefaultArgExpr>(x)) return starts(i, i->getParam());
+        loans r;
+        const auto* v = holder(e);
+        if (v) {
             const auto l = of_variable(v, s);
             const bool other = v->getType()->isReferenceType() && !temporary(v);
-            return other || in_element(e) ? stored(l) : l;
+            r = other || in_element(e) ? stored(l) : l;
         }
-        if (const auto* m = dyn_cast<MemberExpr>(bare(e)); m && !m->isArrow()) return content(m->getBase(), s); // s.insert(k).first
-        return {};
+        if (const auto* w = owner(e); w && w != v) add(r, of_variable(w, s));
+        if (const auto* c = dyn_cast<CallExpr>(x)) {
+            const auto* d = c->getDirectCallee();
+            if (d && f_.foreign(d)) {
+                if (const auto* o = dyn_cast<CXXOperatorCallExpr>(c); o && in_list(o->getOperator(), {OO_PlusPlus, OO_MinusMinus, OO_PlusEqual, OO_MinusEqual, OO_Equal})) add(r, moved(content(c->getArg(0), s)));
+                else if (!v) for (const auto* a : c->arguments()) if (f_.carries(a->getType().getNonReferenceType())) add(r, value_or_content(a, s));
+            } else add(r, result(c, s));
+            if (d && f_.foreign(d) && !v) add(r, stored(result(c, s)));
+        } else if (const auto* m = dyn_cast<MemberExpr>(x)) {
+            if (!v) add(r, m->isArrow() ? stored(value(m->getBase(), s)) : content(m->getBase(), s)); // s.insert(k).first
+        } else if (const auto* u = dyn_cast<UnaryOperator>(x)) {
+            if (u->getOpcode() == UO_Deref) add(r, stored(value(u->getSubExpr(), s)));
+            else add(r, content(u->getSubExpr(), s));
+        } else if (const auto* a = dyn_cast<ArraySubscriptExpr>(x)) add(r, stored(value(a->getBase(), s)));
+        return r;
     }
     static bool same(QualType a, QualType b) { return a.getNonReferenceType().getCanonicalType().getUnqualifiedType() == b.getNonReferenceType().getCanonicalType().getUnqualifiedType(); }
+    // The initialiser of a member or parameter, which is read as a function of its own.
+    loans starts(const Expr* e, const Decl* of) { return call_result(e, of); }
 
     // The elements that a name for an object may refer to, or lie in.
     loans location(const Expr* e, const state& s) {
@@ -381,43 +788,66 @@ private:
         if (const auto* c = dyn_cast<CastExpr>(e)) return location(c->getSubExpr(), s);
         if (const auto* c = dyn_cast<FullExpr>(e)) return location(c->getSubExpr(), s);
         if (const auto* m = dyn_cast<MaterializeTemporaryExpr>(e)) return value(m->getSubExpr(), s);
+        if (const auto* i = dyn_cast<CXXDefaultInitExpr>(e)) return starts(i, i->getField());
+        if (const auto* i = dyn_cast<CXXDefaultArgExpr>(e)) return starts(i, i->getParam());
         if (const auto* d = dyn_cast<DeclRefExpr>(e)) {
-            const auto* v = dyn_cast<VarDecl>(d->getDecl());
-            if (const auto* b = dyn_cast<BindingDecl>(d->getDecl())) v = dyn_cast<VarDecl>(b->getDecomposedDecl());
+            const auto* v = variable(d->getDecl());
             if (!v) return {};
             return v->getType()->isReferenceType() || halves(v) ? itself(of_variable(v, s)) : loans{};
         }
         if (const auto* m = dyn_cast<MemberExpr>(e)) {
             const auto* f = dyn_cast<FieldDecl>(m->getMemberDecl());
             if (!f) return {};
-            if (f->getType()->isReferenceType()) return content(m->getBase(), s);
-            return m->isArrow() ? follow(value(m->getBase(), s)) : location(m->getBase(), s);
+            if (f->getType()->isReferenceType()) {
+                auto r = content(m->getBase(), s);
+                if (m->isArrow()) r = stored(value(m->getBase(), s));
+                return r;
+            }
+            return m->isArrow() ? follow(itself(value(m->getBase(), s))) : location(m->getBase(), s);
         }
-        if (const auto* u = dyn_cast<UnaryOperator>(e)) return u->getOpcode() == UO_Deref ? follow(value(u->getSubExpr(), s)) : location(u->getSubExpr(), s);
-        if (const auto* a = dyn_cast<ArraySubscriptExpr>(e)) return follow(value(a->getBase(), s));
+        if (const auto* u = dyn_cast<UnaryOperator>(e)) return u->getOpcode() == UO_Deref ? follow(itself(value(u->getSubExpr(), s))) : location(u->getSubExpr(), s);
+        if (const auto* a = dyn_cast<ArraySubscriptExpr>(e)) return follow(itself(value(a->getBase(), s)));
         if (const auto* c = dyn_cast<ConditionalOperator>(e)) {
             auto r = location(c->getTrueExpr(), s);
             add(r, location(c->getFalseExpr(), s));
             return r;
         }
+        if (const auto* b = dyn_cast<BinaryOperator>(e); b && (b->getOpcode() == BO_PtrMemD || b->getOpcode() == BO_PtrMemI)) return b->getOpcode() == BO_PtrMemD ? location(b->getLHS(), s) : follow(itself(value(b->getLHS(), s)));
         if (const auto* b = dyn_cast<BinaryOperator>(e)) return location(b->getOpcode() == BO_Comma ? b->getRHS() : b->getLHS(), s);
         if (const auto* c = dyn_cast<CallExpr>(e)) return result(c, s);
-        return {};
+        if (isa<StringLiteral, PredefinedExpr>(e)) return {};
+        return anything_in(e, s);
+    }
+    // For expressions that this file does not know: all that goes in may come out.
+    loans anything_in(const Expr* e, const state& s) {
+        loans r;
+        for (const auto* c : e->children()) if (const auto* x = dyn_cast_or_null<Expr>(c)) add(r, both(passed(x, s)));
+        return r;
     }
     // What a value (not a name) points to.
     loans value(const Expr* e, const state& s) {
         e = e->IgnoreParens();
         if (!e->isPRValue()) return location(e, s);
+        if (isa<CXXThisExpr>(e)) {
+            const auto it = s.find(&this_);
+            return it == s.end() ? loans{} : it->second;
+        }
         if (const auto* c = dyn_cast<CastExpr>(e)) {
             const auto* x = c->getSubExpr();
             if (c->getCastKind() == CK_LValueToRValue) return f_.carries(e->getType()) ? content(x, s) : loans{};
-            if (c->getCastKind() == CK_ArrayToPointerDecay) return location(x, s);
+            if (c->getCastKind() == CK_ArrayToPointerDecay) {
+                auto r = itself(location(x, s));
+                if (f_.carries(x->getType())) add(r, both(content(x, s)));
+                return r;
+            }
             return value(x, s);
         }
         if (const auto* c = dyn_cast<FullExpr>(e)) return value(c->getSubExpr(), s);
         if (const auto* c = dyn_cast<CXXBindTemporaryExpr>(e)) return value(c->getSubExpr(), s);
+        if (const auto* i = dyn_cast<CXXDefaultInitExpr>(e)) return f_.carries(e->getType()) ? starts(i, i->getField()) : loans{};
+        if (const auto* i = dyn_cast<CXXDefaultArgExpr>(e)) return f_.carries(e->getType()) ? starts(i, i->getParam()) : loans{};
         if (const auto* u = dyn_cast<UnaryOperator>(e)) {
-            if (u->getOpcode() == UO_AddrOf) return location(u->getSubExpr(), s);
+            if (u->getOpcode() == UO_AddrOf) return u->getType()->isMemberPointerType() ? loans{} : passed(u->getSubExpr(), s);
             return f_.carries(e->getType()) ? value_or_content(u->getSubExpr(), s) : loans{};
         }
         if (const auto* b = dyn_cast<BinaryOperator>(e)) {
@@ -434,13 +864,21 @@ private:
         }
         if (const auto* l = dyn_cast<LambdaExpr>(e)) {
             loans r;
-            for (const auto& c : l->captures()) if (c.capturesVariable()) if (const auto* v = dyn_cast<VarDecl>(c.getCapturedVar())) {
+            for (const auto& c : l->captures()) {
+                if (c.capturesThis()) if (const auto it = s.find(&this_); it != s.end()) add(r, it->second);
+                if (!c.capturesVariable()) continue;
+                const auto* v = variable(c.getCapturedVar());
+                if (!v) continue;
                 if (const auto it = s.find(v); it != s.end()) add(r, it->second);
-                if (v->isInitCapture() && v->getInit()) add(r, value(v->getInit(), s));
+                if (v->isInitCapture() && v->getInit()) add(r, v->getType()->isReferenceType() ? passed(v->getInit(), s) : value_or_content(v->getInit(), s));
             }
             return r;
         }
-        if (const auto* n = dyn_cast<CXXNewExpr>(e)) return n->getConstructExpr() ? value(n->getConstructExpr(), s) : n->getInitializer() ? value(n->getInitializer(), s) : loans{};
+        if (const auto* n = dyn_cast<CXXNewExpr>(e)) {
+            loans r = n->getInitializer() ? value_or_content(n->getInitializer(), s) : loans{};
+            for (const auto* a : n->placement_arguments()) add(r, value_or_content(a, s));
+            return r;
+        }
         if (const auto* i = dyn_cast<InitListExpr>(e)) {
             loans r;
             if (f_.carries(e->getType())) for (const auto* x : i->inits()) add(r, passed(x, s));
@@ -453,8 +891,8 @@ private:
         }
         if (const auto* c = dyn_cast<CXXConstructExpr>(e)) {
             const auto* d = c->getConstructor();
-            if (!f_.carries(e->getType()) || !c->getNumArgs()) return {};
-            if (d->isCopyOrMoveConstructor()) return content(c->getArg(0), s);
+            if (!f_.carries(e->getType())) return {};
+            if (d->isCopyOrMoveConstructor() && c->getNumArgs() && (d->isImplicit() || d->isDefaulted() || f_.foreign(d))) return content(c->getArg(0), s);
             if (!f_.foreign(d)) return call_result(c);
             loans r;
             for (const auto* a : c->arguments()) {
@@ -464,21 +902,16 @@ private:
             return r;
         }
         if (const auto* c = dyn_cast<CallExpr>(e)) return f_.carries(e->getType()) ? result(c, s) : loans{};
-        return {};
+        if (!f_.carries(e->getType()) || isa<CXXNullPtrLiteralExpr, ImplicitValueInitExpr, CXXScalarValueInitExpr, GNUNullExpr, IntegerLiteral, SourceLocExpr>(e)) return {};
+        return anything_in(e, s);
     }
     loans value_or_content(const Expr* e, const state& s) { return e->isPRValue() ? value(e, s) : content(e, s); }
     // Library types that keep a reference to what they are made from.
     static bool views(QualType t, int depth = 0) {
         const auto* r = record(t);
-        if (!r || depth > 3) return false;
-        if (r->getIdentifier() && in(r->getName(), {"reference_wrapper", "span", "basic_string_view"})) return true;
-        if (const auto* args = template_args(r))
-            for (const auto& a : args->asArray()) {
-                if (a.getKind() == TemplateArgument::Type && (a.getAsType()->isReferenceType() || views(a.getAsType(), depth + 1))) return true;
-                if (a.getKind() == TemplateArgument::Pack)
-                    for (const auto& b : a.pack_elements()) if (b.getKind() == TemplateArgument::Type && b.getAsType()->isReferenceType()) return true;
-            }
-        return false;
+        if (!r || depth > 5) return false;
+        if (file::in_ranges(r) || (r->getIdentifier() && in(r->getName(), {"reference_wrapper", "span", "basic_string_view", "_Bind", "function", "any", "shared_ptr", "thread", "jthread"}))) return true;
+        return file::any_type_arg(r, [&](QualType a) { return a->isReferenceType() || views(a, depth + 1); });
     }
     // What an argument can hand over, by pointing or by being pointed to.
     loans passed(const Expr* e, const state& s) {
@@ -533,56 +966,88 @@ private:
         return r;
     }
 
+    // Whether a class keeps its elements on the heap, so that they stay when it moves.
+    static bool heap(const CXXRecordDecl* r) {
+        return r && r->getIdentifier() && in(r->getName(), {"vector", "deque", "list", "forward_list", "set", "map", "multiset", "multimap", "unordered_set", "unordered_map",
+                                                             "unordered_multiset", "unordered_multimap", "unique_ptr", "shared_ptr", "weak_ptr", "queue", "stack", "priority_queue"});
+    }
+    // The end() of these is inside the object itself, and any iterator may be the end.
+    static bool end_inside(const CXXRecordDecl* r) { return r && r->getIdentifier() && in(r->getName(), {"list", "forward_list", "set", "map", "multiset", "multimap"}); }
+
+    // What functions of the program, called by the library in c, may return.
+    loans from_callbacks(const Expr* x, const FunctionDecl* d, const std::vector<const Expr*>& args, const Expr* me) {
+        loans r;
+        const auto& e = effect_of(x, d, args, me);
+        for (const auto* g : e.calls) if (f_.carries(g->getReturnType())) add(r, call_result(x, g));
+        if (e.indirect) add(r, call_result(x, any_function));
+        return r;
+    }
+
     loans result(const CallExpr* c, const state& s) {
         const auto* d = c->getDirectCallee();
         const QualType t = c->getType();
         const bool names = !c->isPRValue(); // Returns a reference.
-        if (!d) return {};
+        if (!names && !f_.carries(t)) return {};
+        if (!d) return call_result(c);
         const Expr* me = self(c);
         if (const auto* m = container_method(c)) {
             const auto n = spelled(m);
-            if (n == "operator=" || n == "swap") return {};
-            const auto inside = f_.carries(record_type(m)) ? within(value_or_content(me, s)) : loans{}; // Pointers kept in the container.
+            const auto* o = me->getType()->isPointerType() ? record(me->getType()->getPointeeType()) : record(me->getType());
+            if (n == "swap" || in(n, {"key_comp", "value_comp", "hash_function", "key_eq", "get_allocator"})) return {};
+            if (n == "operator=") return of_self(me, s);
+            loans inside = f_.carries(record_type(m)) ? within(value_or_content(me, s)) : loans{}; // Pointers kept in the container.
             const auto with = [&](loans l) { add(l, inside); return l; };
             if (names) return with(elements(which(me), false, false, n, c->getExprLoc()));
-            if (file::iterator_like(record(t)) || t->isRecordType()) {
-                if (in(n, {"key_comp", "value_comp", "hash_function", "key_eq", "get_allocator", "extract"})) return {};
-                return with(elements(which(me), true, in(n, {"end", "cend"}), n, c->getExprLoc()));
-            }
-            return {};
+            if (n == "extract") return with({});
+            if (end_inside(o)) add(inside, itself(of_self(me, s)));
+            return with(elements(which(me), true, in(n, {"end", "cend"}), n, c->getExprLoc()));
         }
-        if (!f_.foreign(d)) return names || f_.carries(t) ? call_result(c) : loans{};
+        if (!f_.foreign(d)) return call_result(c);
 
         // The standard library, by what the types allow.
         const llvm::StringRef n = d->getIdentifier() ? d->getName() : "";
-        if (n == "inserter") return {};
-        if (!me && c->getNumArgs() == 1 && f_.container_in(c->getArg(0)->getType()) && in(n, {"begin", "cbegin", "rbegin", "crbegin", "end", "cend", "rend", "crend"}))
-            return elements(which(c->getArg(0)), true, in(n, {"end", "cend"}), n.str(), c->getExprLoc());
-        loans r;
-        if (me) {
-            const auto* owner = record(me->getType()->isPointerType() ? me->getType()->getPointeeType() : me->getType());
-            if (isa<CXXConversionDecl>(d) || names || f_.carries(t)) {
-                const auto op = d->getOverloadedOperator();
-                const llvm::StringRef o = owner && owner->getIdentifier() ? owner->getName() : "";
-                const bool heap = in(o, {"vector", "deque", "list", "forward_list", "set", "map", "multiset", "multimap", "unordered_set", "unordered_map",
-                                         "unordered_multiset", "unordered_multimap", "unique_ptr", "shared_ptr", "weak_ptr", "queue", "stack", "priority_queue", "function"});
-                const bool returns_self = names && same(t, me->getType());
-                if (f_.carries(me->getType().getNonReferenceType())) {
-                    const auto held = value_or_content(me, s);
-                    r = op == OO_Arrow || (names && !returns_self) ? follow(held) : op == OO_None ? held : moved(held);
-                }
-                if (!heap && !file::iterator_like(owner)) add(r, of_self(me, s));
-                else if (returns_self) add(r, location(me, s));
-            }
-            if (!file::iterator_like(owner)) return r;
+        const auto op = d->getOverloadedOperator();
+        if (in(n, {"inserter", "back_inserter", "front_inserter"})) return {};
+        if (!me && c->getNumArgs() == 1 && f_.container_in(c->getArg(0)->getType()) && in(n, {"begin", "cbegin", "rbegin", "crbegin", "end", "cend", "rend", "crend"})) {
+            auto r = elements(which(c->getArg(0)), true, in(n, {"end", "cend"}), n.str(), c->getExprLoc());
+            if (end_inside(record(c->getArg(0)->getType()))) add(r, itself(location(c->getArg(0), s)));
+            return r;
         }
+        std::vector<const Expr*> args;
+        for (const auto* a : c->arguments()) if (a != me || !isa<CXXOperatorCallExpr>(c)) args.push_back(a);
+        loans r = from_callbacks(c, d, args, me);
+        if (me) {
+            const auto* o = record(me->getType()->isPointerType() ? me->getType()->getPointeeType() : me->getType());
+            const bool returns_self = names && same(t, me->getType()) && op != OO_Star;
+            if (f_.carries(me->getType().getNonReferenceType())) {
+                const auto held = value_or_content(me, s);
+                add(r, op == OO_Arrow || (names && !returns_self) ? follow(held) : op == OO_None ? held : moved(held));
+            }
+            const bool iterates = file::iterator_like(o);
+            if (!heap(o) && !iterates) add(r, itself(of_self(me, s)));
+            else if (returns_self) add(r, itself(location(me, s)));
+            else if (!names && end_inside(o)) add(r, itself(of_self(me, s)));
+        }
+        if (me && (op == OO_LessLess || op == OO_GreaterGreater) && names) return r; // A stream.
+        const bool copies = in(n, {"make_pair", "make_tuple", "make_shared", "make_unique", "make_any", "make_optional", "to_string"});
         for (const auto* a : c->arguments()) {
             if (a == me) continue;
+            const auto at = a->getType().getNonReferenceType();
             if (names) {
-                if (same(a->getType(), t) || n == "get") add(r, location(a, s));
-            } else if (f_.carries(t)) {
-                const auto h = in(n, {"ref", "cref", "addressof", "tie", "forward_as_tuple"}) ? location(a, s) : value_or_content(a, s);
-                add(r, in(n, {"prev", "next", "make_reverse_iterator"}) ? moved(h) : h);
+                if (f_.contains(at, t)) add(r, itself(location(a, s)));
+                if (f_.carries(at) && !in(n, {"move", "forward", "as_const", "get", "move_if_noexcept"})) {
+                    const auto p = file::pointee(at);
+                    if (p.isNull() || f_.contains(p, t)) add(r, follow(value_or_content(a, s)));
+                } else if (f_.carries(at) && n == "get") add(r, content(a, s));
+            } else {
+                const bool by_reference = !a->isPRValue() && !copies && (t->isPointerType() ? f_.contains(at, t->getPointeeType()) || t->isVoidPointerType() : views(t) || file::iterator_like(record(t)));
+                if (by_reference) add(r, itself(location(a, s)));
+                if (f_.carries(at)) {
+                    const auto h = value_or_content(a, s);
+                    add(r, in(n, {"prev", "next", "make_reverse_iterator"}) ? moved(h) : h);
+                    if (!in(n, {"prev", "next", "move", "forward"}) && !copies && t->isPointerType()) add(r, follow(h));
+                }
+                if (f_.container_in(at) && !in(n, {"ref", "cref", "addressof", "tie", "forward_as_tuple"}) && !copies) add(r, elements(which(a), true, false, n.str(), c->getExprLoc())); // A range.
             }
         }
         return r;
@@ -595,8 +1060,19 @@ private:
             const auto* c = i->getInitializer();
             if (!c->getInit()) return;
             const auto* f = c->getAnyMember();
-            if (f && (f->getType()->isReferenceType() || f->getType()->isPointerType()) && f_.container_in(f->getType())) name_for("f:" + usr(f), c->getInit());
-            if (writing_ && (!f || f_.carries(f->getType()))) add(to_.returned, f && f->getType()->isReferenceType() ? location(c->getInit(), s) : value_or_content(c->getInit(), s));
+            const Expr* x = c->getInit();
+            if (const auto* d = dyn_cast<CXXDefaultInitExpr>(x)) x = d->getExpr();
+            if (f && (f->getType()->isReferenceType() || f->getType()->isPointerType()) && f_.container_in(f->getType())) name_for("f:" + f_.id(f), x);
+            if (!f || f_.carries(f->getType())) add(s[&this_], within(f && f->getType()->isReferenceType() ? passed(x, s) : value_or_content(x, s)));
+            if (writing_ && (!f || f_.carries(f->getType()))) add(to_.returned, f && f->getType()->isReferenceType() ? passed(x, s) : value_or_content(x, s));
+            return;
+        }
+        if (const auto d = e.getAs<CFGAutomaticObjDtor>()) {
+            s.erase(d->getVarDecl());
+            return;
+        }
+        if (const auto d = e.getAs<CFGTemporaryDtor>()) {
+            s.erase(d->getBindTemporaryExpr());
             return;
         }
         const auto st = e.getAs<CFGStmt>();
@@ -605,25 +1081,40 @@ private:
         if (const auto* d = dyn_cast<DeclStmt>(x)) {
             for (const auto* one : d->decls()) if (const auto* v = dyn_cast<VarDecl>(one)) declare(v, s);
         } else if (const auto* r = dyn_cast<ReturnStmt>(x)) {
-            if (!writing_ || !r->getRetValue()) return;
-            const QualType t = fn_->getReturnType();
-            const auto l = t->isReferenceType() ? location(r->getRetValue(), s) : f_.carries(t) ? value_or_content(r->getRetValue(), s) : loans{};
-            add(to_.returned, l);
-            if (t->isReferenceType() || t->isPointerType()) {
-                if (f_.container_in(t)) name_for("r:" + id_, r->getRetValue());
-                copy_taken(l, r->getRetValue(), "returned");
-            }
+            if (r->getRetValue() && fn_) give_back(r->getRetValue(), fn_->getReturnType(), s);
         } else if (const auto* b = dyn_cast<BinaryOperator>(x); b && b->getOpcode() == BO_Assign) {
             assign(b->getLHS(), b->getRHS(), s);
-        } else if (const auto* o = dyn_cast<CXXOperatorCallExpr>(x); o && o->getOperator() == OO_Equal && o->getNumArgs() == 2) {
-            const auto* c = o->getDirectCallee();
-            if (c && (f_.foreign(c) || c->isImplicit() || c->isDefaulted())) assign(o->getArg(0), o->getArg(1), s);
-        } else if (const auto* c = dyn_cast<CXXMemberCallExpr>(x)) {
-            store_in(c->getMethodDecl(), c->getImplicitObjectArgument(), {c->getArgs(), c->getNumArgs()}, s);
         } else if (const auto* u = dyn_cast<UnaryOperator>(x); u && u->isIncrementDecrementOp()) {
             shift(u->getSubExpr(), s);
-        } else if (const auto* o = dyn_cast<CXXOperatorCallExpr>(x); o && in_list(o->getOperator(), {OO_PlusPlus, OO_MinusMinus})) {
-            shift(o->getArg(0), s);
+        } else if (const auto* t = dyn_cast<CXXBindTemporaryExpr>(x)) {
+            if (pinned_.count(t)) s[t] = value(t->getSubExpr(), s);
+        } else if (const auto* c = dyn_cast<CXXConstructExpr>(x)) {
+            if (f_.foreign(c->getConstructor()) && !c->getConstructor()->isCopyOrMoveConstructor()) library_call(c, c->getConstructor(), nullptr, {c->getArgs(), c->getArgs() + c->getNumArgs()}, s);
+        } else if (const auto* c = dyn_cast<CallExpr>(x)) {
+            const auto* d = c->getDirectCallee();
+            const auto* o = dyn_cast<CXXOperatorCallExpr>(c);
+            if (!d) return;
+            if (o && o->getOperator() == OO_Equal && o->getNumArgs() == 2 && (f_.foreign(d) || d->isImplicit() || d->isDefaulted())) assign(o->getArg(0), o->getArg(1), s);
+            else if (o && in_list(o->getOperator(), {OO_PlusPlus, OO_MinusMinus, OO_PlusEqual, OO_MinusEqual})) shift(o->getArg(0), s);
+            else if (f_.foreign(d)) {
+                std::vector<const Expr*> args;
+                const auto* me = self(c);
+                for (const auto* a : c->arguments()) if (a != me) args.push_back(a);
+                library_call(c, d, me, args, s);
+            }
+        }
+    }
+    // A value goes back to the caller, or into the variable or member of an initialiser.
+    void give_back(const Expr* e, QualType t, state& s) {
+        const auto l = t->isReferenceType() ? passed(e, s) : f_.carries(t) ? value_or_content(e, s) : loans{};
+        add(s[&result_], l);
+        if (!writing_) return;
+        add(to_.returned, l);
+        if (!l.empty()) to_.held.push_back({l, 0, f_.where(e->getExprLoc())});
+        copy_taken(l, e, "returned");
+        if (t->isReferenceType() || t->isPointerType()) {
+            if (f_.container_in(t)) name_for(fn_ ? "r:" + id_ : id_, e);
+            else if (f_.mentions_container(t)) for (const auto& [p, type] : root(e)) f_.out.names.emplace_back(f_.text("r:" + id_), p);
         }
     }
     void shift(const Expr* e, state& s) {
@@ -637,25 +1128,36 @@ private:
         if (!f_.carries(t) && !halves(v)) return;
         loans l;
         if (t->isReferenceType()) {
-            // The fast sets' iterators return small keys by value, so this is a copy there.
-            const auto* it = dereferenced(v->getInit());
-            if (it && f_.following(it->getType()) == file::followed::copy && !is_pair(t)) return;
             l = temporary(v) ? value_or_content(v->getInit(), s) : passed(v->getInit(), s);
-            if (!v->isCXXForRangeDecl()) copy_taken(location(v->getInit(), s), v->getInit(), v->getNameAsString());
+            // Where an iterator returns a copy of a key, this gives the copy a name.
+            const auto* it = dereferenced(v->getInit());
+            if (it && f_.following(it->getType()) == file::followed::copy && !is_map_pair(t.getNonReferenceType())) {
+                s[v] = l;
+                remember(v, l);
+                return;
+            }
+            if (!v->isCXXForRangeDecl()) copy_taken(location(v->getInit(), s), v->getInit(), v->getNameAsString(), !uses_copy(v->getInit()));
         } else if (halves(v)) l = follow(value_or_content(copied(v->getInit()), s));
         else {
             l = value_or_content(v->getInit(), s);
-            if (t->isPointerType()) copy_taken(l, v->getInit(), v->getNameAsString());
+            copy_taken(l, v->getInit(), v->getNameAsString(), !uses_copy(v->getInit()));
         }
         if (!v->hasLocalStorage()) escaped(l, "the static variable " + v->getNameAsString(), v->getLocation());
         else s[v] = l;
+        if (writing_ && !l.empty()) to_.held.push_back({l, f_.text(v->getNameAsString()), f_.where(v->getLocation())});
         remember(v, l);
     }
-    static bool is_pair(QualType t) { const auto* r = record(t); return r && r->getIdentifier() && r->getName() == "pair"; }
-    void copy_taken(const loans& l, const Expr* e, const std::string& what) {
+    static bool is_map_pair(QualType t) { const auto* r = record(t); return r && r->getIdentifier() && r->getName() == "pair" && type_arg(r, 0).isConstQualified(); }
+    // Whether e dereferences an iterator that may return a copy. That is gone after the statement.
+    bool uses_copy(const Stmt* e) {
+        if (!e || isa<LambdaExpr>(e)) return false;
+        if (const auto* o = dyn_cast<CXXOperatorCallExpr>(e); o && in_list(o->getOperator(), {OO_Star, OO_Arrow, OO_Subscript}) && f_.following(o->getArg(0)->getType()) == file::followed::copy) return true;
+        return llvm::any_of(e->children(), [&](const Stmt* x) { return uses_copy(x); });
+    }
+    // Something keeps what may be a copy. named: only names of copies, whose scope the new variable is in.
+    void copy_taken(const loans& l, const Expr* e, const std::string& what, bool named = false) {
         if (!writing_ || l.empty()) return;
-        const bool any = llvm::any_of(l, [&](int i) { return to_.table[static_cast<std::size_t>(i)].through_iterator; });
-        if (any) to_.copies.push_back({l, f_.text(what), f_.where(e->getExprLoc())});
+        to_.copies.push_back({l, f_.text(what), f_.where(e->getExprLoc()), named});
     }
     void remember(const VarDecl* v, const loans& l) {
         if (!writing_ || l.empty() || (mine(v) && !captured_.count(v))) return;
@@ -666,54 +1168,117 @@ private:
     }
     void assign(const Expr* left, const Expr* right, state& s) {
         const QualType t = left->getType();
-        if (f_.container_in(t) && t->isPointerType()) {
-            const auto* x = bare(left);
-            if (const auto* d = dyn_cast<DeclRefExpr>(x)) { if (const auto* v = dyn_cast<VarDecl>(d->getDecl())) name_for(f_.key(v), right); }
-            else if (const auto* m = dyn_cast<MemberExpr>(x)) name_for("f:" + usr(m->getMemberDecl()), right);
-        }
+        if (f_.container_in(t) && t->isPointerType()) if (const auto k = alias(left); !k.empty()) name_for(k, right);
         if (!f_.carries(t)) return;
         store(left, value_or_content(right, s), s, true);
     }
     // Something is put into the object that e names.
     void store(const Expr* e, const loans& l, state& s, bool replace) {
+        if (l.empty() && !replace) return;
         const auto* d = dyn_cast<DeclRefExpr>(bare(e));
-        const auto* v = holder(e);
-        if (v && !(isa<ParmVarDecl>(v) && v->getType()->isReferenceType())) {
+        const auto* v = owner(e);
+        if (v) {
             const bool whole = replace && d && d->getDecl() == v && mine(v);
             if (whole) s[v] = l;
             else add(s[v], l);
             remember(v, l);
+            if (writing_ && !l.empty()) to_.held.push_back({l, f_.text(v->getNameAsString()), f_.where(e->getExprLoc())});
+            copy_taken(l, e, v->getNameAsString());
+            if (const auto* m = dyn_cast<MemberExpr>(bare(e)); m && isa<FieldDecl>(m->getMemberDecl()) && cast<FieldDecl>(m->getMemberDecl())->getParent()->isUnion()) escaped(l, "a union", e->getExprLoc());
             return;
         }
         // A constructor filling in its own object: whoever holds the object holds these.
-        if (isa<CXXConstructorDecl>(fn_)) if (const auto* m = dyn_cast<MemberExpr>(bare(e)); m && isa<CXXThisExpr>(m->getBase()->IgnoreParenImpCasts())) {
+        if (isa_and_nonnull<CXXConstructorDecl>(fn_)) if (const auto* m = dyn_cast<MemberExpr>(bare(e)); m && isa<CXXThisExpr>(m->getBase()->IgnoreParenImpCasts())) {
             if (writing_) add(to_.returned, l);
+            add(s[&this_], within(l));
             return;
         }
+        if (isa<MaterializeTemporaryExpr>(e->IgnoreParenImpCasts())) return;
         escaped(l, name(e), e->getExprLoc());
     }
-    // v.push_back(&m[k]) and the like.
-    void store_in(const CXXMethodDecl* m, const Expr* object, llvm::ArrayRef<const Expr*> args, state& s) {
-        if (!m || !f_.foreign(m) || m->isConst() || !object || object->getType()->isPointerType() || !f_.carries(object->getType().getNonReferenceType())) return;
-        if (!m->getIdentifier() || !in(m->getName(), {"push_back", "emplace_back", "push_front", "emplace_front", "push", "emplace", "insert", "insert_or_assign", "try_emplace", "emplace_hint", "assign", "reset", "operator="})) return;
-        loans l;
-        for (const auto* a : args) if (f_.carries(a->getType().getNonReferenceType())) add(l, value_or_content(a, s));
-        // Iterators only say where to insert, or what to copy.
-        if (in(m->getName(), {"insert", "emplace_hint", "assign"}) && !args.empty() && file::iterator_like(record(args[0]->getType()))) {
-            l.clear();
-            if (args.size() == 2 && !file::iterator_like(record(args[1]->getType()))) l = value_or_content(args[1], s);
+
+    // What a function of the library may put where: v.push_back(&m[k]), std::copy.
+    void library_call(const Expr* call, const FunctionDecl* d, const Expr* me, const std::vector<const Expr*>& args, state& s) {
+        const auto* m = dyn_cast<CXXMethodDecl>(d);
+        const auto n = d->getNameAsString();
+        const bool inserts = in(n, {"insert", "emplace_hint", "assign", "insert_after", "insert_range"}) && !args.empty() && file::iterator_like(record(args[0]->getType()));
+        const auto give = [&](std::size_t i) {
+            const auto* a = args[i];
+            loans l;
+            if (f_.carries(a->getType().getNonReferenceType())) l = value_or_content(a, s);
+            return l;
+        };
+        if (me && m && !m->isConst()) {
+            const auto t = me->getType()->isPointerType() ? me->getType()->getPointeeType() : me->getType().getNonReferenceType();
+            if (f_.carries(t) && !in(n, {"begin", "end", "cbegin", "cend", "rbegin", "rend", "find", "at", "operator[]", "front", "back", "clear", "pop_back", "pop_front", "pop", "erase", "extract", "size", "empty", "lower_bound", "upper_bound", "equal_range",
+                                         "reserve", "rehash", "data", "top", "get", "release", "value", "operator*", "operator->", "operator()", "shrink_to_fit", "remove", "remove_if", "sort", "unique", "reverse"})) {
+                loans l;
+                for (std::size_t i = 0; i < args.size(); ++i) {
+                    if (inserts && file::iterator_like(record(args[i]->getType()))) { // Where to insert, or what to copy.
+                        if (args.size() > 2 || i == 0) if (i == 0 && args.size() != 2) continue;
+                        const auto p = file::pointee(args[i]->getType());
+                        if (i == 0 && args.size() == 2 && !file::iterator_like(record(args[1]->getType()))) continue;
+                        if (!p.isNull() && !f_.carries(p)) continue;
+                        if (f_.following(args[i]->getType()) != file::followed::other) { add(l, stored(give(i))); continue; }
+                    }
+                    add(l, give(i));
+                    // Something that keeps a reference: optional<reference_wrapper<T>>::emplace.
+                    if (views(t) && !args[i]->isPRValue()) add(l, itself(location(args[i], s)));
+                }
+                if (!l.empty()) me->getType()->isPointerType() ? store_through(me, l, s, call) : store(me, l, s, false);
+            }
         }
-        if (!l.empty()) store(object, l, s, false);
+        // Where else it can write pointers to.
+        const llvm::StringRef name = d->getIdentifier() ? d->getName() : "";
+        static const std::set<std::string> reads{"find", "find_if", "find_if_not", "find_first_of", "find_end", "count", "count_if", "all_of", "any_of", "none_of", "lower_bound", "upper_bound", "equal_range", "binary_search", "distance", "advance", "next", "prev",
+            "min_element", "max_element", "minmax_element", "equal", "mismatch", "search", "adjacent_find", "for_each", "for_each_n", "begin", "end", "cbegin", "cend", "rbegin", "rend", "get", "forward", "move_if_noexcept", "as_const", "accumulate", "includes",
+            "lexicographical_compare", "is_sorted", "is_sorted_until", "ref", "cref", "addressof", "sort", "stable_sort", "partial_sort", "nth_element", "unique", "remove", "remove_if", "reverse", "rotate", "make_heap", "push_heap", "pop_heap", "sort_heap",
+            "shuffle", "inplace_merge", "max", "min", "clamp", "is_permutation", "is_partitioned", "partition", "stable_partition", "partition_point", "back_inserter", "front_inserter", "inserter", "make_move_iterator", "make_reverse_iterator", "tie", "size", "data", "empty", "hash", "invoke"};
+        if ((reads.count(n) && (d->isInStdNamespace() || true)) || (name == "move" && args.size() == 1) || in(n, {"operator==", "operator!=", "operator<", "operator>", "operator<=", "operator>=", "operator-", "operator<<", "operator>>"})) return;
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const auto* a = args[i];
+            const QualType at = a->getType().getNonReferenceType();
+            const QualType p = i < d->getNumParams() ? d->getParamDecl(static_cast<unsigned>(i))->getType() : QualType();
+            const bool reference = !p.isNull() && p->isLValueReferenceType() && !p->getPointeeType().isConstQualified();
+            bool pointer = at->isPointerType() || file::iterator_like(record(at));
+            QualType to = reference && !pointer ? at : pointer ? (reference && !file::iterator_like(record(at)) ? at : file::pointee(at)) : QualType();
+            if (reference && pointer && file::iterator_like(record(at))) to = at;
+            if (!reference && !pointer) continue;
+            if (!to.isNull() && (to.isConstQualified() || !f_.carries(to))) continue;
+            if (!to.isNull() && !reference && f_.container(record(to))) continue; // An inserter: into a container, by elements.
+            if (d->isExternC() && w_.others.known(d) && !to.isNull() && !to->isPointerType()) continue; // They keep nothing, but strtol writes to a char**.
+            loans l = from_callbacks(call, d, args, me);
+            for (std::size_t j = 0; j < args.size(); ++j) if (j != i) add(l, give(j));
+            if (me && f_.carries(me->getType().getNonReferenceType())) add(l, value_or_content(me, s));
+            const auto old = reference ? content(a, s) : value_or_content(a, s);
+            loans fresh;
+            std::set_difference(l.begin(), l.end(), old.begin(), old.end(), std::back_inserter(fresh));
+            if (fresh.empty()) continue;
+            if (reference) store(a, fresh, s, false);
+            else store_through(a, fresh, s, call);
+        }
+    }
+    // Something is put where the pointer or iterator e points.
+    void store_through(const Expr* e, const loans& l, state& s, const Expr* call) {
+        if (const auto* v = target(e)) {
+            add(s[v], l);
+            remember(v, l);
+            if (writing_) to_.held.push_back({l, f_.text(v->getNameAsString()), f_.where(e->getExprLoc())});
+            copy_taken(l, e, v->getNameAsString());
+        } else escaped(l, name(e), call->getExprLoc());
     }
 
     void unstep(const CFGElement& e, vars& v) {
         const auto st = e.getAs<CFGStmt>();
-        if (!st) return;
+        if (!st) return; // The parts of an initialiser are statements of their own.
         const Stmt* x = st->getStmt();
         if (const auto* d = dyn_cast<DeclStmt>(x)) {
             for (const auto* one : d->decls()) if (const auto* w = dyn_cast<VarDecl>(one)) v.erase(w);
         } else if (const auto* w = replaced(x)) v.erase(w);
-        if (const auto* l = dyn_cast<LambdaExpr>(x)) for (const auto& c : l->captures()) if (c.capturesVariable()) v.insert(c.getCapturedVar());
+        if (const auto* l = dyn_cast<LambdaExpr>(x)) for (const auto& c : l->captures()) {
+            if (c.capturesVariable()) v.insert(variable(c.getCapturedVar()));
+            if (c.capturesThis()) v.insert(&this_);
+        }
         if (const auto* w = used(x)) v.insert(w);
     }
     // The variable that x gives a new value to, forgetting the old one.
@@ -759,7 +1324,7 @@ private:
                 const auto e = (*at)[static_cast<unsigned>(j)].getAs<CFGStmt>();
                 if (!e) continue;
                 if (used(e->getStmt()) == v) return f_.where(e->getStmt()->getBeginLoc());
-                if (const auto* l = dyn_cast<LambdaExpr>(e->getStmt())) for (const auto& c : l->captures()) if (c.capturesVariable() && c.getCapturedVar() == v) return f_.where(l->getBeginLoc());
+                if (const auto* l = dyn_cast<LambdaExpr>(e->getStmt())) for (const auto& c : l->captures()) if (c.capturesVariable() && variable(c.getCapturedVar()) == v) return f_.where(l->getBeginLoc());
                 stop = replaced(e->getStmt()) == v;
             }
             if (!stop) for (const auto& n : at->succs()) if (n && seen.insert(n).second) open.emplace_back(n, 0);
@@ -772,11 +1337,21 @@ private:
     void variables_in(const Stmt* x, const state& s, std::vector<live_loan>& to) {
         if (!x || isa<LambdaExpr>(x)) return;
         if (const auto* d = dyn_cast<DeclRefExpr>(x)) {
-            const auto* v = dyn_cast<VarDecl>(d->getDecl());
-            if (const auto* b = dyn_cast<BindingDecl>(d->getDecl())) v = dyn_cast<VarDecl>(b->getDecomposedDecl());
+            const auto* v = variable(d->getDecl());
             if (v && used(d)) need(to, of_variable(v, s), v->getNameAsString(), f_.where(d->getLocation()));
         }
         for (const auto* c : x->children()) variables_in(c, s, to);
+    }
+    // What the variables hold that are needed after element i of block b.
+    void variables_after(const state& s, const vars& after, const CFGBlock* b, std::size_t i, std::vector<live_loan>& r) {
+        for (const auto& [v, l] : s) if (after.count(v)) {
+            if (v == &result_) need(r, l, "the result", 0);
+            else if (v == &this_) need(r, l, "this", first_use(v, b, i));
+            else if (temporaries_.count(v)) need(r, l, "a temporary object", 0);
+            else need(r, l, static_cast<const VarDecl*>(v)->getNameAsString(), first_use(v, b, i));
+        }
+        // Variables that lambdas fill in.
+        for (const auto* v : captured_) if (!s.count(v) && f_.carries(v->getType())) need(r, of_variable(v, s), v->getNameAsString(), 0);
     }
     std::vector<live_loan> needed_at(const Expr* x, const state& s, const vars& after, const CFGBlock* b, std::size_t i) {
         std::vector<live_loan> r;
@@ -821,7 +1396,7 @@ private:
                     for (const auto* a : c->arguments()) variables_in(a, s, r);
                     continue;
                 }
-                if (m && !container_method(c)) {
+                if (m) {
                     const auto* o = m->getImplicitObjectArgument();
                     if (o) need(r, passed(o, s), "", f_.where(o->getBeginLoc()));
                 }
@@ -843,117 +1418,387 @@ private:
                     else if (!seen) ready(a, false);
                     else variables_in(a, s, r);
                 }
+            } else if (!isa<ConditionalOperator, CastExpr, ParenExpr, FullExpr, MaterializeTemporaryExpr, CXXBindTemporaryExpr, UnaryOperator, MemberExpr>(up)) {
+                for (const auto* a : up->children()) if (const auto* y = dyn_cast_or_null<Expr>(a); y && y != child) {
+                    ready(y, true);
+                    variables_in(y, s, r);
+                }
             }
         }
-        for (const auto& [v, l] : s) if (after.count(v)) {
-            // The parts above did not see variables that are used again later.
-            const sym use = first_use(v, b, i);
-            need(r, l, v == &this_ ? "this" : static_cast<const VarDecl*>(v)->getNameAsString(), use);
-        }
+        variables_after(s, after, b, i, r);
         return r;
+    }
+
+    // ------------------------------------------------------------ writing down
+
+    void changed(const places& of, const std::string& how, SourceLocation l, const std::vector<live_loan>& live, bool moves = false) {
+        for (const auto& p : of) if (p.key) to_.changes.push_back({.of = p, .moves = moves, .how = f_.text(how), .loc = f_.where(l), .live = live});
+    }
+    // Calls that the source does not show: x may do e. The functions of the program
+    // get something out of `during`, which is needed until the end.
+    void apply(const effects& e, const void* x, const std::string& how, SourceLocation l, const loans& during, const std::vector<live_loan>& live, const CXXRecordDecl* own) {
+        if (e.none()) return;
+        const auto inside = [&] {
+            auto r = live;
+            need(r, during, "", f_.where(l));
+            return r;
+        }();
+        auto handed = during;
+        add(handed, follow(during));
+        handed = both(handed);
+        const auto call = [&](const std::string& callee, const void* key, std::size_t args) {
+            auto& c = to_.calls[static_cast<std::size_t>(site(x, key))];
+            c.callee = f_.text(callee), c.loc = f_.where(l), c.live = inside, c.listed = c.outside = true;
+            c.args.assign(args, argument{handed, {}, {}, 0});
+        };
+        for (const auto* g : e.calls) {
+            call(f_.id(g), g, g->getNumParams() + 1), body_needed(g);
+            // An allocator of the program gets memory, not elements.
+            if (own && allocates(own, g)) for (auto& a : to_.calls[static_cast<std::size_t>(site(x, g))].args) a.held.clear();
+        }
+        for (const auto* r : e.destroys) call(end_of(f_, r), r, 1);
+        if (e.indirect) call(any_function, any_function, 9);
+        if (e.cleans_up) call(any_cleanup, any_cleanup, 1);
+        for (const auto& [r, moves] : e.changes) if (r != own) {
+            const place p = make((moves ? "i:" : "t:") + f_.canon(r));
+            f_.describe(p, "a container", f_.ast.getTypeDeclType(r), {}, false);
+            changed({p}, how, l, inside, moves);
+        }
+        for (const auto* g : e.later) w_.kept(g, any_function);
+        for (const auto* g : e.cleanup) w_.kept(g, any_cleanup);
+    }
+    static bool allocates(const CXXRecordDecl* container, const FunctionDecl* g) {
+        const auto* m = dyn_cast<CXXMethodDecl>(g);
+        const auto* args = template_args(container);
+        if (!m || !args || !args->size() || args->get(args->size() - 1).getKind() != TemplateArgument::Type) return false;
+        const auto* a = record(args->get(args->size() - 1).getAsType());
+        const auto template_of = [](const CXXRecordDecl* r) -> const Decl* {
+            const auto* s = dyn_cast_or_null<ClassTemplateSpecializationDecl>(r);
+            return s ? static_cast<const Decl*>(s->getSpecializedTemplate()->getCanonicalDecl()) : r ? r->getCanonicalDecl() : nullptr;
+        };
+        return a && template_of(a) == template_of(m->getParent());
+    }
+    void body_needed(const FunctionDecl* d) {
+        if (d->hasBody() || d->isDefaulted() || d->isImplicit() || d->isPureVirtual()) return;
+        const sym id = f_.text(f_.id(d));
+        if (!f_.out.called.emplace(id, f_.text(d->getQualifiedNameAsString())).second) return;
+        std::set<const Type*> done;
+        auto& to = f_.out.reach[id];
+        for (const auto* p : d->parameters()) reaches(p->getType(), to, done);
+        if (const auto* m = dyn_cast<CXXMethodDecl>(d); m) reaches(f_.ast.getTypeDeclType(m->getParent()), to, done);
+    }
+    // The members that code with a t can get at, or only those inside it.
+    void reaches(QualType t, std::set<sym>& to, std::set<const Type*>& done, bool inside = false) {
+        t = t.getNonReferenceType().getCanonicalType();
+        while ((t->isPointerType() && !inside) || t->isArrayType()) t = t->isPointerType() ? t->getPointeeType() : QualType(t->getArrayElementTypeNoTypeQual(), 0);
+        const auto* r = record(t);
+        if (!r || !r->hasDefinition() || !done.insert(t.getTypePtr()).second) return;
+        file::any_type_arg(r, [&](QualType a) { reaches(a, to, done, inside); return false; });
+        if (f_.foreign(r) || (inside && r->isLambda())) return;
+        for (const auto* x : r->fields()) {
+            if (f_.mentions_container(x->getType()) && !(inside && (x->getType()->isPointerType() || x->getType()->isReferenceType()))) to.insert(f_.text("f:" + f_.id(x))), to.insert(f_.text("f:" + f_.id(x) + "[]"));
+            if (!inside || !x->getType()->isReferenceType()) reaches(x->getType(), to, done, inside);
+        }
+        for (const auto& b : r->bases()) reaches(b.getType(), to, done, inside);
+    }
+    // The end of an object: of a variable, a temporary, or by delete.
+    void ending(const CFGElement& e, const state& s, const vars& after, const CFGBlock* b, std::size_t i) {
+        QualType t;
+        loans held;
+        std::string object_name;
+        SourceLocation l;
+        const void* key = nullptr;
+        vars rest = after;
+        if (const auto d = e.getAs<CFGAutomaticObjDtor>()) {
+            const auto* v = d->getVarDecl();
+            t = v->getType().getNonReferenceType(), key = v, l = v->getLocation(), object_name = "L" + f_.key(v);
+            held = within(of_variable(v, s));
+            rest.erase(v);
+        } else if (const auto d = e.getAs<CFGTemporaryDtor>()) {
+            const auto* x = d->getBindTemporaryExpr();
+            t = x->getType(), key = x, l = x->getBeginLoc();
+            held = within(value(x, s));
+            rest.erase(x);
+        } else if (const auto d = e.getAs<CFGDeleteDtor>()) {
+            const auto* x = d->getDeleteExpr();
+            t = x->getDestroyedType(), key = x, l = x->getBeginLoc();
+            held = value(x->getArgument(), s);
+            object_name = object(x->getArgument());
+        } else return;
+        if (t.isNull()) return;
+        const auto& w = w_.others.death(t);
+        if (w.none()) return;
+        std::vector<live_loan> live;
+        variables_after(s, rest, b, i, live);
+        apply(w, key, "the end of an object", l, held, live, nullptr);
+        for (const auto* r : w.destroys) {
+            auto& c = to_.calls[static_cast<std::size_t>(site(key, r))];
+            c.args[0].object = same(t, f_.ast.getTypeDeclType(r)) ? f_.text(object_name) : 0;
+            if (f_.container_in(QualType(r->getTypeForDecl(), 0))) c.args[0].containers = {some(QualType(r->getTypeForDecl(), 0))};
+        }
     }
 
     // Writes down what x does to containers, and calls.
     void note(const Expr* x, const state& s, const vars& after, const CFGBlock* b, std::size_t i) {
-        const auto changes = [&](const Expr* container, const std::string& how) {
-            for (const auto& p : which(container)) to_.changes.push_back({p, f_.text(how), f_.where(x->getExprLoc()), needed_at(x, s, after, b, i)});
+        strange(x, s);
+        std::optional<std::vector<live_loan>> memo;
+        const auto live = [&]() -> const std::vector<live_loan>& {
+            if (!memo) memo = needed_at(x, s, after, b, i);
+            return *memo;
         };
         const FunctionDecl* d = nullptr;
         const Expr* me = nullptr;
         std::vector<const Expr*> args;
+        const CXXMethodDecl* own = nullptr;
+        if (const auto* l = dyn_cast<LambdaExpr>(x)) {
+            for (const auto& c : l->captures()) if (c.capturesVariable()) if (const auto* v = dyn_cast<VarDecl>(c.getCapturedVar()); v && v->isInitCapture() && v->getInit()) {
+                if (f_.container_in(v->getType()) && v->getType()->isPointerType()) name_for(f_.key(v), v->getInit());
+                if (f_.carries(v->getType())) f_.out.stored[f_.text("out " + f_.key(v))].emplace_back(f_.text(id_), v->getType()->isReferenceType() ? passed(v->getInit(), s) : value_or_content(v->getInit(), s));
+            }
+            for (const auto& c : l->captures()) if (c.capturesVariable()) if (const auto* v = variable(c.getCapturedVar()); v && !v->isInitCapture()) remember(v, all_[v]);
+            return;
+        }
+        if (const auto* n = dyn_cast<InitListExpr>(x)) return fields(n);
         if (const auto* c = dyn_cast<CallExpr>(x)) {
             d = c->getDirectCallee();
             me = self(c);
+            if (isa<CXXPseudoDestructorExpr>(c->getCallee()->IgnoreParenImpCasts())) return;
             for (const auto* a : c->arguments()) if (a != me || !isa<CXXOperatorCallExpr>(c)) args.push_back(a);
-            if (const auto* m = container_method(c)) {
-                const auto n = spelled(m);
-                if (in(n, {"insert", "emplace", "emplace_hint", "try_emplace", "insert_or_assign", "insert_range", "operator[]", "erase", "extract", "merge", "swap", "reserve", "rehash"})) changes(me, n);
-                if (in(n, {"merge", "swap"}) && !args.empty()) changes(args[0], n);
+            if ((own = container_method(c))) {
+                const auto n = spelled(own);
+                if (in(n, {"insert", "emplace", "emplace_hint", "try_emplace", "insert_or_assign", "insert_range", "operator[]", "erase", "extract", "merge", "reserve", "rehash"})) changed(which(me), n, x->getExprLoc(), live());
+                if (n == "swap") changed(which(me), n, x->getExprLoc(), live(), true);
+                if (in(n, {"merge", "swap"}) && !args.empty()) changed(which(args[0]), n, x->getExprLoc(), live(), n == "swap");
+                if (n == "operator=" && own->isMoveAssignmentOperator()) moved_from(args[0], x, live());
                 if (in(n, {"extract", "merge"})) for (const auto& p : which(me)) f_.out.std_only.emplace_back(p, f_.text(n), f_.where(x->getExprLoc()));
-                return;
             }
         } else if (const auto* c = dyn_cast<CXXConstructExpr>(x)) {
             d = c->getConstructor();
             for (const auto* a : c->arguments()) args.push_back(a);
+            if (c->getConstructor()->isMoveConstructor() && args.size()) moved_from(args[0], x, live());
         } else return;
+        // Default arguments run here.
+        for (const auto* a : args) if (const auto* p = dyn_cast<CXXDefaultArgExpr>(a)) starting(p, p->getParam(), live());
 
-        loans during; // Of the arguments of a library function that calls back.
-        if (!d || f_.foreign(d)) {
-            const llvm::StringRef n = d && d->getIdentifier() ? d->getName() : "";
-            const bool plain = d && !isa<CXXConstructorDecl>(d);
-            for (std::size_t k = 0; k < args.size(); ++k) {
-                const QualType t = args[k]->getType();
-                if (!f_.container_in(t) || t->isPointerType()) continue;
-                const QualType p = d && k < d->getNumParams() ? d->getParamDecl(static_cast<unsigned>(k))->getType() : QualType();
-                if (p.isNull() || !p->isReferenceType() || p->getPointeeType().isConstQualified()) continue;
-                if (plain && !in(n, {"begin", "end", "rbegin", "rend", "cbegin", "cend", "size", "empty", "forward", "as_const", "addressof", "ref", "cref", "get", "tie", "make_pair", "make_tuple", "make_unique", "make_shared", "emplace_back", "push_back"}))
-                    changes(args[k], "std::" + n.str());
+        if (d && (f_.foreign(d) || own)) {
+            loans during;
+            for (const auto* a : args) {
+                add(during, value_or_content(a, s));
+                if (!a->isPRValue()) add(during, itself(location(a, s)));
             }
-            for (const auto* a : args) add(during, value_or_content(a, s));
-            for (const auto* a : args) if (const auto* l = lambda(a)) call_lambda(x, l, during, needed_at(x, s, after, b, i));
+            if (me && f_.carries(me->getType().getNonReferenceType())) add(during, value_or_content(me, s));
+            const auto& e = w_.others.of(d);
+            if (!e.calls.empty() || e.indirect) {
+                if (own) add(during, elements(which(me), false, false, spelled(own), x->getExprLoc()));
+                for (const auto* a : args) if (f_.container_in(a->getType()) && !a->getType()->isPointerType()) add(during, elements(which(a), false, false, d->getNameAsString(), x->getExprLoc()));
+            }
+            const auto n = d->getIdentifier() ? d->getName() : "";
+            if (!own) {
+                for (std::size_t k = 0; k < args.size(); ++k) {
+                    const QualType t = args[k]->getType();
+                    if (!f_.container_in(t) || t->isPointerType()) continue;
+                    const QualType p = k < d->getNumParams() ? d->getParamDecl(static_cast<unsigned>(k))->getType() : QualType();
+                    if (p.isNull() || !p->isReferenceType() || p->getPointeeType().isConstQualified()) continue;
+                    if (!isa<CXXConstructorDecl>(d) && !in(n, {"begin", "end", "rbegin", "rend", "cbegin", "cend", "size", "empty", "forward", "move", "move_if_noexcept", "as_const", "addressof", "ref", "cref", "get", "tie", "make_pair", "make_tuple", "make_unique", "make_shared", "inserter"}))
+                        changed(which(args[k]), "std::" + n.str(), x->getExprLoc(), live(), n == "swap");
+                    if (p->isRValueReferenceType() && (args[k]->isXValue() || args[k]->isPRValue()) && !in(n, {"forward", "move"})) moved_from(args[k], x, live());
+                }
+                for (std::size_t k = 0; k < args.size(); ++k) keep_alias(args[k], k < d->getNumParams() ? d->getParamDecl(static_cast<unsigned>(k))->getType() : QualType());
+            }
+            apply(effect_of(x, d, args, me), x, d->getNameAsString(), x->getExprLoc(), during, live(), own ? record(record_type(own)) : nullptr);
+            if (e.opaque) {
+                escaped(during, d->getQualifiedNameAsString() + ", whose source is not there,", x->getExprLoc());
+                for (const auto* a : args) if (f_.container_in(a->getType())) for (const auto& p : which(a)) f_.out.doubts.emplace_back(p.key, f_.text("is passed to " + d->getQualifiedNameAsString() + ", whose source is not there"), f_.where(x->getExprLoc()));
+            }
+            if (e.threads || in(n, {"signal", "sigaction"}) || (e.opaque && llvm::any_of(args, [&](const Expr* a) { return a->getType()->isFunctionPointerType() || (record(a->getType()) && !f_.foreign(record(a->getType()))); }))) thread(e, args, n, x->getExprLoc());
+            if (in(n, {"bit_cast", "__builtin_bit_cast", "memcpy", "memmove", "bcopy", "__builtin_memcpy", "__builtin_memmove"})) {
+                loans bytes;
+                for (const auto* a : args) add(bytes, a->isPRValue() ? stored(value(a, s)) : content(a, s));
+                escaped(bytes, "a copy of its bytes", x->getExprLoc());
+            }
             return;
         }
-        if (isa<CXXConstructorDecl>(d) && cast<CXXConstructorDecl>(d)->isCopyOrMoveConstructor() && d->isImplicit()) return;
+        if (d && isa<CXXConstructorDecl>(d) && cast<CXXConstructorDecl>(d)->isCopyOrMoveConstructor() && (d->isImplicit() || d->isDefaulted())) {
+            apply(w_.others.of(d), x, "a copy", x->getExprLoc(), {}, live(), nullptr);
+            return;
+        }
+        if (d && d->isDefaulted() && !d->hasBody()) return;
         const int n = site(x);
-        auto live = needed_at(x, s, after, b, i);
         std::vector<argument> list(1);
         if (me) list[0] = pass(me, me->getType(), s);
+        else if (parts_.count(x)) { // A constructor for a base class or a member.
+            if (const auto it = s.find(&this_); it != s.end()) list[0].held = it->second;
+        } else if (const auto* m = dyn_cast<BinaryOperator>(isa<CallExpr>(x) ? cast<CallExpr>(x)->getCallee()->IgnoreParens() : x); m && m->isPtrMemOp()) list[0] = pass(m->getLHS(), m->getLHS()->getType(), s);
         for (std::size_t k = 0; k < args.size(); ++k) {
-            const auto t = k < d->getNumParams() ? d->getParamDecl(static_cast<unsigned>(k))->getType() : args[k]->getType();
+            const auto t = d && k < d->getNumParams() ? d->getParamDecl(static_cast<unsigned>(k))->getType() : args[k]->isPRValue() ? args[k]->getType() : f_.ast.getLValueReferenceType(args[k]->getType());
             list.push_back(pass(args[k], t, s));
-            if (k < d->getNumParams() && (t->isReferenceType() || t->isPointerType()) && f_.container_in(t) && !d->hasBody() && !t->getPointeeType().isConstQualified())
-                for (const auto& p : which(args[k])) f_.out.handed_out.emplace_back(p, f_.text(usr(d)), f_.where(args[k]->getExprLoc()));
+            keep_alias(args[k], t);
         }
+        auto l = live();
         auto& c = to_.calls[static_cast<std::size_t>(n)];
-        c.callee = f_.text(usr(d));
+        if (d) c.callee = f_.text(f_.id(d));
+        else {
+            // Through a pointer.
+            auto t = cast<CallExpr>(x)->getCallee()->getType();
+            if (t->isPointerType()) t = t->getPointeeType();
+            const auto* p = t->getAs<FunctionProtoType>();
+            c.callee = f_.text(p ? any_of_type(f_, p) : any_function);
+        }
         c.loc = f_.where(x->getExprLoc());
         c.args = std::move(list);
-        c.live = live;
+        c.live = std::move(l);
         c.listed = true;
-        for (const auto* a : args) if (const auto* l = lambda(a)) call_lambda(x, l, {}, live); // This adds to calls, which may move c.
+        if (d) body_needed(d);
+    }
+    std::map<const Expr*, effects> effects_;
+    const effects& effect_of(const Expr* x, const FunctionDecl* d, const std::vector<const Expr*>& args, const Expr* me) {
+        const auto [it, added] = effects_.try_emplace(x);
+        if (added) {
+            it->second = w_.others.of(d);
+            if (it->second.indirect && !it->second.opaque) direct(it->second, args, me);
+        }
+        return it->second;
+    }
+    // A thread or a signal handler may run something of the program from here on.
+    void thread(const effects& e, const std::vector<const Expr*>& args, llvm::StringRef name, SourceLocation l) {
+        const auto start = [&](const std::string& f) { f_.out.threads.emplace(f_.text(f), f_.where(l)); };
+        effects all;
+        all.indirect = e.later.empty() && !in(name, {"signal", "sigaction"});
+        for (const auto* k : e.later) {
+            const auto& o = w_.others.of(k);
+            all.calls.insert(o.calls.begin(), o.calls.end());
+            all.indirect |= o.indirect;
+        }
+        direct(all, args, nullptr);
+        for (const auto* g : all.calls) start(f_.id(g));
+        if (all.indirect) start(any_function);
+        if (in(name, {"signal", "sigaction"})) start("*:void(int,)"), start("*:void(int,siginfo_t *,void *,)");
+    }
+    // An unknown function that the library calls is often one of the arguments.
+    void direct(effects& e, const std::vector<const Expr*>& args, const Expr* me) {
+        std::vector<const FunctionDecl*> found;
+        for (const auto* a : args) {
+            const auto* y = a->IgnoreParenImpCasts();
+            if (const auto* u = dyn_cast<UnaryOperator>(y); u && u->getOpcode() == UO_AddrOf) y = u->getSubExpr()->IgnoreParenImpCasts();
+            const auto* r = dyn_cast<DeclRefExpr>(y);
+            const auto* g = r ? dyn_cast<FunctionDecl>(r->getDecl()) : nullptr;
+            if (g) found.push_back(g);
+            else if (a->getType()->isFunctionPointerType() || a->getType()->isMemberPointerType()) return;
+            else if (const auto* c = record(a->getType()); c && c->getIdentifier() && in(c->getName(), {"function", "move_only_function"})) return;
+        }
+        if (found.empty()) return;
+        if (me) if (const auto* c = record(me->getType()); c && !(c->getIdentifier() && c->getName().starts_with("basic_"))) return;
+        e.indirect = false;
+        for (const auto* g : found) {
+            if (!f_.foreign(g)) e.calls.insert(g);
+            else {
+                const auto& o = w_.others.of(g);
+                e.calls.insert(o.calls.begin(), o.calls.end());
+                e.changes.insert(o.changes.begin(), o.changes.end());
+                e.indirect |= o.indirect;
+            }
+        }
+    }
+    // Something that has containers in it is moved. Those are then somewhere else.
+    void moved_from(const Expr* e, const Expr* x, const std::vector<live_loan>& live) {
+        const auto* y = e->IgnoreParenImpCasts();
+        if (e->isPRValue() || isa<MaterializeTemporaryExpr>(y)) return;
+        if (f_.container_in(e->getType())) return changed(which(e), "move", x->getExprLoc(), live, true);
+        if (!f_.mentions_container(e->getType()) && !has_container(e->getType())) return;
+        for (const auto& [p, t] : root(e)) if (const auto k = f_.out.text[p.key]; f_.mentions_container(t) && !k.starts_with("t:")) changed({k.ends_with("[]") ? p : make(k + "[]")}, "move", x->getExprLoc(), live, true);
+        std::set<const Type*> done;
+        std::set<sym> all;
+        reaches(e->getType(), all, done, true);
+        for (const sym k : all) changed({{k, 0}}, "move", x->getExprLoc(), live, true);
+    }
+    bool has_container(QualType t) {
+        std::set<const Type*> done;
+        std::set<sym> all;
+        reaches(t, all, done, true);
+        return !all.empty();
+    }
+    // A default argument or a member's initialiser, as a call.
+    void starting(const Expr* e, const Decl* of, const std::vector<live_loan>& live) {
+        auto& c = to_.calls[static_cast<std::size_t>(site(e, of))];
+        c.callee = f_.text(start_of(f_, of)), c.loc = f_.where(e->getExprLoc()), c.live = live, c.listed = true;
+        c.args.assign(1, {});
+    }
+    // Which containers the members of a new object refer to.
+    void fields(const InitListExpr* n) {
+        if (!n->isSemanticForm() && n->getSemanticForm()) n = n->getSemanticForm();
+        const auto* r = record(n->getType());
+        if (!r || f_.foreign(r) || !r->hasDefinition()) return;
+        unsigned i = r->getNumBases();
+        for (const auto* m : r->fields()) {
+            if (m->isUnnamedBitfield()) continue;
+            if (r->isUnion() && n->getInitializedFieldInUnion() != m) continue;
+            if (i >= n->getNumInits()) break;
+            const auto* e = n->getInit(i++);
+            if ((m->getType()->isPointerType() || m->getType()->isReferenceType()) && f_.container_in(m->getType())) name_for("f:" + f_.id(m), e);
+            if (isa<CXXDefaultInitExpr>(e)) starting(e, m, {});
+        }
+    }
+    // Whoever gets a reference to a pointer to a container can change what it means.
+    void keep_alias(const Expr* a, QualType p) {
+        const auto t = a->getType();
+        const auto* u = dyn_cast<UnaryOperator>(a->IgnoreParenImpCasts());
+        const Expr* e = nullptr;
+        if (u && u->getOpcode() == UO_AddrOf && u->getSubExpr()->getType()->isPointerType()) e = u->getSubExpr();
+        else if (!a->isPRValue() && t->isPointerType() && (p.isNull() || (p->isReferenceType() && !p->getPointeeType().isConstQualified()))) e = a;
+        if (e && f_.container_in(e->getType())) anything(e);
+    }
+    void anything(const Expr* e) {
+        if (const auto k = alias(e); !k.empty() && writing_) f_.out.names.emplace_back(f_.text(k), some(e->getType()));
+    }
+    // Ways to lose sight of a pointer.
+    void strange(const Expr* x, const state& s) {
+        if (const auto* c = dyn_cast<CastExpr>(x)) {
+            if (c->getCastKind() == CK_PointerToIntegral) escaped(value(c->getSubExpr(), s), "a number", x->getExprLoc());
+            if (c->getCastKind() == CK_LValueToRValueBitCast) escaped(content(c->getSubExpr(), s), "a copy of its bytes", x->getExprLoc());
+        }
+        if (const auto* t = dyn_cast<CXXThrowExpr>(x); t && t->getSubExpr()) escaped(value_or_content(t->getSubExpr(), s), "an exception", x->getExprLoc());
+        if (isa<AtomicExpr, VAArgExpr>(x)) escaped(anything_in(x, s), "something atomic", x->getExprLoc());
+        // A pointer to a pointer to a container.
+        if (const auto* u = dyn_cast<UnaryOperator>(x); u && u->getOpcode() == UO_AddrOf && u->getSubExpr()->getType()->isPointerType() && f_.container_in(u->getSubExpr()->getType()) && !seen_.argument_of.count(u)) anything(u->getSubExpr());
+        if (const auto* d = dyn_cast<DeclRefExpr>(x)) if (const auto* f = dyn_cast<FunctionDecl>(d->getDecl()); f && !called(d)) w_.given_away(f);
+        if (const auto* c = dyn_cast<CXXMemberCallExpr>(x)) if (const auto* v = dyn_cast_or_null<CXXConversionDecl>(c->getMethodDecl()); v && v->getParent()->isLambda()) {
+            w_.given_away(v->getParent()->getLambdaCallOperator());
+            if (const auto* t = v->getParent()->getLambdaCallOperator()->getDescribedFunctionTemplate()) for (const auto* i : t->specializations()) w_.given_away(i);
+        }
+    }
+    // Whether d is the function in a call, and nothing else.
+    bool called(const DeclRefExpr* d) {
+        const Stmt* child = d;
+        for (const Stmt* up = parents_.getParent(d); up; child = up, up = parents_.getParent(up)) {
+            if (const auto* c = dyn_cast<CallExpr>(up)) {
+                if (c->getCallee() == child) return true;
+                const auto* g = c->getDirectCallee();
+                if (!g || !f_.foreign(g) || !w_.others.known(g) || (isa<CXXMethodDecl>(g) && !cast<CXXMethodDecl>(g)->isStatic())) return false;
+                const auto& e = w_.others.of(g);
+                return e.indirect && e.later.empty() && e.cleanup.empty() && !has_function(g->getReturnType()); // Calls it, but does not keep it. See direct().
+            }
+            if (!isa<CastExpr, ParenExpr>(up)) return false;
+        }
+        return false;
+    }
+    // Whether an object of type t may be or hold a pointer to a function.
+    static bool has_function(QualType t, int depth = 0) {
+        while (!t.isNull() && (t->isPointerType() || t->isReferenceType() || t->isMemberPointerType())) {
+            if (t->isMemberFunctionPointerType()) return true;
+            t = t->getPointeeType();
+        }
+        return !t.isNull() && (t->isFunctionType() || depth > 6 || file::any_type_arg(record(t), [&](QualType a) { return has_function(a, depth + 1); }));
     }
     argument pass(const Expr* e, QualType param, const state& s) {
         argument a;
         if (f_.carries(param) || e->isGLValue()) a.held = passed(e, s);
         if (f_.container_in(param)) a.containers = param->isReferenceType() || param->isPointerType() || e->getType()->isPointerType() || e->isGLValue() ? which(e) : places{};
-        else if (f_.mentions_container(param)) a.containers = root(e);
+        else if (f_.mentions_container(param)) for (const auto& [p, t] : root(e)) a.containers.push_back(p);
         a.object = f_.text(object(e));
+        const auto* x = e->IgnoreParenImpCasts();
+        if (const auto* u = dyn_cast<UnaryOperator>(x); u && u->getOpcode() == UO_AddrOf) x = u->getSubExpr();
+        if (x->isGLValue()) if (const auto* v = owner(x)) if (const auto it = all_.find(v); it != all_.end()) a.later = it->second;
         return a;
-    }
-    static const CXXMethodDecl* lambda(const Expr* e) {
-        for (int i = 0; i < 6; ++i) {
-            e = e->IgnoreParenCasts();
-            if (const auto* m = dyn_cast<MaterializeTemporaryExpr>(e)) e = m->getSubExpr();
-            else if (const auto* c = dyn_cast<FullExpr>(e)) e = c->getSubExpr();
-            else if (const auto* t = dyn_cast<CXXBindTemporaryExpr>(e)) e = t->getSubExpr();
-            else if (const auto* c = dyn_cast<CXXConstructExpr>(e); c && c->getNumArgs() == 1) e = c->getArg(0);
-            else if (const auto* l = dyn_cast<LambdaExpr>(e)) return l->getCallOperator();
-            else break;
-        }
-        const auto* r = record(e->getType());
-        return r && r->isLambda() ? r->getLambdaCallOperator() : nullptr;
-    }
-    // A function that got a lambda may call it with what its other arguments point to.
-    void call_lambda(const Expr* x, const CXXMethodDecl* l, const loans& during, std::vector<live_loan> live) {
-        call_site c;
-        c.loc = f_.where(x->getExprLoc());
-        c.live = std::move(live);
-        need(c.live, during, "", f_.where(x->getBeginLoc()));
-        c.args.resize(1 + l->getNumParams());
-        const auto out = follow(during);
-        for (std::size_t k = 1; k < c.args.size(); ++k) {
-            c.args[k].held = out;
-            // The elements of other containers may be pointers themselves.
-            for (const int i : out) if (!to_.table[static_cast<std::size_t>(i)].through_iterator) add(c.args[k].held, within({i}));
-        }
-        c.listed = true;
-        // Every instance of a generic lambda.
-        std::vector<const FunctionDecl*> bodies{l};
-        if (const auto* t = l->getDescribedFunctionTemplate()) for (const auto* i : t->specializations()) bodies.push_back(i);
-        for (const auto* i : bodies) {
-            c.callee = f_.text(usr(i));
-            to_.calls.push_back(c);
-        }
     }
 };
 
@@ -961,12 +1806,13 @@ private:
 
 class visitor : public RecursiveASTVisitor<visitor> {
     file& f_;
+    world w_;
     std::set<sym> done_;
 
 public:
-    explicit visitor(file& f) : f_(f) {}
+    explicit visitor(file& f) : f_(f), w_(f) {}
     bool shouldVisitTemplateInstantiations() const { return true; }
-    bool shouldVisitImplicitCode() const { return false; }
+    bool shouldVisitImplicitCode() const { return true; }
     bool shouldVisitLambdaBody() const { return true; }
 
     bool TraverseDecl(Decl* d) {
@@ -976,50 +1822,134 @@ public:
     bool VisitLambdaExpr(LambdaExpr* l) {
         VisitFunctionDecl(l->getCallOperator());
         if (auto* t = l->getCallOperator()->getDescribedFunctionTemplate()) for (auto* i : t->specializations()) VisitFunctionDecl(i);
+        VisitCXXRecordDecl(l->getLambdaClass());
         return true;
     }
     bool VisitFunctionDecl(FunctionDecl* d) {
-        if (!d->doesThisDeclarationHaveABody() || d->isDependentContext() || d->isInvalidDecl() || f_.foreign(d)) return true;
-        const sym id = f_.text(usr(d));
+        if (d->isDependentContext() || d->isInvalidDecl() || f_.foreign(d)) return true;
+        if (const auto* m = dyn_cast<CXXMethodDecl>(d)) overrides(m, f_.text(f_.id(d)));
+        if (!d->doesThisDeclarationHaveABody() || !d->getBody()) return true;
+        if (const auto* c = dyn_cast<CXXConstructorDecl>(d); d->isImplicit() && !(c && c->isDefaultConstructor())) return true;
+        const sym id = f_.text(f_.id(d));
         if (!done_.insert(id).second) return true;
         auto& to = f_.out.functions[id];
         to.name = f_.text(isa<CXXMethodDecl>(d) && cast<CXXMethodDecl>(d)->getParent()->isLambda() ? "a lambda" : d->getQualifiedNameAsString());
-        if (const auto* m = dyn_cast<CXXMethodDecl>(d)) overrides(m, id);
-        reader(f_, d, to).run();
+        reader(w_, d, to).run();
         return true;
     }
     void overrides(const CXXMethodDecl* m, sym id) {
         for (const auto* o : m->overridden_methods()) {
-            f_.out.overriders.emplace_back(f_.text(usr(o)), id);
+            if (!f_.foreign(o)) f_.out.overriders.emplace_back(f_.text(f_.id(o)), id);
+            else if (!o->getParent()->isInStdNamespace() || isa<CXXDestructorDecl>(o)) w_.given_away(m); // The library may call it at any time.
+            else f_.out.overriders.emplace_back(f_.text(any_function), id);
             overrides(o, id);
         }
     }
+    // What happens at the end of an object, whether or not its class has a destructor.
+    bool VisitCXXRecordDecl(CXXRecordDecl* r) {
+        if (!r->isThisDeclarationADefinition() || r->isDependentContext() || r->isInvalidDecl() || f_.foreign(r)) return true;
+        const sym id = f_.text(end_of(f_, r));
+        for (const auto& b : r->bases()) if (const auto* o = record(b.getType()); o && !f_.foreign(o)) f_.out.overriders.emplace_back(f_.text(end_of(f_, o)), id);
+        if (r->hasTrivialDestructor() || !done_.insert(id).second) return true;
+        auto& to = f_.out.functions[id];
+        to.name = f_.text("the end of a " + r->getNameAsString());
+        to.table = {{.from = loan::parameter, .index = 0}, {.from = loan::parameter, .index = 0, .within = true, .stored = true}};
+        const auto call = [&](const std::string& callee, const std::string& path) {
+            call_site c;
+            c.callee = f_.text(callee), c.loc = f_.where(r->getLocation()), c.listed = true;
+            c.args.push_back({{0, 1}, {}, {}, f_.text(path)});
+            to.calls.push_back(std::move(c));
+        };
+        if (const auto* d = r->getDestructor(); d && d->isUserProvided()) call(f_.id(d), "P0");
+        const auto part = [&](QualType t, const std::string& path) {
+            const auto& e = w_.others.death(t);
+            for (const auto* x : e.destroys) call(end_of(f_, x), record(t) == x ? path : "");
+            for (const auto* g : e.calls) call(f_.id(g), "");
+            if (e.indirect) call(any_function, "");
+            if (e.cleans_up) call(any_cleanup, "");
+        };
+        for (const auto* x : r->fields()) part(x->getType(), "P0." + x->getNameAsString());
+        for (const auto& b : r->bases()) part(b.getType(), "P0");
+        return true;
+    }
+    // An initialiser that is not part of a function.
+    void initialiser(const Decl* d, Expr* e, QualType t, const std::string& id) {
+        if (!e || e->isValueDependent() || e->isTypeDependent() || !done_.insert(f_.text(id)).second) return;
+        auto& to = f_.out.functions[f_.text(id)];
+        to.name = f_.text("the initialiser of " + (isa<NamedDecl>(d) ? cast<NamedDecl>(d)->getNameAsString() : ""));
+        reader r(w_, d, nullptr, e, id, to);
+        r.makes = t;
+        r.run();
+    }
     bool VisitVarDecl(VarDecl* v) {
-        if (!v->getDeclContext()->isDependentContext() && !v->isInvalidDecl() && !v->isImplicit()) {
-            const auto t = v->getType();
-            if (!t->isDependentType()) declared(f_.key(v), v->getNameAsString(), t, v);
+        if (v->getDeclContext()->isDependentContext() || v->isInvalidDecl() || v->getType()->isDependentType()) return true;
+        if (!v->isImplicit()) declared(f_.key(v), v->getNameAsString(), v->getType(), v);
+        if (const auto* p = dyn_cast<ParmVarDecl>(v)) {
+            if (p->hasDefaultArg() && !p->hasUninstantiatedDefaultArg() && !p->hasUnparsedDefaultArg()) initialiser(p, v->getInit(), p->getType(), start_of(f_, p));
+        } else if (!v->isLocalVarDecl() && v->hasInit()) {
+            const auto k = f_.key(v);
+            initialiser(v, v->getInit(), v->getType(), k);
+            auto& to = f_.out.functions[f_.text(k)];
+            if (!to.returned.empty()) to.escapes.push_back({to.returned, f_.text("the variable " + v->getNameAsString()), f_.where(v->getLocation())});
+            to.returned.clear();
         }
         return true;
     }
     bool VisitFieldDecl(FieldDecl* v) {
-        if (!v->getParent()->isDependentContext() && !v->getType()->isDependentType()) declared("f:" + usr(v), v->getQualifiedNameAsString(), v->getType(), v);
+        if (v->getParent()->isDependentContext() || v->getType()->isDependentType()) return true;
+        declared("f:" + f_.id(v), v->getQualifiedNameAsString(), v->getType(), v);
+        if (v->hasInClassInitializer() && v->getInClassInitializer()) {
+            initialiser(v, v->getInClassInitializer(), v->getType(), start_of(f_, v));
+            if ((v->getType()->isPointerType() || v->getType()->isReferenceType()) && f_.container_in(v->getType())) f_.out.names.emplace_back(f_.text("f:" + f_.id(v)), place{f_.text("t:" + f_.canon(f_.container_in(v->getType()))), 0});
+        }
         return true;
     }
     void declared(const std::string& key, const std::string& name, QualType t, const DeclaratorDecl* d) {
         if (t->isReferenceType() || t->isPointerType() || f_.foreign(d)) return;
         const auto* c = f_.container_in(t);
-        if (c) f_.describe({f_.text(key), 0}, name, t, d->getLocation(), true);
+        if (c) {
+            describe(key, name, t, d);
+            if (!f_.container(record(t))) made_by(key, t, 0); // A class of the program that derives from one.
+        }
         if (!c && f_.mentions_container(t)) inner(key + "[]", name + "[]", t, d, 0);
         if (const auto* args = template_args(c)) // map<K, set<...>>
             for (const auto& a : args->asArray()) if (a.getKind() == TemplateArgument::Type && f_.mentions_container(a.getAsType())) return inner(key + "[]", name + "[]", a.getAsType(), d, 0);
+    }
+    void describe(const std::string& key, const std::string& name, QualType t, const DeclaratorDecl* d) {
+        const sym k = f_.text(key);
+        f_.describe({k, 0}, name, t, d->getLocation(), true);
+        f_.out.places[k].external = key.starts_with("g:") && d->isExternallyVisible();
+        const auto* c = f_.container_in(t);
+        const auto* args = template_args(c);
+        for (unsigned i = 0; args && i < args->size() && i < 2; ++i) if (args->get(i).getKind() == TemplateArgument::Type) made_by(key, args->get(i).getAsType(), 0);
+    }
+    // The constructors that run when an element is made. If one of them gives away
+    // `this`, that is a pointer to the element.
+    void made_by(const std::string& key, QualType t, int depth) {
+        while (t->isArrayType()) t = QualType(t->getArrayElementTypeNoTypeQual(), 0);
+        const auto* r = record(t);
+        if (!r || depth > 6 || !r->hasDefinition()) return;
+        const auto part = [&](QualType a) { made_by(key, a, depth + 1); return false; };
+        if (f_.foreign(r)) {
+            if (r->getIdentifier() && in(r->getName(), {"pair", "tuple", "optional", "variant", "array"})) file::any_type_arg(r, part);
+            return;
+        }
+        for (const auto* c : r->ctors()) if (!c->isImplicit() && !c->isDeleted()) f_.out.makes.emplace(f_.text(key), f_.text(f_.id(c)));
+        for (const auto* x : r->decls()) if (const auto* f = dyn_cast<FunctionTemplateDecl>(x)) for (const auto* i : f->specializations()) if (isa<CXXConstructorDecl>(i)) f_.out.makes.emplace(f_.text(key), f_.text(f_.id(i)));
+        file::parts(r, part);
     }
     // vector<map<...>> v: the maps inside are one entry, v[].
     void inner(const std::string& key, const std::string& name, QualType t, const DeclaratorDecl* d, int depth) {
         while (t->isArrayType()) t = QualType(t->getArrayElementTypeNoTypeQual(), 0);
         if (t->isPointerType() || t->isReferenceType() || file::iterator_like(record(t))) return; // Declared elsewhere.
-        if (f_.container_in(t)) return f_.describe({f_.text(key), 0}, name, t, d->getLocation(), true);
-        if (const auto* args = template_args(record(t)); args && depth < 4)
-            for (const auto& a : args->asArray()) if (a.getKind() == TemplateArgument::Type && f_.mentions_container(a.getAsType())) return inner(key, name, a.getAsType(), d, depth + 1);
+        if (f_.container_in(t)) return describe(key, name, t, d);
+        const auto* r = record(t);
+        if (r && (file::in_ranges(r) || (r->getIdentifier() && in(r->getName(), {"reference_wrapper", "span", "weak_ptr", "function"})))) return;
+        if (const auto* args = template_args(r); args && depth < 4)
+            for (const auto& a : args->asArray()) {
+                if (a.getKind() == TemplateArgument::Type && f_.mentions_container(a.getAsType())) return inner(key, name, a.getAsType(), d, depth + 1);
+                if (a.getKind() == TemplateArgument::Pack) for (const auto& b : a.pack_elements()) if (b.getKind() == TemplateArgument::Type && f_.mentions_container(b.getAsType())) return inner(key, name, b.getAsType(), d, depth + 1);
+            }
     }
 };
 

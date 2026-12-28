@@ -131,6 +131,7 @@ class rewriter {
     std::map<std::string, std::pair<unsigned, unsigned>> added_; // Line where #includes went, how many.
     std::vector<group> groups_;
     std::map<sym, int> group_of_;
+    std::map<sym, std::pair<sym, sym>> named_;                 // Sites whose type is looked for by name: why, where.
     std::map<edit, std::string> algorithms_;                   // The replacement.
     std::map<std::string, std::string> refused_algorithms_;    // Place, why.
 
@@ -181,6 +182,10 @@ public:
 
 private:
     const std::string& t(sym s) const { return a_.text[s]; }
+    bool changeable(const std::string& path) const {
+        const auto in = [&](const std::string& f) { return path == f || (path.starts_with(f) && (f.ends_with("/") || path[f.size()] == '/')); };
+        return in(o_.root) && std::none_of(o_.kept.begin(), o_.kept.end(), in);
+    }
     std::string shown(const std::string& path) const { return !o_.root.empty() && path.starts_with(o_.root) ? path.substr(o_.root.size()) : path; }
     const std::string& text(const std::string& path) {
         const auto [it, added] = text_.try_emplace(path);
@@ -191,6 +196,9 @@ private:
     // ---------------------------------------------------------------- plans
 
     void make_groups() {
+        std::map<sym, std::pair<sym, sym>> why;
+        for (const auto& [k, w, l] : a_.keyed) why.try_emplace(k, w, l);
+        for (const auto& [s, k] : a_.keys) if (const auto it = why.find(k); it != why.end()) named_.emplace(s, it->second);
         std::map<sym, sym> up;
         for (const auto& [k, s] : a_.sites) up[k] = k;
         const std::function<sym(sym)> top = [&](sym s) { return up[s] == s ? s : up[s] = top(up[s]); };
@@ -226,11 +234,11 @@ private:
         const auto all = [&](auto f) { return std::all_of(g.sites.begin(), g.sites.end(), [&](sym s) { return f(a_.sites.at(s)); }); };
         const std::string was = t(a_.sites.at(g.sites[0]).was);
         const bool hashed = was.starts_with("unordered_"), map = was.ends_with("map");
-        const bool inside = all([&](const type_site& s) { return o_.root.empty() || t(s.file).starts_with(o_.root); });
+        const bool inside = all([&](const type_site& s) { return changeable(t(s.file)); });
         if (g.places.empty()) g.why.insert("no container with this type was found");
         else if (!all([&](const type_site& s) { return s.was == a_.sites.at(g.sites[0]).was; })) g.why.insert("the same code is used with different kinds of containers");
         else if (!all([](const type_site& s) { return !s.fixed; })) g.why.insert("the type is written in a macro, or is a base class");
-        else if (!inside) g.why.insert("the type is written outside of the root folder");
+        else if (!inside) g.why.insert("the type is written in a file that has to stay as it is");
         else {
             verdict worst = verdict::movable;
             bool copies = false, handles = false;
@@ -240,13 +248,17 @@ private:
                 copies |= !r.copies.empty();
                 if (r.answer != verdict::unsure || !accepted(p)) worst = std::max(worst, r.answer);
             }
-            std::array<std::string, 2> obstacle; // Trees, hash tables.
-            for (const auto& o : a_.obstacles) if (group_of_.count(o.site) && &groups_[static_cast<std::size_t>(group_of_[o.site])] == &g) obstacle[o.hashed] = t(o.loc) + " " + t(o.why);
+            const auto here = [&](sym s) { return group_of_.count(s) && &groups_[static_cast<std::size_t>(group_of_[s])] == &g; };
+            std::array<std::string, 3> obstacle; // Fast trees, fast hash tables, all of our types.
+            for (const auto& o : a_.obstacles) if (here(o.site)) obstacle[static_cast<std::size_t>(o.types)] = shown(t(o.loc)) + " " + t(o.why);
+            for (const sym s : g.sites) if (const auto it = named_.find(s); it != named_.end()) obstacle[2] = shown(t(it->second.second)) + " " + t(it->second.first);
+            for (const auto& [f, s, l] : a_.given) if (!a_.functions.contains(f) && here(s)) obstacle[2] = shown(t(l)) + " passes it to code that is not among the files";
             const auto try_type = [&](const std::string& name) { if (!header_of(name).empty()) g.types.push_back("vibes::" + name); };
             const bool basic = all([&](const type_site& s) { return s.written == (map ? 2 : 1); });
             const auto order_seen = std::find_if(g.sites.begin(), g.sites.end(), [&](sym s) { return a_.uses_order.count(s) != 0; });
             const bool multi = has(was, "multi");
             if (handles) g.why.insert("it uses extract or merge");
+            else if (!obstacle[2].empty()) g.why.insert(obstacle[2]);
             else {
                 if (o_.stable_only) {}
                 else if (worst == verdict::stable) g.why.insert("elements have to stay in place");
@@ -297,7 +309,7 @@ private:
     }
     void choose_algorithms() {
         for (const auto& e : a_.algorithms) {
-            if (!o_.root.empty() && !t(e.file).starts_with(o_.root)) continue;
+            if (!changeable(t(e.file))) continue;
             for (const char* f : {"sort.hpp", "algorithm.hpp", "numeric.hpp"}) {
                 auto [it, added] = headers_.try_emplace(f);
                 if (added) it->second = read(o_.vibes + "/vibes/" + f);

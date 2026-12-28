@@ -21,14 +21,17 @@ struct finding {
     auto operator<=>(const finding&) const = default;
 };
 
+// movable: every pointer, reference and iterator to an element is accounted for, and
+// none is used after a change. unsure: that could not be shown.
 enum class verdict { movable, unsure, stable };
 struct report {
     verdict answer = verdict::movable;
     std::set<finding> proof;    // A pointer or reference is used after a possible change.
     std::set<finding> maybe;    // The same, if two names mean the same container; or a pointer is kept.
     std::set<finding> searches; // Iterators used after a change. The fast types allow it.
-    std::set<finding> copies;   // References into what fast_unordered_map's iterators return.
-    std::set<std::pair<sym, sym>> unseen, std_only;
+    std::set<finding> copies;   // Pointers to what the fast type's iterators return, which may be a copy.
+    std::set<std::pair<sym, sym>> doubts;   // Why nothing can be proved, and where.
+    std::set<std::pair<sym, sym>> std_only;
 };
 
 std::map<sym, report> link(facts& all); // By place_info key.
