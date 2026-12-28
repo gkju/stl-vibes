@@ -345,6 +345,8 @@ The CPU can work on several separate lookups at once if it doesn't have to guess
 | Adding 16 numbers in ascending order, for each | `std::set` 9 ns, `fastset` 10, `vibes::set` 24 |
 | Memory with 16 numbers, for each | `std::set` 54 bytes, `vibes::set` 83, `fastset` 26 |
 | 32-byte keys with their own comparison | With 65,536 keys, adding is 14 to 29% slower than `std::set`. With 16 or 1,024, lookups are about the same |
+| Strings that all start with the same 8 letters, such as `chromosome_7` | The tree has to compare whole strings. With one key it is as fast as `std::set`. With 4 keys a lookup takes 9 ns, `std::set` 8. With 16 it is 27 against 11, and with 100 about 50 against 22 (GCC) |
+| One or two numbers in a set | A lookup takes 0.7 to 1.2 ns, `std::set` often 0.4 to 0.8. From four keys on they are about equal, and with 16 `std::set` is slower |
 | Strings, taking out the first key over and over | `fastset` takes up to 2.5 times as long as the standard one, because the rest of the leaf moves each time |
 | Small sorted arrays (`eastl::vector_set`) | With 16 numbers they add about as fast as `fastset` and use 8 bytes for each |
 | Walking a sorted array | More than 4 times faster than `fastfastset`. But adding gets slow: 371 ns with 65,536 keys, where `std::set` needs 90 |
@@ -393,6 +395,8 @@ A million random strings of 12 letters, GCC, nanoseconds each. They are short en
 | Bytes for each key | 80 | 80 | 66 | 76 | 76 |
 
 `vibes::set` changes faster than `fastset` here, because it moves pointers and the fast versions move whole strings.
+
+Very small sets of short strings are common too, such as the names of the chromosomes in a file. If there is only one name, `chr1`, a lookup takes about 2 ns in `std::set` and in all three of ours. With 16 names it is 12 ns in `std::set` and 3 in ours. The first 8 letters are read with one or two plain loads. Copying a short string to a buffer and reading it back as one number took 13 ns longer, because the CPU can't pass several small writes on to one larger read.
 
 </details>
 

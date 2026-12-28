@@ -502,5 +502,7 @@ int main() {
         exceptions();
         allocators();
         complexity();
+        short_texts<vibes::set, std::less<>>();
+        short_texts<vibes::set, std::greater<std::string>>();
     }
 }
