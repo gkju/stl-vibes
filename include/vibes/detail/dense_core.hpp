@@ -235,7 +235,9 @@ private:
     template<class... Args>
     [[gnu::noinline]] std::pair<spot, bool> add_outside(bits k, Args&&... args) {
         const auto [p, added] = rest_.insert(k, std::forward<Args>(args)...);
-        if (added && move_window(k)) return {find(k), true};
+        // The window only saves time, so k stays in rest_ if there is no memory for it.
+        try { if (added && move_window(k)) return {find(k), true}; }
+        catch (...) {}
         return {in_rest(p), added};
     }
     void drop_window() noexcept {
@@ -247,6 +249,7 @@ private:
         next_try_ = 32;
     }
     void make_window(bits low, std::size_t places) {
+        if (places == 0 || places > std::numeric_limits<std::size_t>::max() / 2 / std::max<std::size_t>(1, sizeof(Mapped))) throw std::length_error("vibes: too wide a range");
         here_.allocate(alloc_, places);
         if constexpr (is_map) {
             block_ = block::allocate(alloc_, places * sizeof(Mapped));
@@ -307,11 +310,14 @@ private:
         next.make_window(lo, static_cast<std::size_t>(hi - lo) + 1);
         typename rest::cursor end;
         bool known = false;
-        walk(first(), nullptr, [&](bits k, auto&... value) {
+        try { walk(first(), nullptr, [&](bits k, auto&... value) {
             if (next.offset(k) < next.here_.places()) next.add(k, std::move(value)...);
             else if constexpr (is_map) next.rest_.append(end, known, k, std::move(value...));
             else next.rest_.append(end, known, k, Mapped());
-        });
+        }); } catch (...) {
+            give_back(*this, next);
+            throw;
+        }
         next.next_try_ = next_try_;
         clear();
         steal(next);

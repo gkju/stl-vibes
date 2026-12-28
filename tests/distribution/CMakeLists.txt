@@ -31,27 +31,36 @@ foreach(part 0 1 2 3 4) # Parts only spread the compile time.
   sets_test(${part} "_scalar" -DVIBES_DISABLE_SIMD)
 endforeach()
 
+add_executable(failures failures.cpp)
+options_for(failures -march=native)
+add_test(NAME failures COMMAND failures)
+
 add_executable(record record.cpp)
 options_for(record -march=native)
 add_test(NAME record COMMAND record)
 
 # Record a program, pick its types with the tool, build it again with them.
 add_subdirectory(../../tools/profile profile)
-add_executable(tuned_record tuned.cpp)
-target_compile_definitions(tuned_record PRIVATE VIBES_RECORD)
-set(choices ${CMAKE_CURRENT_BINARY_DIR}/choices.hpp)
-add_custom_command(OUTPUT ${choices}
-  COMMAND ${CMAKE_COMMAND} -E env VIBES_TRACE=tuned.trace $<TARGET_FILE:tuned_record>
-  COMMAND profile tuned.trace --header ${choices} --json choices.json
-  DEPENDS tuned_record profile VERBATIM)
-add_executable(tuned_chosen tuned.cpp ${choices})
-target_compile_definitions(tuned_chosen PRIVATE CHOSEN)
-target_compile_options(tuned_chosen PRIVATE -include ${choices})
-add_executable(tuned_plain tuned.cpp)
-foreach(t record plain chosen)
-  options_for(tuned_${t} -march=native)
-  add_test(NAME tuned_${t} COMMAND tuned_${t})
-  set_tests_properties(tuned_${t} PROPERTIES PASS_REGULAR_EXPRESSION "^8805760289862053333")
-endforeach()
+function(chosen_test program sum)
+  add_executable(${program}_record ${program}.cpp)
+  target_compile_definitions(${program}_record PRIVATE VIBES_RECORD)
+  set(choices ${CMAKE_CURRENT_BINARY_DIR}/${program})
+  add_custom_command(OUTPUT ${choices}.hpp
+    COMMAND ${CMAKE_COMMAND} -E env VIBES_TRACE=${program}.trace $<TARGET_FILE:${program}_record>
+    COMMAND profile ${program}.trace --header ${choices}.hpp --json ${choices}.json
+    DEPENDS ${program}_record profile VERBATIM)
+  add_executable(${program}_chosen ${program}.cpp ${choices}.hpp)
+  target_compile_definitions(${program}_chosen PRIVATE CHOSEN)
+  target_compile_options(${program}_chosen PRIVATE -include ${choices}.hpp)
+  add_executable(${program}_plain ${program}.cpp)
+  foreach(t record plain chosen)
+    options_for(${program}_${t} -march=native)
+    add_test(NAME ${program}_${t} COMMAND ${program}_${t})
+    set_tests_properties(${program}_${t} PROPERTIES PASS_REGULAR_EXPRESSION "^${sum}")
+  endforeach()
+endfunction()
+chosen_test(tuned 8805760289862053333)
+chosen_test(odd_names 9155845339658825785)
 # The same choices in the form for other tools. Each site has to have a pick.
-add_test(NAME choices_json COMMAND ${CMAKE_COMMAND} -DFILE=${CMAKE_CURRENT_BINARY_DIR}/choices.json -P ${CMAKE_CURRENT_SOURCE_DIR}/choices.cmake)
+add_test(NAME choices_json COMMAND ${CMAKE_COMMAND} -DFILE=${CMAKE_CURRENT_BINARY_DIR}/tuned.json -P ${CMAKE_CURRENT_SOURCE_DIR}/choices.cmake)
+add_test(NAME odd_names_json COMMAND ${CMAKE_COMMAND} -DFILE=${CMAKE_CURRENT_BINARY_DIR}/odd_names.json -P ${CMAKE_CURRENT_SOURCE_DIR}/odd_names.cmake)
