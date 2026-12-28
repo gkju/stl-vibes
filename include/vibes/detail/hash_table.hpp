@@ -133,8 +133,10 @@ template<std::size_t Align>
 std::byte* no_groups() noexcept { return const_cast<std::byte*>(nothing<Align>); }
 
 inline void prefetch([[maybe_unused]] const void* p) noexcept {
-#if defined(__GNUC__)
+#if defined(__GNUC__) || defined(__clang__)
     __builtin_prefetch(p);
+#elif VIBES_HASH_AVX512 || VIBES_HASH_SSE2
+    _mm_prefetch(static_cast<const char*>(p), _MM_HINT_T0);
 #endif
 }
 
@@ -260,7 +262,7 @@ private:
 public:
     struct probe {
         word bit;
-        explicit probe(std::uint64_t h) noexcept : bit(word{1} << (half + static_cast<int>(h >> (sizeof(Key) == 4 ? 60 : 59)))) {}
+        explicit probe(std::uint64_t h) noexcept : bit((word{1} << half) << (h >> (sizeof(Key) == 4 ? 60 : 59))) {}
     };
 
     const Key& key(std::size_t pos) const noexcept { return groups_[pos >> shift].key[pos & width]; }

@@ -62,7 +62,7 @@ Thank you to all of them.
 
 ## Sequences
 
-The [sequence guide](bench/sequence/README.md) lists the classic and ranges algorithms, numeric and raw-storage operations, SIMD paths, fallbacks and benchmark commands. The [lookup study](bench/uarch/README.md) covers the ordered and unordered containers, including the non-standard `count_present` operation on ordered containers.
+The [sequence guide](bench/sequence/README.md) lists the classic and ranges algorithms, numeric and raw-storage operations, SIMD paths, fallbacks and benchmark commands. The [lookup study](bench/uarch/README.md) covers the ordered and unordered containers, including the non-standard `count_present` operation on ordered containers, `unordered_set` and `unordered_map`.
 
 | Header | Contents |
 | --- | --- |
