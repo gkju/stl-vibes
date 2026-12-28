@@ -4195,3 +4195,64 @@ int main() {
     std::for_each(m.begin(), m.end(), [](auto&& p) { p.second = 3; });
     printf("%ld\n", m[1]);
 }
+
+//# back_inserter_kept: stable
+int main() {
+    std::map<int, std::string> m;
+    auto out = std::back_inserter(m[1]);
+    for (int i = 100; i < 900; ++i) m[i];
+    *out++ = 'x';
+    printf("%s\n", m[1].c_str());
+}
+
+//# front_inserter_kept: stable
+int main() {
+    std::map<int, std::list<int>> m;
+    auto out = std::front_inserter(m[1]);
+    for (int i = 100; i < 900; ++i) m[i];
+    *out++ = 3;
+    printf("%zu\n", m[1].size());
+}
+
+//# back_inserter_by_constructor: stable
+int main() {
+    std::map<int, std::vector<int>> m;
+    std::back_insert_iterator<std::vector<int>> out(m[1]);
+    for (int i = 100; i < 900; ++i) m[i];
+    *out++ = 4;
+    printf("%zu\n", m[1].size());
+}
+
+//# back_inserter_after_copy: stable
+int main() {
+    std::map<int, std::vector<int>> m;
+    int a[] = {1, 2};
+    auto out = std::copy(a, a + 2, std::back_inserter(m[1]));
+    for (int i = 100; i < 900; ++i) m[i];
+    std::copy(a, a + 2, out);
+    printf("%zu\n", m[1].size());
+}
+
+//# back_inserter_at_once: fast
+int main() {
+    std::map<int, std::vector<int>> m;
+    int a[] = {1, 2};
+    for (int i = 0; i < 900; ++i) std::copy(a, a + 2, std::back_inserter(m[i % 50]));
+    printf("%zu\n", m[1].size());
+}
+
+//# inner_element_changes_outer: check fast
+struct item {
+    item();
+    int k = 1;
+};
+std::map<int, std::map<int, item>>* outer;
+item::item() {
+    for (int i = 100; i < 900; ++i) (*outer)[i];
+}
+int main() {
+    std::map<int, std::map<int, item>> m;
+    outer = &m;
+    m[1][2].k = 3;
+    printf("%zu %d\n", m.size(), m[1][2].k);
+}
