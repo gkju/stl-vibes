@@ -91,9 +91,11 @@ struct line_of_keys : line_marks<56 / sizeof(Key)> {
     static Key* keys(std::byte* g) noexcept { return reinterpret_cast<Key*>(g); }
     static unsigned match(std::byte* g, std::uint64_t, const Key& k) noexcept {
 #if VIBES_HASH_AVX512
+        // Bits between the cells and bit 16 start clear and are never set.
+        // The comparison has at most 16 bits, so it cannot see a counter.
         const __m512i line = _mm512_load_si512(g);
-        if constexpr (sizeof(Key) == 4) return _mm512_cmpeq_epi32_mask(line, _mm512_set1_epi32(std::bit_cast<int>(k))) & line_of_keys::used(g);
-        else return _mm512_cmpeq_epi64_mask(line, _mm512_set1_epi64(std::bit_cast<long long>(k))) & line_of_keys::used(g);
+        if constexpr (sizeof(Key) == 4) return _mm512_cmpeq_epi32_mask(line, _mm512_set1_epi32(std::bit_cast<int>(k))) & static_cast<unsigned>(line_of_keys::marks(g));
+        else return _mm512_cmpeq_epi64_mask(line, _mm512_set1_epi64(std::bit_cast<long long>(k))) & static_cast<unsigned>(line_of_keys::marks(g));
 #else
         unsigned m = 0;
         for (unsigned i = 0; i < line_of_keys::width; ++i) m |= static_cast<unsigned>(keys(g)[i] == k) << i;
@@ -144,7 +146,8 @@ struct line_of_numbers : line_marks<7> {
     static unsigned match(std::byte* g, std::uint64_t h, const Key&) noexcept {
         const auto part = static_cast<std::uint32_t>(h);
 #if VIBES_HASH_AVX512
-        return _mm256_cmpeq_epi32_mask(_mm256_load_si256(reinterpret_cast<const __m256i*>(g)), _mm256_set1_epi32(static_cast<int>(part))) & used(g);
+        // Bit 7 stays clear and the counters start at bit 16.
+        return _mm256_cmpeq_epi32_mask(_mm256_load_si256(reinterpret_cast<const __m256i*>(g)), _mm256_set1_epi32(static_cast<int>(part))) & static_cast<unsigned>(marks(g));
 #else
         unsigned m = 0;
         for (unsigned i = 0; i < width; ++i) m |= static_cast<unsigned>(hashes(g)[i] == part) << i;
@@ -215,7 +218,11 @@ private:
 
     // A lone group may have room for only some of its cells. Free cells are
     // taken from the front, so the missing ones are never reached.
-    static constexpr std::size_t room(std::size_t n) noexcept { return n <= 3 ? 3 : n <= 7 ? 7 : n <= 14 && width > 15 ? 14 : width; }
+    static constexpr std::size_t room(std::size_t n) noexcept {
+        // Whole-key sets and lines of numbers already pay for every slot.
+        if constexpr (Line::cells_at + width * cell_bytes <= 64) return width;
+        return n <= 3 ? 3 : n <= 7 ? 7 : n <= 14 && width > 15 ? 14 : width;
+    }
     // One group may fill up completely. More groups stay at most 7/8 full, or 3/4 if the line has 7 whole keys.
     // Groups that small overflow more often, and it is searches that end nowhere that then take longer.
     static constexpr bool keys_of_8 = width == 7 && Line::has_keys;
@@ -276,9 +283,12 @@ private:
         std::size_t g = home(h, mask);
         for (std::size_t step = 0;;) {
             std::byte* const at = s + g * stride;
-            if (const unsigned m = ~Line::used(at) & Line::all) [[likely]] {
-                const auto i = static_cast<unsigned>(std::countr_zero(m));
-                Line::use(at, i);
+            auto& marks = Line::marks(at);
+            const unsigned free = ~static_cast<unsigned>(marks) & Line::all;
+            if (free) [[likely]] {
+                const auto i = static_cast<unsigned>(std::countr_zero(free));
+                // The first zero is a cell bit. Carry stops before any counters.
+                marks |= marks + 1;
                 ++head(s).size;
                 return {at, i};
             }
