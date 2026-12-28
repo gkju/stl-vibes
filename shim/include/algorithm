@@ -1,0 +1,13 @@
+// Stands in front of the standard <algorithm>. See shim/README.md.
+#ifndef VIBES_SHIM_ALGORITHM
+#define VIBES_SHIM_ALGORITHM
+#pragma GCC system_header
+
+#include_next <algorithm>
+
+#include "vibes_shim/config.hpp"
+#if VIBES_SHIM_ACTIVE
+#include "vibes_shim/algorithm.hpp"
+#endif
+
+#endif
