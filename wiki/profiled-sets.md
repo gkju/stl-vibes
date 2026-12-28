@@ -132,6 +132,7 @@ How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are
 ### In whole programs
 
 - **bedtools**, a real program that compares pieces of the genome, runs 1.24× as fast as with `std::map` after replacing one map. `fastmap` gives 1.04×. Half of its lookups are for the same 7 keys, and the tool picked a dense map. It never needs the order, so a hash table would do too.
+- **SymEngine, GEOS, Gmsh and Ninja** gain nothing from knowing the keys. The tool keeps the plain tree in the first three, which run 1.33×, 1.04× and 1.06× as fast as with std. The [notes on these programs](https://github.com/gkju/stl-vibes/blob/main/bench/distribution/programs.md) have the details.
 - **Infomap**, a network analysis program, hardly uses ordered containers, so there is nothing to gain.
 - **Textbook algorithms** that keep random numbers in a set gain the most:
 

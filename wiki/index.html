@@ -1887,6 +1887,7 @@ Operation">Memory</td>
 <h3>In whole programs</h3>
 <ul>
 <li><strong>bedtools</strong>, a real program that compares pieces of the genome, runs 1.24× as fast as with <code>std::map</code> after replacing one map. <code>fastmap</code> gives 1.04×. Half of its lookups are for the same 7 keys, and the tool picked a dense map. It never needs the order, so a hash table would do too.</li>
+<li><strong>SymEngine, GEOS, Gmsh and Ninja</strong> gain nothing from knowing the keys. The tool keeps the plain tree in the first three, which run 1.33×, 1.04× and 1.06× as fast as with std. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/distribution/programs.md">notes on these programs</a> have the details.</li>
 <li><strong>Infomap</strong>, a network analysis program, hardly uses ordered containers, so there is nothing to gain.</li>
 <li><strong>Textbook algorithms</strong> that keep random numbers in a set gain the most:</li>
 </ul>
