@@ -262,7 +262,7 @@ private:
 public:
     struct probe {
         word bit;
-        explicit probe(std::uint64_t h) noexcept : bit((word{1} << half) << (h >> (sizeof(Key) == 4 ? 60 : 59))) {}
+        explicit probe(std::uint64_t h) noexcept : bit(word{1} << (half + static_cast<int>(h >> (sizeof(Key) == 4 ? 60 : 59)))) {}
     };
 
     const Key& key(std::size_t pos) const noexcept { return groups_[pos >> shift].key[pos & width]; }
