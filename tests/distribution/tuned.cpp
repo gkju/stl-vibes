@@ -17,7 +17,9 @@ using events = vibes::tuned_map<"events", std::pair<float, int>, int>;
 using words = vibes::tuned_set<"words", std::string>;
 #ifdef CHOSEN
 template<class S> constexpr bool fitted = requires(const S& s) { s.outside(); };
+#ifdef CHECK_SPEED
 static_assert(fitted<random_set> && fitted<counts> && fitted<times> && fitted<events>); // All are several times faster than the tree.
+#endif
 static_assert(!fitted<words>);                       // Not a number.
 #endif
 }

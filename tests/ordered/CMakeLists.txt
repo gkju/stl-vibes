@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 project(vibes_ordered_tests CXX)
 
 option(VIBES_SANITIZE "Build with address and undefined behaviour sanitizers" OFF)
+set(VIBES_ARCH native CACHE STRING "The -march of the vector builds")
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_EXTENSIONS OFF)
 if(NOT CMAKE_BUILD_TYPE)
@@ -26,7 +27,7 @@ endfunction()
 
 foreach(file pinned inline tiny write buffer multi)
   foreach(part 0 1 2 3) # Parts only spread the compile time.
-    ordered_test(${file} ${part} "" -march=native)
+    ordered_test(${file} ${part} "" -march=${VIBES_ARCH})
     ordered_test(${file} ${part} "_scalar" -DVIBES_DISABLE_SIMD)
   endforeach()
 endforeach()
