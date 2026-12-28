@@ -57,7 +57,7 @@ Whole runs of the mesh generator Gmsh, which sorts 3 or 4 integers at a time. Th
 **It still loses to `std::sort` in some cases**, by at most 3.5 ns. More than 5% slower in both rounds were 35 of 3,632 cases with GCC and 31 with Clang. Before the latest change they were 90 and 82.
 
 - **Two to four ascending keys, written just before the sort and read right after it**, take 5.5 to 10.4 ns instead of 3.2 to 9.0, writing and reading included. So do two descending keys. These are 31 of the cases with GCC and 29 with Clang. Each array waits for the result of the last one here. `std::sort` guesses its branches right and lets the next steps start early, while the network always takes its full time. With a branch, random keys would pay for every wrong guess, and they are the case where the network wins most.
-- **Twelve 64-bit integers copied into place just before**, about 20 instead of 18 ns. They need two vectors, and the order check loads them whole.
+- **Twelve `uint64_t` keys copied into place just before**, with GCC, about 20 instead of 18 ns. They need two vectors, and the order check loads them whole.
 - **Two ascending integers, a length known when compiling**, with GCC, by 0.02 ns. Three or four with Clang, for one type each, by up to 0.2 ns.
 
 **The early exit costs something when the order is hard to predict.** This compares with the version before the latest change, on averages over all types, GCC then Clang:
