@@ -406,6 +406,10 @@ public:
     // For plain keys, whether k is here, or the address of its cell. Neither
     // packs a position.
     template<bool Value, class Key>
+#if defined(_MSC_VER) && !defined(__clang__)
+    // Otherwise MSVC can call this once per key in a membership loop.
+    __forceinline
+#endif
     auto lookup_key(std::uint64_t h, const Key& k) const noexcept {
         const probe p(h);
         std::size_t g = home(h);
