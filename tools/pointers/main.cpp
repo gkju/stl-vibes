@@ -2,12 +2,15 @@
 // whether it relies on elements staying where they are. See README.md.
 #include "collect.hpp"
 #include "link.hpp"
+#include "rewrite.hpp"
 
 #include <clang/Tooling/ArgumentsAdjusters.h>
 #include <clang/Tooling/CompilationDatabase.h>
 #include <clang/Tooling/Tooling.h>
 #include <llvm/Support/CommandLine.h>
+#include <llvm/Support/FileSystem.h>
 #include <llvm/Support/JSON.h>
+#include <llvm/Support/MemoryBuffer.h>
 #include <llvm/Support/Path.h>
 #include <llvm/Support/raw_ostream.h>
 
@@ -30,6 +33,15 @@ cl::opt<bool> strict("strict", cl::desc("Exit with status 1 unless every contain
 cl::opt<unsigned> jobs("j", cl::Prefix, cl::desc("Files to read at once (default: one per core)"), cl::init(0), cl::cat(category));
 cl::opt<std::string> root("root", cl::desc("Print paths relative to this folder"), cl::cat(category));
 cl::list<std::string> also("container", cl::desc("Another template to treat like the one in std with the same name, such as boost::container::map"), cl::cat(category));
+cl::opt<bool> show("rewrite", cl::desc("Print a patch that uses this library's containers and algorithms"), cl::cat(category));
+cl::opt<bool> apply("apply", cl::desc("Like --rewrite, but change the files"), cl::cat(category));
+cl::list<std::string> accept("accept", cl::desc("Let this container move its elements, although the tool is not sure: its name, or file:line"), cl::cat(category));
+cl::opt<bool> stable_only("stable-only", cl::desc("Use only containers whose elements stay in place, like those in std"), cl::cat(category));
+cl::opt<bool> stable_in_std("keep-std", cl::desc("Leave containers that need elements to stay in place in std"), cl::cat(category));
+cl::opt<bool> pick("pick", cl::desc("Use a hash table where the order of a sorted container is never seen"), cl::cat(category));
+cl::opt<bool> tuned("tuned", cl::desc("Give number sets and maps a name, so that tools/profile can record them"), cl::cat(category));
+cl::opt<std::string> measured("measured", cl::desc("What tools/profile --json wrote about a program changed with --tuned: use the types that were fastest"), cl::value_desc("file"), cl::cat(category));
+cl::opt<std::string> vibes("vibes", cl::desc("Folder with vibes/fastset.hpp (default: the one next to this tool's source)"), cl::init(VIBES_INCLUDE), cl::cat(category));
 
 struct printer {
     const facts& a;
@@ -96,7 +108,7 @@ struct printer {
                 const auto& f = *r->searches.begin();
                 note(f.taken, std::to_string(r->searches.size()) + (r->searches.size() == 1 ? " iterator is" : " iterators are") + " used after a change, such as this one; " + to + "'s find their key again, at the price of a search");
             }
-            if (r->answer != verdict::stable && !r->copies.empty()) {
+            if (r->answer != verdict::stable && i.kind == family::unordered_map && !r->copies.empty()) {
                 note(r->copies.begin()->kept_at, "before switching: " + to + "'s iterators return copies, so take this reference from at() (" + std::to_string(r->copies.size()) + " place" + (r->copies.size() == 1 ? "" : "s") + ")");
             }
         }
@@ -121,12 +133,34 @@ struct printer {
             for (const auto& [w, at] : r.std_only) only.push_back(text(at));
             all.push_back(llvm::json::Object{{"name", text(i.name)}, {"type", text(i.type)}, {"declared", text(i.loc)},
                 {"verdict", r.answer == verdict::movable ? "fast" : r.answer == verdict::stable ? "stable" : "check"}, {"fast_type", fast(i)},
-                {"proof", list(r.proof)}, {"maybe", list(r.maybe)}, {"iterators_that_search_again", list(r.searches)}, {"references_to_copies", list(r.copies)},
+                {"proof", list(r.proof)}, {"maybe", list(r.maybe)}, {"iterators_that_search_again", list(r.searches)}, {"references_to_copies", list(i.kind == family::unordered_map ? r.copies : std::set<finding>())},
                 {"passed_to_unseen_code", std::move(unseen)}, {"node_handles", std::move(only)}});
         }
         llvm::outs() << llvm::formatv("{0:2}\n", llvm::json::Value(std::move(all)));
     }
 };
+
+// Reads which type was fastest for each named container.
+bool picks(const std::string& file, std::map<std::string, rewrite_options::fastest>& to) {
+    const auto text = llvm::MemoryBuffer::getFile(file);
+    auto j = llvm::json::parse(text ? (*text)->getBuffer() : "");
+    const auto* o = j ? j->getAsObject() : nullptr;
+    if (!j) llvm::consumeError(j.takeError());
+    const auto* sites = o && o->getInteger("version") == 1 ? o->getArray("sites") : nullptr;
+    if (!sites) {
+        llvm::errs() << file << " is not what profile --json writes.\n";
+        return false;
+    }
+    for (const auto& s : *sites) {
+        const auto* x = s.getAsObject();
+        const auto name = x ? x->getString("site") : std::nullopt, pick = x ? x->getString("pick") : std::nullopt;
+        if (!name || !pick) continue;
+        const auto* hash = x->getObject("if_order_is_never_needed");
+        const auto other = hash ? hash->getString("pick") : std::nullopt;
+        to[name->str()] = {pick->str(), other && other->starts_with("vibes::") ? other->str() : ""};
+    }
+    return true;
+}
 
 } // namespace
 
@@ -149,6 +183,8 @@ int main(int argc, const char** argv) {
         opts.root = full.str();
     }
     if (!opts.root.empty() && opts.root.back() != '/') opts.root += '/';
+    const bool change = show || apply;
+    opts.types = change;
     opts.also.assign(also.begin(), also.end());
 
     std::vector<std::string> files(sources.begin(), sources.end());
@@ -161,15 +197,19 @@ int main(int argc, const char** argv) {
     // depend on timing.
     facts all;
     std::vector<std::unique_ptr<facts>> done(files.size());
+    std::vector<std::set<std::string>> reads(files.size());
     std::size_t next = 0;
     std::mutex lock;
     std::atomic<int> failed = 0;
+    const unsigned threads_wanted = jobs ? jobs.getValue() : std::max(1u, std::thread::hardware_concurrency());
     {
         const auto work = [&](std::size_t i) {
             auto one = std::make_unique<facts>();
             ClangTool tool(*commands, files[i], std::make_shared<clang::PCHContainerOperations>(), llvm::vfs::createPhysicalFileSystem());
             tool.appendArgumentsAdjuster(getInsertArgumentAdjuster({"-w", "-Wno-error", "-ferror-limit=5", "-Qunused-arguments", "-resource-dir", CLANG_RESOURCE_DIR}, ArgumentInsertPosition::END));
             if (tool.run(collector(*one, opts).get())) ++failed;
+            for (const auto& [k, s] : one->sites) reads[i].insert(one->text[s.file]);
+            for (const auto& e : one->algorithms) reads[i].insert(one->text[e.file]);
             const std::lock_guard hold(lock);
             done[i] = std::move(one);
             for (; next < done.size() && done[next]; ++next) {
@@ -178,14 +218,31 @@ int main(int argc, const char** argv) {
             }
         };
         std::atomic<std::size_t> at = 0;
-        const unsigned n = jobs ? jobs.getValue() : std::max(1u, std::thread::hardware_concurrency());
         std::vector<std::thread> threads;
-        for (unsigned t = 0; t < n; ++t) threads.emplace_back([&] { for (std::size_t i; (i = at++) < files.size();) work(i); });
+        for (unsigned t = 0; t < threads_wanted; ++t) threads.emplace_back([&] { for (std::size_t i; (i = at++) < files.size();) work(i); });
         for (auto& t : threads) t.join();
     }
     const auto reports = link(all);
     const printer p{all, reports};
-    if (json) p.machine();
+    if (change) {
+        llvm::SmallString<256> library(getAbsolutePath(vibes));
+        llvm::sys::path::remove_dots(library, true);
+        rewrite_options how{library.str().str(), opts.root, {accept.begin(), accept.end()}, stable_only, stable_in_std, pick, tuned, {}, threads_wanted};
+        if (!measured.empty() && !picks(measured, how.measured)) return 2;
+        if (!llvm::sys::fs::exists(how.vibes + "/vibes/fastset.hpp")) {
+            llvm::errs() << "No vibes/fastset.hpp in " << how.vibes << ". Give its folder with --vibes.\n";
+            return 2;
+        }
+        const auto r = rewrite(all, reports, how, *commands, files, reads);
+        if (show) llvm::outs() << r.diff(opts.root);
+        if (apply) for (const auto& [file, text] : r.after) {
+            std::error_code e;
+            llvm::raw_fd_ostream out(file, e);
+            if (!e) out << text;
+            if (e || (out.close(), out.has_error())) llvm::errs() << "Could not write " << file << "\n", ++failed;
+        }
+        llvm::errs() << r.summary;
+    } else if (json) p.machine();
     else p.human();
     for (const sym s : all.unread) llvm::errs() << "Could not follow " << all.text[s] << ", so the answers may be incomplete.\n";
     if (failed) llvm::errs() << failed << " of " << files.size() << " files had errors, so the answers may be incomplete.\n";

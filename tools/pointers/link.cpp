@@ -47,6 +47,26 @@ void merge(facts& all, const facts& one) {
     }
     for (sym s : one.unread) t(s), all.unread.push_back(s);
     for (auto [p, a, b] : one.handed_out) tp(p), t(a), t(b), all.handed_out.emplace_back(p, a, b);
+    for (auto [key, s] : one.sites) {
+        sym k = key;
+        t(k), t(s.file), t(s.loc), t(s.was);
+        const auto [it, added] = all.sites.try_emplace(k, s);
+        if (!added) it->second.fixed |= s.fixed, it->second.default_order &= s.default_order, it->second.hashable &= s.hashable, it->second.number &= s.number;
+    }
+    for (auto [a, b] : one.same) t(a), t(b), all.same.emplace(a, b);
+    for (auto [a, b] : one.holds) t(a), t(b), all.holds.emplace(a, b);
+    for (auto [key, list] : one.near) {
+        sym line = key;
+        t(line);
+        for (sym s : list) t(s), all.near[line].insert(s);
+    }
+    for (auto [e, s] : one.references) t(e.file), t(e.to), t(s), all.references.emplace(e, s);
+    for (auto e : one.algorithms) t(e.file), t(e.to), all.algorithms.insert(e);
+    for (auto o : one.obstacles) t(o.site), t(o.why), t(o.loc), all.obstacles.insert(o);
+    for (auto [key, l] : one.uses_order) {
+        sym s = key;
+        t(s), t(l), all.uses_order.emplace(s, l);
+    }
     for (auto [p, a, b] : one.std_only) tp(p), t(a), t(b), all.std_only.emplace_back(p, a, b);
 }
 
@@ -389,7 +409,7 @@ private:
         for (const auto& e : f.escapes) keep(find(id, f, e.held), e.where, e.loc);
         for (const auto& e : f.copies) for (const auto& [r, o] : find(id, f, e.held)) {
             if (r.index >= 0 || !r.through_iterator) continue;
-            for (const sym k : resolve(r.of.key)) if (const auto i = a_.places.find(k); i != a_.places.end() && i->second.kind == family::unordered_map)
+            for (const sym k : resolve(r.of.key)) if (const auto i = a_.places.find(k); i != a_.places.end() && (i->second.kind == family::unordered_map || i->second.kind == family::ordered_map))
                 at_place(k, [&](report& x) { x.copies.insert({.how = o.how, .taken = o.loc, .kept = e.where, .kept_at = e.loc}); });
         }
     }

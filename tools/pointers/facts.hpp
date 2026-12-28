@@ -3,6 +3,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -98,6 +99,32 @@ struct function {
     loans returned;
 };
 
+// ------------------------------------------ for rewriting, from types.cpp
+
+// A place in the source where a container's type is written: std::map<int, long>.
+// Its number is the text "file:offset".
+struct type_site {
+    sym file = 0, loc = 0, was = 0;      // was: map, unordered_set, ...
+    unsigned begin = 0, end = 0;         // The name, with std:: in front if it is there.
+    unsigned arguments = 0;              // Offset of the first template argument.
+    int written = 0;                     // How many arguments there are.
+    bool fixed = false;                  // Cannot be changed: in a macro, or a base class.
+    bool default_order = false, hashable = false, number = false; // Of the key.
+};
+struct edit {
+    sym file = 0;
+    unsigned begin = 0, end = 0;
+    sym to = 0;
+    auto operator<=>(const edit&) const = default;
+};
+// Something that changes its meaning, without an error, with a fast type.
+struct obstacle {
+    sym site = 0;
+    bool hashed = false; // With the fast hash tables, or with the fast trees.
+    sym why = 0, loc = 0;
+    auto operator<=>(const obstacle&) const = default;
+};
+
 struct facts {
     symbols text;
     std::map<sym, place_info> places;
@@ -108,4 +135,13 @@ struct facts {
     std::vector<sym> unread;                                  // Functions that Clang could not make a flow graph for.
     std::vector<std::tuple<place, sym, sym>> handed_out;      // Container, unseen function that may change it, where.
     std::vector<std::tuple<place, sym, sym>> std_only;        // Container, member the replacements lack, where.
+
+    std::map<sym, type_site> sites;
+    std::set<std::pair<sym, sym>> same;       // Sites that have to name the same type.
+    std::set<std::pair<sym, sym>> holds;      // Site, key of a container with that type.
+    std::map<sym, std::set<sym>> near;        // Line of the source: sites that matter there.
+    std::set<std::pair<edit, sym>> references; // auto& that must be auto&& if the site gets a fast type.
+    std::set<edit> algorithms;                // std:: names, with the name alone as `to`.
+    std::set<obstacle> obstacles;
+    std::map<sym, sym> uses_order;            // Sites of containers whose order the program sees: where.
 };
