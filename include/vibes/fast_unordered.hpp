@@ -172,7 +172,10 @@ public:
 
     // ------------------------------------------------------- lookup
 
-    bool contains(const Key& k) const { return static_cast<bool>(search(k)); }
+    bool contains(const Key& k) const {
+        if constexpr (keeps_keys) return index_.has(hash_with(hash_, k), k);
+        else return static_cast<bool>(search(k));
+    }
     size_type count(const Key& k) const { return contains(k); }
     template<class Q> requires other_key<Q> bool contains(const Q& q) const { return static_cast<bool>(search(q)); }
     template<class Q> requires other_key<Q> size_type count(const Q& q) const { return contains(q); }

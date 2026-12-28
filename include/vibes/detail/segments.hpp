@@ -569,6 +569,22 @@ public:
         }
     }
 
+    // Whether a whole key is here. Whether the group was passed is easy to
+    // guess, and whether it has the key is not, so only the former is a branch.
+    template<class Key>
+    bool has(std::uint64_t h, const Key& k) const noexcept requires (Line::has_keys) {
+        std::byte* const s = segment(h);
+        std::size_t g = home(h, mask_);
+        for (std::size_t step = 0;;) {
+            std::byte* const at = s + g * stride;
+            const unsigned m = Line::match(at, h, k);
+            if (!Line::passed(at, h)) [[likely]] return m != 0;
+            if (m) return true;
+            if (++step > mask_) return false;
+            g = (g + step) & mask_;
+        }
+    }
+
     // ----------------------------------------------------- changes
 
     bool has_room(std::uint64_t h) const noexcept {

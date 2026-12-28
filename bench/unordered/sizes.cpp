@@ -81,8 +81,8 @@ template<class F>
     return now() - start;
 }
 
-enum operation { fill, hit, miss, chain, reinsert, churn, hit_after, miss_after, iterate, copy, bytes, bytes_after, longest, operations };
-constexpr const char* names[] = {"fill", "hit", "miss", "chain", "reinsert", "churn", "hit_after", "miss_after", "iterate", "copy", "bytes", "bytes_after", "longest"};
+enum operation { fill, hit, miss, chain, half, reinsert, churn, hit_after, miss_after, iterate, copy, bytes, bytes_after, longest, operations };
+constexpr const char* names[] = {"fill", "hit", "miss", "chain", "half", "reinsert", "churn", "hit_after", "miss_after", "iterate", "copy", "bytes", "bytes_after", "longest"};
 
 template<class M, std::size_t Length = 0>
 void run(std::size_t n) {
@@ -96,11 +96,12 @@ void run(std::size_t n) {
     for (std::size_t i = 0; i < total; ++i) order[i] = static_cast<std::uint32_t>(i);
     for (std::size_t c = 0; c < count; ++c) std::shuffle(order.begin() + static_cast<long>(c * n), order.begin() + static_cast<long>((c + 1) * n), rng);
     // Three kinds of keys: the first ones, others that are never there, and new ones that take the place of the first.
-    std::vector<key> in, present, absent, fresh, last;
+    std::vector<key> in, present, absent, mixed, fresh, last;
     for (std::size_t i = 0; i < total; ++i) {
         in.push_back(make<key, Length>(3 * i));
         present.push_back(make<key, Length>(3 * word{order[i]}));
         absent.push_back(make<key, Length>(3 * word{order[i]} + 1));
+        mixed.push_back(rng() % 2 ? present.back() : absent.back());
         fresh.push_back(make<key, Length>(3 * i + 2));
     }
     last = fresh;
@@ -147,6 +148,8 @@ void run(std::size_t n) {
         for (int again = 0; again < 3; ++again) {
             timed(hit, find_all(present));
             timed(miss, find_all(absent));
+            // Whether a key is there, for keys of which half are.
+            timed(half, [&](const M& m, std::size_t i, std::size_t end) { for (; i < end; ++i) sum += m.contains(mixed[i]); });
             // Which key is next depends on the value of the one before.
             timed(chain, [&](const M& m, std::size_t begin, std::size_t) {
                 for (std::size_t s = 0, j = 0; s < n; ++s) {
