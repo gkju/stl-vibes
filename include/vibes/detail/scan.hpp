@@ -12,35 +12,6 @@ concept integer_dot = same_integers<I, J> && word<std::iter_value_t<I>> && word<
     standard_op<Product, std::multiplies, std::iter_value_t<I>> &&
     lane_operation<std::iter_value_t<I>, Product>;
 
-template<word V, word T>
-T dot_product(const V* a, const V* b, std::size_t n, T init) {
-    constexpr auto w = width<V>;
-    // Multiply in the input type before widening. In particular a uint32_t
-    // product wraps before conversion to a uint64_t accumulator.
-    const auto product = [](__m512i a, __m512i b) {
-        return sum_terms<V, T>(binary_lanes<V, std::multiplies<>>(a, b));
-    };
-    const auto block = [&](std::size_t i) {
-        return product(_mm512_loadu_si512(a + i), _mm512_loadu_si512(b + i));
-    };
-    auto x = _mm512_setzero_si512(), y = x, z = x, t = x;
-    std::size_t i = 0;
-    for (; n - i >= 4 * w; i += 4 * w) {
-        x = add_lanes<T>(x, block(i));
-        y = add_lanes<T>(y, block(i + w));
-        z = add_lanes<T>(z, block(i + 2 * w));
-        t = add_lanes<T>(t, block(i + 3 * w));
-    }
-    auto sum = add_lanes<T>(add_lanes<T>(x, y), add_lanes<T>(z, t));
-    for (; n - i >= w; i += w) sum = add_lanes<T>(sum, block(i));
-    if (i != n) {
-        const auto m = active(n - i);
-        sum = add_lanes<T>(sum, product(load_tail(a + i, m), load_tail(b + i, m)));
-    }
-    const auto total = horizontal_sum<sizeof(T) == 8>(sum);
-    return static_cast<T>(static_cast<std::make_unsigned_t<T>>(init) + total);
-}
-
 template<class T, class Op>
 inline constexpr bool bit_operation = standard_op<Op, std::bit_or, T> ||
     standard_op<Op, std::bit_xor, T> || standard_op<Op, std::bit_and, T>;

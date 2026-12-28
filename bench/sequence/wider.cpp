@@ -200,7 +200,32 @@ void run(const char* type) {
            keep(lib::exclusive_scan(a, e, (o, ...), T{0}));)
         OP("adjacent_difference", each, { auto to = (o, ...); *to = *a; for (std::ptrdiff_t i = 1; i < e - a; ++i) to[i] = static_cast<T>(a[i] - a[i - 1]); keep(to); },
            keep(lib::adjacent_difference(a, e, (o, ...)));)
+        // Known operations. The products and sums wrap, as in unsigned code.
+        SHARED_OP("reverse_copy", each, { auto to = (o, ...); while (a != e) *to++ = *--e; keep(to); }, keep(lib::reverse_copy(a, e, (o, ...)));)
+        SHARED_OP("replace", changing, { for (; a != e; ++a) *a = *a == 7 ? T(8) : *a; keep(a); }, lib::replace(a, e, T(7), T(8)); keep(a);)
+        OP("replace_copy_if", each, { auto to = (o, ...); for (; a != e; ++a) *to++ = *a == 7 ? T(8) : *a; keep(to); },
+           keep(lib::replace_copy_if(a, e, (o, ...), vibes::equal_to{T(7)}, T(8)));)
+        SHARED_OP("iota", each, { auto to = (o, ...); T x = 3; for (std::ptrdiff_t i = 0; i < e - a; ++i) to[i] = x++; keep(to); },
+                  auto to = (o, ...); lib::iota(to, to + (e - a), T(3)); keep(to);)
+        if constexpr (sizeof(T) >= 4 && std::integral<T>) {
+            using U = std::make_unsigned_t<T>;
+            const auto u = [](const T* x) { return reinterpret_cast<const U*>(x); };
+            SHARED_OP("accumulate", each, { U s = 0; for (; a != e; ++a) s += *u(a); keep(s); }, keep(lib::accumulate(u(a), u(e), U{0}));)
+            SHARED_OP("inner_product", each, { U s = 0; for (; a != e; ++a) s += *u(a) * *u(b++); keep(s); },
+                      keep(lib::inner_product(u(a), u(e), u(b), U{0}));)
+            OP("transform_reduce", each, { U s = 0; for (; a != e; ++a) s += *u(a) * *u(b++); keep(s); },
+               keep(lib::transform_reduce(u(a), u(e), u(b), U{0}));)
+        }
         const auto other = std::exchange(p.b, p.a);
+        SHARED_OP("find_first", each, { const T k = *a; while (a != e && *a != k) ++a; keep(a); }, const T k = *a; keep(lib::find(a, e, k));)
+        SHARED_OP("find_middle", each, { const T k = a[(e - a) / 2]; while (a != e && *a != k) ++a; keep(a); },
+                  const T k = a[(e - a) / 2]; keep(lib::find(a, e, k));)
+        SHARED_OP("transform_plus", each, { auto to = (o, ...); for (; a != e; ++a) *to++ = T(*a + *b++); keep(to); },
+                  keep(lib::transform(a, e, b, (o, ...), std::plus<T>{}));)
+        SHARED_OP("transform_negate", each, { auto to = (o, ...); for (; a != e; ++a) *to++ = T(-*a); keep(to); },
+                  keep(lib::transform(a, e, (o, ...), std::negate<T>{}));)
+        SHARED_OP("equal", each, { bool same = true; for (; a != e; ++a) same &= *a == *b++; keep(same); }, keep(lib::equal(a, e, b));)
+        SHARED_OP("mismatch", each, { for (; a != e && *a == *b; ++b) ++a; keep(a); }, keep(lib::mismatch(a, e, b).first);)
         SHARED_OP("lexicographical_equal", each, { for (; a != e && *a == *b; ++b) ++a; keep(a); },
            keep(lib::lexicographical_compare(a, e, b, b + (e - a)));)
         p.b = other;

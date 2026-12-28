@@ -196,7 +196,8 @@ constexpr std::pair<I, J> mismatch(I a, I b, J c, J d, P pred) {
 template<class I, class J>
 constexpr bool equal(I first, I last, J second) {
 #if VIBES_AVX512
-    if constexpr (detail::same_lanes<I, J>) {
+    // The library compares integers with memcmp, which is as fast or faster.
+    if constexpr (detail::same_lanes<I, J> && std::floating_point<std::iter_value_t<I>>) {
         if (detail::use_lanes(first, last))
             return vibes::mismatch(first, last, second).first == last;
     }
@@ -416,7 +417,8 @@ constexpr O unique_copy(I first, I last, O out, P pred) {
 template<class I, class P, class T>
 constexpr void replace_if(I first, I last, P pred, const T& value) {
 #if VIBES_AVX512
-    if constexpr (detail::bound_comparison<I, P> && std::same_as<T, std::iter_value_t<I>>) {
+    // Compilers do as well on 32 and 64 bits, and better on short ranges.
+    if constexpr (detail::bound_comparison<I, P> && std::same_as<T, std::iter_value_t<I>> && sizeof(T) < 4) {
         if (detail::use_lanes(first, last) &&
             !detail::aliases(value, std::to_address(first), last - first))
             return detail::replace_matches(std::to_address(first), last - first, pred, value);
@@ -429,7 +431,7 @@ constexpr void replace_if(I first, I last, P pred, const T& value) {
 template<class I, class T>
 constexpr void replace(I first, I last, const T& before, const T& after) {
 #if VIBES_AVX512
-    if constexpr (detail::keyed_range<I, T>) {
+    if constexpr (detail::keyed_range<I, T> && !(std::same_as<T, std::iter_value_t<I>> && sizeof(T) >= 4)) {
         // The new value is converted once. Both may live inside the range.
         std::iter_value_t<I> key;
         if (detail::use_lanes(first, last) &&

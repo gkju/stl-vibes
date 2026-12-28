@@ -307,6 +307,10 @@ std::size_t split_copy(const T* p, std::size_t n, T* yes, T* no, P pred) {
 
 template<class T, class P>
 void replace_to(const T* p, std::size_t n, T* out, P pred, T replacement) {
+    if constexpr (sizeof(T) >= 4) { // compilers do as well here, and better on short ranges
+        for (std::size_t i = 0; i != n; ++i) out[i] = pred(p[i]) ? replacement : p[i];
+        return;
+    }
     const auto compare = compare_to<T>(pred);
     const auto value = broadcast(replacement);
     const auto blend = [&](__m512i x) {

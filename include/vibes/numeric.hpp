@@ -56,14 +56,8 @@ constexpr T accumulate(I first, I last, T init, F op = {}) {
 
 template<class I, class J, class T, class Sum = std::plus<>, class Product = std::multiplies<>>
 constexpr T inner_product(I first, I last, J second, T init, Sum add = {}, Product mul = {}) {
-#if VIBES_AVX512
-    if constexpr (detail::integer_dot<I, J, T, Sum, Product>) {
-        if (detail::use_blocks(first, last))
-            return detail::dot_product(std::to_address(first), std::to_address(second), last - first, init);
-    }
-#endif
-    // Without operations of its own the host adds a * b in one expression, which a
-    // compiler may fuse. Keep that rounding.
+    // Compilers vectorise the integer loop. Without operations of its own the host
+    // adds a * b in one expression, which a compiler may fuse. Keep that rounding.
     if constexpr (std::same_as<Sum, std::plus<>> && std::same_as<Product, std::multiplies<>>)
         return std::inner_product(first, last, second, std::move(init));
     else
@@ -97,10 +91,8 @@ constexpr T reduce(I first, I last, T init = {}, Op op = {}) {
 template<class I, class J, class T, class Sum, class Product>
 constexpr T transform_reduce(I first, I last, J second, T init, Sum add, Product mul) {
 #if VIBES_AVX512
-    if constexpr (detail::integer_dot<I, J, T, Sum, Product>) {
-        if (detail::use_blocks(first, last))
-            return detail::dot_product(std::to_address(first), std::to_address(second), last - first, init);
-    }
+    // Compilers vectorise the plain loop, but not every library's unrolled one.
+    if constexpr (detail::integer_dot<I, J, T, Sum, Product>) return std::inner_product(first, last, second, init);
     if constexpr (detail::real_accumulator<I, T> && detail::real_accumulator<J, T> &&
                   detail::standard_op<Sum, std::plus, T> && detail::standard_op<Product, std::multiplies, T>) {
         if (detail::use_blocks(first, last))
