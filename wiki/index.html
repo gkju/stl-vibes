@@ -978,6 +978,7 @@ Key">Anything else</td>
 <li><strong><code>find</code> returns the first equal key.</strong> The standard allows any of them, but programs may have come to rely on the first, which is what GCC's library returns.</li>
 </ul>
 <h3>How fast they are</h3>
+<p>We withdrew the timings of lookups that each wait for the last. About every fourth repeated the key before it, which made them too fast for every container. They are being measured again, see the <a href="https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md">corrections</a>.</p>
 <p>Multisets of 32-bit keys, where each key occurs 4 times. Nanoseconds each, GCC, with 1,024 and 65,536 elements:</p>
 <div class="scroll"><table>
 <thead>
@@ -1004,14 +1005,6 @@ Key">Anything else</td>
 <td data-l="std::multiset">67 / 99</td>
 <td data-l="eastl::multiset">69 / 98</td>
 <td data-l="vibes::multiset">8.8 / 9.6</td>
-</tr>
-<tr>
-<td data-l="
-
-">Find, each lookup needs the last result</td>
-<td data-l="std::multiset">64 / 90</td>
-<td data-l="eastl::multiset">62 / 89</td>
-<td data-l="vibes::multiset">40 / 41</td>
 </tr>
 <tr>
 <td data-l="
@@ -1073,14 +1066,6 @@ Key">Anything else</td>
 <td data-l="std::multiset">21 / 32</td>
 <td data-l="eastl::multiset">21 / 32</td>
 <td data-l="vibes::multiset">25 / 33</td>
-</tr>
-<tr>
-<td data-l="
-
-4 and 16 elements">Find, each lookup needs the last result</td>
-<td data-l="std::multiset">18 / 29</td>
-<td data-l="eastl::multiset">19 / 30</td>
-<td data-l="vibes::multiset">29 / 28</td>
 </tr>
 <tr>
 <td data-l="
@@ -1154,7 +1139,7 @@ Key">Anything else</td>
 <ul>
 <li>Adding in ascending order at 65,536 elements is 25% slower with GCC and 41% with Clang.</li>
 <li>With 1,024 elements, each takes 108 bytes instead of 80.</li>
-<li>With 4 elements, a chained <code>find</code> takes up to 1.4 times as long and adding up to 13% longer. Each element takes 98 bytes instead of 92, and with 16 it takes 89 instead of 83.</li>
+<li>With 4 elements, adding takes up to 13% longer. Each element takes 98 bytes instead of 92, and with 16 it takes 89 instead of 83.</li>
 </ul>
 </li>
 <li><strong>Measured</strong> on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs. For multisets at most two other cores were busy, for multimaps up to 3.5. The numbers for 4 and 16 elements are from a later run with the short blocks, on a busier machine.</li>
@@ -1337,7 +1322,7 @@ Watch out for"><strong>Reading can move keys</strong></td>
 <tr>
 <td data-l="
 
-">The same, with 10% short walks</td>
+">The same, with 5% short walks</td>
 <td data-l="std::set">586</td>
 <td data-l="fastfastset">32</td>
 <td data-l="fastwriteset">32</td>
@@ -1345,7 +1330,7 @@ Watch out for"><strong>Reading can move keys</strong></td>
 <tr>
 <td data-l="
 
-">Half changes, half short walks</td>
+">Two thirds changes, one third short walks</td>
 <td data-l="std::set">956</td>
 <td data-l="fastfastset">42</td>
 <td data-l="fastwriteset">56</td>
@@ -1353,7 +1338,7 @@ Watch out for"><strong>Reading can move keys</strong></td>
 <tr>
 <td data-l="
 
-">90% short walks</td>
+">82% short walks</td>
 <td data-l="std::set">1,662</td>
 <td data-l="fastfastset">61</td>
 <td data-l="fastwriteset">59</td>
@@ -1400,7 +1385,7 @@ Watch out for"><strong>Reading can move keys</strong></td>
 </tr>
 </tbody>
 </table></div>
-<p><strong>It pays off only when nearly all calls are changes.</strong> <code>fastfastset</code> now moves its keys with a few vector instructions, so most of the difference is gone. The clearest gain is in small sets: with 1,024 keys, adding or removing one takes 6.2 ns against 8.9. With 10% short walks the two are equal, and with 65,536 keys they are equal even without walks.</p>
+<p><strong>It pays off only when nearly all calls are changes.</strong> <code>fastfastset</code> now moves its keys with a few vector instructions, so most of the difference is gone. The clearest gain is in small sets: with 1,024 keys, adding or removing one takes 6.2 ns against 8.9. With 5% short walks the two are equal, and with 65,536 keys they are equal even without walks.</p>
 <details>
 <summary>With 16 million keys, too many for the L3 cache</summary>
 <p>Each call mostly waits for the memory, and unsorted leaves don't make that shorter. GCC, 32-bit keys, nanoseconds each, mean of two runs:</p>
@@ -1430,14 +1415,14 @@ Watch out for"><strong>Reading can move keys</strong></td>
 <tr>
 <td data-l="
 
-">The same, with 10% short walks</td>
+">The same, with 5% short walks</td>
 <td data-l="fastfastset">151</td>
 <td data-l="fastwriteset">162</td>
 </tr>
 <tr>
 <td data-l="
 
-">Half changes, half short walks</td>
+">Two thirds changes, one third short walks</td>
 <td data-l="fastfastset">174</td>
 <td data-l="fastwriteset">232</td>
 </tr>
@@ -1511,7 +1496,7 @@ Case">32-bit keys with 64-bit values, walking after many changes, a million keys
 <tr>
 <td data-l="
 
-Case">Half changes, half short walks</td>
+Case">Two thirds changes, one third short walks</td>
 <td data-l="Result">17 → 25 with 1,024 keys, 22 → 36 with 65,536, and 18 → 30 in a map with 1,024</td>
 </tr>
 <tr>
@@ -1530,7 +1515,7 @@ Case">Adding 16 keys in ascending order, for each</td>
 <td data-l="
 
 Case">Memory with 16 keys, for each</td>
-<td data-l="Result">26 → 34 bytes, and 42 → 66 in the map. From 1,024 keys on it needs about 15% less</td>
+<td data-l="Result">About 8 bytes more, and 24 more in the map. From 1,024 keys on it needs about 15% less</td>
 </tr>
 </tbody>
 </table></div>
@@ -1538,7 +1523,7 @@ Case">Memory with 16 keys, for each</td>
 <details>
 <summary>What else was tried</summary>
 <ul>
-<li><strong>Sorting a copy on every walk</strong> keeps reads free of writes. In a prototype it was as fast while at most 10% of the calls were short walks, and up to twice as slow when most were.</li>
+<li><strong>Sorting a copy on every walk</strong> keeps reads free of writes. In a prototype it was as fast while few of the calls were short walks, and up to twice as slow when most were.</li>
 <li><strong>A small buffer of waiting changes in front of the tree</strong> pays off in large sets, and has types of its own: <code>fastbufferset</code> and <code>fastbuffermap</code>, below.</li>
 </ul>
 </details>
@@ -1594,7 +1579,7 @@ Function"><code>settle</code></td>
 <p><code>size()</code> is exact. It can't be counted earlier, because nobody knows yet whether a waiting key is already there. Right after a change it takes about 100 ns, and otherwise it is as cheap as before.</p>
 <p>The two rules of <code>fastwriteset</code> hold here too, and one more: <strong>everything but <code>contains</code> may write to a <code>const</code> set.</strong> So <code>find</code> can end an earlier result as well: before <code>s.for_each(*s.find(a), *s.find(b), f)</code>, call <code>s.settle()</code>. After <code>sort_leaves()</code> nothing waits, and any number of threads can read until the next change. With keys that <code>fastwriteset</code> can't speed up, such as strings, nothing waits and each change is made at once.</p>
 <p>The buffer is part of the type. <code>fastwriteset</code> has no check for it, and compiles to the same machine code as before.</p>
-<p>Random 32-bit keys, GCC, nanoseconds for each call:</p>
+<p>Random 32-bit keys, GCC, nanoseconds for each call. An earlier version of this page gave larger shares of lookups and walks. The times are the same, but each change makes two calls, which the shares did not count:</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -1680,7 +1665,7 @@ Function"><code>settle</code></td>
 <tr>
 <td data-l="
 
-">Half changes, half <code>contains</code></td>
+">Two thirds changes, one third <code>contains</code></td>
 <td data-l="Keys">65,536</td>
 <td data-l="std::set">130</td>
 <td data-l="fastfastset">13</td>
@@ -1710,7 +1695,7 @@ Function"><code>settle</code></td>
 <tr>
 <td data-l="
 
-">10% changes, 90% <code>contains</code></td>
+">18% changes, 82% <code>contains</code></td>
 <td data-l="Keys">a million</td>
 <td data-l="std::set">660</td>
 <td data-l="fastfastset">20</td>
@@ -1740,7 +1725,7 @@ Function"><code>settle</code></td>
 <tr>
 <td data-l="
 
-">10% short walks</td>
+">5% short walks</td>
 <td data-l="Keys">65,536</td>
 <td data-l="std::set">150</td>
 <td data-l="fastfastset">15</td>
@@ -1770,7 +1755,7 @@ Function"><code>settle</code></td>
 <tr>
 <td data-l="
 
-">Half short walks</td>
+">One third short walks</td>
 <td data-l="Keys">a million</td>
 <td data-l="std::set">1,071</td>
 <td data-l="fastfastset">41</td>
@@ -1842,8 +1827,8 @@ Function"><code>settle</code></td>
 </table></div>
 <p><strong>From which size is each worth it?</strong></p>
 <ul>
-<li><strong><code>fastbufferset</code>: from about 65,000 keys</strong>, when most calls are changes. There it takes 17 to 36% less time than <code>fastfastset</code>, and the lead grows with the size: about 40% less with a million 32-bit keys, and 3.8 times as fast with 16 million. With 64-bit keys and in the map it is ahead from about 16,000 keys. When a tenth of the calls are short walks, it needs a million keys.</li>
-<li><strong><code>fastwriteset</code>: with about 1,000 to 16,000 keys, when nearly all calls are changes.</strong> It then saves up to a third. With a million keys it is about 20%, and beyond that there is little or nothing left. Once a tenth of the calls are short walks, <code>fastfastset</code> is about as fast or faster with 32-bit keys.</li>
+<li><strong><code>fastbufferset</code>: from about 65,000 keys</strong>, when most calls are changes. There it takes 17 to 36% less time than <code>fastfastset</code>, and the lead grows with the size: about 40% less with a million 32-bit keys, and 3.8 times as fast with 16 million. With 64-bit keys and in the map it is ahead from about 16,000 keys. When 5% of the calls are short walks, it needs a million keys.</li>
+<li><strong><code>fastwriteset</code>: with about 1,000 to 16,000 keys, when nearly all calls are changes.</strong> It then saves up to a third. With a million keys it is about 20%, and beyond that there is little or nothing left. Once 5% of the calls are short walks, <code>fastfastset</code> is about as fast or faster with 32-bit keys.</li>
 </ul>
 <p>One call at a time, with a million keys. These include the wait for the memory, which calls in a row partly hide:</p>
 <div class="scroll"><table>
@@ -1941,7 +1926,7 @@ Case">Adding keys in ascending order</td>
 <td data-l="
 
 Case">Short walks between changes, up to 1,024 keys</td>
-<td data-l="Result">11 → 15 when 10% of the calls are walks, 25 → 32 when half are</td>
+<td data-l="Result">11 → 15 when 5% of the calls are walks, 25 → 32 when a third are</td>
 </tr>
 <tr>
 <td data-l="
@@ -1958,13 +1943,13 @@ Case">Map with 64-bit values, <code>contains</code>, a million</td>
 <tr>
 <td data-l="
 
-Case">90% <code>contains</code>, 4 million keys</td>
+Case">82% <code>contains</code>, 4 million keys</td>
 <td data-l="Result">61 → 70</td>
 </tr>
 <tr>
 <td data-l="
 
-Case"><code>size()</code> after every tenth change, 1,024 keys</td>
+Case"><code>size()</code> after every 18th change, 1,024 keys</td>
 <td data-l="Result">6.0 → 11</td>
 </tr>
 </tbody>
@@ -1979,7 +1964,7 @@ Case"><code>size()</code> after every tenth change, 1,024 keys</td>
 </ul>
 </details>
 <h2 id="how-fast-they-are">How fast they are</h2>
-<p class="short"> For a million numbers, the fast versions look things up 7 to 9 times faster than <code>std::set</code> when each lookup waits for the last, and about 30 times faster when they don't. <code>vibes::set</code> gains 2 times and 27 times. Small sets gain less, and a few operations on them are slower than with <code>std::set</code>.</p>
+<p class="short"> For a million numbers, the fast versions answer many separate lookups about 30 times as fast as <code>std::set</code>, and <code>vibes::set</code> 27 times. When each lookup has to wait for the last, they gain much less. Small sets gain less, and a few operations on them are slower than with <code>std::set</code>.</p>
 <p>A million random 32-bit keys in a set, GCC, nanoseconds each:</p>
 <div class="scroll"><table>
 <thead>
@@ -2012,16 +1997,6 @@ Case"><code>size()</code> after every tenth change, 1,024 keys</td>
 <td data-l="vibes::set">22</td>
 <td data-l="fastset">20</td>
 <td data-l="fastfastset">19</td>
-</tr>
-<tr>
-<td data-l="
-
-">Find, each lookup needs the last result</td>
-<td data-l="std::set">497</td>
-<td data-l="eastl::set">498</td>
-<td data-l="vibes::set">269</td>
-<td data-l="fastset">68</td>
-<td data-l="fastfastset">57</td>
 </tr>
 <tr>
 <td data-l="
@@ -2066,7 +2041,7 @@ Case"><code>size()</code> after every tenth change, 1,024 keys</td>
 </tbody>
 </table></div>
 <p>These numbers are from before the leaves moved their keys with vector instructions. Since then, adding in random order takes about 15% less in <code>vibes::set</code> and 35% less in the fast versions, and removing one and adding one about 25% less in all three.</p>
-<p>The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why the second row gains so much more than the third.</p>
+<p>The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why lookups that wait for each other gain much less than the second row. We withdrew the timings of lookups that each wait for the last. About every fourth repeated the key before it, which made them too fast for every container. They are being measured again, see the <a href="https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md">corrections</a>.</p>
 <details>
 <summary>Where they lose</summary>
 <div class="scroll"><table>
@@ -2385,7 +2360,7 @@ Case">Walking a sorted array</td>
 <details>
 <summary>Maps, Clang, and how this was measured</summary>
 <ul>
-<li><strong>Maps</strong> from 32-bit keys to 64-bit values behave like sets. With a million entries, adding takes 371 ns in <code>std::map</code>, 73 in <code>vibes::map</code> and 67 in <code>fastmap</code>. Dependent lookups take 595, 282 and 119.</li>
+<li><strong>Maps</strong> from 32-bit keys to 64-bit values behave like sets. With a million entries, adding takes 371 ns in <code>std::map</code>, 73 in <code>vibes::map</code> and 67 in <code>fastmap</code>.</li>
 <li><strong>Clang 21</strong> gives similar numbers for our types. The big difference is that its <code>std::set</code> answers separate lookups in 233 ns instead of 601, so the gain there is 10 to 12 times, not about 30.</li>
 <li><strong>An arena alone doesn't explain it.</strong> <code>std::set</code> with a simple arena allocator adds random keys in 219 ns instead of 288, and looks them up only slightly faster.</li>
 <li><strong>Measured</strong> on one core of a Ryzen 9 9950X3D under WSL with 96 MB of L3 cache, on 27 December 2026. Each number is the median of three separate runs, taken while the rest of the machine was nearly idle. Those with 16 million keys are the mean of two runs. Some of the fast lookup times at a million keys vary by more than 30% between runs.</li>
@@ -2628,9 +2603,9 @@ Operation">Find a key that is there</td>
 Operation">Find another key of the same shape</td>
 <td data-l="Uniform" style="text-align:right">3.56×</td>
 <td data-l="Bell curve" style="text-align:right">1.46×</td>
-<td data-l="Ascending" style="text-align:right">3.39×</td>
+<td data-l="Ascending" style="text-align:right">–</td>
 <td data-l="Dense" style="text-align:right">17×</td>
-<td data-l="Drifting" style="text-align:right">7.88×</td>
+<td data-l="Drifting" style="text-align:right">–</td>
 <td data-l="Clustered" style="text-align:right">0.96×</td>
 </tr>
 <tr>
@@ -2650,9 +2625,9 @@ Operation">Find, each waiting for the last</td>
 Operation"><code>lower_bound</code></td>
 <td data-l="Uniform" style="text-align:right">1.97×</td>
 <td data-l="Bell curve" style="text-align:right">1.02×</td>
-<td data-l="Ascending" style="text-align:right">2.96×</td>
+<td data-l="Ascending" style="text-align:right">–</td>
 <td data-l="Dense" style="text-align:right">5.21×</td>
-<td data-l="Drifting" style="text-align:right">1.54×</td>
+<td data-l="Drifting" style="text-align:right">–</td>
 <td data-l="Clustered" style="text-align:right">0.85×</td>
 </tr>
 <tr>
@@ -2661,9 +2636,9 @@ Operation"><code>lower_bound</code></td>
 Operation">Search, then walk 10 keys</td>
 <td data-l="Uniform" style="text-align:right">1.17×</td>
 <td data-l="Bell curve" style="text-align:right">0.86×</td>
-<td data-l="Ascending" style="text-align:right">2.90×</td>
+<td data-l="Ascending" style="text-align:right">–</td>
 <td data-l="Dense" style="text-align:right">1.68×</td>
-<td data-l="Drifting" style="text-align:right">1.04×</td>
+<td data-l="Drifting" style="text-align:right">–</td>
 <td data-l="Clustered" style="text-align:right">0.95×</td>
 </tr>
 <tr>
@@ -2712,6 +2687,7 @@ Operation">Memory</td>
 </tr>
 </tbody>
 </table></div>
+<p><strong>Withdrawn:</strong> with ascending keys, every key that <code>lower_bound</code>, the 10-key walk and &quot;find another key&quot; asked for was greater than all keys in the set. So the walk visited nothing, and its 17× over <code>std::set</code> was wrong. With drifting keys, half of the searches started past the end. The gaps marked – are being measured again, see the <a href="https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md">corrections</a>.</p>
 <details>
 <summary>Compared with <code>std::set</code></summary>
 <div class="scroll"><table>
@@ -2755,9 +2731,9 @@ Operation">Find a key that is there</td>
 Operation">Find another key of the same shape</td>
 <td data-l="Uniform" style="text-align:right">58×</td>
 <td data-l="Bell curve" style="text-align:right">23×</td>
-<td data-l="Ascending" style="text-align:right">31×</td>
+<td data-l="Ascending" style="text-align:right">–</td>
 <td data-l="Dense" style="text-align:right">148×</td>
-<td data-l="Drifting" style="text-align:right">20×</td>
+<td data-l="Drifting" style="text-align:right">–</td>
 <td data-l="Clustered" style="text-align:right">8.05×</td>
 </tr>
 <tr>
@@ -2777,9 +2753,9 @@ Operation">Find, each waiting for the last</td>
 Operation"><code>lower_bound</code></td>
 <td data-l="Uniform" style="text-align:right">27×</td>
 <td data-l="Bell curve" style="text-align:right">14×</td>
-<td data-l="Ascending" style="text-align:right">19×</td>
+<td data-l="Ascending" style="text-align:right">–</td>
 <td data-l="Dense" style="text-align:right">70×</td>
-<td data-l="Drifting" style="text-align:right">3.53×</td>
+<td data-l="Drifting" style="text-align:right">–</td>
 <td data-l="Clustered" style="text-align:right">12×</td>
 </tr>
 <tr>
@@ -2788,9 +2764,9 @@ Operation"><code>lower_bound</code></td>
 Operation">Search, then walk 10 keys</td>
 <td data-l="Uniform" style="text-align:right">7.30×</td>
 <td data-l="Bell curve" style="text-align:right">5.55×</td>
-<td data-l="Ascending" style="text-align:right">17×</td>
+<td data-l="Ascending" style="text-align:right">–</td>
 <td data-l="Dense" style="text-align:right">10×</td>
-<td data-l="Drifting" style="text-align:right">2.87×</td>
+<td data-l="Drifting" style="text-align:right">–</td>
 <td data-l="Clustered" style="text-align:right">5.62×</td>
 </tr>
 <tr>
@@ -2931,6 +2907,7 @@ Program">Sparse polynomial product</td>
 </tbody>
 </table></div>
 <p>Speed relative to std, GCC / Clang. The types were picked by the tool from the small inputs.</p>
+<p><strong>The 30.32× is a fair timing of a poor choice of container.</strong> 97% of the exponents between the smallest and the largest occur in the product, so it is hardly sparse, and a plain <code>std::vector</code> indexed by the exponent suits it better. In an outside test on another processor that rewrite was 1.4 to 4.4 times as fast as <code>dense&lt;&gt;</code>. We have not timed it ourselves yet. <code>dense&lt;&gt;</code> gets part of the way by changing only the type.</p>
 <p>These were measured on one Ryzen 9 9950X3D under WSL, with GCC. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/distribution/README.md">benchmark notes</a> have the method and the raw data. The benchmark notes also have sets of a million keys. There are also 64-bit and <code>double</code> keys, which gain a little less when inserting. <code>float</code> keys gain about as much as <code>double</code>. Clang has only been timed in whole programs.</p>
 <h2 id="where-the-idea-comes-from">Where the idea comes from</h2>
 <p>Computing a position from the key goes back to interpolation search and bucket sort. These papers use it for indexes that learn their data, and shaped this version:</p>
@@ -3335,17 +3312,6 @@ Operation">Check a key that isn't</td>
 <tr>
 <td data-l="
 
-Operation">Find, each waiting for the last</td>
-<td data-l="unordered / std" style="text-align:right">1.14×</td>
-<td data-l="unordered / EASTL" style="text-align:right">0.93×</td>
-<td data-l="fast / std" style="text-align:right">1.79×</td>
-<td data-l="fast / EASTL" style="text-align:right">1.45×</td>
-<td data-l="fastfast / std" style="text-align:right">1.93×</td>
-<td data-l="fastfast / EASTL" style="text-align:right">1.57×</td>
-</tr>
-<tr>
-<td data-l="
-
 Operation"><code>++m[key]</code></td>
 <td data-l="unordered / std" style="text-align:right">0.79×</td>
 <td data-l="unordered / EASTL" style="text-align:right">0.75×</td>
@@ -3444,6 +3410,7 @@ Operation">Memory</td>
 </tr>
 </tbody>
 </table></div>
+<p><strong>Withdrawn:</strong> the lookups that each wait for the last. In maps, every second one repeated the key before it, and in sets about every fourth, so they were too fast for every container. The averages by kind of key below leave them out, which raises most of them, because chained lookups gain less than the rest. They are being measured again, see the <a href="https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md">corrections</a>.</p>
 <details>
 <summary>By kind of key</summary>
 <p>The same averages over all rows above except the old iterator and memory.</p>
@@ -3464,66 +3431,66 @@ Operation">Memory</td>
 <td data-l="
 
 Container and keys"><code>set</code>, random 32-bit</td>
-<td data-l="unordered / std" style="text-align:right">3.10×</td>
-<td data-l="unordered / EASTL" style="text-align:right">2.61×</td>
-<td data-l="fast / std" style="text-align:right">5.34×</td>
-<td data-l="fast / EASTL" style="text-align:right">4.51×</td>
-<td data-l="fastfast / std" style="text-align:right">6.73×</td>
-<td data-l="fastfast / EASTL" style="text-align:right">5.67×</td>
+<td data-l="unordered / std" style="text-align:right">3.37×</td>
+<td data-l="unordered / EASTL" style="text-align:right">2.86×</td>
+<td data-l="fast / std" style="text-align:right">5.56×</td>
+<td data-l="fast / EASTL" style="text-align:right">4.73×</td>
+<td data-l="fastfast / std" style="text-align:right">7.14×</td>
+<td data-l="fastfast / EASTL" style="text-align:right">6.07×</td>
 </tr>
 <tr>
 <td data-l="
 
 Container and keys"><code>set</code>, random 64-bit</td>
-<td data-l="unordered / std" style="text-align:right">2.58×</td>
-<td data-l="unordered / EASTL" style="text-align:right">2.20×</td>
-<td data-l="fast / std" style="text-align:right">3.48×</td>
-<td data-l="fast / EASTL" style="text-align:right">2.97×</td>
-<td data-l="fastfast / std" style="text-align:right">4.16×</td>
-<td data-l="fastfast / EASTL" style="text-align:right">3.55×</td>
+<td data-l="unordered / std" style="text-align:right">2.78×</td>
+<td data-l="unordered / EASTL" style="text-align:right">2.40×</td>
+<td data-l="fast / std" style="text-align:right">3.63×</td>
+<td data-l="fast / EASTL" style="text-align:right">3.12×</td>
+<td data-l="fastfast / std" style="text-align:right">4.39×</td>
+<td data-l="fastfast / EASTL" style="text-align:right">3.78×</td>
 </tr>
 <tr>
 <td data-l="
 
 Container and keys"><code>set</code>, 12 characters</td>
-<td data-l="unordered / std" style="text-align:right">2.36×</td>
-<td data-l="unordered / EASTL" style="text-align:right">1.71×</td>
+<td data-l="unordered / std" style="text-align:right">2.48×</td>
+<td data-l="unordered / EASTL" style="text-align:right">1.79×</td>
 <td data-l="fast / std" style="text-align:right">1.81×</td>
 <td data-l="fast / EASTL" style="text-align:right">1.31×</td>
-<td data-l="fastfast / std" style="text-align:right">2.42×</td>
-<td data-l="fastfast / EASTL" style="text-align:right">1.76×</td>
+<td data-l="fastfast / std" style="text-align:right">2.50×</td>
+<td data-l="fastfast / EASTL" style="text-align:right">1.81×</td>
 </tr>
 <tr>
 <td data-l="
 
 Container and keys"><code>map</code>, random 64-bit</td>
-<td data-l="unordered / std" style="text-align:right">2.24×</td>
-<td data-l="unordered / EASTL" style="text-align:right">1.91×</td>
-<td data-l="fast / std" style="text-align:right">2.58×</td>
-<td data-l="fast / EASTL" style="text-align:right">2.20×</td>
-<td data-l="fastfast / std" style="text-align:right">3.19×</td>
-<td data-l="fastfast / EASTL" style="text-align:right">2.72×</td>
+<td data-l="unordered / std" style="text-align:right">2.39×</td>
+<td data-l="unordered / EASTL" style="text-align:right">2.05×</td>
+<td data-l="fast / std" style="text-align:right">2.68×</td>
+<td data-l="fast / EASTL" style="text-align:right">2.30×</td>
+<td data-l="fastfast / std" style="text-align:right">3.37×</td>
+<td data-l="fastfast / EASTL" style="text-align:right">2.90×</td>
 </tr>
 <tr>
 <td data-l="
 
 Container and keys"><code>map</code>, 0, 1, 2, …</td>
-<td data-l="unordered / std" style="text-align:right">1.15×</td>
+<td data-l="unordered / std" style="text-align:right">1.19×</td>
 <td data-l="unordered / EASTL" style="text-align:right">0.77×</td>
-<td data-l="fast / std" style="text-align:right">1.38×</td>
-<td data-l="fast / EASTL" style="text-align:right">0.92×</td>
-<td data-l="fastfast / std" style="text-align:right">1.66×</td>
+<td data-l="fast / std" style="text-align:right">1.39×</td>
+<td data-l="fast / EASTL" style="text-align:right">0.91×</td>
+<td data-l="fastfast / std" style="text-align:right">1.70×</td>
 <td data-l="fastfast / EASTL" style="text-align:right">1.11×</td>
 </tr>
 <tr>
 <td data-l="
 
 Container and keys"><code>map</code>, 29 characters</td>
-<td data-l="unordered / std" style="text-align:right">1.57×</td>
-<td data-l="unordered / EASTL" style="text-align:right">1.31×</td>
-<td data-l="fast / std" style="text-align:right">1.03×</td>
-<td data-l="fast / EASTL" style="text-align:right">0.86×</td>
-<td data-l="fastfast / std" style="text-align:right">1.57×</td>
+<td data-l="unordered / std" style="text-align:right">1.63×</td>
+<td data-l="unordered / EASTL" style="text-align:right">1.36×</td>
+<td data-l="fast / std" style="text-align:right">1.02×</td>
+<td data-l="fast / EASTL" style="text-align:right">0.85×</td>
+<td data-l="fastfast / std" style="text-align:right">1.59×</td>
 <td data-l="fastfast / EASTL" style="text-align:right">1.32×</td>
 </tr>
 </tbody>
@@ -3546,22 +3513,22 @@ Container and keys"><code>map</code>, 29 characters</td>
 <td data-l="
 
 ">unordered</td>
-<td data-l="Slower than std" style="text-align:right">215 of 972</td>
-<td data-l="Slower than EASTL" style="text-align:right">310 of 972</td>
+<td data-l="Slower than std" style="text-align:right">200 of 900</td>
+<td data-l="Slower than EASTL" style="text-align:right">272 of 900</td>
 </tr>
 <tr>
 <td data-l="
 
 ">fast</td>
-<td data-l="Slower than std" style="text-align:right">192 of 972</td>
-<td data-l="Slower than EASTL" style="text-align:right">221 of 972</td>
+<td data-l="Slower than std" style="text-align:right">188 of 900</td>
+<td data-l="Slower than EASTL" style="text-align:right">216 of 900</td>
 </tr>
 <tr>
 <td data-l="
 
 ">fastfast</td>
-<td data-l="Slower than std" style="text-align:right">48 of 900</td>
-<td data-l="Slower than EASTL" style="text-align:right">92 of 900</td>
+<td data-l="Slower than std" style="text-align:right">49 of 828</td>
+<td data-l="Slower than EASTL" style="text-align:right">92 of 828</td>
 </tr>
 </tbody>
 </table></div>
@@ -4431,7 +4398,7 @@ Input">Exactly 5 or 6 keys, always in order</td>
 <td data-l="
 
 Input">10 or 12 keys that were written just before</td>
-<td data-l="Result">Up to 4 ns slower</td>
+<td data-l="Result">Can be slower. The timing was faulty and is being <a href="https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md">measured again</a></td>
 </tr>
 </tbody>
 </table></div>

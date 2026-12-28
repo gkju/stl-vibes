@@ -51,11 +51,10 @@ Whole runs of the mesh generator Gmsh, which sorts 3 or 4 integers at a time. Me
 | CoilAboveACrack | 1.090 | 1.129 | 1.088 | 1.00× |
 | PHX | 1.082 | 1.095 | 1.097 | 0.99× |
 
-**It still loses to `std::sort` in some cases**, by at most about 4 ns. More than 5% slower in every round were 38 of 3,632 cases with GCC and 51 with Clang:
+**It still loses to `std::sort` in some cases**, by at most about 4 ns. More than 5% slower in every round were 32 of 3,088 cases with GCC and 33 with Clang. This leaves out the 544 cases for each compiler in which keys are written just before the sort. There each sort was meant to wait for the last, but did not, so they are being measured again. See the [corrections](../CORRECTIONS.md).
 
 - **Five or six keys that are always in order**, by up to 1 ns. `std::sort` then guesses every branch right, while the network does the same work for any order. The same goes for up to 8 ordered keys of a length known when compiling, by up to 2 ns.
-- **Keys written just before the sort.** Two or three ascending floating-point keys take about 5 ns instead of about 3 with Clang, and 10 or 12 ascending keys about 10 instead of 8.5 to 9.5. From 9 keys on, a vector load has to wait for the separate stores.
-- **Twelve keys copied into place just before**, about 20 instead of 15 to 18 ns, for the same reason.
+- **Twelve keys copied into place just before**, about 20 instead of 15 to 18 ns, because a vector load has to wait for the separate stores.
 - **Many arrays of exactly two keys, back to back**, with GCC. It sorts several of them at once with `std::sort`, at under 0.15 ns each instead of 0.4.
 
 Against the version before this change, no case was more than 5% slower in both rounds. Three with four distinct keys were in one round only. Above 1,000 random keys it is 1.15 to 1.92 times as fast as before.

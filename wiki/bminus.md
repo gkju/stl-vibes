@@ -137,13 +137,14 @@ It does have the later `contains`, `try_emplace`, `insert_or_assign`, `erase_if`
 
 ### How fast they are
 
+We withdrew the timings of lookups that each wait for the last. About every fourth repeated the key before it, which made them too fast for every container. They are being measured again, see the [corrections](https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md).
+
 Multisets of 32-bit keys, where each key occurs 4 times. Nanoseconds each, GCC, with 1,024 and 65,536 elements:
 
 | | `std::multiset` | `eastl::multiset` | `vibes::multiset` |
 |---|---|---|---|
 | Add in random order | 48 / 84 | 48 / 87 | 40 / 51 |
 | Find, many separate lookups | 67 / 99 | 69 / 98 | 8.8 / 9.6 |
-| Find, each lookup needs the last result | 64 / 90 | 62 / 89 | 40 / 41 |
 | Count the elements with a key | 88 / 120 | 130 / 190 | 14 / 16 |
 | Walk through all | 6.7 / 12 | 6.4 / 11 | 1.1 / 1.5 |
 | Remove all elements with a key, for each element | 45 / 69 | 44 / 67 | 16 / 20 |
@@ -155,7 +156,6 @@ Multisets of 32-bit keys, where each key occurs 4 times. Nanoseconds each, GCC, 
 | 4 and 16 elements | `std::multiset` | `eastl::multiset` | `vibes::multiset` |
 |---|---|---|---|
 | Add in random order | 21 / 32 | 21 / 32 | 25 / 33 |
-| Find, each lookup needs the last result | 18 / 29 | 19 / 30 | 29 / 28 |
 | Find, many separate lookups | 4.7 / 22 | 5.2 / 21 | 9.5 / 7.5 |
 | Look up a key that isn't there | 8.9 / 21 | 9.2 / 21 | 4.9 / 3.4 |
 | Count the elements with a key | 14 / 36 | 14 / 40 | 7.9 / 5.6 |
@@ -177,7 +177,7 @@ Multisets of 32-bit keys, where each key occurs 4 times. Nanoseconds each, GCC, 
 - **Multimaps with strings as keys** (each 4 times) gain less, because a search has to visit elements. With 65,536 elements, adding takes 91 ns instead of 190 and counting 103 instead of 211. They lose in more places:
   - Adding in ascending order at 65,536 elements is 25% slower with GCC and 41% with Clang.
   - With 1,024 elements, each takes 108 bytes instead of 80.
-  - With 4 elements, a chained `find` takes up to 1.4 times as long and adding up to 13% longer. Each element takes 98 bytes instead of 92, and with 16 it takes 89 instead of 83.
+  - With 4 elements, adding takes up to 13% longer. Each element takes 98 bytes instead of 92, and with 16 it takes 89 instead of 83.
 - **Measured** on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs. For multisets at most two other cores were busy, for multimaps up to 3.5. The numbers for 4 and 16 elements are from a later run with the short blocks, on a busier machine.
 - **Don't rely on the multimaps of 1,024 elements** with different keys or strings. With GCC, most of those numbers differ by more than half between runs. So does about a third of them for strings in a multimap of 4 and for a few multisets of 4 and 16. The columns ending in `_spread` show the largest result divided by the smallest, for every number.
 - **Not measured yet:** a million elements, and for multisets all keys equal at 65,536. From 1,024 elements on, nothing was timed again after the short blocks were added.
@@ -274,16 +274,16 @@ A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a
 |---|---|---|---|
 | Add in random order | 424 | 30 | 29 |
 | Add or remove one | 499 | 31 | 27 |
-| The same, with 10% short walks | 586 | 32 | 32 |
-| Half changes, half short walks | 956 | 42 | 56 |
-| 90% short walks | 1,662 | 61 | 59 |
+| The same, with 5% short walks | 586 | 32 | 32 |
+| Two thirds changes, one third short walks | 956 | 42 | 56 |
+| 82% short walks | 1,662 | 61 | 59 |
 | Is it there, many separate lookups | 755 | 20 | 20 |
 | `lower_bound` | 736 | 24 | 26 |
 | Walk through all, for the first time | 117 | 0.8 | 1.0 |
 | Walk through all again | 120 | 1.2 | 0.4 |
 | Walk through all after many random changes | 117 | 1.1 | 2.0 |
 
-**It pays off only when nearly all calls are changes.** `fastfastset` now moves its keys with a few vector instructions, so most of the difference is gone. The clearest gain is in small sets: with 1,024 keys, adding or removing one takes 6.2 ns against 8.9. With 10% short walks the two are equal, and with 65,536 keys they are equal even without walks.
+**It pays off only when nearly all calls are changes.** `fastfastset` now moves its keys with a few vector instructions, so most of the difference is gone. The clearest gain is in small sets: with 1,024 keys, adding or removing one takes 6.2 ns against 8.9. With 5% short walks the two are equal, and with 65,536 keys they are equal even without walks.
 
 <details>
 <summary>With 16 million keys, too many for the L3 cache</summary>
@@ -294,8 +294,8 @@ Each call mostly waits for the memory, and unsorted leaves don't make that short
 |---|---|---|
 | Add in random order | 118 | 109 |
 | Add or remove one | 156 | 184 |
-| The same, with 10% short walks | 151 | 162 |
-| Half changes, half short walks | 174 | 232 |
+| The same, with 5% short walks | 151 | 162 |
+| Two thirds changes, one third short walks | 174 | 232 |
 | Is it there, many separate lookups | 129 | 125 |
 | `lower_bound` | 131 | 261 |
 | Walk through all again | 2.6 | 1.7 |
@@ -316,17 +316,17 @@ GCC, nanoseconds each, `fastfastset` → `fastwriteset`:
 | `lower_bound` | 3.7 → 7.1 with 16 keys, 17 → 22 with a million, and 131 → 261 with 16 million |
 | First walk with 16 or 1,024 keys, for each key | 0.3 → 0.6 and 0.8 → 1.2 |
 | 32-bit keys with 64-bit values, walking after many changes, a million keys | 1.5 → 5.3 |
-| Half changes, half short walks | 17 → 25 with 1,024 keys, 22 → 36 with 65,536, and 18 → 30 in a map with 1,024 |
+| Two thirds changes, one third short walks | 17 → 25 with 1,024 keys, 22 → 36 with 65,536, and 18 → 30 in a map with 1,024 |
 | 64-bit keys, lookups | 5.4 → 8.5 with 16 keys, 13 → 16 with 65,536 |
 | Adding 16 keys in ascending order, for each | 11 → 13, and 15 → 23 in the map |
-| Memory with 16 keys, for each | 26 → 34 bytes, and 42 → 66 in the map. From 1,024 keys on it needs about 15% less |
+| Memory with 16 keys, for each | About 8 bytes more, and 24 more in the map. From 1,024 keys on it needs about 15% less |
 
 </details>
 
 <details>
 <summary>What else was tried</summary>
 
-- **Sorting a copy on every walk** keeps reads free of writes. In a prototype it was as fast while at most 10% of the calls were short walks, and up to twice as slow when most were.
+- **Sorting a copy on every walk** keeps reads free of writes. In a prototype it was as fast while few of the calls were short walks, and up to twice as slow when most were.
 - **A small buffer of waiting changes in front of the tree** pays off in large sets, and has types of its own: `fastbufferset` and `fastbuffermap`, below.
 
 </details>
@@ -364,7 +364,7 @@ The two rules of `fastwriteset` hold here too, and one more: **everything but `c
 
 The buffer is part of the type. `fastwriteset` has no check for it, and compiles to the same machine code as before.
 
-Random 32-bit keys, GCC, nanoseconds for each call:
+Random 32-bit keys, GCC, nanoseconds for each call. An earlier version of this page gave larger shares of lookups and walks. The times are the same, but each change makes two calls, which the shares did not count:
 
 | | Keys | `std::set` | `fastfastset` | `fastwriteset` | `fastbufferset` |
 |---|---|---|---|---|---|
@@ -375,16 +375,16 @@ Random 32-bit keys, GCC, nanoseconds for each call:
 | | a million | 512 | 29 | 23 | 17 |
 | | 4 million | | 83 | 77 | 27 |
 | | 16 million | | 151 | 140 | 40 |
-| Half changes, half `contains` | 65,536 | 130 | 13 | 15 | 12 |
+| Two thirds changes, one third `contains` | 65,536 | 130 | 13 | 15 | 12 |
 | | a million | 583 | 27 | 26 | 19 |
 | | 16 million | | 139 | 124 | 63 |
-| 10% changes, 90% `contains` | a million | 660 | 20 | 25 | 17 |
+| 18% changes, 82% `contains` | a million | 660 | 20 | 25 | 17 |
 | | 4 million | | 60 | 61 | 70 |
 | | 16 million | | 114 | 112 | 83 |
-| 10% short walks | 65,536 | 150 | 15 | 18 | 18 |
+| 5% short walks | 65,536 | 150 | 15 | 18 | 18 |
 | | a million | 616 | 32 | 31 | 25 |
 | | 16 million | | 163 | 162 | 59 |
-| Half short walks | a million | 1,071 | 41 | 55 | 56 |
+| One third short walks | a million | 1,071 | 41 | 55 | 56 |
 | | 16 million | | 194 | 283 | 169 |
 | `contains` with a full buffer | a million | 752 | 13 | 13 | 14 |
 
@@ -398,8 +398,8 @@ A million other keys, only changes:
 
 **From which size is each worth it?**
 
-- **`fastbufferset`: from about 65,000 keys**, when most calls are changes. There it takes 17 to 36% less time than `fastfastset`, and the lead grows with the size: about 40% less with a million 32-bit keys, and 3.8 times as fast with 16 million. With 64-bit keys and in the map it is ahead from about 16,000 keys. When a tenth of the calls are short walks, it needs a million keys.
-- **`fastwriteset`: with about 1,000 to 16,000 keys, when nearly all calls are changes.** It then saves up to a third. With a million keys it is about 20%, and beyond that there is little or nothing left. Once a tenth of the calls are short walks, `fastfastset` is about as fast or faster with 32-bit keys.
+- **`fastbufferset`: from about 65,000 keys**, when most calls are changes. There it takes 17 to 36% less time than `fastfastset`, and the lead grows with the size: about 40% less with a million 32-bit keys, and 3.8 times as fast with 16 million. With 64-bit keys and in the map it is ahead from about 16,000 keys. When 5% of the calls are short walks, it needs a million keys.
+- **`fastwriteset`: with about 1,000 to 16,000 keys, when nearly all calls are changes.** It then saves up to a third. With a million keys it is about 20%, and beyond that there is little or nothing left. Once 5% of the calls are short walks, `fastfastset` is about as fast or faster with 32-bit keys.
 
 One call at a time, with a million keys. These include the wait for the memory, which calls in a row partly hide:
 
@@ -423,11 +423,11 @@ GCC, nanoseconds each, `fastwriteset` → `fastbufferset`:
 |---|---|
 | Small sets, which are in the cache anyway | Changes 7.6 → 8.8 with 16 keys and 6.1 → 8.9 with 1,024 |
 | Adding keys in ascending order | 1.5 to 2.1 times as slow: 9.5 → 19 with 65,536 keys, 12 → 25 with a million. A key after all others is never between two in its leaf, so it always searches again |
-| Short walks between changes, up to 1,024 keys | 11 → 15 when 10% of the calls are walks, 25 → 32 when half are |
+| Short walks between changes, up to 1,024 keys | 11 → 15 when 5% of the calls are walks, 25 → 32 when a third are |
 | `contains`, also with an empty buffer | 0.2 to 0.5 more up to 65,536 keys. With 64-bit keys, 12 → 14 with 65,536 |
 | Map with 64-bit values, `contains`, a million | 16 → 17 |
-| 90% `contains`, 4 million keys | 61 → 70 |
-| `size()` after every tenth change, 1,024 keys | 6.0 → 11 |
+| 82% `contains`, 4 million keys | 61 → 70 |
+| `size()` after every 18th change, 1,024 keys | 6.0 → 11 |
 
 `insert` and `erase` with an answer don't use the buffer, so they gain nothing.
 
@@ -443,7 +443,7 @@ GCC, nanoseconds each, `fastwriteset` → `fastbufferset`:
 
 ## How fast they are
 
-**In short:** For a million numbers, the fast versions look things up 7 to 9 times faster than `std::set` when each lookup waits for the last, and about 30 times faster when they don't. `vibes::set` gains 2 times and 27 times. Small sets gain less, and a few operations on them are slower than with `std::set`.
+**In short:** For a million numbers, the fast versions answer many separate lookups about 30 times as fast as `std::set`, and `vibes::set` 27 times. When each lookup has to wait for the last, they gain much less. Small sets gain less, and a few operations on them are slower than with `std::set`.
 
 A million random 32-bit keys in a set, GCC, nanoseconds each:
 
@@ -451,7 +451,6 @@ A million random 32-bit keys in a set, GCC, nanoseconds each:
 |---|---|---|---|---|---|
 | Add in random order | 288 | 270 | 63 | 41 | 42 |
 | Is it there, many separate lookups | 601 | 603 | 22 | 20 | 19 |
-| Find, each lookup needs the last result | 497 | 498 | 269 | 68 | 57 |
 | Walk through all | 106 | 99 | 11 | 2.8 | 0.9 |
 | Search and walk 100 keys | 10,180 | 10,040 | 1,231 | 495 | 285 |
 | Remove one, add one (each) | 524 | 612 | 127 | 72 | 65 |
@@ -459,7 +458,7 @@ A million random 32-bit keys in a set, GCC, nanoseconds each:
 
 These numbers are from before the leaves moved their keys with vector instructions. Since then, adding in random order takes about 15% less in `vibes::set` and 35% less in the fast versions, and removing one and adding one about 25% less in all three.
 
-The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why the second row gains so much more than the third.
+The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why lookups that wait for each other gain much less than the second row. We withdrew the timings of lookups that each wait for the last. About every fourth repeated the key before it, which made them too fast for every container. They are being measured again, see the [corrections](https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md).
 
 <details>
 <summary>Where they lose</summary>
@@ -532,7 +531,7 @@ Very small sets of short strings are common too, such as the names of the chromo
 <details>
 <summary>Maps, Clang, and how this was measured</summary>
 
-- **Maps** from 32-bit keys to 64-bit values behave like sets. With a million entries, adding takes 371 ns in `std::map`, 73 in `vibes::map` and 67 in `fastmap`. Dependent lookups take 595, 282 and 119.
+- **Maps** from 32-bit keys to 64-bit values behave like sets. With a million entries, adding takes 371 ns in `std::map`, 73 in `vibes::map` and 67 in `fastmap`.
 - **Clang 21** gives similar numbers for our types. The big difference is that its `std::set` answers separate lookups in 233 ns instead of 601, so the gain there is 10 to 12 times, not about 30.
 - **An arena alone doesn't explain it.** `std::set` with a simple arena allocator adds random keys in 219 ns instead of 288, and looks them up only slightly faster.
 - **Measured** on one core of a Ryzen 9 9950X3D under WSL with 96 MB of L3 cache, on 27 December 2026. Each number is the median of three separate runs, taken while the rest of the machine was nearly idle. Those with 16 million keys are the mean of two runs. Some of the fast lookup times at a million keys vary by more than 30% between runs.
