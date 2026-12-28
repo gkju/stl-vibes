@@ -25,7 +25,7 @@ CMake options go after `--`, as in `switch.py path/to/project -- -DBUILD_TESTING
 3. **It builds again.** If a changed file does not compile, that file goes back to `std` and it tries again.
 4. **It runs the same tests.** If one fails that passed before, all original files come back, and it says which test it was.
 
-If Clang can't compile a file that your compiler accepts, that file stays as it is, and containers that it may use don't get a `fast` type.
+If Clang can't compile a file that your compiler accepts, that file stays as it is, and containers that it may use don't get a `fast` type. Files that you can't write to also stay as they are.
 
 It refuses to start if git has uncommitted changes in the project. Builds, logs and the original files are kept in `project-vibes`, next to the project. To go back later:
 
@@ -59,7 +59,7 @@ python3 stl-vibes/tools/switch.py path/to/project --native --run '{build}/myprog
 | `--native` | Compile both versions with `-march=native` |
 | `--build`, `--clean`, `--test` | Commands for a project without CMake, see below |
 | `--keep` | Keep the switched files even if a test fails |
-| `--work=DIR` | Use this folder instead of `project-vibes` |
+| `--work=DIR` | Use this folder instead of `project-vibes`. It has to be empty, or from an earlier run on the same project |
 | `--tool=FILE` | Use this `element-pointers` instead of building it |
 
 ## Without CMake
@@ -72,6 +72,8 @@ python3 stl-vibes/tools/switch.py path/to/project --build "ninja" --clean "ninja
 ```
 
 This works if the build calls the compiler by a name such as `g++` or `c++`, not by its full path.
+
+Such a build puts its compiled files into the project itself. So every undo also runs the `--clean` command, and you build again afterwards. Without that command, delete the compiled files yourself after an undo, because old ones may not fit the original source.
 
 ## With Docker
 
