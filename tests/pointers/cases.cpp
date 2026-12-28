@@ -4699,3 +4699,37 @@ int main() {
     u.insert({"a", "b"}), v.insert({{"a", "b"}, {"c", "d"}});
     printf("%zu %zu %zu %zu\n", s.size(), m.size(), u.size(), v.size());
 }
+
+//# comparison_converts_key: check, check, fast, fast, fast
+struct target { int r; };
+struct holder { target* p; operator int() const { return p->r; } };
+struct by_int { bool operator()(int a, int b) const { return a < b; } };
+struct base { int a; };
+struct derived : base { int b; };
+struct by_base { bool operator()(const base& x, const base& y) const { return x.a < y.a; } };
+int main() {
+    std::set<holder, std::less<int>> s;
+    std::set<holder, by_int> t;
+    std::set<short, std::less<int>> u;
+    std::set<int, std::less<>> v;
+    std::set<derived, by_base> w;
+    for (int i = 0; i < 900; ++i) s.insert({new target{i * 2}}), t.insert({new target{i * 2}}), u.insert(short(i)), v.insert(i), w.insert({{i % 100}, i});
+    printf("%zu %zu %zu %zu %zu\n", s.size(), t.size(), u.size(), v.size(), w.size());
+    for (auto& o : s) delete o.p;
+    for (auto& o : t) delete o.p;
+}
+
+//# comparison_makes_other_type: check, check, fast
+int salt = 1;
+struct made { int v; made(int i) : v(i * salt) {} };
+struct by_made { bool operator()(const made& a, const made& b) const { return a.v < b.v; } };
+struct noisy { int v; noisy(int i) : v(i) {} noisy(const noisy& o) : v(o.v * salt) {} };
+struct by_copy { bool operator()(noisy a, noisy b) const { return a.v < b.v; } };
+struct by_text { bool operator()(std::string a, std::string b) const { return a > b; } };
+int main() {
+    std::set<int, by_made> s;
+    std::set<noisy, by_copy> t;
+    std::set<std::string, by_text> u;
+    for (int i = 0; i < 300; ++i) s.insert(i), t.insert(noisy(i)), u.insert(std::to_string(i));
+    printf("%zu %zu %zu\n", s.size(), t.size(), u.size());
+}

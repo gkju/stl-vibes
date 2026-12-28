@@ -164,13 +164,26 @@ std::string order::comparison(const CXXRecordDecl* r, QualType key, int depth) {
         } else if (const auto* m = dyn_cast<CXXMethodDecl>(d); m && m->getOverloadedOperator() == OO_Call) all.push_back(m);
     }
     if (!standard && !r->isLambda() && r->getVisibleConversionFunctions().begin() != r->getVisibleConversionFunctions().end()) return "may be called through a conversion";
+    // The library makes the call, so a conversion there is in no function of the
+    // program. std::less<> takes any type as it is.
+    const auto as_is = [&](const ParmVarDecl* p) {
+        const auto t = p->getType().getNonReferenceType();
+        const auto *from = record(key), *to = record(t);
+        if (!f_.ast.hasSameUnqualifiedType(t, key) && !(t->isScalarType() && key->isScalarType()) && !(from && to && from->hasDefinition() && to->hasDefinition() && from->isDerivedFrom(to))) return false;
+        return p->getType()->isReferenceType() || !to || f_.foreign(to) || !to->hasDefinition() || to->hasTrivialCopyConstructor();
+    };
+    const auto takes_any = [&] {
+        const auto t = type_arg(r, 0);
+        return standard && (t.isNull() || t->isVoidType());
+    };
+    if (!all.empty() && !takes_any() && llvm::none_of(all, [&](const FunctionDecl* d) { return d->getNumParams() == 2 && llvm::all_of(d->parameters(), as_is); })) return "converts or copies the keys first";
     for (const auto* d : all) {
         if (!standard) {
             if (auto why = function(d); !why.empty()) return why;
             continue;
         }
         // std::less<> is shared by containers with different keys.
-        if (llvm::none_of(d->parameters(), [&](const ParmVarDecl* p) { return f_.ast.hasSameUnqualifiedType(p->getType().getNonReferenceType(), key); })) continue;
+        if (takes_any() && llvm::none_of(d->parameters(), [&](const ParmVarDecl* p) { return f_.ast.hasSameUnqualifiedType(p->getType().getNonReferenceType(), key); })) continue;
         const auto& e = others_.of(d);
         if (e.opaque || e.indirect || e.threads) return "may call anything";
         for (const auto* g : e.calls) if (auto why = function(g); !why.empty()) return why;
