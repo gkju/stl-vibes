@@ -139,7 +139,7 @@ Of the individual timings, this many are more than 5% slower:
 - **All three, keys that count up.** See the table above. `unordered` and `fast` are slower than EASTL there on average.
 - **`fast`, long strings.** Every iterator copies its key, so `find` and looping are slower than in EASTL. `fastfast` avoids that.
 - **`fast`, looping over small or neatly laid out containers.** Each step of its iterator does more work than following a pointer.
-- **Old iterators.** In `std` and EASTL an iterator is just a pointer to the element. Ours have to work out the address, and the lazy ones first check that their key is still there.
+- **Old iterators.** In `std` and EASTL an iterator is just a pointer to the element. Ours are larger, and the lazy ones first check that their key is still there.
 - **`unordered`, memory.** It needs a little more than `std` on average, and nearly twice as much for tiny maps.
 
 </details>

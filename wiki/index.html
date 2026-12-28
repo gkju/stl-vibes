@@ -3529,7 +3529,7 @@ Container and keys"><code>map</code>, 29 characters</td>
 <li><strong>All three, keys that count up.</strong> See the table above. <code>unordered</code> and <code>fast</code> are slower than EASTL there on average.</li>
 <li><strong><code>fast</code>, long strings.</strong> Every iterator copies its key, so <code>find</code> and looping are slower than in EASTL. <code>fastfast</code> avoids that.</li>
 <li><strong><code>fast</code>, looping over small or neatly laid out containers.</strong> Each step of its iterator does more work than following a pointer.</li>
-<li><strong>Old iterators.</strong> In <code>std</code> and EASTL an iterator is just a pointer to the element. Ours have to work out the address, and the lazy ones first check that their key is still there.</li>
+<li><strong>Old iterators.</strong> In <code>std</code> and EASTL an iterator is just a pointer to the element. Ours are larger, and the lazy ones first check that their key is still there.</li>
 <li><strong><code>unordered</code>, memory.</strong> It needs a little more than <code>std</code> on average, and nearly twice as much for tiny maps.</li>
 </ul>
 </details>
