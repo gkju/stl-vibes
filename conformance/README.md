@@ -25,8 +25,8 @@ Names in the headers we build, counted in the standard that introduced them.
 
 | Header | Since | Names | API complete | Conforming | Of which tuned | Work under way |
 |---|---|---|---|---|---|---|
-| `<algorithm>` | C++98/03 | 262 | 0 | 0 | 0 | In progress (only the sorts are in this repository) |
-| `<numeric>` | C++98/03 | 27 | 0 | 0 | 0 |  |
+| `<algorithm>` | C++98/03 | 262 | 0 | 0 | 0 | include/vibes/algorithm.hpp (classic algorithms with host fallbacks and no execution policies for custom implementations) |
+| `<numeric>` | C++98/03 | 27 | 0 | 0 | 0 | include/vibes/numeric.hpp (integer scans and reductions with scalar fallbacks) |
 | `<vector>` | C++98/03 | 104 | 0 | 0 | 0 | In progress (not in this repository yet) |
 | `<string>` | C++98/03 | 121 | 0 | 0 | 0 |  |
 | `<bitset>` | C++98/03 | 30 | 0 | 0 | 0 |  |

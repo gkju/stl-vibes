@@ -1,6 +1,7 @@
 header,name,status,where,notes
 vector,,wip,In progress,not in this repository yet
-algorithm,,wip,In progress,only the sorts are in this repository
+algorithm,,wip,include/vibes/algorithm.hpp,classic algorithms with host fallbacks and no execution policies for custom implementations
+numeric,,wip,include/vibes/numeric.hpp,integer scans and reductions with scalar fallbacks
 algorithm,sort,wip,include/vibes/sort.hpp,no execution policy overloads
 map,,wip,First version in include/vibes/map.hpp,"C++11 guarantees, no multimap"
 set,,wip,First version in include/vibes/set.hpp,"C++11 guarantees, no multiset"
