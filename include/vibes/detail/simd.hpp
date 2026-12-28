@@ -12,7 +12,7 @@
 // The user-facing algorithms are header-only. Build all translation units with
 // the same ISA options. A baseline build does not need x86 intrinsics.
 #if !defined(VIBES_DISABLE_SIMD) && defined(__AVX512F__) && defined(__AVX512BW__) && \
-    (defined(__POPCNT__) || defined(_MSC_VER))
+    defined(__AVX512VL__) && (defined(__POPCNT__) || defined(_MSC_VER))
 #include <immintrin.h>
 #define VIBES_AVX512 1
 #else

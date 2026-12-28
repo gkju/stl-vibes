@@ -165,7 +165,8 @@ std::size_t partition_short(I first, std::size_t n, P& pred) {
 
 // Partition in place, without keeping the order. Reading the first and the last
 // vector leaves room for two vectors. Each step reads from the end with less room,
-// so both ends can then take whatever the predicate sends there.
+// so both ends can then take whatever the predicate sends there. An exception from the
+// predicate leaves up to two vectors of elements lost and as many repeated.
 template<class I, class P>
 std::size_t partition_blocks(I first, std::size_t n, P& pred) {
     using T = std::iter_value_t<I>;

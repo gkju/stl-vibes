@@ -1,6 +1,6 @@
 # Sequential algorithms
 
-Compile as C++20 with a consistent ISA across translation units. Set `VIBES_DISABLE_SIMD` for scalar code. The SIMD path needs AVX-512F, BW and POPCNT. Input may be unaligned, and constant evaluation uses the scalar path.
+Compile as C++20 with a consistent ISA across translation units. Set `VIBES_DISABLE_SIMD` for scalar code. The SIMD path needs AVX-512F, BW, VL and POPCNT. Input may be unaligned, and constant evaluation uses the scalar path.
 
 ```cpp
 #include <vibes/algorithm.hpp>
@@ -28,10 +28,10 @@ The table describes ordinary calls without an execution policy. The inputs must 
 | `search`, `find_end`, `search_n`, `find_first_of` | Default equality on the same types. Subsequence search screens both ends, then verifies candidates. `find_first_of` compares up to 32 needles, and tests bytes against a set of any size with VBMI |
 | `mismatch`, `adjacent_find`, `is_sorted[_until]` | Integers and floating point. Sortedness checks support both directions |
 | `equal` | Floating point and `vector<bool>`. Integers use the library, which calls `memcmp` |
-| `min_element`, `max_element`, `minmax_element`, lexicographic comparisons | Integers and floating point, including NaN and zeros of both signs. Extrema preserve first minimum, first maximum and the last maximum for `minmax_element`. Unsigned bytes compare with the host's `memcmp`. `ranges::min`, `max` and `minmax` use the same code |
+| `min_element`, `max_element`, `minmax_element`, lexicographic comparisons | Integers and floating point, including NaN and zeros of both signs. Extrema preserve first minimum, first maximum and the last maximum for `minmax_element`. On ranges with a NaN, which the standard does not define, `min_element` and `max_element` still agree with libstdc++, but `minmax_element` may not. Unsigned bytes compare with the host's `memcmp`. `ranges::min`, `max` and `minmax` use the same code |
 | `lower_bound`, `upper_bound`, `equal_range`, `binary_search`, `partition_point` | Branch-free binary search over integers and floating point, ending in a masked vector. The bounds also take keys of other types if the order keeps its meaning. Use `vibes::less_than` for `partition_point` |
 | Filtering, removal, `unique[_copy]`, `partition_copy` | Stable compression of integers and floating point under any predicate, and removal of values of other types. 8/16-bit lanes require VBMI2 |
-| `partition`, `stable_partition` | Any predicate. A two-ended partitioner works in place, and the stable version keeps the rejected stream in scratch space. Up to two vectors are partitioned in registers |
+| `partition`, `stable_partition` | Any predicate. If it throws, elements may be lost or repeated, where `std::partition` keeps them all. A two-ended partitioner works in place, and the stable version keeps the rejected stream in scratch space. Up to two vectors are partitioned in registers |
 | Replacement, `fill[_n]`, `reverse[_copy]`, `swap_ranges`, `rotate` | Integer and floating-point blocks. Large rotations reuse reversal, equal halves use a swap |
 | `merge`, `inplace_merge`, `includes`, sorted set operations | 32/64-bit integers and floating point, ascending and descending. Zeros of either sign go through the host, which keeps their order. Merge uses bitonic networks, and runs two or four parts of a longer merge side by side so that they do not wait for each other. Intersection, difference and inclusion can use VP2INTERSECT. Repeated keys in overlapping blocks switch to the host multiset logic. Without VP2INTERSECT, overlapping difference uses the host |
 | `sort`, `stable_sort`, `nth_element`, `partial_sort[_copy]`, `is_heap[_until]` | Selection reuses [sort](../sort/README.md) partitioning with a work limit. Stable sorting accelerates integers, and floating point unless it holds zeros of both signs. Partial sort copy uses the full sort path if all keys fit. Heap checks compare 32/64-bit integer children with permuted parents |
@@ -55,7 +55,7 @@ The table describes ordinary calls without an execution policy. The inputs must 
 
 ## Lambdas, floating point and short inputs
 
-[wider.cpp](wider.cpp) compares those paths with `std` and with plain loops that the same compiler may vectorise. It compiles with strict floating point, unlike the runner below. Each call reads another input from a pool, so that a branch predictor cannot learn short inputs by heart. The filters run with a predicate that keeps half of the elements, one that keeps 1%, and one that the compiler cannot vectorise. With `BENCH_EASTL` it also times EASTL.
+[wider.cpp](wider.cpp) compares those paths with `std` with plain loops that the same compiler may vectorise, and with branch-free scalar loops where a plain loop has a branch that random data makes unpredictable. It compiles with strict floating point, unlike the runner below. Each call reads another input from a pool, so that a branch predictor cannot learn short inputs by heart. The filters run with predicates that keep half of the elements, 1% and 99%, and with one that the compiler cannot vectorise. With `BENCH_EASTL` it also times EASTL.
 
 ```sh
 g++ -std=c++20 -O3 -march=native -mprefer-vector-width=512 -Iinclude -o wider bench/sequence/wider.cpp
