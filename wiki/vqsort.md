@@ -89,7 +89,7 @@ Most designs then turn the grid on its side, so that the sorted columns become r
 
 The grid has 16 rows, and as many columns as fit in a vector, up to 16. That gives 256 keys for 32-bit numbers with AVX-512, and 128 for 64-bit ones. Pieces that don't fill the grid are padded with a value that sorts last.
 
-Ours uses fewer rows for smaller pieces, and none at all for up to 8 keys. With the full grid, sorting 2 keys took as long as sorting 16.
+Ours uses fewer rows for smaller pieces, and none at all for up to 8 keys. Five to eight keys that are already in order are done after one look. With the full grid, sorting 2 keys took as long as sorting 16.
 
 </details>
 
