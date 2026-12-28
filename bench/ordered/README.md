@@ -1,6 +1,6 @@
 # Benchmark for the ordered containers
 
-`bench.cpp` times one container, key type and size per process. `run.py` runs the whole matrix, takes turns between containers, and only counts a run while the rest of the machine is quiet.
+`bench.cpp` times one container, key type and size per process. `run.py` runs the whole matrix, takes turns between containers, and only counts a run while the rest of the machine is quiet. [`writes.md`](writes.md) describes a second benchmark, for changes whose answer nobody needs.
 
 EASTL is not part of this repository. Fetch it next to the sources:
 
