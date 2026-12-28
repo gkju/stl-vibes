@@ -2,7 +2,6 @@
 
 #include "hash_table.hpp"
 
-#include <atomic>
 #include <limits>
 #include <stdexcept>
 
@@ -159,30 +158,8 @@ struct line_of_numbers : line_marks<7> {
 
 // ---------------------------------------------------------------- segments
 
-// A place before which nothing is, for begin(). Otherwise a loop that erases the first element until none is left
-// would search the empty start again each time. Several threads may call begin() at once, and all of them may
-// remember what they found.
-struct empty_before {
-    std::uint32_t n = 0;
-
-    void added(std::uint32_t at) noexcept { if (at < n) n = at; }
-#if defined(__cpp_lib_atomic_ref)
-    std::uint32_t get() const noexcept { return shared().load(std::memory_order_relaxed); }
-    void found(std::uint32_t at) const noexcept { if (at != get()) shared().store(at, std::memory_order_relaxed); }
-
-private:
-    std::atomic_ref<std::uint32_t> shared() const noexcept { return std::atomic_ref<std::uint32_t>(const_cast<std::uint32_t&>(n)); }
-#else
-    std::uint32_t get() const noexcept { return n; }
-    void found(std::uint32_t) const noexcept {}
-#endif
-};
-
 // In front of the groups of a segment.
-struct alignas(16) segment_head {
-    std::uint32_t size, limit, depth;
-    empty_before first; // In units of 64 bytes.
-};
+struct alignas(16) segment_head { std::uint32_t size, limit, depth; };
 // What a table without memory points at: a group with nothing in it and no room.
 struct alignas(64) no_segment { std::byte pad[64 - sizeof(segment_head)]; segment_head head; std::byte group[64]; };
 inline constexpr no_segment nowhere{};
@@ -262,7 +239,7 @@ private:
     template<class A>
     static std::byte* create(const A& alloc, std::size_t groups, std::size_t limit, unsigned depth) {
         std::byte* s = static_cast<std::byte*>(hashing::allocate(alloc, 64 + bytes(groups, limit), 64)) + 64;
-        ::new (static_cast<void*>(&head(s))) segment_head{0, static_cast<std::uint32_t>(limit), depth, {}};
+        ::new (static_cast<void*>(&head(s))) segment_head{0, static_cast<std::uint32_t>(limit), depth};
         for (std::size_t g = 0; g < groups; ++g) Line::clear(s + g * stride);
         return s;
     }
@@ -303,7 +280,6 @@ private:
                 const auto i = static_cast<unsigned>(std::countr_zero(m));
                 Line::use(at, i);
                 ++head(s).size;
-                head(s).first.added(static_cast<std::uint32_t>((at - s) / 64));
                 return {at, i};
             }
             Line::count(at, h);
@@ -635,7 +611,6 @@ public:
         for (std::size_t step = 0; s + g * stride != at.g; g = (g + ++step) & mask_) Line::count(s + g * stride, h);
         Line::use(at.g, at.i);
         ++head(s).size;
-        head(s).first.added(static_cast<std::uint32_t>((at.g - s) / 64));
         ++size_;
     }
     // A cell for a new key. Needs has_room(h). The caller fills it, and gives
@@ -684,18 +659,8 @@ public:
         const spot p = at(number);
         return p.i < width && Line::used(p.g) >> p.i & 1;
     }
-    std::size_t first() const noexcept {
-        if (!size_) return npos;
-        for (std::size_t i = 0;; i += span(segment_in(i))) {
-            std::byte* const s = segment_in(i);
-            if (!head(s).size) continue;
-            for (std::size_t g = std::size_t{head(s).first.get()} * 64 / stride;; ++g)
-                if (const unsigned m = Line::used(s + g * stride)) {
-                    head(s).first.found(static_cast<std::uint32_t>(g * stride / 64));
-                    return (i * (mask_ + 1) + g) << shift | static_cast<unsigned>(std::countr_zero(m));
-                }
-        }
-    }
+    // The first one that is not before from.
+    std::size_t first(std::size_t from) const noexcept { return size_ ? first_from(from >> shift) : npos; }
     std::size_t next(std::size_t number) const noexcept {
         const spot p = at(number);
         if (const unsigned m = Line::used(p.g) >> p.i >> 1) [[likely]] return number + 1 + static_cast<unsigned>(std::countr_zero(m));
@@ -727,7 +692,7 @@ private:
         std::size_t i = group / (mask_ + 1), g = group & mask_;
         while (i < std::size_t{1} << depth_) {
             std::byte* const s = segment_in(i);
-            for (; g <= mask_; ++g)
+            if (head(s).size) for (; g <= mask_; ++g)
                 if (const unsigned m = Line::used(s + g * stride)) return (i * (mask_ + 1) + g) << shift | static_cast<unsigned>(std::countr_zero(m));
             g = 0;
             i += span(s);
@@ -755,7 +720,7 @@ private:
         const segment_head& from = reinterpret_cast<const segment_head*>(s)[-1];
         const std::size_t n = bytes(groups, from.limit);
         std::byte* const to = static_cast<std::byte*>(hashing::allocate(alloc, 64 + n, 64)) + 64;
-        ::new (static_cast<void*>(&head(to))) segment_head{from.size, from.limit, from.depth, {}};
+        ::new (static_cast<void*>(&head(to))) segment_head(from);
         if constexpr (copies_bytes) std::memcpy(to, s, n);
         else for (std::size_t g = 0; g < groups; ++g) {
             std::memcpy(to + g * stride, s + g * stride, std::size_t{64});
@@ -798,7 +763,6 @@ class element_store {
     unsigned chunk_count_ = 0, chunk_room_ = 0;
     std::uint32_t end_ = 0;      // Numbers from here on were never used.
     std::uint32_t free_ = none;  // An erased element, whose memory holds the next.
-    empty_before first_;
 
     friend struct inspect;
 
@@ -861,7 +825,6 @@ public:
     void commit(ticket t) noexcept {
         if (t.n == end_) ++end_;
         else free_ = t.next;
-        first_.added(t.n);
         flip(t.n);
     }
     // The caller has destroyed the element.
@@ -878,11 +841,7 @@ public:
         const std::uint64_t i = at - count(c);
         return live(c)[i / 64] >> i % 64 & 1;
     }
-    std::size_t first() const noexcept {
-        const std::size_t n = first_from(first_.get());
-        if (n != npos) first_.found(static_cast<std::uint32_t>(n));
-        return n;
-    }
+    std::size_t first(std::size_t from) const noexcept { return first_from(from); }
     std::size_t next(std::size_t n) const noexcept { return first_from(n + 1); }
 
     // f(element) in the order of the numbers. If it returns a bool, false stops.
@@ -905,7 +864,7 @@ public:
     template<class A, class Make>
     void copy_all(const A& alloc, const element_store& o, Make make) {
         while (chunk_count_ < o.chunk_count_ && (chunk_count_ == 0 || count(chunk_count_) - (1u << small) < o.end_)) add_chunk(alloc);
-        for (std::size_t n = o.first(); n != npos; n = o.next(n)) {
+        for (std::size_t n = o.first(0); n != npos; n = o.next(n)) {
             const auto i = static_cast<std::uint32_t>(n);
             make(reinterpret_cast<Element*>(raw(i)), o[i]);
             flip(i);
