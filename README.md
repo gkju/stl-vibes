@@ -24,16 +24,18 @@ Each container comes in three versions. The first keeps the guarantees of `std`,
 
 The [ordered](wiki/bminus.md) and [hash](wiki/our-hash-tables.md) pages have the full rules.
 
-**A relaxed type isn't always faster**, so our headline numbers use the best of the three for each container or program:
+Our headline numbers follow these rules:
 
-- **Relaxed only where the code allows it.** A checker built on Clang reads the program and looks for pointers, references and iterators that are used after a change. We use a relaxed type only where it finds none, and only if the program's output stays the same. The checker can miss a use, for example in code that it doesn't read, so it is strong evidence but not a proof.
+- **Hash containers are always the ones that keep the guarantees of `std`.** Real programs use those guarantees. An LRU cache, for example, keeps pointers to its elements.
+- **Ordered containers use the best of the three versions** for each container or program, because a relaxed one isn't always faster.
+- **An ordered container is relaxed only where the code allows it.** A checker built on Clang reads the program and looks for pointers, references and iterators that are used after a change. We use a relaxed type only where it finds none, and only if the program's output stays the same. The checker can miss a use, for example in code that it doesn't read, so it is strong evidence but not a proof.
 - **Chosen on one input, timed on another.** The choice is made on training inputs. A few programs have only one input, and those are marked in the results.
 - **Both averages.** Next to the headline number we give the average with only the types that keep the guarantees of `std`.
 
 <!-- NUMBERS: fill in before merging -->
 | Average speed over all programs, relative to `std` | |
 | --- | --: |
-| Best of the three versions | *to be added* |
+| Best version of each ordered container, hash containers that keep the guarantees of `std` | *to be added* |
 | Only versions that keep the guarantees of `std` | *to be added* |
 
 ## Acknowledgements
