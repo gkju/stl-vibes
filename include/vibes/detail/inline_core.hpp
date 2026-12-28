@@ -508,6 +508,7 @@ public:
     using const_iterator = lazy_iterator<lazy_core, true>;
     using iterator = std::conditional_t<core::is_map, lazy_iterator<lazy_core, false>, const_iterator>;
     using reverse_iterator = std::reverse_iterator<iterator>;
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
     using value_type = typename iterator::value_type;
     using reference = typename iterator::reference;
     using const_reference = typename const_iterator::reference;
@@ -522,6 +523,12 @@ public:
     iterator end() noexcept { return iterator(this, nowhere, 0); }
     const_iterator end() const noexcept { return const_iterator(this, nowhere, 0); }
     const_iterator cend() const noexcept { return end(); }
+    reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
+    const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator(end()); }
+    const_reverse_iterator crbegin() const noexcept { return rbegin(); }
+    reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
+    const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
+    const_reverse_iterator crend() const noexcept { return rend(); }
 
     iterator find(const Key& k) { return find_key<iterator>(k); }
     const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }

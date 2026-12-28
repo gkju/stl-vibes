@@ -493,7 +493,7 @@ protected:
     template<class Find, class... Args>
     std::pair<iterator, bool> emplace_at(Find find, Args&&... args) {
         // When the arguments contain the key, look before constructing anything.
-        if constexpr (has_key<std::remove_cvref_t<Args>...>) {
+        if constexpr (has_key<Key, is_map, std::remove_cvref_t<Args>...>) {
             return insert_at(find, key_in(args...), std::forward<Args>(args)...);
         } else {
             elements_.reserve(alloc_);
@@ -509,10 +509,6 @@ protected:
             return {iterator(static_cast<leaf*>(c.leaf), c.pos), true};
         }
     }
-    template<class...> static constexpr bool has_key = false;
-    template<class A> requires(!is_map) static constexpr bool has_key<A> = std::is_same_v<A, Key>;
-    template<class A, class B> requires(is_map) static constexpr bool has_key<A, B> = std::is_same_v<A, Key>;
-    template<class A, class B> requires(is_map) static constexpr bool has_key<std::pair<A, B>> = std::is_same_v<std::remove_const_t<A>, Key>;
     template<class A, class... Rest>
     static const Key& key_in(const A& a, const Rest&...) noexcept {
         if constexpr (std::is_same_v<A, Key>) return a;

@@ -10,6 +10,7 @@
 #include <random>
 #include <set>
 #include <stdexcept>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -50,7 +51,7 @@ void sets(std::uint64_t seed, C comp = {}, int steps = 40000) {
         const int op = static_cast<int>(rng() % 100);
         if (op < (growing ? 60 : 15)) {
             const auto m = model.insert(k);
-            const auto r = s.insert(k);
+            const auto r = step % 2 ? s.insert(k) : std::pair(s.emplace_hint(s.end(), k), m.second);
             CHECK(r.second == m.second && *r.first == *m.first && f.insert(K(k)) == m.second);
             if (rng() % 64 == 0) old.emplace_back(r.first, *m.first);
         } else if (op < (growing ? 70 : 60)) {
@@ -98,8 +99,9 @@ void sets(std::uint64_t seed, C comp = {}, int steps = 40000) {
             if (!model.empty()) {
                 CHECK(*f.first() == *model.begin() && *f.last() == *model.rbegin());
                 auto it = s.end();
-                for (auto r = model.rbegin(); r != model.rend(); ++r) CHECK(*--it == *r);
-                CHECK(it == s.begin());
+                auto back = s.crbegin();
+                for (auto r = model.rbegin(); r != model.rend(); ++r, ++back) CHECK(*--it == *r && *back == *r);
+                CHECK(it == s.begin() && back == std::as_const(s).rend());
             }
         }
     }
@@ -132,10 +134,20 @@ void maps(std::uint64_t seed, C comp = {}, int steps = 20000) {
         const std::string v = std::to_string(rng() % 1000) + (rng() % 2 ? " and more than fits in place" : "");
         if (static_cast<int>(rng() % 100) < (growing ? 70 : 25)) {
             const bool fresh = !model.count(k);
-            switch (rng() % 4) {
+            switch (rng() % 9) {
             case 0: s[k] = v; f[k] = v; model[k] = v; break;
             case 1: CHECK(s.insert({k, v}).second == fresh && f.try_emplace(k, v) == fresh); model.insert({k, v}); break;
             case 2: CHECK(s.try_emplace(k, 3, 'x').second == fresh && f.try_emplace(K(k), 3, 'x') == fresh); model.try_emplace(k, 3, 'x'); break;
+            case 3: CHECK(s.emplace(k, v).second == fresh && f.try_emplace(k, v) == fresh); model.emplace(k, v); break;
+            case 4: CHECK(s.emplace(std::pair(k, v.c_str())).second == fresh && f.try_emplace(k, v) == fresh); model.emplace(k, v); break;
+            case 5: {
+                const auto r = s.emplace(std::piecewise_construct, std::forward_as_tuple(k), std::forward_as_tuple(3, 'x'));
+                CHECK(r.second == fresh && r.first->first == k && f.try_emplace(k, 3, 'x') == fresh);
+                model.try_emplace(k, 3, 'x');
+                break;
+            }
+            case 6: CHECK(s.emplace_hint(s.begin(), k, v)->first == k && f.try_emplace(k, v) == fresh); model.emplace(k, v); break;
+            case 7: CHECK(s.insert(s.end(), {k, v})->first == k && f.try_emplace(k, v) == fresh); model.emplace(k, v); break;
             default: CHECK(s.insert_or_assign(k, v).second == fresh && f.insert_or_assign(k, v) == fresh); model.insert_or_assign(k, v);
             }
         } else {
@@ -162,7 +174,15 @@ void maps(std::uint64_t seed, C comp = {}, int steps = 20000) {
                 CHECK(key == i->first && value == i->second);
                 ++i;
             }
-            i = model.begin();
+            CHECK(i == model.end());
+            for (auto r = s.rbegin(); r != s.rend(); ++r) {
+                --i;
+                CHECK(r->first == i->first && (*r).second == i->second);
+                r->second += "<";
+                CHECK(s.at(i->first).back() == '<');
+                r->second.pop_back();
+            }
+            CHECK(i == model.begin());
             f.for_each([&](const K& key, std::string& value) { CHECK(key == i->first && value == i->second); ++i; });
             CHECK(i == model.end());
         }
@@ -188,6 +208,17 @@ void loops() {
     seen = 0;
     for (auto it = s.begin(); it != s.end(); ++it, ++seen) if (*it < 10000) s.insert(*it + 20000);
     CHECK(seen == 2 * 6666 && s.size() == 2 * 6666);
+    // Backwards, as with std::set: once *r is erased, r stands for the one before it.
+    std::set<int> model;
+    s.for_each([&](int k) { model.insert(k); });
+    auto m = model.rbegin();
+    for (auto r = s.rbegin(); r != s.rend();) {
+        CHECK(*r == *m);
+        const int k = *r;
+        if (k % 4 == 0) CHECK(s.erase(k) == model.erase(k));
+        else ++r, ++m;
+    }
+    CHECK(m == model.rend() && s.size() == model.size());
     while (!s.empty()) s.erase(s.begin());
     check_tree(s);
     const auto end = s.end();
@@ -326,6 +357,13 @@ void element_requirements() {
     vibes::fastset<int> d(v.begin(), v.end());
     CHECK(d.size() == 3 && *d.begin() == 1 && d.begin().operator->().value == 1);
     std::copy(v.begin(), v.end(), std::inserter(d, d.end()));
+    vibes::fastmap<std::string, std::unique_ptr<int>> n; // Neither keys nor values are copied here.
+    CHECK(n.emplace("a", std::make_unique<int>(1)).second && n.emplace(std::pair(std::string("b"), std::make_unique<int>(2))).second);
+    CHECK(!n.emplace("b", nullptr).second && *n.at("b") == 2 && n.rbegin()->first == "b");
+    std::map<int, int> from{{1, 2}, {3, 4}};
+    vibes::fastmap<int, int> to;
+    std::copy(from.begin(), from.end(), std::inserter(to, to.end()));
+    CHECK(to.size() == 2 && to.at(3) == 4 && to.emplace(from.begin()->first, 9).first->second == 2);
     CHECK(d.size() == 3 && *std::ranges::find(d, 2) == 2 && std::ranges::distance(d) == 3);
 }
 
