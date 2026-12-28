@@ -575,7 +575,11 @@ public:
         if constexpr (!short_step) return step();
         if (version_ == core_->version_) [[likely]] {
             if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] {
+#if defined(__GNUC__) || defined(__clang__)
                 if (leaf_ == nowhere) __builtin_unreachable(); // Or GCC asks in every step.
+#elif defined(_MSC_VER)
+                __assume(leaf_ != nowhere);
+#endif
                 ++pos_;
                 if constexpr (remembers) key_ = here();
                 return *this;
