@@ -60,15 +60,17 @@ The same against `std::set`:
 | Operation | Uniform | Bell curve | Ascending | Dense | Drifting | Clustered |
 |---|--:|--:|--:|--:|--:|--:|
 | Insert into an empty one | 6.04× | 3.41× | 4.65× | 16× | 3.87× | 2.12× |
-| Find a key that is there | 61× | 24× | 62× | 149× | 16× | 14× |
+| Find a key that is there, many separate lookups | 61× | 24× | 62× | 149× | 16× | 14× |
+| The same, each waiting for the last | 9.03× | 5.51× | 9.91× | 22× | 9.02× | 4.83× |
 | Find another key of the same shape | 58× | 23× | – | 148× | – | 8.05× |
-| Find, each waiting for the last | 9.03× | 5.51× | 9.91× | 22× | 9.02× | 4.83× |
 | `lower_bound` | 27× | 14× | – | 70× | – | 12× |
 | Search, then walk 10 keys | 7.30× | 5.55× | – | 10× | – | 5.62× |
 | Walk through everything | 42× | 32× | 10× | 20× | 27× | 21× |
 | Erase the oldest, insert a new one | 29× | 15× | 4.12× | 49× | 8.23× | 3.00× |
 | Erase the smallest, insert a larger one | 2.86× | 2.03× | 2.05× | 28× | 3.18× | 2.30× |
 | Memory | 4.88× | 4.33× | 5.55× | 80× | 4.46× | 5.57× |
+
+**The 61× and 149× hold only for many separate lookups**, which the processor can overlap when it doesn't have to guess the way. When each lookup needs the answer of the last, it is 9× and 22×. The other searches in the table are separate ones too.
 
 64-bit whole numbers and `double`, also with 65,536 keys and against `fastset`. These are medians of seven rounds, and the median spread between rounds was 7%. [results/gcc-other.csv](results/gcc-other.csv) has every median:
 
@@ -165,14 +167,13 @@ A hash table of ours finds uniform keys about as fast. Use that if you never nee
 - The other bins lie in three dense ranges.
 - The order is never used, so a hash table would do as well here. That was not timed.
 
-The tool picked `dense<73, 314715>` from a run on RefSeq exons and AluY repeats. Only that one map was replaced. The first row is an input the tool had not seen.
+The tool picked `dense<73, 314715>` from a run on RefSeq exons and AluY repeats. Only that one map was replaced. The timing uses another input, GERP elements with simple repeats on chromosome 1, which the tool had not seen.
 
-| Input, chromosome 1 | `std::map`, ms | `vibes::map` | `fastmap` | `dense<>` | `dense<73, 314715>` |
-|---|--:|--:|--:|--:|--:|
-| GERP elements with simple repeats | 38.0 | 1.06× | 1.04× | 1.16× | 1.24× |
-| RefSeq exons with AluY repeats | 13.6 | 1.05× | 1.02× | 1.13× | 1.24× |
+| `std::map`, ms | `vibes::map` | `fastmap` | `dense<73, 314715>` |
+|--:|--:|--:|--:|
+| 36.7 | 1.06× | 1.04× | 1.24× |
 
-Medians of 60 runs each, in random order. The output was the same byte for byte.
+Medians of 30 runs each, in random order, from [analysis/programs.csv](analysis/programs.csv). The output was the same byte for byte.
 
 [Infomap](https://github.com/mapequation/infomap), which finds communities in networks, was recorded on the DBLP graph as well. It makes almost no calls to ordered containers there, so there was nothing to replace.
 
@@ -189,7 +190,7 @@ Some of the [classic programs](../classic/README.md) use a set or map of numbers
 | Spanning tree by Manhattan distance | `uniform<>` | 1.36× / 1.21× | 1.28× / 1.13× | **1.43× / 1.21×** | 1.26× / 1.12× |
 | Sparse polynomial product | `dense<>` | 7.10× / 4.95× | 7.87× / 5.25× | **30.32× / 11.21×** | 3.01× / 2.46× |
 
-**The 30.32× is a fair timing of a poor choice of container.** 97% of the exponents between the smallest and the largest occur in the product, so it is hardly sparse, and a plain `std::vector` indexed by the exponent suits it better. In an outside test on another processor that rewrite was 1.4 to 4.4 times as fast as `dense<>`. We have not timed it ourselves yet. `dense<>` gets part of the way by changing only the type.
+**The 30.32× is a fair timing of a poor choice of container.** 97% of the exponents between the smallest and the largest occur in the product, so it is hardly sparse, and a plain `std::vector` indexed by the exponent suits it better. We have not timed that rewrite yet. `dense<>` gets part of the way by changing only the type.
 
 All versions print the same answers. All but std also use `vibes::sort`, so compare the last columns with `fastset` to see what the distribution adds. `closest_pair` cannot use a distribution, because its keys are two 64-bit numbers. Raw data is in [results/classic.csv](results/classic.csv).
 

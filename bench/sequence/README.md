@@ -30,7 +30,7 @@ Other types, custom operations and non-contiguous iterators use scalar loops or 
 
 ## Where the standard library is faster
 
-One run of 1 to 100,000 elements with GCC 15.2 and Clang 21.1.8 on a Ryzen 9 9950X3D found these cases. From 17 elements on, filtering, scans, extrema, sortedness and adjacent differences were nearly always faster than both the standard algorithm and a plain loop. [All timings](results/9950x3d.csv) are medians of five repetitions.
+One run of 1 to 100,000 elements with GCC 15.2 and Clang 21.1.8 on a Ryzen 9 9950X3D found these cases. From 17 elements on, filtering, scans, extrema, sortedness and adjacent differences were nearly always faster than both the standard algorithm and a plain loop. For filtering, both of those branch on every element. A loop without a branch has not been timed yet, so don't read the large gains on random input as gains over the best simple code. [All timings](results/9950x3d.csv) are medians of five repetitions.
 
 - **Up to 15 elements** many operations are slower, usually by less than 1 ns. The worst was `minmax_element` on one element with Clang, at 5 times.
 - **`find` when the first element matches**: up to 50% slower for 32-bit integers, and about 20% for short ranges of 8-bit integers with GCC.

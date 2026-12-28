@@ -20,5 +20,15 @@ The programs are being fixed, each with a check that would have caught its fault
 ## Right, but easy to misread
 
 - **The 30× for sparse polynomials** in the [classic programs](distribution/README.md#classic-programs) is measured correctly. But 97% of the exponents in the product's range occur, so a plain array suits it better than any map. The text now says so.
-- **The average over the classic programs** is 1.63 with GCC and 1.57 with Clang. Two programs gain far more than the rest. Without them it is 1.49 and 1.43, and the [page](classic/README.md#results) now gives both.
+- **The average over the classic programs** is 1.63 with GCC and 1.56 with Clang. Two programs gain far more than the rest. Without them it is 1.49 and 1.43, and the [page](classic/README.md#results) now gives both.
 - **Not affected:** the chained lookups in the [comparison with Boost](unordered/README.md#elements-of-different-sizes) and `find_waiting` in the distribution benchmark. They pick the next key in another way that repeats none.
+
+## Numbers that did not match their recording
+
+The same review compared the published numbers with the recorded files.
+
+- **`fastwriteset` with a million keys** in the [wiki](../wiki/bminus.md): the table came from a run that was not recorded, and made the gain over `std::set` look up to 40% larger. It now has the numbers from [write-heavy.csv](ordered/results/write-heavy.csv). So do the cases where it loses, and the gains from moving keys with vector instructions.
+- **Iterators with 16 keys**, on the same page: the numbers were measured, but only the older ones were in the repository. The newer ones are now in [iterators-small-gcc.csv](ordered/results/iterators-small-gcc.csv).
+- **Gmsh** in the [sort benchmarks](sort/README.md): the medians are now in [9950x3d-gmsh.csv](sort/9950x3d-gmsh.csv).
+- **Taken out, because no recording was kept:** a bedtools table with 60 runs, now replaced by the recorded 30 runs of one input, and the gains of `copy_if` and others in the wiki's [algorithms page](../wiki/algorithms.md). That page now has recorded numbers, also against plain loops. We also took out an outside timing of the sparse polynomial with a plain array.
+- **The average over the classic programs** with Clang was rounded wrongly, 1.57 instead of 1.56.

@@ -41,7 +41,7 @@ Nanoseconds per call for 32-bit integers with GCC, for `std::sort`, the version 
 | 256 | 4,523 / 146 / 95 | 477 / 145 / 8.8 |
 | 3, known when compiling | 7.2 / 73 / 0.7 | 0.9 / 74 / 0.7 |
 
-Whole runs of the mesh generator Gmsh, which sorts 3 or 4 integers at a time. Median seconds of 3 to 11 runs with GCC, all with the same mesh:
+Whole runs of the mesh generator Gmsh, which sorts 3 or 4 integers at a time. Median seconds of 3 to 11 runs with GCC, all with the same mesh. [9950x3d-gmsh.csv](9950x3d-gmsh.csv) also has the fastest and slowest run, but not every single one:
 
 | Model | `std::sort` | Before | Now | Now against `std::sort` |
 | --- | ---: | ---: | ---: | ---: |
