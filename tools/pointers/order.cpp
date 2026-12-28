@@ -29,6 +29,7 @@ public:
         if (!names(e->getMemberDecl())) return false;
         if (!e->getMemberDecl()->isCXXInstanceMember()) return true;
         if (isa<FieldDecl>(e->getMemberDecl()) && e->getMemberDecl()->getType()->isReferenceType()) return followed();
+        if (const auto* u = dyn_cast<CXXRecordDecl>(e->getMemberDecl()->getDeclContext()); u && u->isUnion() && file::parts(u, [&](QualType t) { return o_.f_.carries(t); })) return stop("reads a pointer from a union");
         return !e->isArrow() || isa<CXXThisExpr>(e->getBase()->IgnoreParenImpCasts()) || followed();
     }
     bool names(const ValueDecl* d) {
@@ -47,7 +48,15 @@ public:
         const auto* c = dyn_cast<ImplicitCastExpr>(e->getBase()->IgnoreParens());
         return (c && c->getCastKind() == CK_ArrayToPointerDecay) || followed();
     }
-    bool VisitCastExpr(CastExpr* e) { return (e->getCastKind() != CK_IntegralToPointer && !(e->getCastKind() == CK_LValueToRValueBitCast && o_.f_.carries(e->getType()))) || stop("makes a pointer from a number"); }
+    bool VisitCastExpr(CastExpr* e) {
+        const QualType to = e->getType(), from = e->getSubExpr()->getType();
+        const auto turns = [&](QualType a, QualType b) { return o_.f_.carries(b) && !o_.f_.carries(a); };
+        const auto kind = e->getCastKind();
+        const bool made = kind == CK_IntegralToPointer || (in({CK_LValueToRValueBitCast, CK_LValueBitCast}, kind) && turns(from, to)) ||
+                          (kind == CK_BitCast && to->isPointerType() && from->isPointerType() && turns(from->getPointeeType(), to->getPointeeType()));
+        return !made || stop("makes a pointer from something else");
+    }
+    static bool in(std::initializer_list<CastKind> list, CastKind k) { return llvm::is_contained(list, k); }
     bool VisitAsmStmt(AsmStmt*) { return stop("contains assembly"); }
     bool VisitCXXConstructExpr(CXXConstructExpr* e) { return called(e->getConstructor(), {e->arg_begin(), e->arg_end()}); }
     bool VisitCallExpr(CallExpr* e) {
@@ -93,7 +102,7 @@ std::string order::library(const FunctionDecl* d, const std::vector<const Expr*>
     }
     if (args.empty() && !d->isConstexpr() && !isa<CXXConstructorDecl>(d)) return "calls " + name; // A clock, for example.
     if (llvm::StringRef(name).contains("locale") || llvm::StringRef(name).contains("facet")) return "calls " + name;
-    if (name == "bit_cast" && f_.carries(d->getReturnType())) return "makes a pointer from a number";
+    if (name == "bit_cast" && f_.carries(d->getReturnType())) return "makes a pointer from something else";
     const auto& e = others_.of(d);
     if (e.opaque || e.indirect || e.threads) return "calls " + name + ", which may call anything";
     if (pointing_) {
@@ -154,6 +163,7 @@ std::string order::comparison(const CXXRecordDecl* r, QualType key, int depth) {
             all.insert(all.end(), t->spec_begin(), t->spec_end());
         } else if (const auto* m = dyn_cast<CXXMethodDecl>(d); m && m->getOverloadedOperator() == OO_Call) all.push_back(m);
     }
+    if (!standard && !r->isLambda() && r->getVisibleConversionFunctions().begin() != r->getVisibleConversionFunctions().end()) return "may be called through a conversion";
     for (const auto* d : all) {
         if (!standard) {
             if (auto why = function(d); !why.empty()) return why;
@@ -181,5 +191,5 @@ std::string order::other_than_keys(const CXXRecordDecl* container) {
     pointing_ = f_.carries(key) || has_unique_ptr(key);
     seen_.clear();
     auto why = comparison(record(by), key, 0);
-    return why.empty() ? why : "is in an order that may depend on more than the keys, and elements are erased: the comparison " + why;
+    return why.empty() ? why : "is in an order that may depend on more than the keys: the comparison " + why;
 }

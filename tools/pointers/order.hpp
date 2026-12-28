@@ -4,11 +4,12 @@
 
 // Whether the order of a set or map depends on nothing but its keys.
 //
-// The fast trees may compare with a key that was erased a while ago. That is
-// fine if two keys always compare the same. It is not if the comparison looks
-// something up in a table, or follows a pointer in the key: the program may erase
-// a key, change what decides its place, and insert it again. With std that works.
-// Containers that only grow have no such keys, which link.cpp looks at.
+// The fast trees may compare with a key that was erased a while ago, and their
+// iterators compare keys on the way to the next one. That is fine if two keys always
+// compare the same. It is not if the comparison looks something up in a table, or
+// follows a pointer in the key: the program may erase a key, change what decides its
+// place, and insert it again, or delete what the keys point to in a loop over them.
+// With std that works.
 class order {
     file& f_;
     outside& others_;
