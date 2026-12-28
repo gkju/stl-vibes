@@ -2,7 +2,7 @@
 
 **In short:** One B-tree with wide nodes, in three versions. The first keeps every promise `std::set` made in C++11. The other two give up promises that few programs use, and get faster for it. A variant of the last one is made for sets that mostly change.
 
-The tree follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/) ("B minus tree"), from his book on fast algorithms. It is the default layout for now. Other layouts and cache tuning come later.
+The tree builds on Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/) ("B minus tree"), from his book on fast algorithms. It is the default layout for now. Other layouts and cache tuning come later.
 
 | Types | Header | Where keys live | What stays valid when the container changes |
 |---|---|---|---|

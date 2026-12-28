@@ -58,7 +58,7 @@ auto& e = *it;                                     // does not compile, *it is a
 - **A full group remembers** which kinds of keys had to go elsewhere. That is why most searches end in the first group.
 - **The hash is mixed once more** by a multiplication, because `std::hash` of an integer is often the integer itself.
 
-The groups of tags and the way full groups are remembered follow [Boost's `unordered_flat_map`](https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html). Comparing whole integer keys and keeping the elements in separate blocks are additions.
+The groups of tags and the way full groups are remembered started from [Boost's `unordered_flat_map`](https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html). Comparing whole integer keys and keeping the elements in separate blocks are additions.
 
 ## How fast the hash tables are
 
