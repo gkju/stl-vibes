@@ -161,7 +161,7 @@ public:
     size_type size() const noexcept { return tree_.size(); }
 
     std::size_t count_present(std::span<const Key> keys) const { return tree_.count_present(keys, comp_); }
-    bool contains(const Key& k) const { int p; return tree_.lookup(k, comp_, p) != nowhere; }
+    [[gnu::always_inline]] bool contains(const Key& k) const { int p; return tree_.lookup(k, comp_, p) != nowhere; }
     template<class Q> requires transparent<Compare>
     bool contains(const Q& q) const {
         const kept<Q> copy = q;
@@ -229,7 +229,7 @@ protected:
     // uses k and does not wait for the leaf. With a return in place of the trap, GCC
     // turns the comparison into a conditional move, which waits.
     // k is read before the search, as Clang goes on with whichever key it read first.
-    index locate(const Key& k, int& p) const {
+    [[gnu::always_inline]] index locate(const Key& k, int& p) const {
         if constexpr (!is_map && tree::exact && !tree::lazy) {
             const Key wanted = k;
             const index l = tree_.lookup(wanted, comp_, p);
@@ -252,8 +252,21 @@ protected:
         tree_.settle(c);
     }
 
+    // The search of a small container is a few instructions, so it is always inlined.
+    // Whether the one of a tree is, the compiler decides.
     template<bool Inclusive, class Q>
-    cursor bound(const Q& q) const {
+    [[gnu::always_inline]] cursor bound(const Q& q) const {
+        if (!tree_.small()) return bound_in_tree<Inclusive>(q);
+        cursor c = past_end();
+        const int p = tree_.template rank_few<Inclusive>(q, comp_);
+        if (p < static_cast<int>(size())) {
+            c.leaf = 0;
+            c.pos = p;
+        }
+        return c;
+    }
+    template<bool Inclusive, class Q>
+    cursor bound_in_tree(const Q& q) const {
         cursor c = past_end();
         if (empty()) return c;
         tree_.template seek<Inclusive>(c, q, comp_);
@@ -513,7 +526,7 @@ public:
     template<bool C> requires(Const && !C)
     lazy_iterator(const lazy_iterator<Core, C>& o) noexcept : core_(o.core_), version_(o.version_), leaf_(o.leaf_), pos_(o.pos_), key_(o.key_) {}
 
-    reference operator*() const {
+    [[gnu::always_inline]] reference operator*() const {
         if constexpr (remembers && !is_map) if (version_ == core_->version_) [[likely]] return key_;
         const auto [l, p] = place();
         const Key& key = core_->tree_.keys(l)[p];
@@ -548,7 +561,7 @@ public:
     lazy_iterator operator++(int) { auto old = *this; ++*this; return old; }
     lazy_iterator operator--(int) { auto old = *this; --*this; return old; }
 
-    friend bool operator==(const lazy_iterator& a, const lazy_iterator& b) {
+    [[gnu::always_inline]] friend bool operator==(const lazy_iterator& a, const lazy_iterator& b) {
         const auto [l, p] = a.place();
         const auto [m, q] = b.place();
         return l == m && p == q;
@@ -654,13 +667,13 @@ public:
     const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
     const_reverse_iterator crend() const noexcept { return rend(); }
 
-    iterator find(const Key& k) { return find_key<iterator>(k); }
-    const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
+    [[gnu::always_inline]] iterator find(const Key& k) { return find_key<iterator>(k); }
+    [[gnu::always_inline]] const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
     size_type count(const Key& k) const { return this->contains(k); }
-    iterator lower_bound(const Key& k) { return iterator(this, this->template bound<false>(k)); }
-    const_iterator lower_bound(const Key& k) const { return const_iterator(this, this->template bound<false>(k)); }
-    iterator upper_bound(const Key& k) { return iterator(this, this->template bound<true>(k)); }
-    const_iterator upper_bound(const Key& k) const { return const_iterator(this, this->template bound<true>(k)); }
+    [[gnu::always_inline]] iterator lower_bound(const Key& k) { return iterator(this, this->template bound<false>(k)); }
+    [[gnu::always_inline]] const_iterator lower_bound(const Key& k) const { return const_iterator(this, this->template bound<false>(k)); }
+    [[gnu::always_inline]] iterator upper_bound(const Key& k) { return iterator(this, this->template bound<true>(k)); }
+    [[gnu::always_inline]] const_iterator upper_bound(const Key& k) const { return const_iterator(this, this->template bound<true>(k)); }
 
     template<class Q> requires transparent<Compare>
     iterator find(const Q& q) { return find_like<iterator>(q); }
@@ -700,7 +713,7 @@ private:
     template<class It>
     It first() const noexcept { return It(this, this->tree_.front(), 0); }
     template<class It>
-    It find_key(const Key& k) const {
+    [[gnu::always_inline]] It find_key(const Key& k) const {
         int p = 0;
         const index l = this->locate(k, p);
         return It(this, l, p);

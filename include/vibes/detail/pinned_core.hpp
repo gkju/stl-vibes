@@ -345,10 +345,10 @@ public:
 
     // ------------------------------------------------------- lookup
 
-    iterator find(const Key& k) { return find_key<iterator>(k); }
-    const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
+    [[gnu::always_inline]] iterator find(const Key& k) { return find_key<iterator>(k); }
+    [[gnu::always_inline]] const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
     std::size_t count_present(std::span<const Key> keys) const { return tree_.count_present(keys, comp_); }
-    bool contains(const Key& k) const {
+    [[gnu::always_inline]] bool contains(const Key& k) const {
         int p;
         if (tree_.small()) return tree_.lookup_few(p, k, comp_);
         return tree_.lookup(k, comp_, p) != nullptr;
@@ -357,10 +357,10 @@ public:
         if constexpr (multi) return count_like(k);
         else return contains(k);
     }
-    iterator lower_bound(const Key& k) { return bound<iterator, false>(k); }
-    const_iterator lower_bound(const Key& k) const { return bound<const_iterator, false>(k); }
-    iterator upper_bound(const Key& k) { return bound<iterator, true>(k); }
-    const_iterator upper_bound(const Key& k) const { return bound<const_iterator, true>(k); }
+    [[gnu::always_inline]] iterator lower_bound(const Key& k) { return bound<iterator, false>(k); }
+    [[gnu::always_inline]] const_iterator lower_bound(const Key& k) const { return bound<const_iterator, false>(k); }
+    [[gnu::always_inline]] iterator upper_bound(const Key& k) { return bound<iterator, true>(k); }
+    [[gnu::always_inline]] const_iterator upper_bound(const Key& k) const { return bound<const_iterator, true>(k); }
     std::pair<iterator, iterator> equal_range(const Key& k) { return range<iterator>(k); }
     std::pair<const_iterator, const_iterator> equal_range(const Key& k) const { return range<const_iterator>(k); }
 
@@ -573,15 +573,19 @@ protected:
     template<class It>
     It few_at(int p) const noexcept { return p < static_cast<int>(size()) ? It(tree_.list() + p) : It(tree_.end_link()); }
     template<class It>
-    It find_key(const Key& k) const {
+    [[gnu::always_inline]] It find_key(const Key& k) const {
         int p;
         if (tree_.small()) return tree_.lookup_few(p, k, comp_) ? It(tree_.list() + p) : It(tree_.end_link());
         void* l = tree_.lookup(k, comp_, p);
         return l ? It(static_cast<leaf*>(l), p) : It(tree_.end_link());
     }
     template<class It, bool Inclusive, class Q>
-    It bound(const Q& q) const {
+    [[gnu::always_inline]] It bound(const Q& q) const {
         if (tree_.small()) return few_at<It>(tree_.template rank_few<Inclusive>(q, comp_));
+        return bound_in_tree<It, Inclusive>(q);
+    }
+    template<class It, bool Inclusive, class Q>
+    It bound_in_tree(const Q& q) const {
         if (empty()) return It(tree_.end_link());
         cursor c;
         tree_.template seek<Inclusive>(c, q, comp_);
