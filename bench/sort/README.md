@@ -73,6 +73,7 @@ These are geometric means of two rounds with the same flags as above, on CPU 14.
 
 - **On these inputs the whole sort is 2.7 to 12.9× faster** than with the scalar heap.
 - **It only matters for hostile input.** In 42,390 sorts of random, few distinct, equal, ascending, descending and 1% swapped keys, 300 to 1,000,000 at a time, the fallback never ran.
+- **Ordinary inputs take as long as before on average**, within 0.1% with GCC and 1% with Clang, over 694 cases of [sort.cpp](sort.cpp) and at least six rounds. More than 5% slower were 22 cases with GCC and 54 with Clang, and 9 and 23 were as much faster. Other cores were busy, so part of that is noise. Two differences showed up in every round. Two to four floats with GCC are up to 15% slower, or 0.2 ns per call, where the loop has the same instructions as before but starts at another offset in its cache line. And 257 equal or ascending doubles with Clang take about 17 instead of 15 ns.
 - **It is still a heap.** Beyond the caches it slows down, and 16,777,216 hostile 64-bit keys take longer than with `std::sort`.
 - **On its own it is not a replacement for `vibes::sort`.** In the same two rounds it was never more than 5% faster, and it took 5 to 9 times as long for 16,777,216 random keys.
 - **The wide heap** holds single keys and searches all children of a node with one vector. It exists only in the benchmark.
