@@ -186,12 +186,14 @@ private:
     std::size_t mask_ = 0;                                   // Groups in each segment - 1.
     std::size_t size_ = 0;
     unsigned depth_ = 0;
+    unsigned down_ = 32;                                     // 32 - depth_.
 
     friend struct inspect;
 
     static segment_head& head(std::byte* s) noexcept { return reinterpret_cast<segment_head*>(s)[-1]; }
     static std::size_t home(std::uint64_t h, std::size_t mask) noexcept { return static_cast<std::size_t>(h) & mask; }
-    std::size_t slot(std::uint64_t h) const noexcept { return static_cast<std::size_t>(std::uint64_t{static_cast<std::uint32_t>(h)} << depth_ >> 32); }
+    std::size_t slot(std::uint64_t h) const noexcept { return std::size_t{static_cast<std::uint32_t>(h)} >> down_; }
+    void set_depth(unsigned d) noexcept { depth_ = d, down_ = 32 - d; }
     std::byte* segment(std::uint64_t h) const noexcept {
         if (!depth_) return one_;
         return dir_[slot(h)];
@@ -322,7 +324,7 @@ private:
         if (depth) one_ = l.dir[0];
         dir_ = std::exchange(l.dir, nullptr);
         mask_ = groups - 1;
-        depth_ = depth;
+        set_depth(depth);
     }
     // The low halves of all hashes in the order of for_each, if hashing may throw. It then does so before
     // anything has changed.
@@ -388,6 +390,17 @@ private:
         return most;
     }
 
+    // Room for a list of cells that are not in their home group.
+    template<class A>
+    struct displaced {
+        struct entry { std::uint32_t g, i, hash; };
+        const A& alloc;
+        entry* list;
+        displaced(const A& a, std::size_t n) : alloc(a), list(static_cast<entry*>(hashing::allocate(a, n * sizeof(entry), alignof(entry)))) {}
+        displaced(const displaced&) = delete;
+        ~displaced() { hashing::deallocate(alloc, list); }
+    };
+
     // Moves the cells whose next bit is set to a new segment.
     template<class A, class HashOf>
     void split(const A& alloc, std::uint64_t any, HashOf hash_of) {
@@ -399,40 +412,41 @@ private:
             l.dir = create_directory(alloc, depth_ + 1);
             for (std::size_t i = 0; i < std::size_t{1} << depth_; ++i) l.dir[2 * i] = l.dir[2 * i + 1] = segment_in(i);
         }
+        // More than this many are away from home only if many hashes are equal.
+        const std::size_t most_away = head(s).size / 4 + 1;
+        const displaced<A> away(alloc, most_away);
         std::byte* const t = create(alloc, mask_ + 1, limit_of(mask_ + 1), depth + 1);
 
         // Nothing below throws.
         if (l.dir) {
             std::swap(dir_, l.dir); // The old one is freed on the way out.
-            ++depth_;
+            set_depth(depth_ + 1);
         }
         head(s).depth = depth + 1;
         const std::size_t shared = span(s) * 2, first = slot(any) / shared * shared;
         for (std::size_t i = first + shared / 2; i < first + shared; ++i) dir_[i] = t;
 
         const std::uint32_t bit = std::uint32_t{1} << (31 - depth);
-        spot away[64];
-        std::uint32_t away_hash[64];
-        unsigned n = 0;
-        std::size_t seen = 0;
+        std::size_t n = 0, seen = 0;
         each_in(s, [&](spot at, std::size_t g) {
             const std::uint64_t h = hash(at, seen++);
             if (h & bit) {
                 relocate(place(t, mask_, h), at);
                 take_out(s, mask_, h, at);
-            } else if (home(h, mask_) != g && n < 64) {
-                away[n] = at;
-                away_hash[n++] = static_cast<std::uint32_t>(h);
+            } else if (home(h, mask_) != g && n < most_away) {
+                away.list[n++] = {static_cast<std::uint32_t>(g), at.i, static_cast<std::uint32_t>(h)};
             }
         });
-        // There is room now, so bring back cells that had to go elsewhere.
+        // There is room now, so bring back the cells that had to go elsewhere. Searches that
+        // go on to a second group are the slow ones.
         while (n--) {
-            const std::uint64_t h = away_hash[n];
+            const std::uint64_t h = away.list[n].hash;
+            const spot from{s + away.list[n].g * stride, away.list[n].i};
             std::size_t g = home(h, mask_);
-            for (std::size_t step = 0; s + g * stride != away[n].g; g = (g + ++step) & mask_)
+            for (std::size_t step = 0; s + g * stride != from.g; g = (g + ++step) & mask_)
                 if (Line::used(s + g * stride) != Line::all) {
-                    relocate(place(s, mask_, h), away[n]);
-                    take_out(s, mask_, h, away[n]);
+                    relocate(place(s, mask_, h), from);
+                    take_out(s, mask_, h, from);
                     break;
                 }
         }
@@ -505,7 +519,7 @@ public:
             fresh.one_ = fresh.dir_[0];
         }
         fresh.mask_ = o.mask_;
-        fresh.depth_ = o.depth_;
+        fresh.set_depth(o.depth_);
         if constexpr (!copies_bytes) {
             // The lines are there already, but no cell is in use yet.
             std::size_t done = 0;

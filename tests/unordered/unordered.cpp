@@ -846,7 +846,7 @@ void clump(Make make) {
         CHECK(s.size() == 6000 && s.contains(make(1)));
     }
 }
-void clumps() {
+[[maybe_unused]] void clumps() {
     clump<vibes::fastfast_unordered_set<std::uint64_t, one_in_four_equal>>([](std::uint64_t v) { return v; });
     clump<vibes::fastfast_unordered_set<padded_int<32>, one_in_four_equal>>([](std::uint64_t v) { return padded_int<32>{v, {}}; });
     clump<vibes::fastfast_unordered_set<padded_int<128>, one_in_four_equal>>([](std::uint64_t v) { return padded_int<128>{v, {}}; });
