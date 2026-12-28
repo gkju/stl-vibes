@@ -31,7 +31,7 @@ Any insertion or erasure may move elements. So, unlike with `std`:
 4. **Old iterators.** After a change, `fastset` and `fastmap` iterators find their key again if it is at most 16 bytes of plain data. With other keys, such as strings, every change ends them. `fast_unordered` iterators always find their key again.
 5. **Hash tables have another order than `std`'s.** Check that no output depends on it.
 
-`extract` and `merge` exist in none of them. Some `fast` types also lack functions such as `rbegin` or `emplace_hint`. The compiler says so.
+`extract` and `merge` exist in none of them. The hash tables have no `bucket(key)`, `bucket_size` or iterators over one bucket. The compiler says so if anything else is missing.
 
 ## Switch an existing program
 
@@ -46,7 +46,7 @@ tool=build/pointers/element-pointers
 2. **Look.** `$tool -p <build> --root=<source>` lists every container, with places where a pointer outlives a change.
 3. **Preview.** `$tool --rewrite -p <build> --root=<source> > switch.patch` prints a patch. The reasons for each choice go to stderr. Read them.
 4. **Apply** with `--apply` instead of `--rewrite`.
-5. **Build with C++20 or later and `-I<stl-vibes>/include`.** GCC needs version 14 or later. Add `-march=native`, or a CPU with AVX-512, for most of the speed. A project that sets `CMAKE_CXX_STANDARD` itself needs that line changed.
+5. **Build with C++20 or later and `-I<stl-vibes>/include`.** GCC 14 and 15 and Clang 18 and 21 are tested. Older GCC versions may reject some headers. Add `-march=native`, or a CPU with AVX-512, for most of the speed. A project that sets `CMAKE_CXX_STANDARD` itself needs that line changed.
 6. **Test.** Run the program's own tests, compare its output with the original's, and run once with `-fsanitize=address`. The tool finds most mistakes but cannot see calls into code it did not read, threads, or calls through function pointers.
 7. **Time it** against the original with the same flags. Report what got slower too.
 

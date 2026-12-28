@@ -71,8 +71,9 @@ Whether knowing the keys pays off depends on the data, so `--tuned` and `--measu
 
 ### After switching
 
-Build with C++20 or later, with Clang or with GCC 14 or later, and run the program's own tests. Things to know:
+Build with C++20 or later, with Clang or GCC, and run the program's own tests. Things to know:
 
+- GCC 14 and later compile all of our headers. GCC 13 rejects the container headers of some versions of this library.
 - Hash tables have another order than those of `std`. The tool says how many of them the program walks through.
 - `const auto&` over a `fast_unordered_map` copies each element.
 - Types in macros, base classes, alias templates and `std::set s{1, 2}` without `<int>` stay in `std`.

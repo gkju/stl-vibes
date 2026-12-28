@@ -25,8 +25,15 @@ enable_testing()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(cases ${CMAKE_CURRENT_SOURCE_DIR}/../../tests/pointers)
 add_test(NAME element_pointers COMMAND Python3::Interpreter ${cases}/check.py $<TARGET_FILE:element-pointers>)
-if(CMAKE_CXX_COMPILER_ID STREQUAL GNU AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
-  message(STATUS "The containers need GCC 14 or later, so the tests that switch a program are left out")
+include(CheckCXXSourceCompiles)
+set(CMAKE_REQUIRED_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
+check_cxx_source_compiles("
+  #include <vibes/fastmap.hpp>
+  #include <vibes/map.hpp>
+  #include <vibes/unordered.hpp>
+  int main() {}" CONTAINERS_COMPILE) # GCC 13 rejects some versions of them.
+if(NOT CONTAINERS_COMPILE)
+  message(STATUS "This compiler rejects the containers, so the tests that switch a program are left out")
 else()
   if(CMAKE_CXX_COMPILER_ID STREQUAL GNU) # Clang's sanitizers are a separate package on some systems.
     set(sanitize --sanitize)
