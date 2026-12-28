@@ -20,6 +20,8 @@ CODE_HOSTS = {'github.com', 'gitlab.com', 'codeberg.org', 'bitbucket.org', 'sals
 SHARED_DOMAINS = {'sourceforge.net', 'sourceforge.io', 'github.io', 'gitlab.io', 'readthedocs.io', 'freedesktop.org'}
 RANKED, WANTED, PER_UPSTREAM, BATCH = 5000, 200, 5, 10
 FRAME = pathlib.Path(__file__).with_name('frame.csv')
+# Drawn from only if too few candidates of the frame pass the filter.
+EXTENSION, EXTENSION_RANKED, PILOT = pathlib.Path(__file__).with_name('extension.csv'), 12000, {'librime', 'rocs', 'qt6-grpc'}
 FIELDS = ['visited', 'package', 'version', 'section', 'upstream', 'cxx_lines', 'cxx_share', 'verdict', 'workload', 'reason']
 
 BUNDLED = {'third_party', 'thirdparty', '3rdparty', '3rd_party', 'third-party', '3rd-party', 'external', 'externals', 'extern', 'ext',
@@ -65,7 +67,7 @@ def upstream(source):
     return '.'.join(labels[-3 if shared else -2:])
 
 
-def frame(lists):
+def frame(lists, last=RANKED):
     """What can be drawn, by the first three conditions of README.md."""
     rank = {}
     for line in gzip.open(lists / 'popcon-source-by-inst.gz', 'rt', errors='replace'):
@@ -74,7 +76,7 @@ def frame(lists):
     for part in ('main', 'universe'):
         for source in stanzas(lists / f'Sources-{part}.xz'):
             needs = names(','.join(source.get(k, '') for k in ('Build-Depends', 'Build-Depends-Arch', 'Build-Depends-Indep')))
-            if rank.get(source['Package'], RANKED + 1) <= RANKED and needs & {'cmake', 'meson'} and AMD64 & set(source['Architecture'].split()):
+            if rank.get(source['Package'], last + 1) <= last and needs & {'cmake', 'meson'} and AMD64 & set(source['Architecture'].split()):
                 yield source
 
 
@@ -181,6 +183,7 @@ def main():
     parser.add_argument('work', type=pathlib.Path)
     parser.add_argument('decision', nargs='*')
     parser.add_argument('--table', type=pathlib.Path, default=pathlib.Path(__file__).with_name('drawn.csv'))
+    parser.add_argument('--extend', action='store_true', help='go on with the less popular packages of extension.csv')
     args = parser.parse_args()
     lists = args.work / 'lists'
 
@@ -196,8 +199,11 @@ def main():
                 digest = hashlib.sha256((lists / name).read_bytes()).hexdigest()
                 if not re.search(rf'^ {digest} +\d+ {re.escape(url.removeprefix(SUITE + "/"))}$', signed, re.M):
                     sys.exit(f'{name} is not the signed file')
-        with FRAME.open('w', newline='') as file:
-            csv.writer(file, lineterminator='\n').writerows(sorted((s['Package'], s['Version']) for s in frame(lists)))
+        inside = {(s['Package'], s['Version']) for s in frame(lists)}
+        wider = {(s['Package'], s['Version']) for s in frame(lists, EXTENSION_RANKED) if s['Package'] not in PILOT} - inside
+        for path, packages in ((FRAME, inside), (EXTENSION, wider)):
+            with path.open('w', newline='') as file:
+                csv.writer(file, lineterminator='\n').writerows(sorted(packages))
         return
 
     rows = list(csv.DictReader(args.table.open())) if args.table.exists() else []
@@ -210,8 +216,9 @@ def main():
     else:
         seed = json.load(urllib.request.urlopen(BEACON))['signature']
         # The popularity list changes every day, so the frame that was committed before the seed existed is what counts.
-        committed = {tuple(row) for row in csv.reader(FRAME.open())}
-        order = sorted((s for s in frame(lists) if (s['Package'], s['Version']) in committed), key=lambda s: hashlib.sha256(f"{seed}:{s['Package']}".encode()).digest())
+        known, order = {(s['Package'], s['Version']): s for s in frame(lists, EXTENSION_RANKED)}, []
+        for path in [FRAME, *([EXTENSION] if args.extend else [])]:
+            order += sorted((known[tuple(row)] for row in csv.reader(path.open())), key=lambda s: hashlib.sha256(f"{seed}:{s['Package']}".encode()).digest())
         excluded = re.compile('|'.join(line for line in pathlib.Path(__file__).with_name('exclude.txt').read_text().split('\n') if line and line[0] != '#'))
         if any(not row['verdict'] for row in rows):
             sys.exit('decide first: ' + ' '.join(row['package'] for row in rows if not row['verdict']))

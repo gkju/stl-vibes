@@ -37,7 +37,7 @@ Either must run without a network, a display, special hardware, administrator ri
 
 ## The filter
 
-A faster set or sort cannot speed up a program that waits for the disk or never uses one. So each candidate's workload is profiled, in the order of the draw, and **the first 40 candidates that pass are the study**. If fewer pass among the first 200 candidates, or before the packages run out, the study is those that did.
+A faster set or sort cannot speed up a program that waits for the disk or never uses one. So each candidate's workload is profiled, in the order of the draw, and **the first 40 candidates that pass are the study**. If fewer than 40 of the frame pass, the draw goes on with the packages ranked 5,001 to 12,000 ([`extension.csv`](extension.csv), without the pilot), in the order of the same seed and under the same conditions. It stops at 40 projects or 200 candidates, whichever comes first, and the study is what passed by then. Results are given for the frame alone and with the extension.
 
 **Only the unchanged program built with `std` is profiled.** Neither this library nor a switched build is used to decide, and no result of either is known at that point.
 
@@ -134,3 +134,4 @@ Also reported for each build: peak memory, size of the project's programs and li
 
 - **28 December 2026, before the seed was published and any project was drawn:** the filter was added. The first version took the first 40 candidates as they came, whatever limits them. Many of those would have had nothing that a container or a sort could change, and the question is how much programs gain that can. The denominator therefore no longer has the projects whose original does not build. The pilot moved out of the frame.
 - **28 December 2026, after the draw, with one package looked at:** decisions on condition 5 are made ten at a time instead of one at a time, to save time. Whether a package meets the condition does not depend on the others.
+- **28 December 2026, after the draw and before anything was built or profiled:** the extension was added. The whole frame has been visited and has 65 candidates, so fewer than 40 may pass the filter.
