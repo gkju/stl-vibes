@@ -145,14 +145,33 @@ public:
 #else
     static constexpr bool exact = false;
 #endif
-    // lookup() for them. The tree is not empty.
-    handle lookup_exact(const Key& k, int& pos) const requires(exact && !lazy) {
+    // Whether a search takes so few instructions that a call would cost more. Containers
+    // inline it by force then. Other keys, such as text, need a lot of code for it.
+    static constexpr bool quick = Layout::leaf_guide == guide::number;
+    // GCC makes a branch of an inlined contains() if the leaf is searched by rank. The CPU
+    // guesses it wrong when only some of the keys are there. In a function of its own it doesn't.
+#if defined(__GNUC__) && !defined(__clang__)
+    static constexpr bool branches = true;
+#else
+    static constexpr bool branches = false;
+#endif
+
+    // lookup() for them. The tree is not empty. Inlined by force too, or GCC calls it once
+    // the part for few elements is inlined.
+    [[gnu::always_inline]] handle lookup_exact(const Key& k, int& pos) const requires(exact && !lazy) {
         handle n = root_;
         for (int h = height_; h-- > 0;) n = inner_at(n).children[rank_number<false>(inner_at(n).keys, k)];
         const auto& keys = at(n).keys;
         const std::uint32_t mask = matching_cells(keys.at, keys.count, k);
         pos = std::countr_zero(mask);
         return mask ? n : null;
+    }
+    // The same for contains(). It returns the comparison itself, or GCC branches on it.
+    [[gnu::always_inline]] bool has_exact(const Key& k) const requires(exact && !lazy) {
+        handle n = root_;
+        for (int h = height_; h-- > 0;) n = inner_at(n).children[rank_number<false>(inner_at(n).keys, k)];
+        const auto& keys = at(n).keys;
+        return matching_cells(keys.at, keys.count, k) != 0;
     }
     // How many of these keys are in the tree. 16 searches go down side by side, so
     // that they wait for the memory at the same time.
@@ -629,17 +648,17 @@ public:
     link** list() const noexcept requires(pinned) { return few::list(root_); }
 
     template<bool Inclusive, class Q, class Compare>
-    int rank_few(const Q& q, const Compare& comp) const {
+    [[gnu::always_inline]] int rank_few(const Q& q, const Compare& comp) const {
         constexpr guide g = Layout::leaf_guide;
         const int n = static_cast<int>(size_);
         const auto* keys = few_slots();
         const auto stored = [&](int i) -> const Key& { return few_key(i); };
-        if constexpr (coded<Q> && g == guide::number) return rank_some<Inclusive, dir>(keys, n, q);
+        if constexpr (coded<Q> && g == guide::number) return rank_some<Inclusive, dir, few::limit>(keys, n, q);
         else if constexpr (coded<Q> && g == guide::prefix) {
             const auto code = code_of(q);
-            const int lo = rank_some<false, dir>(keys, n, code);
+            const int lo = rank_some<false, dir, few::limit>(keys, n, code);
             if (lo == n || keys[lo] != code) return lo;
-            const int hi = rank_some<true, dir>(keys, n, code);
+            const int hi = rank_some<true, dir, few::limit>(keys, n, code);
             // Mostly they are all the same key, and then the one at this end is.
             if (same_text(std::string_view(stored(Inclusive ? hi - 1 : lo)), std::string_view(q))) [[likely]] return Inclusive ? hi : lo;
             return rank_compare_few<Inclusive>(lo, hi, q, comp, stored);
@@ -654,26 +673,26 @@ public:
         p = 0;
         if (n == 0) return false;
         if constexpr (Layout::leaf_guide == guide::number) {
-            p = rank_fresh<false, dir>(few_slots(), n, k);
+            p = rank_fresh<false, dir, few::limit>(few_slots(), n, k);
             return p < n && few_slots()[p] == k;
         } else if constexpr (Layout::leaf_guide == guide::prefix) {
             const auto code = code_of(k);
             const auto* codes = few_slots();
-            p = rank_fresh<false, dir>(codes, n, code);
+            p = rank_fresh<false, dir, few::limit>(codes, n, code);
             return find_text<true>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
         } else p = rank_few<false>(k, comp);
         return p < n && !comp(k, few_key(p));
     }
     // Whether k is there. p is its place, if so.
     template<class Compare>
-    bool lookup_few(int& p, const Key& k, const Compare& comp) const {
+    [[gnu::always_inline]] bool lookup_few(int& p, const Key& k, const Compare& comp) const {
         const int n = static_cast<int>(size_);
         if (n == 0) return false;
-        if constexpr (Layout::leaf_guide == guide::number) p = find_some(few_slots(), n, k);
+        if constexpr (Layout::leaf_guide == guide::number) p = find_some<few::limit>(few_slots(), n, k);
         else if constexpr (Layout::leaf_guide == guide::prefix) {
             const auto code = code_of(k);
             const auto* codes = few_slots();
-            p = find_some(codes, n, code); // The first of those with the same prefix.
+            p = find_some<few::limit>(codes, n, code); // The first of those with the same prefix.
             return find_text<false>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
         } else return find_few(p, k, comp);
         return p < n;
@@ -793,9 +812,29 @@ public:
         few::close(few::mapped(nodes_, room_), p, n, k);
         size_ -= static_cast<std::size_t>(k);
     }
+    // Two arrays of numeric cells. Share a scalar loop for short tails.
+    template<class A, class B>
+    static void shift_pair(A* a, B* b, int p, int n) noexcept {
+        if (n - p <= 8) {
+            for (std::ptrdiff_t i = n; i > p; --i) {
+                ::new (static_cast<void*>(a + i)) A(one_by_one(a[i - 1]));
+                ::new (static_cast<void*>(b + i)) B(b[i - 1]);
+            }
+        } else {
+            shift_up_many(a, p, n);
+            shift_up_many(b, p, n);
+        }
+    }
     void insert_few(int p, Key&& k, auto&& m) noexcept requires(!pinned) {
         const int n = static_cast<int>(size_++);
         Key* keys = few::keys(nodes_, room_);
+        if constexpr (Layout::leaf_guide == guide::number && is_number<typename few::Mapped>) {
+            auto* mapped = few::mapped(nodes_, room_);
+            shift_pair(mapped, keys, p, n);
+            ::new (static_cast<void*>(keys + p)) Key(std::move(k));
+            ::new (static_cast<void*>(mapped + p)) typename few::Mapped(std::move(m));
+            return;
+        }
         if constexpr (few::with_slots) {
             shift_up_some(few::slots_of(nodes_), p, n);
             ::new (static_cast<void*>(few::slots_of(nodes_) + p)) typename few::slot(Layout::slot_of(k));
@@ -810,14 +849,42 @@ public:
     }
     void insert_few(int p, link* e) noexcept requires(pinned) {
         const int n = static_cast<int>(size_++);
+        // Shift a short numeric tail in one pass. The end marker has no key.
+        if constexpr (Layout::leaf_guide == guide::number) {
+            link** l = list();
+            slot* keys = few::keys(root_, room_);
+            void* home = few::tag(root_);
+            seal();
+            shift_pair(l, keys, p, n);
+            l[p] = e;
+            ::new (static_cast<void*>(keys + p)) slot(Layout::key_of(e));
+            e->home = home;
+            return;
+        }
         shift_up_some(list(), p, n + 1);
         list()[p] = e;
         few::insert_key(few::keys(root_, room_), p, n, Layout::slot_of(Layout::key_of(e)));
         e->home = few::tag(root_);
     }
+#if defined(__clang__)
+    // Otherwise even a single erase pays for a call and a variable gap.
+    [[gnu::always_inline]]
+#endif
     void erase_few(int p, int k) noexcept requires(pinned) {
         const int n = static_cast<int>(size_);
         link** l = list();
+        if constexpr (Layout::leaf_guide == guide::number) {
+            if (k == 1 && n <= 9) {
+                slot* keys = few::keys(root_, room_);
+                for (std::ptrdiff_t i = p + 1; i < n; ++i) {
+                    l[i - 1] = one_by_one(l[i]);
+                    keys[i - 1] = keys[i];
+                }
+                --size_;
+                seal();
+                return;
+            }
+        }
         for (int i = p + k; i <= n; ++i) l[i - k] = l[i];
         for (int i = n - k + 1; i < n; ++i) l[i] = no_element();
         few::close_keys(few::keys(root_, room_), p, n, k);

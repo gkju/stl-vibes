@@ -389,15 +389,20 @@ int rank_number(const guides<K, true, D>& g, K q) noexcept {
     return n;
 }
 
-// The same for the first n of up to 63 cells, reading nothing after them.
-template<bool Inclusive, direction D, class K>
-int rank_some(const K* a, int n, K q) noexcept {
+// The same for the first n of up to 63 cells, reading nothing after them. Most is what
+// n can be at most, if the caller knows. Inlined by force like everything that a lookup in
+// a small container needs, because a call takes longer than the search.
+template<bool Inclusive, direction D, int Most = 64, class K>
+[[gnu::always_inline]] inline int rank_some(const K* a, int n, K q) noexcept {
 #if VIBES_BMINUS_AVX512
     constexpr bool up = D == direction::up;
     constexpr int lanes = 64 / sizeof(K);
     const std::uint64_t live = (std::uint64_t{1} << n) - 1;
     int before = 0;
-    for (int i = 0; i < n; i += lanes) {
+    // Bound the trip count as in find_some. The first chunk needs no variable shift.
+#pragma GCC unroll 8
+    for (int i = 0; i < Most; i += lanes) {
+        if (n <= i) break;
         std::uint64_t mask;
         const std::uint64_t m = live >> i;
         if constexpr (std::is_floating_point_v<K>) {
@@ -424,7 +429,9 @@ int rank_some(const K* a, int n, K q) noexcept {
                 mask = with_sign ? _mm512_mask_cmp_epi64_mask(k, v, x, op) : _mm512_mask_cmp_epu64_mask(k, v, x, op);
             }
         }
-        before += std::popcount(mask);
+        // Keep a 16-lane result in a full register through popcnt.
+        if constexpr (sizeof(K) == 4) before += std::popcount(one_by_one(static_cast<unsigned>(mask)));
+        else before += std::popcount(mask);
     }
     return before;
 #else
@@ -437,9 +444,9 @@ int rank_some(const K* a, int n, K q) noexcept {
 
 // rank_some() for just before an insertion. Then the last key has often just been
 // written, and a vector load would have to wait for it.
-template<bool Inclusive, direction D, class K>
+template<bool Inclusive, direction D, int Most = 64, class K>
 int rank_fresh(const K* a, int n, K q) noexcept {
-    if (n > 8 || !(std::is_integral_v<K> || std::is_pointer_v<K>)) return rank_some<Inclusive, D>(a, n, q);
+    if (n > 8 || !(std::is_integral_v<K> || std::is_pointer_v<K>)) return rank_some<Inclusive, D, Most>(a, n, q);
     const auto before = [](K x, K y) { return D == direction::up ? std::less<K>()(x, y) : std::less<K>()(y, x); };
     int r = 0;
     for (int i = 0; i < n; ++i) {
@@ -450,21 +457,29 @@ int rank_fresh(const K* a, int n, K q) noexcept {
 }
 
 // Where q is among the first n of up to 63 cells, or 64 if it is not there.
-template<class K>
-int find_some(const K* a, int n, K q) noexcept {
+template<int Most = 64, class K>
+[[gnu::always_inline]] inline int find_some(const K* a, int n, K q) noexcept {
 #if VIBES_BMINUS_AVX512
-    if constexpr (sizeof(K) >= 4) {
+    if constexpr (is_number<K>) {
         constexpr int lanes = 64 / sizeof(K);
         const auto equal = [&](int i, std::uint64_t m) -> std::uint64_t {
             if constexpr (std::is_same_v<K, float>) return _mm512_mask_cmp_ps_mask(static_cast<__mmask16>(m), _mm512_maskz_loadu_ps(static_cast<__mmask16>(m), a + i), _mm512_set1_ps(q), _CMP_EQ_OQ);
             else if constexpr (std::is_same_v<K, double>) return _mm512_mask_cmp_pd_mask(static_cast<__mmask8>(m), _mm512_maskz_loadu_pd(static_cast<__mmask8>(m), a + i), _mm512_set1_pd(q), _CMP_EQ_OQ);
+            else if constexpr (sizeof(K) == 1) return _mm512_mask_cmpeq_epi8_mask(m, _mm512_maskz_loadu_epi8(m, a), _mm512_set1_epi8(static_cast<char>(q)));
+            else if constexpr (sizeof(K) == 2) return _mm512_mask_cmpeq_epi16_mask(static_cast<__mmask32>(m), _mm512_maskz_loadu_epi16(static_cast<__mmask32>(m), a + i), _mm512_set1_epi16(static_cast<short>(q)));
             else if constexpr (sizeof(K) == 4) return _mm512_mask_cmpeq_epi32_mask(static_cast<__mmask16>(m), _mm512_maskz_loadu_epi32(static_cast<__mmask16>(m), a + i), _mm512_set1_epi32(static_cast<int>(q)));
             else return _mm512_mask_cmpeq_epi64_mask(static_cast<__mmask8>(m), _mm512_maskz_loadu_epi64(static_cast<__mmask8>(m), a + i), _mm512_set1_epi64(std::bit_cast<long long>(q)));
         };
+        // A few narrow keys are compared one by one. If the CPU guesses wrong whether the key is
+        // there, it notices earlier than after a comparison of vectors.
+        if constexpr (sizeof(K) < 4) if (n <= 8) {
+            for (int i = 0; i < n; ++i) if (a[i] == q) return i;
+            return 64;
+        }
         const std::uint64_t live = (std::uint64_t{1} << n) - 1;
         std::uint64_t mask = equal(0, live);
 #pragma GCC unroll 8
-        for (int i = lanes; i < 64; i += lanes) {
+        for (int i = lanes; i < Most; i += lanes) {
             if (n <= i) break;
             mask |= equal(i, live >> i) << i;
         }
