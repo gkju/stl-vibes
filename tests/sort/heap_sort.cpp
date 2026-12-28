@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -44,9 +45,33 @@ struct counted {
     static void sort(typename O::key* keys, std::size_t n) {
         ++fallback_calls;
         fallback_keys += n;
-        vibes::detail::sorting::vector_heapsort::sort<O>(keys, n);
+        vibes::detail::sorting::careful_fallback<>::sort<O>(keys, n);
     }
 };
+
+// The worst pivots there are, the first or the last key. 'keys_read' adds up the
+// ranges they were chosen for.
+std::size_t keys_read = 0;
+template<std::size_t HeapBytes>
+struct hostile_pivots {
+    static constexpr std::size_t heap_bytes = HeapBytes;
+    template<class O>
+    static typename O::key choose(const typename O::key* keys, std::size_t n, vibes::detail::sorting::random_bits& random) {
+        keys_read += n;
+        const auto [low, high] = vibes::detail::sorting::scan_bounds<O>(keys, n);
+        return random() % 2 ? low : high;
+    }
+};
+
+template<class T, bool Down, std::size_t HeapBytes>
+void hostile(std::size_t n, int pattern, std::mt19937_64& rng) {
+    using O = vibes::detail::sorting::order<T, Down>;
+    keys_read = 0;
+    check(input<T>(n, pattern, rng), O::before, [](T* q, std::size_t m) {
+        vibes::detail::sorting::careful_fallback<hostile_pivots<HeapBytes>>::template sort<O>(q, m);
+    }, rng());
+    CHECK(keys_read <= n * static_cast<std::size_t>(std::bit_width(n)));
+}
 
 template<class T>
 void as_fallback() {
@@ -59,6 +84,12 @@ void as_fallback() {
             sorting::random_bits random;
             sorting::quicksort<O>(q, m, depth, buffer, random);
         }, rng());
+    // Small heaps leave more to the careful pivots.
+    for (std::size_t n = sorting::base_size<T> + 1; n < 60'000; n += 1 + n / 8 + rng() % 40) for (int p = 0; p < patterns; ++p) {
+        hostile<T, false, 4096>(n, p, rng);
+        hostile<T, true, 4096>(n, p, rng);
+    }
+    for (int p = 0; p < patterns; ++p) hostile<T, false, sorting::sampled_pivots::heap_bytes>(1'500'007, p, rng);
     if constexpr (sizeof(T) >= 4) for (std::size_t n : {5000, 100'000, 1'000'000}) {
         fallback_calls = fallback_keys = 0;
         check(deep_input<T>(n, n), std::less<>{}, [](T* q, std::size_t m) { sorting::vector_sort<O, counted>(q, m); });

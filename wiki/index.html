@@ -4388,7 +4388,7 @@ Step">Bad luck</td>
 <li>It only knows AVX-512, and that is decided when you compile. Without it, it calls <code>std::sort</code>.</li>
 <li>It has no 128-bit keys and no version for several threads.</li>
 <li>It packs keys inside a register and then stores them, instead of packing straight to memory. In a quick test with GCC on our CPU this was 2 to 9% faster.</li>
-<li>The &quot;random&quot; places for the pivot come from a fixed seed, so the same input is always sorted the same way. Someone who knows the seed could build a bad input, and then heap sort takes over.</li>
+<li>The &quot;random&quot; places for the pivot come from a fixed seed, so the same input is always sorted the same way. Someone who knows the seed could build a bad input, and then <a href="#equal-keys-and-bad-luck">a slower but safe way</a> takes over.</li>
 <li>It keeps <code>-0.0</code> and <code>0.0</code> as separate values. NaN is not supported, the same as <code>std::sort</code>.</li>
 </ul>
 </details>
@@ -4492,8 +4492,9 @@ Input">10 or 12 keys that were written just before</td>
 <h2 id="equal-keys-and-bad-luck">Equal keys and bad luck</h2>
 <ul>
 <li><strong>Many equal keys</strong> can leave the right side empty. vqsort then looks for the smallest and largest key. If they are the same, everything is equal and it is done. If not, it splits off the first value in the order, so each round always makes progress.</li>
-<li><strong>Too many bad splits</strong> switch it to heap sort, as in <code>std::sort</code>. This keeps the worst case at n log n, but heap sort is 20 to 40 times slower here, so it is only a safety net.</li>
+<li><strong>Too many bad splits</strong> switch it to heap sort, as in <code>std::sort</code>. This keeps the worst case at n log n, but heap sort is slower, so it is only a safety net.</li>
 </ul>
+<p><strong>Ours</strong> adds a step. A heap reads all over the array, which is slow once the array no longer fits into the cache. So after a bad split ours reads all keys to find a pivot that can't be bad, and splits again. Only pieces of up to 1 MiB go to heap sort. Even if every ordinary pivot is as bad as it can be, sorting takes 2 to 5 times as long as usual.</p>
 <h2 id="how-fast-it-is">How fast it is</h2>
 <p class="short"> The paper reports 9 to 20 times faster than <code>std::sort</code> with AVX-512, on random numbers and one core.</p>
 <details>
