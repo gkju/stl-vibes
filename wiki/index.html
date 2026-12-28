@@ -1617,6 +1617,7 @@ g++ -include choices.hpp app.cpp -o app
 <pre><code class="language-cpp">vibes::uniform_set&lt;unsigned&gt; ids;                               // range found as it grows
 vibes::distset&lt;int, vibes::dist::uniform&lt;0, 100000, 1000&gt;&gt; a;   // range and usual size known
 vibes::distset&lt;double, vibes::dist::quantiles&lt;&gt;&gt; b;             // any shape
+vibes::distset&lt;double, vibes::dist::pieces&lt;&gt;&gt; e;                // any shape, also clusters; finds faster, needs more keys
 vibes::dense_map&lt;int, float&gt; c;                                 // whole numbers close together
 </code></pre>
 <p><code>dense&lt;lo, hi&gt;</code> sets aside one bit for every number between the two as soon as the first key arrives, so don't give it a huge range.</p>

@@ -6,7 +6,7 @@
 // straight line from its first to its last key. A gap between clusters so takes no room.
 // Models over a part of the keys each, below a root that needs no search, come from
 //   Kraska, Beutel, Chi, Dean, Polyzotis: The Case for Learned Index Structures, SIGMOD 2018.
-// Ferragina and Vinciguerra's PGM-index (VLDB 2020) finds the best lines instead, but then
+// Ferragina and Vinciguerra's PGM-index (VLDB 2020) uses the fewest lines instead, but then
 // has to search for the right one. That search costs more than the better lines save here.
 namespace vibes::detail {
 

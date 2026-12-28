@@ -30,7 +30,7 @@ How fast are `distset` and `distmap` when the keys follow a known pattern, and w
 | `drifting` | Uniform in a window that keeps moving up |
 | `moved` | The upper half of the range, with a fit for the lower half |
 
-The [analysis](analysis/README.md) shows with plots when a fitted type is worth it, in five real programs and with made-up keys.
+The [analysis](analysis/README.md) shows with plots when a fitted type is worth it, in five real programs and with made-up keys. [Curves](curves/README.md) compares ways to use the uniform buckets for keys that are not uniform, such as `pieces<>`.
 
 ## Results
 

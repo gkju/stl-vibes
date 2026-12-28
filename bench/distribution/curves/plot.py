@@ -41,7 +41,7 @@ def table(ax, rows, columns, value, split=None):
     for s in ax.spines.values(): s.set_visible(False)
 
 
-OURS = {"uniform": "one line", "quantiles": "32 quantiles", "cuts1024": "1,024 quantiles", "lines": "best lines", "cells256": "256 cells", "curve": "growing cells",
+OURS = {"uniform": "one line", "quantiles": "32 quantiles", "cuts1024": "1,024 quantiles", "lines": "long lines", "cells256": "256 cells", "curve": "growing cells",
         "log256": "256 log cells", "nodes": "nested cells", "pieces": "cells with own lines"}
 THEIRS = {"alex": "ALEX", "lipp": "LIPP", "pgm": "PGM-index, dynamic", "pgm_static": "PGM-index, static"}
 SHAPES = {"uniform": "uniform", "bell": "bell", "lognormal": "lognormal", "two_bells": "two bells", "clustered": "clustered", "mix10": "10% in\nclusters", "ascending": "ascending", "drifting": "drifting"}
@@ -52,16 +52,16 @@ for r in csv.DictReader(open("mapping.csv")):
     d[r["type"], r["key"], r["shape"], r["n"]].append(r)
 six = [s for s in SHAPES if s not in ("ascending", "drifting")]
 at = lambda t, s, w: st.median(float(r[w]) for r in d[t, "4", s, "65536"])
-print("| Approximation | Uniform keys, ns | Bell curve, ns | " + " | ".join(SHAPES[s].replace("\n", " ") for s in six) + " |\n|---|--:|--:|" + "--:|" * len(six))
+print("| Approximation | Uniform keys, ns | Bell curve, ns | " + " | ".join(SHAPES[s].replace("\n", " ") for s in six[:-1]) + " | 10% in one cluster |\n|---|--:|--:|" + "--:|" * len(six))
 for t, name in OURS.items():
     print(f"| {name} | {at(t, 'uniform', 'chained'):.1f} | {at(t, 'bell', 'chained'):.1f} | " + " | ".join(f"{100 * at(t, s, 'misfits'):.1f}%" for s in six) + " |")
 f, ax = plt.subplots(figsize=(8.4, 5)); f.subplots_adjust(left=.09, right=.95, top=.78, bottom=.12)
 title(f, "Cells that are found without a search are the better deal", "Time to turn a key into a bucket, and the share of keys that don't fit into the buckets, both as the mean over six shapes\nof 65,536 keys. The best is at the bottom left.")
-PUT = {"curve": (8, -4, "left"), "cells256": (8, 5, "left"), "log256": (8, 3, "left"), "nodes": (8, -9, "left"), "cuts1024": (0, 11, "center"), "lines": (0, 9, "center"), "pieces": (8, 6, "left")}
+PUT = {"cells256": (-10, 7, "right"), "curve": (-10, -7, "right"), "log256": (0, 13, "center"), "nodes": (3, -15, "center"), "cuts1024": (0, 13, "center"), "lines": (-11, 2, "right"), "pieces": (11, 5, "left")}
 for t, name in OURS.items():
     x, y = st.mean(at(t, s, "chained") for s in six), 100 * st.mean(at(t, s, "misfits") for s in six)
     ax.plot([x], [y], "o", ms=10, color="#00b894" if t == "pieces" else "#257de0", mec="white", mew=1.5, clip_on=False, zorder=3)
-    dx, dy, ha = PUT.get(t, (8, 0, "left"))
+    dx, dy, ha = PUT.get(t, (10, 0, "left"))
     ax.annotate(name, (x, y), xytext=(dx, dy), textcoords="offset points", ha=ha, va="center", fontsize=9.5, weight="bold" if t == "pieces" else "normal")
 ax.set_xlim(0, 15); ax.set_ylim(0, 45); ax.set_xlabel("ns a key, each waiting for the last one"); ax.set_ylabel("Keys without a place"); ax.yaxis.set_major_formatter(lambda v, _: f"{v:g}%")
 save(f, "mapping")
@@ -74,7 +74,7 @@ def speed(key, n, op):
     def value(t, s):
         r = sets.get((key, n, op, s))
         return min(float(r["vibes"]), float(r["fast"])) / float(r[t]) if r and r.get(t) else None
-    return value
+    return lambda t, s: None if t == "pgm_static" and op == "insert" else value(t, s) # Only a push_back, the work comes later.
 
 
 rows = [t for t in (*OURS, *THEIRS)]

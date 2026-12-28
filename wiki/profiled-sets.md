@@ -79,6 +79,7 @@ It compares the recorded keys with the simple shapes, but doesn't trust that alo
 vibes::uniform_set<unsigned> ids;                               // range found as it grows
 vibes::distset<int, vibes::dist::uniform<0, 100000, 1000>> a;   // range and usual size known
 vibes::distset<double, vibes::dist::quantiles<>> b;             // any shape
+vibes::distset<double, vibes::dist::pieces<>> e;                // any shape, also clusters; finds faster, needs more keys
 vibes::dense_map<int, float> c;                                 // whole numbers close together
 ```
 
