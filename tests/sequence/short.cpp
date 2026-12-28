@@ -36,7 +36,7 @@ void check(std::mt19937& rng) {
     using lim = std::numeric_limits<T>;
     const T last = lim::has_infinity ? lim::infinity() : lim::max();
     const T first = lim::has_infinity ? -lim::infinity() : lim::min();
-    const T pool[] = {T(1), T(2), T(3), T(50), T(0), first, last, static_cast<T>(-1), static_cast<T>(-7)};
+    const T pool[] = {T(1), T(2), T(3), T(50), T(0), first, last, static_cast<T>(-1), static_cast<T>(-7), -T(0)};
     const auto fill = [&](int n) {
         const auto kinds = 1 + rng() % std::size(pool);
         // An allocation of the exact size lets a sanitizer see reads past the end.
@@ -58,6 +58,36 @@ void check(std::mt19937& rng) {
             vibes::replace(x.begin(), x.end(), key, other);
             std::replace(y.begin(), y.end(), key, other);
             CHECK(same_bits(x.data(), y.data(), n));
+
+            x.assign(a, e), y = x;
+            x.erase(vibes::unique(x.begin(), x.end()), x.end());
+            y.erase(std::unique(y.begin(), y.end()), y.end());
+            CHECK(x.size() == y.size() && same_bits(x.data(), y.data(), x.size()));
+            const int middle = n ? rng() % (n + 1) : 0;
+            const auto turned = fill(n), expected = std::make_unique<T[]>(n);
+            std::copy(turned.get(), turned.get() + n, expected.get());
+            CHECK(vibes::rotate(turned.get(), turned.get() + middle, turned.get() + n) == turned.get() + n - middle);
+            std::rotate(expected.get(), expected.get() + middle, expected.get() + n);
+            CHECK(same_bits(turned.get(), expected.get(), n));
+            T low = key, high = other; // known only at run time
+            const auto between = [&](T v) { return low < v && v < high; };
+            std::vector<T> kept(n + 1, T{9}), want(kept);
+            const auto end = vibes::copy_if(a, e, kept.data(), between) - kept.data();
+            CHECK(end == std::copy_if(a, e, want.data(), between) - want.data());
+            CHECK(same_bits(kept.data(), want.data(), end) && kept[n] == T{9});
+            x.assign(a, e), y = x;
+            x.erase(vibes::remove_if(x.begin(), x.end(), between), x.end());
+            y.erase(std::remove_if(y.begin(), y.end(), between), y.end());
+            CHECK(x.size() == y.size() && same_bits(x.data(), y.data(), x.size()));
+            if (n) {
+                const std::vector<T> all(a, e);
+                const T least = vibes::ranges::min(all), most = vibes::ranges::max(all);
+                CHECK(same_bits(&least, &*std::ranges::min_element(all), 1));
+                CHECK(same_bits(&most, &*std::ranges::max_element(all), 1));
+                const auto both = vibes::ranges::minmax(all);
+                const auto real = std::ranges::minmax(all);
+                CHECK(same_bits(&both.min, &real.min, 1) && same_bits(&both.max, &real.max, 1));
+            }
 
             const auto merged = [&](auto comp) {
                 const auto w = fill(m);
