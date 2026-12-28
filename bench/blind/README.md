@@ -58,6 +58,8 @@ A project with several programs gets one number, the geometric mean of their rat
 
 Each project is built from the source package of Ubuntu 26.04 at the version in the drawn list, with GCC 15 and the build system's release type, tests and benchmarks switched on and all else at the project's defaults. If that does not configure or compile, the options of the Ubuntu package are used. There is no third attempt.
 
+"Switched on" means: `BUILD_TESTING`, and every yes-or-no option of the build system whose name says that it builds or enables tests or benchmarks. A compiler wrapper adds the target, the language version, `-Wno-error`, and for switched sources the include path. Precompiled headers are off. All builds of a project get the same treatment.
+
 Builds run without a network, in a root folder that holds Ubuntu's own packages. A project whose build dependencies are not in Ubuntu "needs packages". One that takes more than two hours of processor time is "too large".
 
 | Build | Source | Language |
@@ -69,7 +71,7 @@ Builds run without a network, in a root folder that holds Ubuntu's own packages.
 
 Each is built for `x86-64-v3` (AVX2) and for `znver5` (with AVX-512). The original is built only for `x86-64-v3`.
 
-**The switch is made by our tool alone**, at one version for the whole study, named here before the full run. Nobody edits a project's source or build files, accepts a container that the tool marks as doubtful, or changes the library because of what a project shows. A compiler wrapper adds the include path, the language version and the target. If the tool or the library turns out to have a bug, the result stands. A later version may be reported next to it, not instead of it.
+**The switch is made by our tool alone**, at one version for the whole study, named here before the full run. Nobody edits a project's source or build files, accepts a container that the tool marks as doubtful, or changes the library because of what a project shows. If the tool or the library turns out to have a bug, the result stands. A later version may be reported next to it, not instead of it.
 
 ## Outcomes
 

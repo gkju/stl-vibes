@@ -1,0 +1,439 @@
+#!/usr/bin/env python3
+"""Builds, switches, tests and times the drawn projects. README.md has the rules.
+
+    study.py root DIR                       make the root folder that everything runs in
+    study.py tool DIR REPOSITORY COMMIT     build the switching tool and take the library from one commit
+    study.py prepare DIR PACKAGE...         build dependencies, the original and the C++20 build, their tests
+    study.py switch DIR PACKAGE...          switch, build and test. Needs the project's entry in workloads.json
+    study.py time DIR PACKAGE...            time all builds of the projects
+    study.py shell DIR PACKAGE BUILD CMD    run a command in a build, to find out how a workload is started
+
+Third-party code runs only in the sandbox: no network, no home folder, no access outside DIR.
+"""
+import argparse, fcntl, json, math, os, pathlib, random, re, shlex, shutil, statistics, subprocess, sys, tempfile, time
+import csv, datetime, resource, xml.etree.ElementTree
+
+HERE = pathlib.Path(__file__).resolve().parent
+BASE = 'https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-base-26.04-base-amd64.tar.gz'
+KEYRING = '/usr/share/keyrings/ubuntu-archive-keyring.gpg'
+TARGETS = {'v3': '-march=x86-64-v3', 'zn5': '-march=znver5'}
+SWITCHES = {'compliant': ['--stable-only'], 'relaxed': []}
+BUILDS = ['original-v3'] + [f'{source}-{target}' for source in ('cxx20', *SWITCHES) for target in TARGETS]
+BUILD_LIMIT, TOOL_LIMIT, TEST_LIMIT = 2 * 3600, 3600, 1800
+FEATURE = re.compile(r'(BUILD|ENABLE|WITH|RUN).*(TEST|BENCH)|(TEST|BENCH)\w*(BUILD|ENABLE)|(^|_)(TESTS?|TESTING|UNIT_?TESTS|BENCHMARKS?|BENCH)$', re.I)
+NOT_FEATURE = re.compile(r'COVERAGE|FUZZ|INSTALL|PYTHON|VALGRIND|SANITI|DISABLE|(^|_)NO_|SKIP|GPU|CUDA|EXTERNAL|SYSTEM|MANUAL|NETWORK|ONLINE', re.I)
+
+
+class Study:
+    def __init__(self, work):
+        self.work = work
+
+    def folder(self, *parts):
+        path = self.work.joinpath(*parts)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def state(self, package):
+        path = self.folder('state') / f'{package}.json'
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def record(self, package, **facts):
+        state = self.state(package) | facts
+        (self.folder('state') / f'{package}.json').write_text(json.dumps(state, indent=1))
+        return state
+
+
+# The sandbox
+
+def install(study, layer, below, command):
+    """Runs a package manager command as a pretended root. Only the layer changes."""
+    argv = ['bwrap', '--unshare-all', '--share-net', '--die-with-parent', '--uid', '0', '--gid', '0']
+    for lower in below:
+        argv += ['--overlay-src', study.work / 'layers' / lower]
+    argv += ['--overlay', study.folder('layers', layer), study.folder('layers', '.work', layer), '/', '--dev', '/dev', '--proc', '/proc',
+             '--tmpfs', '/tmp', '--ro-bind', os.path.realpath('/etc/resolv.conf'), '/etc/resolv.conf', '--clearenv', '--setenv', 'PATH', '/usr/sbin:/usr/bin',
+             '--setenv', 'HOME', '/root', '--setenv', 'DEBIAN_FRONTEND', 'noninteractive', '--setenv', 'LC_ALL', 'C.UTF-8', 'bash', '-c', command]
+    return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+
+
+def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limit=None, log=None, **more):
+    """Runs a command in the folders of a build, as /study/src and /study/build whatever the build, so that no path differs."""
+    place, source = ('builds', package, build), source_of(study, package, build)
+    argv = ['bwrap', '--unshare-all', '--die-with-parent', '--uid', '1000', '--gid', '1000']
+    for layer in ('base', 'packages', *layers, f'deps/{package}'):
+        argv += ['--overlay-src', study.work / 'layers' / layer]
+    argv += ['--tmp-overlay', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--dir', '/study/home',
+             '--overlay-src', source, '--overlay', study.folder(*place, 'written'), study.folder(*place, '.work'), '/study/src',
+             '--bind', study.folder(*place, 'out'), '/study/build', '--ro-bind', HERE / 'timer.py', '/study/timer.py']
+    for name in ('gcc', 'g++', 'cc', 'c++'):
+        argv += ['--ro-bind', HERE / 'cxx.sh', f'/study/cc/{name}']
+    if build.split('-')[0] in SWITCHES:
+        argv += ['--ro-bind', study.work / 'tool' / 'include', '/study/vibes']
+    settings = {'PATH': '/study/cc:/usr/bin:/usr/sbin', 'HOME': '/study/home', 'LC_ALL': 'C.UTF-8', 'QT_QPA_PLATFORM': 'offscreen',
+                'CC': 'gcc', 'CXX': 'g++', 'STUDY_FLAGS': TARGETS[build.split('-')[1]], 'STUDY_CXX20': '' if build.startswith('original') else '1'} | env
+    argv += ['--clearenv', *(x for item in settings.items() for x in ('--setenv', *item)), *map(str, binds), '--chdir', '/study/build', 'bash', '-c', command]
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    try:
+        if log:
+            with open(log, 'a') as file:
+                done = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=file, stderr=file, timeout=limit)
+        else:
+            done = subprocess.run(argv, capture_output=True, text=True, timeout=limit, **({} if 'input' in more else {'stdin': subprocess.DEVNULL}), **more)
+    except subprocess.TimeoutExpired:
+        done = subprocess.CompletedProcess(argv, 124, '', 'time limit')
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    done.cpu = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+    return done
+
+
+def source_of(study, package, build):
+    kind = build.split('-')[0]
+    return study.work / 'trees' / package / kind if kind in SWITCHES else study.work / 'projects' / package / 'source'
+
+
+# Setting up
+
+def make_root(study):
+    base, downloads = study.folder('layers', 'base'), study.folder('dl')
+    if not (base / 'usr').exists():
+        site = BASE.rsplit('/', 1)[0]
+        for name in ('SHA256SUMS', 'SHA256SUMS.gpg', BASE.rsplit('/', 1)[1]):
+            subprocess.run(['curl', '-sfL', '-o', downloads / name, f'{site}/{name}'], check=True)
+        subprocess.run(['gpgv', '--keyring', KEYRING, 'SHA256SUMS.gpg', 'SHA256SUMS'], cwd=downloads, check=True)
+        subprocess.run(['sha256sum', '--ignore-missing', '-c', 'SHA256SUMS'], cwd=downloads, check=True)
+        subprocess.run(['tar', '-xzf', downloads / BASE.rsplit('/', 1)[1], '--exclude=dev/*', '-C', base], check=True)
+    # Only the release itself, without later updates, so that the versions stay the same.
+    for old in (base / 'etc/apt/sources.list.d').glob('*'):
+        old.unlink()
+    (base / 'etc/apt/sources.list.d/release.sources').write_text(
+        'Types: deb deb-src\nURIs: http://archive.ubuntu.com/ubuntu/\nSuites: resolute\nComponents: main universe\n'
+        'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n')
+    (base / 'etc/apt/apt.conf.d/90study').write_text('APT::Sandbox::User "root";\nAPT::Install-Recommends "false";\nAcquire::Retries "5";\n')
+    # fakeroot comes first and unpacked by hand: without it, dpkg cannot pretend to give files to other users.
+    steps = ['apt-get update', 'cd /tmp && apt-get download fakeroot libfakeroot && for f in *.deb; do dpkg-deb -x $f /; done && ldconfig',
+             'fakeroot-sysv apt-get install -y build-essential cmake ninja-build meson pkgconf python3 fakeroot dpkg-dev file']
+    done = install(study, 'packages', ['base'], ' && '.join(steps))
+    print(done.stdout[-600:], done.stderr[-1500:])
+    done = install(study, 'llvm', ['base', 'packages'], 'fakeroot-sysv apt-get install -y clang-21 libclang-21-dev llvm-21-dev')
+    print(done.stdout[-300:], done.stderr[-1500:])
+
+
+def make_tool(study, repository, commit):
+    source = study.folder('tool', 'source')
+    archive = subprocess.run(['git', '-C', repository, 'archive', commit, 'include', 'tools'], check=True, capture_output=True).stdout
+    subprocess.run(['tar', '-x', '-C', source], input=archive, check=True)
+    shutil.copytree(source / 'include', study.work / 'tool' / 'include', dirs_exist_ok=True)
+    argv = ['bwrap', '--unshare-all', '--die-with-parent', *(x for layer in ('base', 'packages', 'llvm') for x in ('--overlay-src', study.work / 'layers' / layer)),
+            '--tmp-overlay', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--bind', study.work / 'tool', '/study/tool', 'bash', '-c',
+            f'cmake -G Ninja -S /study/tool/source/tools/pointers -B /study/tool/build -DCMAKE_BUILD_TYPE=Release && cmake --build /study/tool/build -j{jobs()} --target element-pointers']
+    subprocess.run(argv, check=True)
+    (study.work / 'tool' / 'commit').write_text(subprocess.run(['git', '-C', repository, 'rev-parse', commit], check=True, capture_output=True, text=True).stdout)
+
+
+def dependencies(study, package, version):
+    if 'dependencies' not in study.state(package):
+        done = install(study, f'deps/{package}', ['base', 'packages'], f'fakeroot-sysv apt-get -y -P nodoc --arch-only build-dep {package}={version}')
+        study.record(package, version=version, dependencies='ok' if done.returncode == 0 else done.stderr[-2000:])
+    return study.state(package)['dependencies'] == 'ok'
+
+
+# Building
+
+def jobs():
+    """Three jobs while somebody measures, else half of the machine."""
+    with open('/tmp/stl-vibes-bench.lock', 'a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return 16
+        except BlockingIOError:
+            return 3
+
+
+def build_system(source):
+    return 'cmake' if (source / 'CMakeLists.txt').exists() else 'meson' if (source / 'meson.build').exists() else None
+
+
+def configure(study, package, build, options, log):
+    system = build_system(source_of(study, package, build))
+    words = shlex.join(options)
+    if system == 'cmake':
+        command = f'cmake -G Ninja -S /study/src -B /study/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DBUILD_TESTING=ON {words}'
+    else:
+        command = f'meson setup /study/build /study/src --buildtype=release -Db_pch=false {words}'
+    return sandbox(study, package, build, command, log=log, limit=1800).returncode == 0
+
+
+def features(study, package, build):
+    """Options that turn on tests and benchmarks, from what the build system lists."""
+    out = study.work / 'builds' / package / build / 'out'
+    if (cache := out / 'CMakeCache.txt').exists():
+        off = re.findall(r'^([^#/:\s]+):BOOL=(?:OFF|FALSE|0|NO)$', cache.read_text(errors='replace'), re.M | re.I)
+        return [f'-D{name}=ON' for name in off if FEATURE.search(name) and not NOT_FEATURE.search(name) and not name.startswith('CMAKE_')]
+    listed = json.loads(sandbox(study, package, build, 'meson introspect --buildoptions /study/build').stdout or '[]')
+    return [f"-D{o['name']}={'true' if o['type'] == 'boolean' else 'enabled'}" for o in listed
+            if o['section'] == 'user' and FEATURE.search(o['name']) and not NOT_FEATURE.search(o['name'])
+            and (o['type'], o['value']) in (('boolean', False), ('feature', 'auto'), ('feature', 'disabled'))]
+
+
+def packaged_options(study, package, build):
+    """The options of the Ubuntu package: its rules run with a cmake and a meson that only write down their arguments."""
+    spy = ('mkdir -p /tmp/spy; for n in cmake meson; do printf \'#!/bin/bash\\nprintf "%%s\\\\n" "$@" > /study/build/options\\nexit 1\\n\' > /tmp/spy/$n; chmod +x /tmp/spy/$n; done; '
+           'cp -r /study/src /tmp/package; cd /tmp/package; rm -f /study/build/options; PATH=/tmp/spy:$PATH debian/rules build; cat /study/build/options; rm -f /study/build/options')
+    text = sandbox(study, package, build, spy, limit=900).stdout
+    listed = text.split('\n')
+    ours = re.compile(r'-DCMAKE_(BUILD_TYPE|INSTALL|EXPORT_COMPILE|VERBOSE|FIND_USE|SKIP|AUTOGEN|C(XX)?_FLAGS|EXE_LINKER|SHARED_LINKER)|-DFETCHCONTENT')
+    return [x for x in listed if re.match(r'-D[\w.:-]+=', x) and not ours.match(x)]
+
+
+def compile_build(study, package, build, options):
+    place = study.work / 'builds' / package / build
+    shutil.rmtree(place, ignore_errors=True)
+    study.folder('builds', package, build)
+    log = place / 'log'
+    if not configure(study, package, build, options, log):
+        return {'result': 'does not configure'}
+    done = sandbox(study, package, build, f'cmake --build . -j{jobs()}' if build_system(source_of(study, package, build)) == 'cmake' else f'ninja -j{jobs()}', log=log, limit=BUILD_LIMIT)
+    result = 'too large' if done.returncode == 124 or done.cpu > BUILD_LIMIT else 'ok' if done.returncode == 0 else 'does not compile'
+    return {'result': result, 'build_cpu_s': round(done.cpu, 1)} | ({'size': installed_size(study, package, build)} if result == 'ok' else {})
+
+
+def installed_size(study, package, build):
+    """Bytes of the programs and libraries that the project installs, without symbols. All it builds, if it installs none."""
+    command = ('DESTDIR=/tmp/i cmake --install . >/dev/null 2>&1 || DESTDIR=/tmp/i meson install --no-rebuild >/dev/null 2>&1; '
+               'list(){ find "$1" -type f \\( -perm /111 -o -name "*.so*" \\) -exec file -F "|" {} + 2>/dev/null | grep "ELF.*\\(executable\\|shared object\\)" | cut -d"|" -f1; }; '
+               'mkdir -p /tmp/i; files=$(list /tmp/i); [ -n "$files" ] || { mkdir /tmp/all; files=$(list .); }; '
+               'echo "$files" | while read -r f; do strip -o /tmp/stripped "$f" && stat -c %s /tmp/stripped; done')
+    return sum(map(int, sandbox(study, package, build, command, limit=600).stdout.split()))
+
+
+def test(study, package, build):
+    """Three runs of the project's tests, as {test: [passed, passed, passed]}."""
+    results = {}
+    system, out = build_system(source_of(study, package, build)), study.work / 'builds' / package / build / 'out'
+    for _ in range(3):
+        if system == 'cmake':
+            command, report = f'ctest -j{jobs()} --timeout 300 --output-junit /study/build/study-tests.xml', out / 'study-tests.xml'
+        else:
+            command, report = f'meson test --no-rebuild --num-processes {jobs()}', out / 'meson-logs' / 'testlog.junit.xml'
+        report.unlink(missing_ok=True)
+        sandbox(study, package, build, command, log=out.parent / 'tests.log', limit=TEST_LIMIT)
+        if report.exists():
+            for case in xml.etree.ElementTree.parse(report).iter('testcase'):
+                name = f"{case.get('classname', '')}/{case.get('name')}"
+                bad = case.find('failure') is not None or case.find('error') is not None or case.get('status') in ('fail', 'disabled', 'notrun')
+                if case.find('skipped') is None:
+                    results.setdefault(name, []).append(not bad)
+    return results
+
+
+def prepare(study, package, version):
+    if not dependencies(study, package, version):
+        return study.record(package, outcome='needs packages')
+    build = 'original-v3'
+    for attempt in ('defaults', 'package'):
+        options = [] if attempt == 'defaults' else packaged_options(study, package, build)
+        place = study.work / 'builds' / package / build
+        shutil.rmtree(place, ignore_errors=True)
+        study.folder('builds', package, build)
+        if configure(study, package, build, options, place / 'log'):
+            options = options + features(study, package, build)
+        outcome = compile_build(study, package, build, options)
+        study.record(package, attempt=attempt, options=options, builds={build: outcome})
+        if outcome['result'] in ('ok', 'too large'):
+            break
+    if outcome['result'] != 'ok':
+        return study.record(package, outcome='not usable: ' + outcome['result'])
+    return add_build(study, package, 'original-v3', compiled=outcome) and add_build(study, package, 'cxx20-v3') and add_build(study, package, 'cxx20-zn5')
+
+
+def add_build(study, package, build, compiled=None):
+    state = study.state(package)
+    outcome = compiled or compile_build(study, package, build, state['options'])
+    if outcome['result'] == 'ok':
+        outcome['tests'] = test(study, package, build)
+    study.record(package, builds=state['builds'] | {build: outcome})
+    print(package, build, {k: v for k, v in outcome.items() if k != 'tests'}, tests_summary(outcome.get('tests', {})), flush=True)
+    return outcome['result'] == 'ok'
+
+
+def tests_summary(tests):
+    return f"{sum(all(runs) for runs in tests.values())} of {len(tests)} tests pass"
+
+
+# Switching
+
+def switch(study, package):
+    state = study.state(package)
+    if package not in json.loads((HERE / 'workloads.json').read_text()):
+        sys.exit(f'{package}: the workload has to be fixed before the switch')
+    if state.get('builds', {}).get('cxx20-v3', {}).get('result') != 'ok':
+        return print(package, 'has no C++20 build to start from')
+    for kind, options in SWITCHES.items():
+        tree = study.work / 'trees' / package / kind
+        shutil.rmtree(tree, ignore_errors=True)
+        shutil.copytree(study.work / 'projects' / package / 'source', tree, symlinks=True)
+        commands = study.work / 'builds' / package / 'cxx20-v3' / 'out'
+        logs = study.folder('switched', package, kind)
+        # The build folder is there for generated headers and compile_commands.json, and is not to be changed.
+        done = sandbox(study, package, f'{kind}-v3', shlex.join(
+            ['/study/tool/build/element-pointers', '--apply', '-p', '/study/ready', '--root=/study/src', '--vibes=/study/vibes', f'-j={jobs()}', *options]),
+            layers=['llvm'], binds=['--ro-bind', study.work / 'tool', '/study/tool', '--ro-bind', commands, '/study/ready',
+                                    '--ro-bind', commands, '/study/build', '--bind', tree, '/study/src'],
+            env={'PATH': '/usr/bin:/usr/sbin'}, log=logs / 'log', limit=TOOL_LIMIT)
+        difference = subprocess.run(['diff', '-ru', '--no-dereference', study.work / 'projects' / package / 'source', tree], capture_output=True, text=True, errors='replace').stdout
+        (logs / 'patch').write_text(difference)
+        text = (logs / 'log').read_text(errors='replace')
+        facts = {'exit': done.returncode, 'cpu_s': round(done.cpu, 1), 'lines': len(re.findall(r'^\+(?!\+\+)', difference, re.M)),
+                 'becomes': {name: text.count(f'becomes {name}') for name in sorted(set(re.findall(r'becomes (vibes::\w+)', text)))}}
+        study.record(package, switched=study.state(package).get('switched', {}) | {kind: facts})
+        print(package, kind, facts, flush=True)
+        if done.returncode in (124, 139, 134) or done.returncode < 0 or not facts['lines']:
+            continue
+        for target in TARGETS:
+            add_build(study, package, f'{kind}-{target}')
+
+
+def broken_tests(state, build):
+    """Tests that always pass in the C++20 build of the same target, and not always in this one."""
+    baseline = state['builds'][f"cxx20-{build.split('-')[1]}"]['tests']
+    now = state['builds'][build].get('tests', {})
+    return sorted(name for name, runs in baseline.items() if len(runs) == 3 and all(runs) and not (len(now.get(name, [])) == 3 and all(now[name])))
+
+
+# Timing
+
+def cpu_seconds():
+    fields = [int(x) for x in open('/proc/stat').readline().split()[1:9]]
+    return (sum(fields) - fields[3] - fields[4]) / os.sysconf('SC_CLK_TCK')
+
+
+def memory():
+    kb = {line.split(':')[0]: int(line.split()[1]) for line in open('/proc/meminfo')}
+    pages = {line.split()[0]: int(line.split()[1]) for line in open('/proc/vmstat')}
+    return {'available_mb': kb['MemAvailable'] // 1024, 'swap_used_mb': (kb['SwapTotal'] - kb['SwapFree']) // 1024}, pages['pswpin'] + pages['pswpout']
+
+
+def cache_group(study):
+    """96 or 32: the megabytes of L3 of the core that this process is on, from the latency of 56 MB."""
+    return 96 if float(subprocess.run([study.work / 'probe'], capture_output=True, text=True, check=True).stdout) < 55 else 32
+
+
+def wait_until_quiet(limit=.5):
+    for _ in range(150):
+        start, busy = time.monotonic(), cpu_seconds()
+        time.sleep(.5)
+        if (cpu_seconds() - busy) / (time.monotonic() - start) <= limit:
+            return
+        time.sleep(2)
+    sys.exit('the machine did not become quiet')
+
+
+def measured(job, facts, output):
+    """The number that a run stands for: its wall time, or the geometric mean of what the program reports."""
+    if job['measure'] == 'wall':
+        return facts['wall']
+    if job['measure'] == 'google-benchmark':
+        units = {'ns': 1e-9, 'us': 1e-6, 'ms': 1e-3, 's': 1}
+        numbers = [b['real_time'] * units[b['time_unit']] for b in json.loads(output)['benchmarks'] if b.get('run_type', 'iteration') == 'iteration' and 'real_time' in b]
+    else:
+        numbers = [float(x) for x in re.findall(job['measure'], output, re.M)]
+        numbers = [1 / x for x in numbers if x] if job.get('higher_is_better') else [x for x in numbers if x]
+    return math.exp(statistics.fmean(map(math.log, numbers)))
+
+
+def fresh_copy(study, package, build, copy):
+    """The build with its programs and libraries in new pages of memory. All other files are links."""
+    out, place = study.work / 'builds' / package / build / 'out', study.folder('fresh', package) / f'{build}{copy}'
+    if not place.exists():
+        subprocess.run(['cp', '-al', out, place], check=True)
+    for path in out.rglob('*'):
+        if path.is_file() and not path.is_symlink() and path.suffix not in ('.o', '.a') and open(path, 'rb').read(4) == b'\x7fELF':
+            target = place / path.relative_to(out)
+            target.unlink(missing_ok=True)
+            shutil.copy2(path, target)
+    return place
+
+
+def run_once(study, package, build, copy, job, rng):
+    place = fresh_copy(study, package, build, copy)
+    with tempfile.TemporaryDirectory(dir='/dev/shm') as scratch:
+        output = pathlib.Path(scratch) / 'output'
+        output.touch()
+        binds = ['--bind', place, '/study/build', '--bind', output, '/study/output', '--dir', '/study/scratch']
+        request = json.dumps(job | {'padding': rng.randrange(4096)})
+        while True:
+            before, swapped = memory()
+            group = cache_group(study)
+            start, busy, own = time.monotonic(), cpu_seconds(), sum(os.times()[:4])
+            done = sandbox(study, package, build, 'python3 -I /study/timer.py', binds=binds, input=request, limit=1800)
+            others = cpu_seconds() - busy - (sum(os.times()[:4]) - own)
+            quiet = others <= .5 * (time.monotonic() - start) + .1
+            if done.returncode:
+                return {'error': done.stderr[-500:]}
+            if quiet and memory()[1] == swapped and cache_group(study) == group:
+                facts = json.loads(done.stdout.splitlines()[-1])
+                text = output.read_text(errors='replace')
+                return facts | before | {'l3_mb': group, 'value': None if facts['failed'] else measured(job, facts, text)}
+            wait_until_quiet()
+
+
+def time_package(study, package, rounds):
+    state, jobs_ = study.state(package), json.loads((HERE / 'workloads.json').read_text())[package]['programs']
+    builds = [(build, '') for build in BUILDS if state['builds'].get(build, {}).get('result') == 'ok'] + [('cxx20-v3', '-again'), ('cxx20-zn5', '-again')]
+    rng, rows = random.Random(package), []
+    with open('/tmp/stl-vibes-bench.lock', 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        wait_until_quiet()
+        for job in jobs_:
+            if job.get('threads', 1) == 1:
+                os.sched_setaffinity(0, {12})
+            for number in range(rounds):
+                for build, copy in rng.sample(builds, len(builds)):
+                    facts = run_once(study, package, build, copy, job, rng)
+                    if 'error' in facts:
+                        print(package, build, job['name'], facts['error'], flush=True)
+                    rows.append({'package': package, 'program': job['name'], 'build': build + copy, 'round': number} | facts)
+            os.sched_setaffinity(0, range(os.cpu_count()))
+    shutil.rmtree(study.work / 'fresh' / package, ignore_errors=True)
+    fields = ['package', 'program', 'build', 'round', 'value', 'wall', 'cpu', 'peak_kb', 'failed', 'l3_mb', 'available_mb', 'swap_used_mb', 'error']
+    with (study.folder('times') / f'{package}.csv').open('w', newline='') as file:
+        writer = csv.DictWriter(file, fields, lineterminator='\n')
+        writer.writeheader()
+        writer.writerows(rows)
+    print(package, len(rows), 'runs', flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('step', choices=['root', 'tool', 'prepare', 'switch', 'time', 'shell'])
+    parser.add_argument('work', type=lambda x: pathlib.Path(x).resolve())
+    parser.add_argument('rest', nargs='*')
+    parser.add_argument('--rounds', type=int, default=10)
+    parser.add_argument('--until', help='start no further project after this time of day, HH:MM')
+    args = parser.parse_args()
+    study = Study(args.work)
+    if args.step == 'shell':
+        package, build, command = args.rest
+        done = sandbox(study, package, build, command)
+        print(done.stdout + done.stderr, end='')
+        return done.returncode
+    if args.step == 'time':
+        for package in args.rest:
+            time_package(study, package, args.rounds)
+        return
+    os.nice(19)
+    versions = {row['package']: row['version'] for row in csv.DictReader((HERE / 'drawn.csv').open())} if (HERE / 'drawn.csv').exists() else {}
+    with open('/tmp/stl-vibes-build.lock', 'a') as lock:
+        if args.step in ('root', 'tool'):
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            return make_root(study) if args.step == 'root' else make_tool(study, *args.rest)
+        for package in args.rest:
+            if args.until and datetime.datetime.now().strftime('%H:%M') >= args.until:
+                return print('stopped before', package)
+            fcntl.flock(lock, fcntl.LOCK_EX) # Taken for each project, so that others get their turn in between.
+            prepare(study, package, versions[package]) if args.step == 'prepare' else switch(study, package)
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+if __name__ == '__main__':
+    sys.exit(main())
