@@ -4430,3 +4430,145 @@ int main() {
     a.insert({1, 2, "x"}), b.insert({{1, 2}, {3}}), c["A"] = c["a"] = 1, d.insert(4), e.insert({1, nullptr}), f.insert("x"), g.insert({1, "y"}), h.insert(12), h.insert(21);
     printf("%zu %zu %zu %zu %zu %zu %zu %d\n", a.size(), b.size(), c.size(), d.size(), e.size(), f.size(), g.size(), *h.begin());
 }
+
+//# end_at_break: check
+struct grow {
+    std::map<int, long>& m;
+    ~grow() { fill(m, 300); }
+};
+int main() {
+    std::map<int, long> m;
+    long* p;
+    for (;;) {
+        grow g{m};
+        p = &m[2];
+        break;
+    }
+    *p = 4;
+    printf("%ld\n", m[2]);
+}
+
+//# end_at_goto: check
+struct grow {
+    std::map<int, long>& m;
+    ~grow() { fill(m, 300); }
+};
+long* f(std::map<int, long>& m) {
+    long* p;
+    {
+        grow g{m};
+        p = &m[2];
+        goto end;
+    }
+end:
+    return p;
+}
+int main() {
+    std::map<int, long> m;
+    *f(m) = 4;
+    printf("%ld\n", m[2]);
+}
+
+//# end_on_one_of_the_ways: check
+struct grow {
+    std::map<int, long>& m;
+    ~grow() { fill(m, 300); }
+};
+long f(std::map<int, long>& m, int c) {
+    long* p = &m[2];
+    for (int i = 0; i < 3; ++i) {
+        grow g{m};
+        if (i == c) break;
+        if (i == 7) return 1;
+    }
+    *p = 4;
+    return m[2];
+}
+int main() {
+    std::map<int, long> m;
+    printf("%ld\n", f(m, 1));
+}
+
+//# end_at_continue: check
+struct grow {
+    std::map<int, long>& m;
+    ~grow() { fill(m, 300); }
+};
+long f(std::map<int, long>& m) {
+    long* p = &m[2];
+    for (int i = 0; i < 3; ++i) {
+        grow g{m};
+        if (i == 1) continue;
+        if (i == 2) return *p;
+    }
+    return 1;
+}
+int main() {
+    std::map<int, long> m;
+    printf("%ld\n", f(m));
+}
+
+//# end_at_throw_from_lambda: check
+struct grow {
+    std::map<int, long>& m;
+    ~grow() { fill(m, 300); }
+};
+int main() {
+    std::map<int, long> m;
+    long* p = nullptr;
+    auto f = [&] {
+        grow g{m};
+        p = &m[2];
+        throw 1;
+    };
+    try {
+        f();
+    } catch (int) {
+        *p = 4;
+    }
+    printf("%ld\n", m[2]);
+}
+
+//# end_at_throw_from_member: check
+struct grow {
+    std::map<int, long>& m;
+    ~grow() { fill(m, 300); }
+};
+struct owner {
+    std::map<int, long> m;
+    long* p = nullptr;
+    void f() {
+        grow g{m};
+        p = &m[2];
+        throw 1;
+    }
+};
+int main() {
+    owner o;
+    try {
+        o.f();
+    } catch (int) {
+        *o.p = 4;
+    }
+    printf("%ld\n", o.m[2]);
+}
+
+//# end_after_last_use: fast
+struct grow {
+    std::map<int, long>& m;
+    ~grow() { fill(m, 300); }
+};
+long f(std::map<int, long>& m, int c) {
+    for (int i = 0; i < 3; ++i) {
+        grow g{m};
+        long& p = m[2];
+        p = i;
+        if (i == c) break;
+        if (i == 7) return p;
+    }
+    return m[2];
+}
+int main() {
+    std::map<int, long> m;
+    printf("%ld\n", f(m, 1));
+}

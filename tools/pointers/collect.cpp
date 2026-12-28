@@ -319,18 +319,15 @@ public:
                 if (old != v) old = std::move(v), again = true;
             }
         }
-        // The ends of variables after a `throw` that a handler here catches. For Clang nothing
-        // leads there, but they happen on the way to the handler.
-        std::set<const CFGBlock*> lost;
-        if (!handlers.empty()) {
-            for (const auto* b : *cfg) lost.insert(b);
-            std::vector<const CFGBlock*> todo{&cfg->getEntry()};
-            todo.insert(todo.end(), handlers.begin(), handlers.end());
-            while (!todo.empty()) {
-                const auto* b = todo.back();
-                todo.pop_back();
-                if (lost.erase(b)) for (const auto& n : b->succs()) if (n) todo.push_back(n);
-            }
+        // The ends of variables after a `throw`. For Clang nothing leads there, but they happen
+        // on the way to a handler, here or in a function that called this one.
+        std::set<const CFGBlock*> lost(cfg->begin(), cfg->end());
+        std::vector<const CFGBlock*> todo{&cfg->getEntry()};
+        todo.insert(todo.end(), handlers.begin(), handlers.end());
+        while (!todo.empty()) {
+            const auto* b = todo.back();
+            todo.pop_back();
+            if (lost.erase(b)) for (const auto& n : b->succs()) if (n) todo.push_back(n);
         }
         // Forwards once more, to write down what is needed at each change and call.
         writing_ = true;
@@ -424,6 +421,22 @@ private:
         const auto [it, added] = sites_.try_emplace({e, f}, static_cast<int>(to_.calls.size()));
         if (added) to_.calls.emplace_back();
         return it->second;
+    }
+    // The graph may have the same call at several places. The end of a variable is there
+    // once for each way out of its scope.
+    static void fill(call_site& c, const std::vector<argument>& args, const std::vector<live_loan>& live) {
+        if (!c.listed) {
+            c.listed = true, c.args = args, c.live = live;
+            return;
+        }
+        for (const auto& l : live) if (llvm::none_of(c.live, [&](const live_loan& o) { return o.which == l.which; })) c.live.push_back(l);
+        c.args.resize(std::max(c.args.size(), args.size()));
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            auto& to = c.args[i];
+            add(to.held, args[i].held), add(to.later, args[i].later);
+            for (const auto& p : args[i].containers) if (!llvm::is_contained(to.containers, p)) to.containers.push_back(p);
+            if (to.object != args[i].object) to.object = 0;
+        }
     }
     loans call_result(const Expr* e, const void* f = nullptr) { return {number({.from = loan::call, .index = site(e, f)})}; }
 
@@ -1486,8 +1499,8 @@ private:
         handed = both(handed);
         const auto call = [&](const std::string& callee, const void* key, std::size_t args) {
             auto& c = to_.calls[static_cast<std::size_t>(site(x, key))];
-            c.callee = f_.text(callee), c.loc = f_.where(l), c.live = inside, c.listed = c.outside = true, c.busy = busy;
-            c.args.assign(args, argument{handed, {}, {}, 0});
+            c.callee = f_.text(callee), c.loc = f_.where(l), c.outside = true, c.busy = busy;
+            fill(c, std::vector<argument>(args, argument{handed, {}, {}, 0}), inside);
         };
         for (const auto* g : e.calls) {
             call(f_.id(g), g, g->getNumParams() + 1), body_needed(g);
@@ -1684,9 +1697,7 @@ private:
             c.callee = f_.text(p ? any_of_type(f_, p) : any_function);
         }
         c.loc = f_.where(x->getExprLoc());
-        c.args = std::move(list);
-        c.live = std::move(l);
-        c.listed = true;
+        fill(c, list, l);
         if (d) body_needed(d);
     }
     std::map<const Expr*, effects> effects_;
@@ -1759,8 +1770,8 @@ private:
     // A default argument or a member's initialiser, as a call.
     void starting(const Expr* e, const Decl* of, const std::vector<live_loan>& live) {
         auto& c = to_.calls[static_cast<std::size_t>(site(e, of))];
-        c.callee = f_.text(start_of(f_, of)), c.loc = f_.where(e->getExprLoc()), c.live = live, c.listed = true;
-        c.args.assign(1, {});
+        c.callee = f_.text(start_of(f_, of)), c.loc = f_.where(e->getExprLoc());
+        fill(c, {{}}, live);
     }
     // Which containers the members of a new object refer to.
     void fields(const InitListExpr* n) {
