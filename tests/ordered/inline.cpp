@@ -197,6 +197,27 @@ void loops() {
 
 // How far an iterator looks for its key after a change, in comparisons.
 long comparisons = 0;
+// The number made from the first bytes of a text. The copies end where the text
+// ends, so that the sanitizers see a load that reaches past it.
+void first_bytes() {
+    using namespace vibes::detail::bminus;
+    std::mt19937_64 rng(5);
+    for (std::size_t n = 0; n <= 24; ++n) for (int round = 0; round < 200; ++round) {
+        const auto a = std::make_unique<char[]>(n), b = std::make_unique<char[]>(n);
+        for (std::size_t i = 0; i < n; ++i) a[i] = b[i] = static_cast<char>(rng());
+        std::uint64_t expected = 0;
+        for (std::size_t i = 0; i < 8; ++i) expected = expected << 8 | (i < n ? static_cast<unsigned char>(a[i]) : 0);
+        const std::string_view x(a.get(), n), y(b.get(), n);
+        CHECK(prefix_of(x) == expected && same_text(x, y));
+        for (std::size_t i = 8; i < n; ++i) {
+            b[i] ^= 1;
+            CHECK(!same_text(x, y));
+            b[i] ^= 1;
+        }
+        if (n > 8) CHECK(!same_text(x, y.substr(0, n - 1)));
+    }
+}
+
 struct tallied {
     bool operator()(int a, int b) const { ++comparisons; return a < b; }
 };
@@ -380,5 +401,8 @@ int main() {
         sets<std::string, std::less<std::string>, vibes::fastwriteset<std::string>>(141, {}, 10000);
         maps<int, std::less<int>, vibes::fastwritemap<int, std::string>>(5);
         element_requirements();
+        first_bytes();
+        short_texts<vibes::fastset, std::less<>>();
+        short_texts<vibes::fastset, std::greater<std::string>>();
     }
 }

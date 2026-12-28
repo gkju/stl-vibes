@@ -29,6 +29,14 @@ python3 bench/ordered/run.py gcc=./build-bench --out results.csv
 
 Times are nanoseconds per element or per lookup, except `range_of_100`, which is per range. `iterate_first` walks a set that nothing has read in order yet. `change_with_10%_walks` is the mean over random calls to one set, of which 10% search for a key and walk 10 keys from there, and the others add or remove one. `bytes` is heap memory per element with `malloc`'s own overhead, plus the container object. Small sizes use many containers with 65,536 elements in total, so they also measure cache misses between containers.
 
+`small.cpp` times lookups in one container of 1 to 100 keys, where nothing misses the cache. It needs no EASTL:
+
+```sh
+g++ -std=c++20 -O3 -march=native -mprefer-vector-width=512 -Iinclude bench/ordered/small.cpp -o small && ./small > small.csv
+```
+
+`insert_present` adds a key that is already there. `insert_fresh` does the same with a key that was copied just before, as when a program reads its keys from a file.
+
 ## Sets and maps with equal keys
 
 `multi.cpp` does the same for `multiset` and `multimap`. It is built like `bench.cpp` and run by the same script. The part after the slash says how often each key occurs, and `all` means that there is only one key:

@@ -1925,6 +1925,18 @@ Case">32-byte keys with their own comparison</td>
 <tr>
 <td data-l="
 
+Case">Strings that all start with the same 8 letters, such as <code>chromosome_7</code></td>
+<td data-l="Result">The tree has to compare whole strings. With one key it is as fast as <code>std::set</code>. With 4 keys a lookup takes 9 ns, <code>std::set</code> 8. With 16 it is 27 against 11, and with 100 about 50 against 22 (GCC)</td>
+</tr>
+<tr>
+<td data-l="
+
+Case">One or two numbers in a set</td>
+<td data-l="Result">A lookup takes 0.7 to 1.2 ns, <code>std::set</code> often 0.4 to 0.8. From four keys on they are about equal, and with 16 <code>std::set</code> is slower</td>
+</tr>
+<tr>
+<td data-l="
+
 Case">Strings, taking out the first key over and over</td>
 <td data-l="Result"><code>fastset</code> takes up to 2.5 times as long as the standard one, because the rest of the leaf moves each time</td>
 </tr>
@@ -2165,6 +2177,7 @@ Case">Walking a sorted array</td>
 </tbody>
 </table></div>
 <p><code>vibes::set</code> changes faster than <code>fastset</code> here, because it moves pointers and the fast versions move whole strings.</p>
+<p>Very small sets of short strings are common too, such as the names of the chromosomes in a file. If there is only one name, <code>chr1</code>, a lookup takes about 2 ns in <code>std::set</code> and in all three of ours. With 16 names it is 12 ns in <code>std::set</code> and 3 in ours. The first 8 letters are read with one or two plain loads. Copying a short string to a buffer and reading it back as one number took 13 ns longer, because the CPU can't pass several small writes on to one larger read.</p>
 </details>
 <details>
 <summary>Maps, Clang, and how this was measured</summary>
