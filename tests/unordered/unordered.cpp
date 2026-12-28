@@ -48,7 +48,7 @@ struct inspect {
         CHECK(walked == n);
     }
     template<class T>
-    static void check(const T& t) requires requires { t.arena_; } {
+    static void check(const T& t) requires requires { t.arena_; t.index_; } {
         check_index(t.index_, [&](std::size_t pos) {
             const auto* e = *t.index_.cell(pos);
             const std::uint64_t h = hash_with(t.hash_, T::key_of(e->value));
@@ -78,9 +78,60 @@ struct inspect {
         }
         CHECK(open == 0);
     }
+    // Each group must have counted exactly the keys that passed it, up to the most a counter holds.
     template<class T>
     static void check(const T& t) {
-        check_index(t.index_, [&](std::size_t pos) { return hash_with(t.hash_, t.key_at(pos)); });
+        using index = typename T::index;
+        using line = typename T::line;
+        const index& in = t.index_;
+        std::map<std::pair<std::byte*, unsigned>, unsigned> passed;
+        std::map<std::byte*, std::size_t> in_segment;
+        std::set<std::uint32_t> numbers;
+        const auto counter_of = [](std::uint64_t h) {
+            alignas(64) std::byte g[64];
+            line::clear(g);
+            line::count(g, h);
+            return static_cast<unsigned>(std::countr_zero(line::marks(g)));
+        };
+        std::map<unsigned, std::uint64_t> kinds; // Each counter, with a hash that uses it.
+        for (std::uint64_t h = 0; h < 256; ++h) kinds.emplace(counter_of(h << 14), h << 14);
+        std::size_t n = 0;
+        in.for_each([&](typename index::spot at) {
+            ++n;
+            const std::uint64_t h = hash_with(t.hash_, t.key_at(at));
+            std::byte* const s = in.segment(h);
+            ++in_segment[s];
+            CHECK(static_cast<std::uint32_t>(t.hash_of()(at)) == static_cast<std::uint32_t>(h));
+            CHECK(in.at(in.number(at, h)).g == at.g && in.holds(in.number(at, h)));
+            std::size_t g = in.home(h, in.mask_), step = 0;
+            for (; s + g * index::stride != at.g; g = (g + ++step) & in.mask_) {
+                CHECK(step <= in.mask_);
+                ++passed[{s + g * index::stride, counter_of(h)}];
+            }
+            if constexpr (!T::inside) {
+                CHECK(numbers.insert(*index::cell_at(at)).second);
+                CHECK(t.store_.holds(*index::cell_at(at)));
+                CHECK(t.store_[*index::cell_at(at)].key == t.key_at(at));
+            }
+        });
+        CHECK(n == in.size());
+        std::size_t covered = 0;
+        if (in.allocated()) in.each_segment([&](std::byte* s) {
+            const auto& head = in.head(s);
+            covered += in.span(s);
+            CHECK(head.size == in_segment[s] && head.size <= head.limit && head.depth <= in.depth_);
+            for (std::size_t g = 0; g <= in.mask_; ++g) {
+                std::byte* const at = s + g * index::stride;
+                for (const auto& [place, h] : kinds) {
+                    const auto real = passed.find({at, place});
+                    CHECK(line::counter(at, h) == line::most || line::counter(at, h) == (real == passed.end() ? 0 : real->second));
+                }
+            }
+        });
+        CHECK(!in.allocated() || covered == std::size_t{1} << in.depth_);
+        std::size_t walked = 0;
+        for (std::size_t pos = t.first(); pos != npos; pos = t.next(pos)) { CHECK(t.holds(pos)); ++walked; }
+        CHECK(walked == n);
     }
 };
 } // namespace vibes::detail::hashing
@@ -152,7 +203,7 @@ K make(std::uint64_t r) {
 }
 
 template<class T> constexpr bool is_map = requires { typename T::mapped_type; };
-template<class T> constexpr bool is_stable = requires(const T& t) { t.bucket_count(); };
+template<class T> constexpr bool is_stable = requires(const T& t) { t.bucket_size(0); };
 template<class T> constexpr bool iterates = requires(const T& t) { t.begin(); };
 
 template<class V>
@@ -467,6 +518,27 @@ void lazy() {
     CHECK(++next == a.end());
 }
 
+// What the searches return can be tested and followed, but it is no pointer: the
+// element next to it in memory may not exist.
+template<class P>
+concept steps = requires(P p) { ++p; } || requires(P p) { p++; } || requires(P p) { --p; } || requires(P p) { p--; } ||
+                requires(P p) { p += 1; } || requires(P p) { p + 1; } || requires(P p) { p - 1; } || requires(P p) { p - p; } ||
+                requires(P p) { p[0]; } || requires(P p) { p < p; } || std::is_convertible_v<P, const void*>;
+static_assert(steps<const int*>); // The concept does notice pointers.
+template<class P, class To>
+constexpr bool only_points = !steps<P> && std::is_same_v<decltype(*std::declval<P>()), To&> && std::is_constructible_v<bool, P> &&
+                             !std::is_convertible_v<P, bool> && requires(P p) { p == nullptr; p == p; };
+template<class T, class To, class Q>
+constexpr bool search_results = only_points<decltype(std::declval<T&>().get(std::declval<Q>())), To> && only_points<decltype(std::declval<const T&>().get(std::declval<Q>())), const To>;
+template<class T, class To, class Q>
+constexpr bool find_results = only_points<decltype(std::declval<T&>().find(std::declval<Q>())), To> && only_points<decltype(std::declval<const T&>().find(std::declval<Q>())), const To>;
+static_assert(search_results<vibes::fast_unordered_set<int>, const int, int> && search_results<vibes::fast_unordered_map<int, long>, long, int>);
+static_assert(search_results<vibes::fastfast_unordered_set<int>, const int, int> && search_results<vibes::fastfast_unordered_map<int, long>, long, int>);
+static_assert(find_results<vibes::fastfast_unordered_set<int>, const int, int> && find_results<vibes::fastfast_unordered_map<int, long>, long, int>);
+using seen_through = vibes::fastfast_unordered_map<std::string, int, text_hash, std::equal_to<>>;
+static_assert(search_results<seen_through, int, std::string_view> && find_results<seen_through, int, std::string_view>);
+static_assert(only_points<decltype(std::declval<vibes::fastfast_unordered_map<int, long>&>().try_emplace(1).first), long>);
+
 void fastfast() {
     using set = vibes::fastfast_unordered_set<int>;
     using map = vibes::fastfast_unordered_map<std::string, std::vector<int>>;
@@ -490,14 +562,90 @@ void fastfast() {
     const std::string start = "a value too long to be stored inside the string";
     self["0"] = start;
     for (int i = 1; i < 500; ++i) {
-        const std::string* last = self.get(std::to_string(i - 1));
-        CHECK(self.insert_or_assign(std::to_string(i), *last));
+        const std::string& last = *self.get(std::to_string(i - 1));
+        CHECK(self.insert_or_assign(std::to_string(i), last));
     }
     for (int i = 0; i < 500; ++i) CHECK(self.at(std::to_string(i)) == start);
     vibes::fastfast_unordered_map<int, std::string> lines;
     lines[0] = start;
     for (int i = 1; i < 500; ++i) lines.insert_or_assign(i, *lines.get(i - 1));
     for (int i = 0; i < 500; ++i) CHECK(lines.at(i) == start);
+}
+
+// The parts of the standard's interface that make sense without fixed places.
+// It runs on the standard's containers too, so that the test itself is right.
+template<template<class...> class Set, template<class...> class Map>
+void like_std() {
+    using set = Set<int>;
+    using map = Map<std::string, int>;
+    using hash = std::hash<int>;
+    using equal = std::equal_to<int>;
+    const std::allocator<int> alloc;
+    const std::vector<int> v{3, 1, 4, 1, 5};
+    const set want{1, 3, 4, 5};
+    CHECK(set(v.begin(), v.end()) == want && set(v.begin(), v.end(), 100) == want && set(v.begin(), v.end(), 1, hash(), equal(), alloc) == want);
+    CHECK(set(v.begin(), v.end(), 1, alloc) == want && set(v.begin(), v.end(), 1, hash(), alloc) == want);
+    CHECK(set({1, 3, 4, 5}, 100) == want && set({1, 3, 4, 5}, 1, hash(), equal(), alloc) == want);
+    CHECK(set({1, 3, 4, 5}, 1, alloc) == want && set({1, 3, 4, 5}, 1, hash(), alloc) == want);
+    CHECK(set(10, alloc).empty() && set(10, hash(), alloc).empty() && set(want, alloc) == want);
+    set from = want;
+    CHECK(set(std::move(from), alloc) == want);
+
+    set s;
+    CHECK(s.bucket_count() >= 1 && s.load_factor() == 0);
+    s = {7, 8, 7};
+    s.insert({8, 9});
+    s.max_load_factor(1);
+    CHECK(s == set({7, 8, 9}) && s.max_load_factor() == 1 && s.max_bucket_count() > 1000);
+    s.rehash(1000);
+    CHECK(s.bucket_count() >= 1000 && s.load_factor() <= 0.003f);
+    s.rehash(0);
+    CHECK(s.bucket_count() < 100 && s.load_factor() > 0 && s == set({7, 8, 9}));
+    for (int i = 0; i < 100000; ++i) s.insert(i);
+    CHECK(s.load_factor() > 0.2f && s.load_factor() <= 1 && s.bucket_count() >= s.size());
+
+    map m;
+    m.insert({"a", 1});
+    m.insert({{"b", 2}, {"a", 3}});
+    m.insert(std::pair<const char*, short>("c", short{3}));
+    m.insert(std::pair<std::string, int>("d", 4));
+    std::pair<std::string, int> pair("e", 5);
+    m.insert(pair);
+    m.emplace(pair);
+    m.emplace("f", 6);
+    CHECK(m == map({{"a", 1}, {"b", 2}, {"c", 3}, {"d", 4}, {"e", 5}, {"f", 6}}) && pair.first == "e");
+    m = {{"z", 26}};
+    CHECK(m.size() == 1 && m.at("z") == 26);
+
+    // Values that can only be moved, in a pair that isn't quite the value_type.
+    Map<int, std::unique_ptr<int>> owners;
+    owners.insert(std::pair<int, std::unique_ptr<int>>(1, new int(5)));
+    owners.insert(std::make_pair(short{2}, std::make_unique<int>(6)));
+    CHECK(*owners.at(1) == 5 && *owners.at(2) == 6);
+}
+template<template<class...> class Set, template<class...> class Map>
+void like_std_with_iterators() {
+    using map = Map<std::string, int>;
+    static_assert(std::is_same_v<decltype(*std::declval<typename map::iterator>()), typename map::reference>);
+    Set<int> s{1, 2, 3};
+    const auto [lo, hi] = s.equal_range(2);
+    CHECK(std::distance(lo, hi) == 1 && *lo == 2);
+    CHECK(s.equal_range(9).first == s.end() && s.equal_range(9).second == s.end());
+    CHECK(*s.insert(s.end(), 20) == 20 && *s.emplace_hint(s.begin(), 21) == 21 && s.size() == 5);
+    CHECK(*s.insert(s.begin(), 20) == 20 && s.size() == 5);
+
+    map m{{"a", 1}};
+    const typename map::value_type b("b", 2);
+    CHECK(m.insert(m.end(), b)->second == 2 && m.insert(m.end(), {"a", 5})->second == 1);
+    CHECK(m.insert(m.end(), std::pair<const char*, short>("c", short{3}))->first == "c");
+    CHECK(m.insert(std::pair<const char*, short>("c", short{4})).first->second == 3);
+    CHECK(m.emplace_hint(m.end(), "d", 4)->second == 4);
+    std::string e = "e";
+    CHECK(m.try_emplace(m.end(), "a", 9)->second == 1 && m.try_emplace(m.end(), std::move(e), 5)->first == "e");
+    CHECK(m.insert_or_assign(m.end(), "a", 9)->second == 9 && m.size() == 5);
+    const std::string a = "a";
+    CHECK(m.insert_or_assign(m.end(), a, 10)->second == 10 && m.try_emplace(m.end(), a, 11)->second == 10);
+    CHECK(std::as_const(m).equal_range("a").first->second == 10);
 }
 
 // ---------------------------------------------------------- allocators
@@ -544,6 +692,11 @@ void allocators() {
         T c(a);
         c.clear();
         CHECK(c.get_allocator() == a.get_allocator());
+        T d(a, b.get_allocator());
+        CHECK(d == a && d.get_allocator() == b.get_allocator());
+        const T e1(std::move(d), a.get_allocator()), e2(T(a), a.get_allocator());
+        CHECK(e1 == a && e2 == a && e1.get_allocator() == a.get_allocator());
+        inspect::check(e1);
         if constexpr (Propagate) swap(a, b);
         a.clear();
     }
@@ -565,8 +718,8 @@ void alignment() {
     for (std::uint64_t i = 0; i < 500; ++i) { a.insert({i}); b.insert({i}); c[i] = {i}; }
     for (std::uint64_t i = 0; i < 500; ++i) {
         CHECK(reinterpret_cast<std::uintptr_t>(&*a.find({i})) % 128 == 0 && a.find({i})->v == i);
-        CHECK(reinterpret_cast<std::uintptr_t>(b.get({i})) % 128 == 0);
-        CHECK(reinterpret_cast<std::uintptr_t>(c.get(i)) % 128 == 0 && c.get(i)->v == i);
+        CHECK(reinterpret_cast<std::uintptr_t>(&*b.get({i})) % 128 == 0);
+        CHECK(reinterpret_cast<std::uintptr_t>(&*c.get(i)) % 128 == 0 && c.get(i)->v == i);
     }
     std::pmr::monotonic_buffer_resource pool;
     vibes::unordered_set<int, std::hash<int>, std::equal_to<int>, std::pmr::polymorphic_allocator<int>> p(&pool);
@@ -629,6 +782,69 @@ void failed_allocations() {
         }
         CHECK(book.blocks == 0 && book.objects == 0);
     }
+}
+
+// All keys go to the last of many segments, so that making room takes several splits, and each moves them all.
+struct crowded_hash {
+    using is_avalanching = void;
+    std::size_t operator()(int k) const noexcept {
+        const std::uint64_t h = static_cast<std::uint64_t>(k) * 0x9e3779b97f4a7c15ull;
+        return h >> 40 | std::uint64_t{0xff000000} | h << 32;
+    }
+};
+// Has no construct and destroy, so that the elements sit in the table.
+template<class T>
+struct limited {
+    using value_type = T;
+    ledger* book;
+    explicit limited(ledger& b) : book(&b) {}
+    template<class U> limited(const limited<U>& o) : book(o.book) {}
+    T* allocate(std::size_t n) {
+        if (book->fuse >= 0 && book->fuse-- == 0) throw std::bad_alloc();
+        return std::allocator<T>().allocate(n);
+    }
+    void deallocate(T* p, std::size_t n) { std::allocator<T>().deallocate(p, n); }
+    template<class U> friend bool operator==(const limited& a, const limited<U>& b) { return a.book == b.book; }
+};
+// An iterator must still work if the table has grown a little when the memory runs out.
+void failed_splits() {
+    using A = limited<std::pair<const int, int>>;
+    int failures = 0;
+    for (long at = 0; at < 12; ++at) for (int n = 50; n < 700; n += 13) {
+        ledger book;
+        vibes::fast_unordered_map<int, int, crowded_hash, std::equal_to<int>, A> t(A{book});
+        for (int i = 0; i < n; ++i) t[i] = i;
+        std::vector<decltype(t.begin())> all;
+        for (int i = 0; i < n; ++i) all.push_back(t.find(i));
+        book.fuse = at;
+        try { for (int i = n; i < n + 20; ++i) t[i] = i; } catch (const std::bad_alloc&) { ++failures; }
+        book.fuse = -1;
+        inspect::check(t);
+        for (int i = 0; i < n; ++i) t[i] = -i;
+        for (int i = 0; i < n; ++i) CHECK((*all[static_cast<std::size_t>(i)]).first == i && (*all[static_cast<std::size_t>(i)]).second == -i);
+    }
+    CHECK(failures > 0);
+}
+
+// Sizes that no memory can hold, up to those that would overflow.
+template<class T>
+void impossible_sizes() {
+    const auto throws = [](auto f) {
+        try { f(); } catch (const std::length_error&) { return true; }
+        return false;
+    };
+    T t;
+    for (const int x : {1, 2, 3}) {
+        if constexpr (has_mapped<T>) t.try_emplace(static_cast<typename T::key_type>(x));
+        else t.insert(x);
+    }
+    for (const std::size_t n : {std::numeric_limits<std::size_t>::max(), std::numeric_limits<std::size_t>::max() / 2, t.max_size() + 1}) {
+        CHECK(throws([&] { t.reserve(n); }));
+        CHECK(throws([&] { t.rehash(n); }));
+        CHECK(throws([&] { T other(n); }));
+    }
+    CHECK(t.size() == 3 && t.contains(2));
+    inspect::check(t);
 }
 
 // The standard keeps local iterators valid as long as an insertion leaves
@@ -727,6 +943,13 @@ void local_iterators(std::size_t largest = 3000) {
     local_iterators<std::uint32_t, std::hash<std::uint32_t>, std::equal_to<>>();
     local_iterators<std::string, std::hash<std::string>, std::equal_to<>>();
     local_iterators<std::uint64_t, few_hashes, std::equal_to<>>(100);
+    like_std<std::unordered_set, std::unordered_map>();
+    like_std<vibes::unordered_set, vibes::unordered_map>();
+    like_std<vibes::fast_unordered_set, vibes::fast_unordered_map>();
+    like_std<vibes::fastfast_unordered_set, vibes::fastfast_unordered_map>();
+    like_std_with_iterators<std::unordered_set, std::unordered_map>();
+    like_std_with_iterators<vibes::unordered_set, vibes::unordered_map>();
+    like_std_with_iterators<vibes::fast_unordered_set, vibes::fast_unordered_map>();
     lazy();
     fastfast();
     allocators<stable_ints, true>();
@@ -743,6 +966,48 @@ void local_iterators(std::size_t largest = 3000) {
     exceptions<vibes::fast_unordered_map<tracked, tracked, tracked_hash>>();
     exceptions<vibes::fastfast_unordered_map<std::uint64_t, tracked, tracked_hash>>();
     failed_allocations();
+    failed_splits();
+    impossible_sizes<vibes::unordered_set<int>>();
+    impossible_sizes<vibes::unordered_map<short, std::string>>();
+    impossible_sizes<vibes::fast_unordered_set<int>>();
+    impossible_sizes<vibes::fast_unordered_map<long, long>>();
+    impossible_sizes<vibes::fastfast_unordered_map<short, std::string>>();
+    impossible_sizes<vibes::fastfast_unordered_map<int, std::array<char, 300>>>();
+}
+
+// Many keys with one hash among keys with all kinds. The table must make room
+// for both.
+template<std::size_t Bytes>
+struct padded_int {
+    std::uint64_t v;
+    std::byte pad[Bytes - 8];
+    friend bool operator==(const padded_int& a, const padded_int& b) { return a.v == b.v; }
+};
+struct one_in_four_equal {
+    std::size_t operator()(std::uint64_t v) const noexcept { return v % 4 ? std::hash<std::uint64_t>()(v) : 0; }
+    template<std::size_t Bytes>
+    std::size_t operator()(const padded_int<Bytes>& k) const noexcept { return (*this)(k.v); }
+};
+template<class Set, class Make>
+void clump(Make make) {
+    for (const std::uint64_t equal : {40u, 400u, 1500u}) {
+        Set s;
+        for (std::uint64_t i = 0; i < 6000; ++i) CHECK(s.insert(make(4 * i + 1)));
+        for (std::uint64_t i = 0; i < equal; ++i) CHECK(s.insert(make(4 * i)));
+        CHECK(s.size() == 6000 + equal);
+        for (std::uint64_t i = 0; i < 6000; ++i) CHECK(s.contains(make(4 * i + 1)) && !s.contains(make(4 * i + 2)));
+        for (std::uint64_t i = 0; i < equal; ++i) CHECK(s.contains(make(4 * i)));
+        for (std::uint64_t i = 0; i < equal; ++i) CHECK(s.erase(make(4 * i)) == 1);
+        const Set copy = s;
+        CHECK(copy.size() == 6000 && !copy.contains(make(0)) && copy.contains(make(1)));
+        s.reserve(20000);
+        CHECK(s.size() == 6000 && s.contains(make(1)));
+    }
+}
+[[maybe_unused]] void clumps() {
+    clump<vibes::fastfast_unordered_set<std::uint64_t, one_in_four_equal>>([](std::uint64_t v) { return v; });
+    clump<vibes::fastfast_unordered_set<padded_int<32>, one_in_four_equal>>([](std::uint64_t v) { return padded_int<32>{v, {}}; });
+    clump<vibes::fastfast_unordered_set<padded_int<128>, one_in_four_equal>>([](std::uint64_t v) { return padded_int<128>{v, {}}; });
 }
 
 } // namespace
@@ -750,6 +1015,7 @@ void local_iterators(std::size_t largest = 3000) {
 int main() {
 #if VIBES_TEST_PART == 0
     basics();
+    clumps();
 #elif VIBES_TEST_PART == 1
     replay_all<int>();
     replay_all<std::uint64_t>();

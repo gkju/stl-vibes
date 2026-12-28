@@ -49,7 +49,7 @@ text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
 <text x="370" y="82" class="note" text-anchor="start">A search needs just the keys.</text>
 <text x="370" y="166" class="note" text-anchor="start">Blocks of up to 64 elements, with a bit for</text>
 <text x="370" y="184" class="note" text-anchor="start">each one. Iterating reads only the blocks.</text>
-<text x="0" y="246" class="title" text-anchor="start">fast and fastfast: the elements are in the table</text>
+<text x="0" y="246" class="title" text-anchor="start">fast and fastfast: small elements are in the table</text>
 <rect x="0" y="260" width="50" height="32" rx="4" class="data"/>
 <text x="25.0" y="281.0" class="on-data" text-anchor="middle">14</text>
 <rect x="52" y="260" width="50" height="32" rx="4" class="data"/>
@@ -69,6 +69,6 @@ text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
 <text x="181.0" y="315.0" class="on-data" text-anchor="middle">c</text>
 <rect x="208" y="294" width="50" height="32" rx="4" class="free"/>
 <text x="370" y="280" class="note" text-anchor="start">One step through memory less.</text>
-<text x="370" y="314" class="note" text-anchor="start">Growing moves every element.</text>
+<text x="370" y="314" class="note" text-anchor="start">Growing moves elements.</text>
 <text x="0" y="362" class="note" text-anchor="start">Both are drawn with integer keys. In the second drawing, the lower row is a map&#x27;s values.</text>
 </svg>

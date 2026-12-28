@@ -79,7 +79,7 @@ td:first-child{display:block;font-weight:700}td:first-child::before{content:none
 <a class="top" href="#bminus">Our sets and maps</a><ul><li><a href="#the-tree">The tree</a></li><li><a href="#few-elements">Few elements</a></li><li><a href="#set-and-map">set and map</a></li><li><a href="#multiset-and-multimap">multiset and multimap</a></li><li><a href="#fastset-and-fastmap">fastset and fastmap</a></li><li><a href="#fastfastset-and-fastfastmap">fastfastset and fastfastmap</a></li><li><a href="#fastwriteset-and-fastwritemap">fastwriteset and fastwritemap</a></li><li><a href="#fastbufferset-and-fastbuffermap">fastbufferset and fastbuffermap</a></li><li><a href="#how-fast-they-are">How fast they are</a></li><li><a href="#working-on-it">Working on it</a></li></ul>
 <a class="top" href="#profiled-sets">Sets that know your data</a><ul><li><a href="#the-idea">The idea</a></li><li><a href="#when-keys-dont-follow-the-pattern">When keys don't follow the pattern</a></li><li><a href="#how-to-use-it">How to use it</a></li><li><a href="#how-fast-the-fitted-sets-are">How fast the fitted sets are</a></li><li><a href="#where-the-idea-comes-from">Where the idea comes from</a></li><li><a href="#working-on-the-fitted-sets">Working on the fitted sets</a></li></ul>
 <a class="top" href="#unordered">Hash tables</a><ul><li><a href="#stdunordered_map-and-stdunordered_set">unordered_map and unordered_set</a></li></ul>
-<a class="top" href="#our-hash-tables">Our hash tables</a><ul><li><a href="#which-one-to-use">Which one to use</a></li><li><a href="#how-they-are-laid-out">How they are laid out</a></li><li><a href="#how-a-search-works">How a search works</a></li><li><a href="#how-fast-the-hash-tables-are">How fast the hash tables are</a></li><li><a href="#where-unordered-differs-from-the-standard">Where unordered differs from the standard</a></li><li><a href="#working-on-the-code">Working on the code</a></li></ul>
+<a class="top" href="#our-hash-tables">Our hash tables</a><ul><li><a href="#which-one-to-use">Which one to use</a></li><li><a href="#how-they-are-laid-out">How they are laid out</a></li><li><a href="#how-a-fast-table-grows">How a fast table grows</a></li><li><a href="#how-a-search-works">How a search works</a></li><li><a href="#how-fast-the-hash-tables-are">How fast the hash tables are</a></li><li><a href="#the-new-table-against-the-first-one-and-boost">The new table against the first one and Boost</a></li><li><a href="#where-unordered-differs-from-the-standard">Where unordered differs from the standard</a></li><li><a href="#working-on-the-code">Working on the code</a></li></ul>
 <a class="top" href="#algorithms">Algorithms</a><ul><li><a href="#sorting">Sorting</a></li><li><a href="#searching-counting-and-filtering">Searching, counting and filtering</a></li><li><a href="#adding-things-up">Adding things up</a></li></ul>
 <a class="top" href="#vqsort">vqsort: sorting with SIMD</a><ul><li><a href="#splitting-around-the-pivot">Splitting around the pivot</a></li><li><a href="#sorting-small-pieces">Sorting small pieces</a></li><li><a href="#picking-the-pivot">Picking the pivot</a></li><li><a href="#equal-keys-and-bad-luck">Equal keys and bad luck</a></li><li><a href="#how-fast-it-is">How fast it is</a></li><li><a href="#what-it-cant-do">What it can't do</a></li></ul>
 <a class="top" href="#text-and-bits">Numbers and bits</a><ul><li><a href="#stdbitset">bitset</a></li><li><a href="#stdto_chars-and-stdfrom_chars">to_chars and from_chars</a></li></ul>
@@ -3114,7 +3114,7 @@ File"><code>bench/distribution/</code></td>
 </article>
 <article id="our-hash-tables">
 <h1>Our hash tables</h1>
-<p class="short"> Three versions of <code>unordered_set</code> and <code>unordered_map</code>. One keeps the standard's promises, and two trade some of them for speed. This is a first version, and the design is still open.</p>
+<p class="short"> Three versions of <code>unordered_set</code> and <code>unordered_map</code>. One keeps the standard's promises, and two trade some of them for speed. Those two have a table of our own design, which grows piece by piece.</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -3138,8 +3138,8 @@ File"><code>bench/distribution/</code></td>
 
 ">Where elements are</td>
 <td data-l="unordered_*">In separate blocks. They never move</td>
-<td data-l="fast_unordered_*">In the table. They move when it grows</td>
-<td data-l="fastfast_unordered_*">In the table. They move when it grows</td>
+<td data-l="fast_unordered_*">Small ones in the table, others in blocks</td>
+<td data-l="fastfast_unordered_*">Small ones in the table, others in blocks</td>
 </tr>
 <tr>
 <td data-l="
@@ -3178,7 +3178,7 @@ File"><code>bench/distribution/</code></td>
 <summary>What the fast ones look like in use</summary>
 <pre><code class="language-cpp">vibes::fastfast_unordered_map&lt;std::string, int&gt; count;
 ++count[&quot;apple&quot;];
-if (int* n = count.get(&quot;apple&quot;)) *n += 10;         // null if it isn't there
+if (auto n = count.get(&quot;apple&quot;)) *n += 10;         // empty if it isn't there
 count.for_each([](const std::string&amp; word, int&amp; n) { n *= 2; });
 erase_if(count, [](const std::string&amp; word, int n) { return n &lt; 5; });
 
@@ -3188,27 +3188,83 @@ for (int i = 2; i &lt; 1000; ++i) m[i] = i;           // the table grows several
 int ten = it-&gt;second;                              // still fine, it finds 1 again
 auto&amp; e = *it;                                     // does not compile, *it is a copy
 </code></pre>
-<p><code>insert</code> and <code>emplace</code> return a plain <code>bool</code> in <code>fastfast</code>, and the usual pair of iterator and <code>bool</code> in the other two. In <code>fastfast</code>, <code>find</code> is another name for <code>get</code>. A function for <code>for_each</code> can return <code>false</code> to stop early.</p>
+<p><code>insert</code> and <code>emplace</code> return a plain <code>bool</code> in <code>fastfast</code>, and the usual pair of iterator and <code>bool</code> in the other two. In <code>fastfast</code>, <code>find</code> is another name for <code>get</code>. What <code>get</code> returns works like a pointer, but there is no <code>++</code>, because the next element in memory is not the next one in any order. A function for <code>for_each</code> can return <code>false</code> to stop early.</p>
 </details>
 <h2 id="how-they-are-laid-out">How they are laid out</h2>
-<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 372" role="img" aria-label="The table of vibes::unordered_map points at elements in an arena. The fast table holds the elements itself."><text x="0" y="14" class="title" text-anchor="start">unordered: a table of pointers, and elements that never move</text><rect x="0" y="28" width="50" height="32" rx="4" class="data"/><text x="25.0" y="49.0" class="on-data" text-anchor="middle">14</text><rect x="52" y="28" width="50" height="32" rx="4" class="data"/><text x="77.0" y="49.0" class="on-data" text-anchor="middle">30</text><rect x="104" y="28" width="50" height="32" rx="4" class="free"/><rect x="156" y="28" width="50" height="32" rx="4" class="data"/><text x="181.0" y="49.0" class="on-data" text-anchor="middle">7</text><rect x="208" y="28" width="50" height="32" rx="4" class="free"/><rect x="260" y="28" width="50" height="32" rx="4" class="meta"/><text x="285.0" y="49.0" class="on-meta" text-anchor="middle">marks</text><rect x="0" y="62" width="50" height="32" rx="4" class="ptr"/><text x="25.0" y="83.0" class="on-ptr" text-anchor="middle">•</text><rect x="52" y="62" width="50" height="32" rx="4" class="ptr"/><text x="77.0" y="83.0" class="on-ptr" text-anchor="middle">•</text><rect x="104" y="62" width="50" height="32" rx="4" class="free"/><rect x="156" y="62" width="50" height="32" rx="4" class="ptr"/><text x="181.0" y="83.0" class="on-ptr" text-anchor="middle">•</text><rect x="208" y="62" width="50" height="32" rx="4" class="free"/><rect x="0" y="150" width="90" height="40" rx="4" class="meta"/><text x="45.0" y="167.0" class="on-meta" text-anchor="middle">block</text><text x="45.0" y="184.0" class="on-meta note" text-anchor="middle">1 1 1 0</text><rect x="94" y="150" width="62" height="40" rx="4" class="data"/><text x="125.0" y="175.0" class="on-data" text-anchor="middle">14</text><rect x="158" y="150" width="62" height="40" rx="4" class="data"/><text x="189.0" y="175.0" class="on-data" text-anchor="middle">30</text><rect x="222" y="150" width="62" height="40" rx="4" class="data"/><text x="253.0" y="175.0" class="on-data" text-anchor="middle">7</text><rect x="286" y="150" width="62" height="40" rx="4" class="free"/><path d="M25 94 L25 126 L125 126 L125 146" class="link"/><polygon points="125.0,146.0 120.0,137.0 130.0,137.0" class="head-link"/><path d="M77 94 L77 116 L189 116 L189 146" class="link"/><polygon points="189.0,146.0 184.0,137.0 194.0,137.0" class="head-link"/><path d="M181 94 L181 106 L253 106 L253 146" class="link"/><polygon points="253.0,146.0 248.0,137.0 258.0,137.0" class="head-link"/><text x="370" y="48" class="note" text-anchor="start">Growing rebuilds only this part.</text><text x="370" y="82" class="note" text-anchor="start">A search needs just the keys.</text><text x="370" y="166" class="note" text-anchor="start">Blocks of up to 64 elements, with a bit for</text><text x="370" y="184" class="note" text-anchor="start">each one. Iterating reads only the blocks.</text><text x="0" y="246" class="title" text-anchor="start">fast and fastfast: the elements are in the table</text><rect x="0" y="260" width="50" height="32" rx="4" class="data"/><text x="25.0" y="281.0" class="on-data" text-anchor="middle">14</text><rect x="52" y="260" width="50" height="32" rx="4" class="data"/><text x="77.0" y="281.0" class="on-data" text-anchor="middle">30</text><rect x="104" y="260" width="50" height="32" rx="4" class="free"/><rect x="156" y="260" width="50" height="32" rx="4" class="data"/><text x="181.0" y="281.0" class="on-data" text-anchor="middle">7</text><rect x="208" y="260" width="50" height="32" rx="4" class="free"/><rect x="260" y="260" width="50" height="32" rx="4" class="meta"/><text x="285.0" y="281.0" class="on-meta" text-anchor="middle">marks</text><rect x="0" y="294" width="50" height="32" rx="4" class="data"/><text x="25.0" y="315.0" class="on-data" text-anchor="middle">a</text><rect x="52" y="294" width="50" height="32" rx="4" class="data"/><text x="77.0" y="315.0" class="on-data" text-anchor="middle">b</text><rect x="104" y="294" width="50" height="32" rx="4" class="free"/><rect x="156" y="294" width="50" height="32" rx="4" class="data"/><text x="181.0" y="315.0" class="on-data" text-anchor="middle">c</text><rect x="208" y="294" width="50" height="32" rx="4" class="free"/><text x="370" y="280" class="note" text-anchor="start">One step through memory less.</text><text x="370" y="314" class="note" text-anchor="start">Growing moves every element.</text><text x="0" y="362" class="note" text-anchor="start">Both are drawn with integer keys. In the second drawing, the lower row is a map&#x27;s values.</text></svg></figure>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 372" role="img" aria-label="The table of vibes::unordered_map points at elements in an arena. The fast table holds the elements itself."><text x="0" y="14" class="title" text-anchor="start">unordered: a table of pointers, and elements that never move</text><rect x="0" y="28" width="50" height="32" rx="4" class="data"/><text x="25.0" y="49.0" class="on-data" text-anchor="middle">14</text><rect x="52" y="28" width="50" height="32" rx="4" class="data"/><text x="77.0" y="49.0" class="on-data" text-anchor="middle">30</text><rect x="104" y="28" width="50" height="32" rx="4" class="free"/><rect x="156" y="28" width="50" height="32" rx="4" class="data"/><text x="181.0" y="49.0" class="on-data" text-anchor="middle">7</text><rect x="208" y="28" width="50" height="32" rx="4" class="free"/><rect x="260" y="28" width="50" height="32" rx="4" class="meta"/><text x="285.0" y="49.0" class="on-meta" text-anchor="middle">marks</text><rect x="0" y="62" width="50" height="32" rx="4" class="ptr"/><text x="25.0" y="83.0" class="on-ptr" text-anchor="middle">•</text><rect x="52" y="62" width="50" height="32" rx="4" class="ptr"/><text x="77.0" y="83.0" class="on-ptr" text-anchor="middle">•</text><rect x="104" y="62" width="50" height="32" rx="4" class="free"/><rect x="156" y="62" width="50" height="32" rx="4" class="ptr"/><text x="181.0" y="83.0" class="on-ptr" text-anchor="middle">•</text><rect x="208" y="62" width="50" height="32" rx="4" class="free"/><rect x="0" y="150" width="90" height="40" rx="4" class="meta"/><text x="45.0" y="167.0" class="on-meta" text-anchor="middle">block</text><text x="45.0" y="184.0" class="on-meta note" text-anchor="middle">1 1 1 0</text><rect x="94" y="150" width="62" height="40" rx="4" class="data"/><text x="125.0" y="175.0" class="on-data" text-anchor="middle">14</text><rect x="158" y="150" width="62" height="40" rx="4" class="data"/><text x="189.0" y="175.0" class="on-data" text-anchor="middle">30</text><rect x="222" y="150" width="62" height="40" rx="4" class="data"/><text x="253.0" y="175.0" class="on-data" text-anchor="middle">7</text><rect x="286" y="150" width="62" height="40" rx="4" class="free"/><path d="M25 94 L25 126 L125 126 L125 146" class="link"/><polygon points="125.0,146.0 120.0,137.0 130.0,137.0" class="head-link"/><path d="M77 94 L77 116 L189 116 L189 146" class="link"/><polygon points="189.0,146.0 184.0,137.0 194.0,137.0" class="head-link"/><path d="M181 94 L181 106 L253 106 L253 146" class="link"/><polygon points="253.0,146.0 248.0,137.0 258.0,137.0" class="head-link"/><text x="370" y="48" class="note" text-anchor="start">Growing rebuilds only this part.</text><text x="370" y="82" class="note" text-anchor="start">A search needs just the keys.</text><text x="370" y="166" class="note" text-anchor="start">Blocks of up to 64 elements, with a bit for</text><text x="370" y="184" class="note" text-anchor="start">each one. Iterating reads only the blocks.</text><text x="0" y="246" class="title" text-anchor="start">fast and fastfast: small elements are in the table</text><rect x="0" y="260" width="50" height="32" rx="4" class="data"/><text x="25.0" y="281.0" class="on-data" text-anchor="middle">14</text><rect x="52" y="260" width="50" height="32" rx="4" class="data"/><text x="77.0" y="281.0" class="on-data" text-anchor="middle">30</text><rect x="104" y="260" width="50" height="32" rx="4" class="free"/><rect x="156" y="260" width="50" height="32" rx="4" class="data"/><text x="181.0" y="281.0" class="on-data" text-anchor="middle">7</text><rect x="208" y="260" width="50" height="32" rx="4" class="free"/><rect x="260" y="260" width="50" height="32" rx="4" class="meta"/><text x="285.0" y="281.0" class="on-meta" text-anchor="middle">marks</text><rect x="0" y="294" width="50" height="32" rx="4" class="data"/><text x="25.0" y="315.0" class="on-data" text-anchor="middle">a</text><rect x="52" y="294" width="50" height="32" rx="4" class="data"/><text x="77.0" y="315.0" class="on-data" text-anchor="middle">b</text><rect x="104" y="294" width="50" height="32" rx="4" class="free"/><rect x="156" y="294" width="50" height="32" rx="4" class="data"/><text x="181.0" y="315.0" class="on-data" text-anchor="middle">c</text><rect x="208" y="294" width="50" height="32" rx="4" class="free"/><text x="370" y="280" class="note" text-anchor="start">One step through memory less.</text><text x="370" y="314" class="note" text-anchor="start">Growing moves elements.</text><text x="0" y="362" class="note" text-anchor="start">Both are drawn with integer keys. In the second drawing, the lower row is a map&#x27;s values.</text></svg></figure>
 <ul>
-<li><strong>All three share one table.</strong> It is one array, cut into small groups of cells.</li>
-<li><strong><code>unordered</code> keeps pointers in it.</strong> The elements live in blocks of up to 64, and stay there until they are erased.</li>
-<li><strong><code>fast</code> and <code>fastfast</code> keep the elements in it</strong>, so there is one step through memory less.</li>
+<li><strong><code>unordered</code> keeps pointers in one table.</strong> The elements live in blocks of up to 64, and stay there until they are erased.</li>
+<li><strong><code>fast</code> and <code>fastfast</code> keep small elements in the table itself</strong>, so there is one step through memory less.</li>
+<li><strong>They keep large elements outside.</strong> With a key or value of more than 256 bytes, the table holds only 32 bits of the hash and the element's number. Growing then never touches the elements, and the table has no big empty cells.</li>
 </ul>
+<h2 id="how-a-fast-table-grows">How a fast table grows</h2>
+<p class="short"> It is made of segments of up to 1 MB. A full one splits in two, and the others stay as they are.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" role="img" aria-label="A directory points to segments. When one segment is full, it splits, and the others stay as they are."><text x="0" y="14" class="title" text-anchor="start">The first bits of the hash pick a segment</text><rect x="0" y="28" width="60" height="32" rx="4" class="ptr"/><text x="30.0" y="49.0" class="on-ptr" text-anchor="middle">00</text><rect x="62" y="28" width="60" height="32" rx="4" class="ptr"/><text x="92.0" y="49.0" class="on-ptr" text-anchor="middle">01</text><rect x="124" y="28" width="60" height="32" rx="4" class="ptr"/><text x="154.0" y="49.0" class="on-ptr" text-anchor="middle">10</text><rect x="186" y="28" width="60" height="32" rx="4" class="ptr"/><text x="216.0" y="49.0" class="on-ptr" text-anchor="middle">11</text><text x="270" y="48" class="note" text-anchor="start">the directory</text><rect x="0" y="100" width="110" height="40" rx="4" class="data"/><text x="55.0" y="117.0" class="on-data" text-anchor="middle">segment A</text><text x="55.0" y="134.0" class="on-data note" text-anchor="middle">half full</text><rect x="130" y="100" width="110" height="40" rx="4" class="hot"/><text x="185.0" y="117.0" class="on-hot" text-anchor="middle">segment B</text><text x="185.0" y="134.0" class="on-hot note" text-anchor="middle">full</text><path d="M30 60 L30 96" class="link"/><polygon points="30.0,96.0 25.0,87.0 35.0,87.0" class="head-link"/><path d="M90 60 L90 80 L50 80 L50 96" class="link"/><polygon points="50.0,96.0 45.0,87.0 55.0,87.0" class="head-link"/><path d="M150 60 L150 96" class="link"/><polygon points="150.0,96.0 145.0,87.0 155.0,87.0" class="head-link"/><path d="M210 60 L210 96" class="link"/><polygon points="210.0,96.0 205.0,87.0 215.0,87.0" class="head-link"/><text x="270" y="124" class="note" text-anchor="start">Two entries may share a segment.</text><text x="0" y="180" class="title" text-anchor="start">B is full, so half of its elements move to a new segment</text><rect x="0" y="194" width="60" height="32" rx="4" class="ptr"/><text x="30.0" y="215.0" class="on-ptr" text-anchor="middle">00</text><rect x="62" y="194" width="60" height="32" rx="4" class="ptr"/><text x="92.0" y="215.0" class="on-ptr" text-anchor="middle">01</text><rect x="124" y="194" width="60" height="32" rx="4" class="ptr"/><text x="154.0" y="215.0" class="on-ptr" text-anchor="middle">10</text><rect x="186" y="194" width="60" height="32" rx="4" class="ptr"/><text x="216.0" y="215.0" class="on-ptr" text-anchor="middle">11</text><rect x="0" y="254" width="110" height="40" rx="4" class="data"/><text x="55.0" y="271.0" class="on-data" text-anchor="middle">segment A</text><text x="55.0" y="288.0" class="on-data note" text-anchor="middle">not touched</text><rect x="130" y="254" width="110" height="40" rx="4" class="data"/><text x="185.0" y="271.0" class="on-data" text-anchor="middle">segment B</text><text x="185.0" y="288.0" class="on-data note" text-anchor="middle">half full</text><rect x="260" y="254" width="110" height="40" rx="4" class="data"/><text x="315.0" y="271.0" class="on-data" text-anchor="middle">segment C</text><text x="315.0" y="288.0" class="on-data note" text-anchor="middle">new</text><path d="M30 226 L30 250" class="link"/><polygon points="30.0,250.0 25.0,241.0 35.0,241.0" class="head-link"/><path d="M90 226 L90 238 L50 238 L50 250" class="link"/><polygon points="50.0,250.0 45.0,241.0 55.0,241.0" class="head-link"/><path d="M150 226 L150 250" class="link"/><polygon points="150.0,250.0 145.0,241.0 155.0,241.0" class="head-link"/><path d="M210 226 L210 238 L315 238 L315 250" class="link"/><polygon points="315.0,250.0 310.0,241.0 320.0,241.0" class="head-link"/><text x="400" y="270" class="note" text-anchor="start">A segment is at most 1 MB, so one</text><text x="400" y="288" class="note" text-anchor="start">insertion never waits for more.</text></svg></figure>
+<ul>
+<li><strong>No long pauses.</strong> A table that is one big array has to move everything at once when it is full. Ours moves at most one segment.</li>
+<li><strong>No doubled memory.</strong> The old and the new array don't exist side by side.</li>
+<li><strong>Small tables are a single segment</strong> and skip the directory.</li>
+</ul>
+<p>This is <a href="https://doi.org/10.1145/320083.320092">extendible hashing</a> from 1979, with small hash tables in place of its buckets.</p>
 <h2 id="how-a-search-works">How a search works</h2>
 <p class="short"> The hash picks a group, and one SIMD instruction checks the whole group.</p>
 <figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 330" role="img" aria-label="All keys of a group are compared at once. Keys that don&#x27;t fit go to the next group, and the full group remembers that."><text x="0" y="14" class="title" text-anchor="start">Is 30 in this group? One cache line, one comparison</text><rect x="0" y="28" width="84" height="34" rx="4" class="data"/><text x="42.0" y="50.0" class="on-data" text-anchor="middle">14</text><rect x="86" y="28" width="84" height="34" rx="4" class="data"/><text x="128.0" y="50.0" class="on-data" text-anchor="middle">93</text><rect x="172" y="28" width="84" height="34" rx="4" class="hot"/><text x="214.0" y="50.0" class="on-hot" text-anchor="middle">30</text><rect x="258" y="28" width="84" height="34" rx="4" class="data"/><text x="300.0" y="50.0" class="on-data" text-anchor="middle">8</text><rect x="344" y="28" width="84" height="34" rx="4" class="data"/><text x="386.0" y="50.0" class="on-data" text-anchor="middle">51</text><rect x="430" y="28" width="84" height="34" rx="4" class="data"/><text x="472.0" y="50.0" class="on-data" text-anchor="middle">77</text><rect x="516" y="28" width="84" height="34" rx="4" class="free"/><rect x="602" y="28" width="84" height="34" rx="4" class="meta"/><text x="644.0" y="50.0" class="on-meta" text-anchor="middle">marks</text><rect x="0" y="66" width="84" height="28" rx="4" class="meta"/><text x="42.0" y="85.0" class="on-meta" text-anchor="middle">0</text><rect x="86" y="66" width="84" height="28" rx="4" class="meta"/><text x="128.0" y="85.0" class="on-meta" text-anchor="middle">0</text><rect x="172" y="66" width="84" height="28" rx="4" class="hot"/><text x="214.0" y="85.0" class="on-hot" text-anchor="middle">1</text><rect x="258" y="66" width="84" height="28" rx="4" class="meta"/><text x="300.0" y="85.0" class="on-meta" text-anchor="middle">0</text><rect x="344" y="66" width="84" height="28" rx="4" class="meta"/><text x="386.0" y="85.0" class="on-meta" text-anchor="middle">0</text><rect x="430" y="66" width="84" height="28" rx="4" class="meta"/><text x="472.0" y="85.0" class="on-meta" text-anchor="middle">0</text><rect x="516" y="66" width="84" height="28" rx="4" class="meta"/><text x="558.0" y="85.0" class="on-meta" text-anchor="middle">0</text><text x="0" y="116" class="note" text-anchor="start">Seven 64-bit keys or fifteen 32-bit keys. The marks say which cells are in use.</text><text x="0" y="170" class="title" text-anchor="start">Where does 44 go if its group is full?</text><rect x="0" y="186" width="38" height="34" rx="4" class="data"/><text x="19.0" y="208.0" class="on-data" text-anchor="middle">5</text><rect x="40" y="186" width="38" height="34" rx="4" class="data"/><text x="59.0" y="208.0" class="on-data" text-anchor="middle">19</text><rect x="80" y="186" width="38" height="34" rx="4" class="data"/><text x="99.0" y="208.0" class="on-data" text-anchor="middle">2</text><rect x="120" y="186" width="38" height="34" rx="4" class="data"/><text x="139.0" y="208.0" class="on-data" text-anchor="middle">61</text><rect x="160" y="186" width="38" height="34" rx="4" class="data"/><text x="179.0" y="208.0" class="on-data" text-anchor="middle">88</text><rect x="200" y="186" width="38" height="34" rx="4" class="data"/><text x="219.0" y="208.0" class="on-data" text-anchor="middle">70</text><rect x="240" y="186" width="38" height="34" rx="4" class="data"/><text x="259.0" y="208.0" class="on-data" text-anchor="middle">3</text><rect x="280" y="186" width="60" height="34" rx="4" class="hot"/><text x="310.0" y="208.0" class="on-hot" text-anchor="middle">filter</text><rect x="400" y="186" width="38" height="34" rx="4" class="data"/><text x="419.0" y="208.0" class="on-data" text-anchor="middle">9</text><rect x="440" y="186" width="38" height="34" rx="4" class="data"/><text x="459.0" y="208.0" class="on-data" text-anchor="middle">44</text><rect x="480" y="186" width="38" height="34" rx="4" class="free"/><rect x="520" y="186" width="38" height="34" rx="4" class="free"/><rect x="560" y="186" width="38" height="34" rx="4" class="free"/><rect x="600" y="186" width="38" height="34" rx="4" class="free"/><rect x="640" y="186" width="38" height="34" rx="4" class="free"/><rect x="680" y="186" width="40" height="34" rx="4" class="meta"/><path d="M342 203 L396 203" class="link"/><polygon points="396.0,203.0 387.0,208.0 387.0,198.0" class="head-link"/><text x="0" y="246" class="note" text-anchor="start">44&#x27;s own group</text><text x="400" y="246" class="note" text-anchor="start">the next group to try</text><text x="0" y="284" class="note" text-anchor="start">The full group notes in its filter that a key like 44 went past it. A search for some</text><text x="0" y="302" class="note" text-anchor="start">other key finds no such note and stops there, although the group is full.</text></svg></figure>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th><code>unordered</code></th>
+<th><code>fast</code> and <code>fastfast</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+">Integer keys of 8 bytes</td>
+<td data-l="unordered">7 keys compared directly</td>
+<td data-l="fast and fastfast">The same</td>
+</tr>
+<tr>
+<td data-l="
+
+">Integer keys of 4 bytes</td>
+<td data-l="unordered">15 keys compared directly</td>
+<td data-l="fast and fastfast">14 keys compared directly</td>
+</tr>
+<tr>
+<td data-l="
+
+">Other small elements</td>
+<td data-l="unordered">15 one-byte tags</td>
+<td data-l="fast and fastfast">28 two-byte tags</td>
+</tr>
+<tr>
+<td data-l="
+
+">Large elements</td>
+<td data-l="unordered">The same</td>
+<td data-l="fast and fastfast">7 pieces of 4 bytes of the hash</td>
+</tr>
+<tr>
+<td data-l="
+
+">How a full group remembers who went past</td>
+<td data-l="unordered">One bit for each kind of key</td>
+<td data-l="fast and fastfast">A small counter for each kind of key</td>
+</tr>
+</tbody>
+</table></div>
 <ul>
-<li><strong>Integer keys of 4 or 8 bytes</strong> fill one cache line and are compared directly.</li>
-<li><strong>Other keys</strong> get a one-byte tag made from their hash. Fifteen tags are compared at once, and only a key whose tag matches is looked at.</li>
-<li><strong>A full group remembers</strong> which kinds of keys had to go elsewhere. That is why most searches end in the first group.</li>
+<li><strong>A tag is a piece of the hash.</strong> Only a key whose tag matches is looked at. With two bytes, almost no key matches by accident.</li>
+<li><strong>Most searches end in the first group</strong>, because a full group remembers which kinds of keys had to go elsewhere.</li>
+<li><strong>Counting makes erasing exact.</strong> Erasing a key takes it out of the counters again. A bit can't be taken back, because another key may need it. A table with bits has to be rebuilt after many erasures, and ours used to double its memory then.</li>
 <li><strong>The hash is mixed once more</strong> by a multiplication, because <code>std::hash</code> of an integer is often the integer itself.</li>
 </ul>
-<p>The groups of tags and the way full groups are remembered started from <a href="https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html">Boost's <code>unordered_flat_map</code></a>. Comparing whole integer keys and keeping the elements in separate blocks are additions.</p>
+<p>In <code>unordered</code>, the groups of tags and the bits started from <a href="https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html">Boost's <code>unordered_flat_map</code></a>. Comparing whole integer keys and keeping the elements in separate blocks are additions. Counting the keys that went past a full group is also how <a href="https://engineering.fb.com/2019/04/25/developer-tools/f14/">F14</a> does it, with one counter for each group.</p>
 <h2 id="how-fast-the-hash-tables-are">How fast the hash tables are</h2>
 <p class="short"> Compared with <code>std</code> and <a href="https://github.com/electronicarts/EASTL">EASTL</a>, all three are faster on average. But <code>unordered</code> finds and reads more slowly than EASTL, it counts more slowly than both, and each of the three loses somewhere.</p>
+<p>The numbers for <code>fast</code> and <code>fastfast</code> in the first two tables come from the first version of their table. <a href="#the-new-table-against-the-first-one-and-boost">The next section</a> compares the current one with it.</p>
 <p>Each number says how many times as fast we are, averaged over six kinds of keys, six sizes from 16 to 1.6 million, and both GCC and Clang. Below 1 we are slower. For memory, below 1 means we need more.</p>
 <div class="scroll"><table>
 <thead>
@@ -3510,6 +3566,362 @@ Container and keys"><code>map</code>, 29 characters</td>
 </ul>
 </details>
 <p>These were measured on one Ryzen 9 9950X3D under WSL. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/unordered/README.md">benchmark notes</a> have the method, some timings in nanoseconds and the raw data.</p>
+<h2 id="the-new-table-against-the-first-one-and-boost">The new table against the first one and Boost</h2>
+<p class="short"> It fills maps 1.2 times as fast, no insertion waits long, and finds of keys that are there are faster too. Missing keys cost 2% more, and finds that wait for each other 5% more. Finds take 4 to 19% longer than in Boost, and for missing keys among millions of elements more than twice as long.</p>
+<p>These are times of <code>fastfast_unordered_map</code>, relative to its first version and to <code>boost::unordered_flat_map</code> 1.86. As above, more than 1 means that the new table is faster, or needs less memory. Each number averages three bands of sizes, around 1,000, 30,000 and 300,000 elements, with GCC.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Against the first version</th>
+<th style="text-align:right">8-byte values</th>
+<th style="text-align:right">64-byte values</th>
+<th style="text-align:right">256-byte values</th>
+<th style="text-align:right">16-byte struct keys</th>
+<th style="text-align:right">256-byte struct keys</th>
+<th style="text-align:right">12-character strings</th>
+<th style="text-align:right">All nine kinds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+Against the first version">Fill an empty map</td>
+<td data-l="8-byte values" style="text-align:right">1.05×</td>
+<td data-l="64-byte values" style="text-align:right">1.18×</td>
+<td data-l="256-byte values" style="text-align:right">1.23×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.18×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.24×</td>
+<td data-l="12-character strings" style="text-align:right">1.27×</td>
+<td data-l="All nine kinds" style="text-align:right">1.22×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against the first version">Find a key that is there</td>
+<td data-l="8-byte values" style="text-align:right">1.42×</td>
+<td data-l="64-byte values" style="text-align:right">1.28×</td>
+<td data-l="256-byte values" style="text-align:right">1.23×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.28×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.01×</td>
+<td data-l="12-character strings" style="text-align:right">1.02×</td>
+<td data-l="All nine kinds" style="text-align:right">1.18×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against the first version">Find a key that isn't</td>
+<td data-l="8-byte values" style="text-align:right">0.85×</td>
+<td data-l="64-byte values" style="text-align:right">0.98×</td>
+<td data-l="256-byte values" style="text-align:right">0.82×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.06×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.03×</td>
+<td data-l="12-character strings" style="text-align:right">1.12×</td>
+<td data-l="All nine kinds" style="text-align:right">0.98×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against the first version">Check for a key that is there half the time</td>
+<td data-l="8-byte values" style="text-align:right">2.99×</td>
+<td data-l="64-byte values" style="text-align:right">2.73×</td>
+<td data-l="256-byte values" style="text-align:right">2.26×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.14×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.96×</td>
+<td data-l="12-character strings" style="text-align:right">0.97×</td>
+<td data-l="All nine kinds" style="text-align:right">1.57×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against the first version">Find, each waiting for the last</td>
+<td data-l="8-byte values" style="text-align:right">1.02×</td>
+<td data-l="64-byte values" style="text-align:right">1.05×</td>
+<td data-l="256-byte values" style="text-align:right">1.01×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.87×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.94×</td>
+<td data-l="12-character strings" style="text-align:right">0.88×</td>
+<td data-l="All nine kinds" style="text-align:right">0.95×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against the first version">Put erased keys back</td>
+<td data-l="8-byte values" style="text-align:right">1.38×</td>
+<td data-l="64-byte values" style="text-align:right">1.39×</td>
+<td data-l="256-byte values" style="text-align:right">1.46×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.37×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.10×</td>
+<td data-l="12-character strings" style="text-align:right">1.20×</td>
+<td data-l="All nine kinds" style="text-align:right">1.27×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against the first version">Erase one, insert one</td>
+<td data-l="8-byte values" style="text-align:right">1.45×</td>
+<td data-l="64-byte values" style="text-align:right">1.43×</td>
+<td data-l="256-byte values" style="text-align:right">1.32×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.20×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.02×</td>
+<td data-l="12-character strings" style="text-align:right">1.21×</td>
+<td data-l="All nine kinds" style="text-align:right">1.23×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against the first version">Find after replacing everything</td>
+<td data-l="8-byte values" style="text-align:right">1.01×</td>
+<td data-l="64-byte values" style="text-align:right">1.16×</td>
+<td data-l="256-byte values" style="text-align:right">1.26×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.27×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.11×</td>
+<td data-l="12-character strings" style="text-align:right">1.17×</td>
+<td data-l="All nine kinds" style="text-align:right">1.13×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against the first version">Find a missing key, after that</td>
+<td data-l="8-byte values" style="text-align:right">0.76×</td>
+<td data-l="64-byte values" style="text-align:right">1.08×</td>
+<td data-l="256-byte values" style="text-align:right">0.82×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.96×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.01×</td>
+<td data-l="12-character strings" style="text-align:right">1.08×</td>
+<td data-l="All nine kinds" style="text-align:right">0.94×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against the first version">Iterate</td>
+<td data-l="8-byte values" style="text-align:right">1.11×</td>
+<td data-l="64-byte values" style="text-align:right">1.29×</td>
+<td data-l="256-byte values" style="text-align:right">1.40×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.81×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.60×</td>
+<td data-l="12-character strings" style="text-align:right">1.38×</td>
+<td data-l="All nine kinds" style="text-align:right">1.39×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against the first version">Copy</td>
+<td data-l="8-byte values" style="text-align:right">2.45×</td>
+<td data-l="64-byte values" style="text-align:right">0.86×</td>
+<td data-l="256-byte values" style="text-align:right">0.93×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.91×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.56×</td>
+<td data-l="12-character strings" style="text-align:right">1.21×</td>
+<td data-l="All nine kinds" style="text-align:right">1.12×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against the first version">Memory</td>
+<td data-l="8-byte values" style="text-align:right">0.86×</td>
+<td data-l="64-byte values" style="text-align:right">0.86×</td>
+<td data-l="256-byte values" style="text-align:right">0.86×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.91×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.98×</td>
+<td data-l="12-character strings" style="text-align:right">0.94×</td>
+<td data-l="All nine kinds" style="text-align:right">0.92×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against the first version">Memory after replacing everything</td>
+<td data-l="8-byte values" style="text-align:right">1.08×</td>
+<td data-l="64-byte values" style="text-align:right">1.08×</td>
+<td data-l="256-byte values" style="text-align:right">1.08×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.14×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.24×</td>
+<td data-l="12-character strings" style="text-align:right">1.18×</td>
+<td data-l="All nine kinds" style="text-align:right">1.14×</td>
+</tr>
+</tbody>
+</table></div>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Against Boost</th>
+<th style="text-align:right">8-byte values</th>
+<th style="text-align:right">64-byte values</th>
+<th style="text-align:right">256-byte values</th>
+<th style="text-align:right">16-byte struct keys</th>
+<th style="text-align:right">256-byte struct keys</th>
+<th style="text-align:right">12-character strings</th>
+<th style="text-align:right">All nine kinds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+Against Boost">Fill an empty map</td>
+<td data-l="8-byte values" style="text-align:right">1.01×</td>
+<td data-l="64-byte values" style="text-align:right">1.10×</td>
+<td data-l="256-byte values" style="text-align:right">1.05×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.08×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.11×</td>
+<td data-l="12-character strings" style="text-align:right">1.07×</td>
+<td data-l="All nine kinds" style="text-align:right">1.11×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Find a key that is there</td>
+<td data-l="8-byte values" style="text-align:right">1.10×</td>
+<td data-l="64-byte values" style="text-align:right">0.93×</td>
+<td data-l="256-byte values" style="text-align:right">0.95×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.89×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.93×</td>
+<td data-l="12-character strings" style="text-align:right">0.87×</td>
+<td data-l="All nine kinds" style="text-align:right">0.97×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Find a key that isn't</td>
+<td data-l="8-byte values" style="text-align:right">0.91×</td>
+<td data-l="64-byte values" style="text-align:right">0.72×</td>
+<td data-l="256-byte values" style="text-align:right">0.68×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.84×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.87×</td>
+<td data-l="12-character strings" style="text-align:right">0.90×</td>
+<td data-l="All nine kinds" style="text-align:right">0.86×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Check for a key that is there half the time</td>
+<td data-l="8-byte values" style="text-align:right">2.83×</td>
+<td data-l="64-byte values" style="text-align:right">2.51×</td>
+<td data-l="256-byte values" style="text-align:right">2.45×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.05×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.02×</td>
+<td data-l="12-character strings" style="text-align:right">0.89×</td>
+<td data-l="All nine kinds" style="text-align:right">1.53×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Find, each waiting for the last</td>
+<td data-l="8-byte values" style="text-align:right">0.85×</td>
+<td data-l="64-byte values" style="text-align:right">0.72×</td>
+<td data-l="256-byte values" style="text-align:right">0.79×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.85×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.92×</td>
+<td data-l="12-character strings" style="text-align:right">0.84×</td>
+<td data-l="All nine kinds" style="text-align:right">0.84×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Put erased keys back</td>
+<td data-l="8-byte values" style="text-align:right">1.24×</td>
+<td data-l="64-byte values" style="text-align:right">1.52×</td>
+<td data-l="256-byte values" style="text-align:right">1.62×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.15×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.05×</td>
+<td data-l="12-character strings" style="text-align:right">0.89×</td>
+<td data-l="All nine kinds" style="text-align:right">1.16×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Erase one, insert one</td>
+<td data-l="8-byte values" style="text-align:right">1.22×</td>
+<td data-l="64-byte values" style="text-align:right">1.39×</td>
+<td data-l="256-byte values" style="text-align:right">1.52×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.16×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.13×</td>
+<td data-l="12-character strings" style="text-align:right">1.02×</td>
+<td data-l="All nine kinds" style="text-align:right">1.20×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Find after replacing everything</td>
+<td data-l="8-byte values" style="text-align:right">0.86×</td>
+<td data-l="64-byte values" style="text-align:right">0.87×</td>
+<td data-l="256-byte values" style="text-align:right">0.93×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.98×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.08×</td>
+<td data-l="12-character strings" style="text-align:right">1.02×</td>
+<td data-l="All nine kinds" style="text-align:right">0.97×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Find a missing key, after that</td>
+<td data-l="8-byte values" style="text-align:right">1.04×</td>
+<td data-l="64-byte values" style="text-align:right">0.90×</td>
+<td data-l="256-byte values" style="text-align:right">0.80×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.99×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.88×</td>
+<td data-l="12-character strings" style="text-align:right">0.94×</td>
+<td data-l="All nine kinds" style="text-align:right">0.96×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Iterate</td>
+<td data-l="8-byte values" style="text-align:right">0.90×</td>
+<td data-l="64-byte values" style="text-align:right">1.09×</td>
+<td data-l="256-byte values" style="text-align:right">1.10×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.68×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.33×</td>
+<td data-l="12-character strings" style="text-align:right">1.36×</td>
+<td data-l="All nine kinds" style="text-align:right">1.26×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Copy</td>
+<td data-l="8-byte values" style="text-align:right">2.23×</td>
+<td data-l="64-byte values" style="text-align:right">1.00×</td>
+<td data-l="256-byte values" style="text-align:right">0.51×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.92×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.54×</td>
+<td data-l="12-character strings" style="text-align:right">0.71×</td>
+<td data-l="All nine kinds" style="text-align:right">0.97×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Memory</td>
+<td data-l="8-byte values" style="text-align:right">0.79×</td>
+<td data-l="64-byte values" style="text-align:right">0.85×</td>
+<td data-l="256-byte values" style="text-align:right">0.85×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.91×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.98×</td>
+<td data-l="12-character strings" style="text-align:right">0.94×</td>
+<td data-l="All nine kinds" style="text-align:right">0.91×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Memory after replacing everything</td>
+<td data-l="8-byte values" style="text-align:right">0.79×</td>
+<td data-l="64-byte values" style="text-align:right">0.85×</td>
+<td data-l="256-byte values" style="text-align:right">0.85×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.91×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.98×</td>
+<td data-l="12-character strings" style="text-align:right">0.94×</td>
+<td data-l="All nine kinds" style="text-align:right">0.91×</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>The longest single insertion</strong> while filling a map with 300,000 elements took 0.56 ms with 8-byte values, 0.32 ms with short strings and 0.37 ms with 256-byte values. The first version took 2.9, 7.7 and 44 ms, and Boost 3.2, 7.1 and 41 ms. The worst of all nine kinds took 0.87 ms.</li>
+<li><strong>Missing integer keys</strong> take up to a third longer than in the first version, at around 300,000 elements. The keys are compared in the same way, but the search has to pick a segment first, and to read a counter instead of a bit.</li>
+<li><strong>After replacing every element</strong>, finds of integers lose more. Missing keys take up to 59% longer than in the first version with GCC and up to 64% with Clang, and keys that are there up to 21% longer with GCC and 62% with Clang. The first version often doubles its memory during such changes, and is then half empty.</li>
+<li><strong>Finds that wait for each other</strong> take up to 31% longer with structs and strings, also at around 300,000 elements. Probably because the larger tags take twice the cache.</li>
+<li><strong>With Clang</strong> the gains are smaller. Up to 33,000 elements, finds of present keys take about as long as in the first version, and missing integers 10 to 24% longer.</li>
+<li><strong>At 2 and 2.8 million elements</strong>, finds of present keys take 9% less time than in the first version, missing keys 14% more, and finds that wait for each other 18% more. Boost needs less than half our time for missing keys there. The likely reason is that its tags are together in one array that mostly fits in the cache, while each of our groups starts with a line of its own.</li>
+</ul>
+<p>The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/unordered/README.md#elements-of-different-sizes">benchmark notes</a> have each band on its own.</p>
 <h2 id="where-unordered-differs-from-the-standard">Where <code>unordered</code> differs from the standard</h2>
 <ul>
 <li><strong>There is no <code>extract</code>, <code>merge</code> or node handle.</strong> C++17 added those. We follow C++11 here, plus later additions that don't need them, such as <code>contains</code> and <code>try_emplace</code>.</li>
@@ -3523,10 +3935,10 @@ Container and keys"><code>map</code>, 29 characters</td>
 <details>
 <summary>What <code>fast</code> and <code>fastfast</code> give up as well</summary>
 <ul>
-<li>Elements move when the table grows. What <code>get</code>, <code>at</code> and <code>operator[]</code> give you is good until the next insertion, erasure or <code>reserve</code>.</li>
-<li>If your hash function or an element's move constructor throws while the table grows, all elements are lost. The table is empty afterwards, but usable. <code>unordered</code> is left as it was.</li>
+<li>Small elements move when the table grows, and it is up to the types which ones those are. What <code>get</code>, <code>at</code> and <code>operator[]</code> give you is good until the next insertion, erasure or <code>reserve</code>.</li>
 <li><code>*it</code> copies the element, and <code>it-&gt;second</code> copies the value. Use <code>get</code> for large values.</li>
 <li>Each <code>fast</code> iterator holds a copy of its key. With long strings, every <code>find</code>, <code>insert</code> and <code>++</code> may allocate.</li>
+<li>There are no buckets. <code>bucket_count()</code> is the number of elements the table has room for, and <code>bucket(key)</code> and iterators over one bucket don't exist.</li>
 <li><code>begin()</code> skips over empty cells, so repeatedly erasing the first element of a big table is slow. <code>unordered</code> doesn't have this problem.</li>
 </ul>
 </details>
@@ -3555,7 +3967,13 @@ Container and keys"><code>map</code>, 29 characters</td>
 <td data-l="
 
 File"><code>include/vibes/detail/hash_table.hpp</code></td>
-<td data-l="What is in it">The shared table: hashing, the two kinds of group, searching, growing</td>
+<td data-l="What is in it">Hashing, and the table of <code>unordered</code>: the two kinds of group, searching, growing</td>
+</tr>
+<tr>
+<td data-l="
+
+File"><code>include/vibes/detail/segments.hpp</code></td>
+<td data-l="What is in it">The table of the fast ones: <code>segments</code>, its three kinds of line, and <code>element_store</code> for large elements</td>
 </tr>
 <tr>
 <td data-l="
@@ -3581,16 +3999,22 @@ File"><code>tests/unordered/unordered.cpp</code></td>
 File"><code>bench/unordered/bench.cpp</code>, <code>bench/unordered/run.py</code></td>
 <td data-l="What is in it">One timing, and the script that runs all of them</td>
 </tr>
+<tr>
+<td data-l="
+
+File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</code></td>
+<td data-l="What is in it">The same for elements of different sizes, compared with Boost and with an older version of ours</td>
+</tr>
 </tbody>
 </table></div>
 <pre><code class="language-sh">cmake -S tests/unordered -B build -G Ninja &amp;&amp; cmake --build build &amp;&amp; ctest --test-dir build -j8
 </code></pre>
-<p>Run them with <code>-DVIBES_SANITIZE=ON</code> too. Each test is also built with <code>VIBES_DISABLE_SIMD</code>, so that the plain C++ paths stay correct.</p>
+<p>Run them with <code>-DVIBES_SANITIZE=ON</code> too. Each test is also built with <code>VIBES_DISABLE_SIMD</code>, so that the plain C++ paths stay correct, and with segments of 2 KB, so that they split all the time.</p>
 </details>
 <details>
 <summary>Rules the code relies on</summary>
 <p>The tests check most of these after random operations, in <code>inspect</code> at the top of <code>tests/unordered/unordered.cpp</code>.</p>
-<p><strong>The table</strong></p>
+<p><strong>The table of <code>unordered</code></strong></p>
 <ul>
 <li>The number of groups is a power of two. The low bits of the mixed hash pick the first group, and the top bits make the tag and choose the filter bit.</li>
 <li>The search order is group, +1, +2, +3 and so on, wrapping around. That visits every group once.</li>
@@ -3609,6 +4033,16 @@ File"><code>bench/unordered/bench.cpp</code>, <code>bench/unordered/run.py</code
 <li>An element knows its number in its block, and that gives the address of the block. The element itself is all an iterator needs to start from.</li>
 <li>Erasing through an iterator must not throw. So the hash is stored with the element, unless the key is a plain number and hashing it can't throw.</li>
 </ul>
+<p><strong>The table of <code>fast</code> and <code>fastfast</code></strong></p>
+<ul>
+<li>The hash is 64 bits after mixing. In its lower 32 bits, the top ones pick the segment and the bottom ones the home group, and bits 14 to 21 pick the counter. The top 16 bits of all 64 are the tag.</li>
+<li>All segments have the same number of groups, a power of two. Only a table with a single segment changes that number, by doubling.</li>
+<li>Each full group that a key went past has counted it, in the counter of its kind. A counter has 3 bits. Once it reaches 7 it stays there, which costs some searches a step and nothing else.</li>
+<li>A segment is at most 7/8 full, or 3/4 with 8-byte integer keys, whose groups are the smallest. A single group may fill up completely.</li>
+<li>If many hashes are equal, splitting doesn't separate them. A segment that has split five times more often than its share makes the whole table use fewer and larger segments instead.</li>
+<li>An element is in the table if its key and value have at most 256 bytes each and need no larger alignment than 64, moving it can't throw, and the allocator doesn't want to see each construction. Hashes that may throw are computed before anything changes. So growing either works or leaves the table as it was.</li>
+<li>The other elements are in chunks that double in size, and never move. An erased one's place goes to the next new element.</li>
+</ul>
 <p><strong><code>fast</code></strong></p>
 <ul>
 <li><code>changes_</code> only ever goes up. The low 32 bits count erasures and the high bits count moves of the whole table. Everything that moves elements must call <code>moved()</code>.</li>
@@ -3619,14 +4053,17 @@ File"><code>bench/unordered/bench.cpp</code>, <code>bench/unordered/run.py</code
 <details>
 <summary>What is left to do</summary>
 <ul>
-<li><strong>Settle the design.</strong> This table is being compared with a tree that orders its elements by hash.</li>
+<li>A comparison with a tree that orders its elements by hash.</li>
 <li><code>unordered_multiset</code> and <code>unordered_multimap</code>, and node handles for <code>unordered</code>.</li>
 <li>Looking up many keys in one call, so that the CPU can fetch several groups at once. This should help large tables most.</li>
-<li>Huge pages for large tables. A fast table is one big allocation, so much of the time for filling a large one may go to page faults. This has not been measured.</li>
+<li>Huge pages for large tables. In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.</li>
+<li><code>unordered</code> still has the older table. It could get the new one too.</li>
+<li>Faster finds of missing keys in large tables of integers. Boost needs less than half the time there.</li>
+<li>Emptying a <code>fast_unordered</code> container with <code>erase(begin())</code> takes quadratic time, because <code>begin()</code> looks for the first element from the start again: about a second for 160,000 elements.</li>
 <li>Integer keys of 1 and 2 bytes, and small structs, use tags. They could be compared directly as well.</li>
 <li>AVX2 has no special version for integer keys. The compiler gets a plain loop instead.</li>
 <li>Nothing was run on Windows or with MSVC, although the code has branches for it.</li>
-<li>No comparison with other open-addressing tables yet, such as those in Boost and Abseil. They would be a harder test than <code>std</code> and EASTL.</li>
+<li>No comparison with Abseil and F14 yet.</li>
 </ul>
 </details>
 </article>
