@@ -145,8 +145,9 @@ public:
 #else
     static constexpr bool exact = false;
 #endif
-    // lookup() for them. The tree is not empty.
-    handle lookup_exact(const Key& k, int& pos) const requires(exact && !lazy) {
+    // lookup() for them. The tree is not empty. Inlined by force too, or GCC calls it once
+    // the part for few elements is inlined.
+    [[gnu::always_inline]] handle lookup_exact(const Key& k, int& pos) const requires(exact && !lazy) {
         handle n = root_;
         for (int h = height_; h-- > 0;) n = inner_at(n).children[rank_number<false>(inner_at(n).keys, k)];
         const auto& keys = at(n).keys;
