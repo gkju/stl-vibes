@@ -29,6 +29,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CORES = os.cpu_count() or 1
 SOURCES = {".c", ".cc", ".cpp", ".cxx", ".c++", ".C", ".cp", ".CPP"}
+MADE_BY = "stl-vibes/tools/switch.py"
 NAMES = ["c++", "g++", "clang++", *(f"g++-{n}" for n in range(11, 20)), *(f"clang++-{n}" for n in range(14, 30))]
 
 # Runs the compiler with C++20 or later, our headers, and more options. In place of a
@@ -70,9 +71,40 @@ class project:
         self.work = (o.work or self.source.with_name(self.source.name + "-vibes")).resolve()
         self.state_file = self.work / "state.json"
         self.used = self.work / "launcher-used"
-        self.other = bool(o.build)
+        self.other, self.clean = bool(o.build), o.clean
+        if o.undo and (state := self.state()):
+            self.other, self.clean = state["in_place"], o.clean or state["clean"]
 
     # ------------------------------------------------------------------ helpers
+
+    def state(self):
+        """What this script wrote down about the project, or None if it did not make the folder."""
+        try:
+            state = json.loads(self.state_file.read_text())
+            return state if state["made_by"] == MADE_BY else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def write_state(self, files):
+        """files are the changed ones with their hashes, or None while they change."""
+        new = self.state_file.with_name("state.json.new")
+        new.write_text(json.dumps({"made_by": MADE_BY, "project": str(self.source), "clean": self.clean, "in_place": self.other, "files": files}, indent=1))
+        new.replace(self.state_file)
+
+    def own_folder(self):
+        """Makes the work folder. Things in it get deleted, so it has to be ours."""
+        if self.work == self.source or self.work in self.source.parents:
+            raise failed(f"{self.work} contains the project. Choose another folder with --work.")
+        if self.work.exists() and not self.work.is_dir():
+            raise failed(f"{self.work} is not a folder. Choose another one with --work.")
+        if self.work.exists() and any(self.work.iterdir()):
+            state = self.state()
+            if not state:
+                raise failed(f"{self.work} has files that this script did not make. Choose an empty folder with --work.")
+            if state["project"] != str(self.source):
+                raise failed(f"{self.work} belongs to another project, {state['project']}. Choose another folder with --work.")
+        self.work.mkdir(parents=True, exist_ok=True)
+        self.write_state({})
 
     def run(self, name, command, cwd=None, env=None, shell=False):
         """Runs a command with its output in a log, and tells whether it worked."""
@@ -137,8 +169,8 @@ class project:
         if self.other:
             env = {**os.environ, "PATH": f"{self.work / 'bin'}:{os.environ['PATH']}", "VIBES_COMMANDS": str(self.work / f"{which}-commands")}
             shutil.rmtree(env["VIBES_COMMANDS"], ignore_errors=True)
-            if self.o.clean:
-                self.run(f"{which}-clean", self.o.clean, cwd=self.source, env=env, shell=True)
+            if self.clean:
+                self.run(f"{which}-clean", self.clean, cwd=self.source, env=env, shell=True)
             return self.run(f"{which}-build", self.o.build, cwd=self.source, env=env, shell=True)
         folder = self.work / which
         generator = ["-G", "Ninja"] if shutil.which("ninja") else []
@@ -231,7 +263,7 @@ class project:
         shutil.rmtree(before, ignore_errors=True)
         command = [tool, "--apply", "-p", commands, f"--root={self.source}", f"--backup={before}", f"--vibes={ROOT / 'include'}", f"--leave={self.work}",
                    *(f"--leave={f}" for f in (*self.o.leave, *self.others(), *leave)), *(["--stable-only"] if stable or self.o.stable_only else [])]
-        self.state_file.write_text(json.dumps({"project": str(self.source), "files": None})) # For --undo, if this is interrupted.
+        self.write_state(None) # For --undo, if this is interrupted.
         ok, log = self.run("switch", command)
         text = log.read_text(errors="replace")
         files = {}
@@ -239,27 +271,66 @@ class project:
             for f in sorted(p for p in before.rglob("*") if p.is_file()):
                 name = str(f.relative_to(before))
                 files[name] = hashlib.sha256((self.source / name).read_bytes()).hexdigest()
-        self.state_file.write_text(json.dumps({"project": str(self.source), "files": files}, indent=1))
+        self.write_state(files)
         if not files and not ok and not summary(text):
             raise failed(f"The tool did not work:\n{log_end(log)}")
         return files, text
 
-    def undo(self):
-        """Puts back every file that is still as the tool left it."""
-        if not self.state_file.exists():
-            return 0, []
-        files = json.loads(self.state_file.read_text())["files"]
+    def still_switched(self):
+        """The files that are not as they were, each with the hash that the tool left."""
+        state = self.state()
+        if not state:
+            return {}
+        before, files = self.work / "before", state["files"]
         if files is None: # The switch did not finish.
-            files = {str(f.relative_to(self.work / "before")): None for f in (self.work / "before").rglob("*") if f.is_file()}
-        kept = []
+            files = {str(f.relative_to(before)): None for f in before.rglob("*") if f.is_file()}
+        return {n: sha for n, sha in files.items() if not same(before / n, self.source / n)} # git may have put them back.
+
+    def undo(self):
+        """Puts back every file that is still as the tool left it. Returns how many, those
+        with other changes, and those that it could not write."""
+        files = self.still_switched()
+        changed, errors = [], []
         for name, sha in files.items():
             now = self.source / name
-            if sha and now.exists() and hashlib.sha256(now.read_bytes()).hexdigest() != sha:
-                kept.append(name)
-                continue
-            shutil.copyfile(self.work / "before" / name, now)
-        self.state_file.write_text(json.dumps({"project": str(self.source), "files": {k: files[k] for k in kept}}, indent=1))
-        return len(files) - len(kept), kept
+            try:
+                if sha and now.exists() and hashlib.sha256(now.read_bytes()).hexdigest() != sha:
+                    changed.append(name)
+                    continue
+                now.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(self.work / "before" / name, now)
+            except OSError as e:
+                errors.append(f"{name}: {e.strerror}")
+        if self.state():
+            self.write_state(self.still_switched())
+        return len(files) - len(changed) - len(errors), changed, errors
+
+    def clean_up(self):
+        """After an undo. A build in the source folder left compiled files of the switched
+        version there, and not every Makefile knows which of them use a changed header."""
+        if not self.other or not list(self.work.glob("switched*-build.log")):
+            return
+        if not self.clean:
+            say("The compiled files in the project are still those of the switched version. Delete them all before you build again, or give the command for it with --undo --clean.")
+        elif self.run("undo-clean", self.clean, cwd=self.source, shell=True)[0]:
+            say(f"The compiled files of the switched version are gone too: {self.clean}")
+        else:
+            say(f"This failed: {self.clean}\nThe compiled files in the project are still those of the switched version. Delete them all before you build again.")
+
+    def give_up(self, why):
+        """Undoes the switch and stops."""
+        _, changed, errors = self.undo()
+        left = [*(f"{c}: changed during the build" for c in changed), *errors]
+        self.clean_up()
+        back = "so the original files are back" if not left else f"but these files could not be put back. The originals are in {self.work / 'before'}:\n" + "\n".join("    " + l for l in left) + "\nThe others are back"
+        raise failed(why.replace("{back}", back))
+
+
+def same(a, b):
+    try:
+        return a.read_bytes() == b.read_bytes()
+    except OSError:
+        return False
 
 
 def summary(text):
@@ -269,13 +340,13 @@ def summary(text):
 
 def switch(p):
     o = p.o
-    if p.state_file.exists() and json.loads(p.state_file.read_text())["files"] != {}:
+    if p.still_switched():
         raise failed("This project is already switched. Undo that first, with --undo.")
     if not p.other and not (p.source / "CMakeLists.txt").exists():
         raise failed("No CMakeLists.txt here. For another build system, give the commands with --build, --clean and --test.")
     if changes := p.tracked_changes():
         raise failed("These files have changes that are not committed, so commit or stash them first:\n" + "\n".join("    " + c for c in changes[:10]))
-    p.work.mkdir(parents=True, exist_ok=True)
+    p.own_folder()
     tool = p.tool()
     p.write_wrapper()
 
@@ -310,11 +381,11 @@ def switch(p):
         # Clang accepted these files, but this compiler does not. Leave them as they are.
         output = log.read_text(errors="replace")
         broken = sorted(f for f in files if re.search(re.escape(f) + r":\d+", output))
-        kept = p.undo()[1]
-        if kept:
-            raise failed("These files changed during the build, so they were not put back: " + ", ".join(kept))
         if attempt == 4 or stable:
-            raise failed(f"The switched version does not build, so the original files are back:\n{log_end(log)}\nThe whole log is {log}.")
+            p.give_up(f"The switched version does not build, {{back}}:\n{log_end(log)}\nThe whole log is {log}.")
+        _, changed, errors = p.undo()
+        if changed or errors:
+            p.give_up("The switched version does not build, {back}.")
         if broken and attempt < 3:
             leave += broken
             say(f"    It does not build. Trying again without {', '.join(broken[:5])}")
@@ -329,9 +400,10 @@ def switch(p):
         again = p.test("switched", worse) # Some tests fail now and then.
         worse = [t for t in worse if not again.get(t)]
     if worse:
-        if not o.keep:
-            p.undo()
-        raise failed("These tests passed before and fail now" + ("" if o.keep else ", so the original files are back") + ":\n" + "\n".join("    " + t for t in worse[:10]) + f"\nSee {p.work / 'switched-test.log'}.")
+        which = ":\n" + "\n".join("    " + t for t in worse[:10]) + f"\nSee {p.work / 'switched-test.log'}."
+        if o.keep:
+            raise failed("These tests passed before and fail now" + which)
+        p.give_up("Tests that passed before fail now, {back}" + which)
     if tests:
         say(f"    {sum(after.values())} of {len(after)} tests pass")
         if o.test and not any(tests.values()):
@@ -381,10 +453,20 @@ def main():
         sys.exit(f"{o.project} is not a folder.")
     try:
         if o.undo:
-            n, kept = p.undo()
-            say(f"{n} files are as they were." if n or kept else "Nothing to undo.")
-            if kept:
-                sys.exit("These have changed since the switch, so they stay. The originals are in " + str(p.work / "before") + ":\n" + "\n".join("    " + k for k in kept))
+            state = p.state()
+            if not state or state["files"] == {}:
+                say("Nothing to undo.")
+                return
+            n, changed, errors = p.undo()
+            say(f"{n} files are as they were." if n or changed or errors else "Every file is already as it was.")
+            p.clean_up()
+            left = ""
+            if changed:
+                left += "These have changed since the switch, so they stay:\n" + "\n".join("    " + c for c in changed) + "\n"
+            if errors:
+                left += "These could not be put back. Run this again when they can be written:\n" + "\n".join("    " + e for e in errors) + "\n"
+            if left:
+                sys.exit(left + f"The originals are in {p.work / 'before'}.")
             return
         switch(p)
     except failed as e:

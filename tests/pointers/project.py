@@ -39,10 +39,11 @@ wrong = []
 class small:
     """A project in git, and what switch.py does with it."""
 
-    def __init__(self, folder, name, **changed):
+    def __init__(self, folder, name, files={}, **changed):
         self.name, self.folder, self.work = name, folder / name, folder / f"{name}-vibes"
         self.folder.mkdir()
-        for f, text in {**FILES, **changed}.items():
+        for f, text in {**FILES, **changed, **files}.items():
+            (self.folder / f).parent.mkdir(exist_ok=True)
             (self.folder / f).write_bytes(text.encode())
         (self.folder / "other.cpp").chmod(0o755) # Also has to stay.
         self.git("init", "-q")
@@ -159,6 +160,66 @@ def not_committed(tmp):
     s.expect("does not refuse", s.run() != 0 and "main.cpp" in s.output and s.state() == now)
 
 
+def back_with_git(tmp):
+    s = small(tmp, "back_with_git")
+    s.expect("fails", s.run() == 0)
+    s.git("checkout", ".")
+    s.expect("undo fails", s.run("--undo", cmake=False) == 0 and s.state() == s.before)
+    s.expect("does not switch again", s.run() == 0 and "vibes::fastset<" in s.text("other.cpp"))
+    s.git("checkout", ".")
+    s.expect("does not switch again without an undo", s.run() == 0 and "vibes::fastset<" in s.text("other.cpp"))
+    s.undo()
+
+
+def some_cannot_be_written(tmp):
+    s = small(tmp, "not_written")
+    s.expect("fails", s.run() == 0)
+    # A folder in place of a file cannot be written, not even by root.
+    (s.folder / "names.hpp").unlink()
+    (s.folder / "names.hpp").mkdir()
+    s.expect("does not go on with the other files", s.run("--undo", cmake=False) != 0 and s.text("other.cpp").encode() == s.before["other.cpp"][0])
+    s.expect("does not say which", "names.hpp" in s.output and "Traceback" not in s.output)
+    (s.folder / "names.hpp").rmdir()
+    s.undo()
+
+
+def folder_deleted(tmp):
+    s = small(tmp, "folder_deleted", **{"CMakeLists.txt": CMAKE + "include_directories(sub)\n", "main.cpp": '#include "deep.hpp"\n' + FILES["main.cpp"], "other.cpp": FILES["other.cpp"]}, files={"sub/deep.hpp": "#include <set>\ninline std::set<int> deep;\n"})
+    s.expect("fails", s.run() == 0 and "vibes::" in s.text("sub/deep.hpp"))
+    shutil.rmtree(s.folder / "sub")
+    s.undo()
+
+
+def folder_in_use(tmp):
+    s = small(tmp, "folder_in_use")
+    for name in ("bin", "before"):
+        (s.work / name).mkdir(parents=True)
+        (s.work / name / "mine").write_text("mine")
+    s.expect("uses a folder with other files", s.run() != 0 and "did not make" in s.output and s.state() == s.before)
+    (s.work / "state.json").write_text('{"files": {}}') # Not ours either.
+    s.expect("uses a folder with another state.json", s.run() != 0 and "did not make" in s.output)
+    s.expect("undoes from it", s.run("--undo", cmake=False) == 0 and "Nothing to undo" in s.output)
+    s.expect("deletes files", all((s.work / n / "mine").exists() for n in ("bin", "before")))
+    s.expect("uses a folder around the project", s.run("--work", tmp) != 0 and "contains the project" in s.output)
+    t = small(tmp, "folder_of_another")
+    t.expect("fails", t.run("--stable-only") == 0)
+    s.expect("uses the folder of another project", s.run("--work", t.work) != 0 and "another project" in s.output)
+    t.undo()
+
+
+def compiled_files(tmp):
+    # The Makefile does not know that main.o needs names.hpp.
+    make = "CXX = c++\nall: small\nsmall: main.o other.o\n\t$(CXX) $^ -o $@\n%.o: %.cpp\n\t$(CXX) -std=c++14 -c $< -o $@\nclean:\n\trm -f small *.o\n"
+    s = small(tmp, "compiled_files", **{"Makefile": make, ".gitignore": "small\n*.o\n"})
+    how = ("--build", f"make CXX={o.compiler}", "--test", "./small")
+    s.expect("fails", s.run(*how, "--clean", "make clean", cmake=False) == 0 and (s.folder / "main.o").exists())
+    s.undo() # Without the command, which it has to remember.
+    s.expect("leaves compiled files", not (s.folder / "main.o").exists())
+    s.run(*how, cmake=False)
+    s.run("--undo", cmake=False)
+    s.expect("does not say that compiled files stay", "still those of the switched version" in s.output)
+
+
 def without_cmake(tmp):
     s = small(tmp, "without_cmake", **{".gitignore": "small\n"})
     build = f"{o.compiler} -std=c++14 -c main.cpp -o ../a.o && {o.compiler} -std=c++14 -c other.cpp -o ../b.o && {o.compiler} ../a.o ../b.o -o ../small"
@@ -167,7 +228,7 @@ def without_cmake(tmp):
     s.undo()
 
 
-tests = [plain, windows_lines, stable_only, one_file_does_not_build, fast_does_not_build, nothing_builds, a_test_fails, edited_afterwards, interrupted, not_committed, without_cmake]
+tests = [plain, windows_lines, stable_only, one_file_does_not_build, fast_does_not_build, nothing_builds, a_test_fails, edited_afterwards, interrupted, not_committed, without_cmake, back_with_git, some_cannot_be_written, folder_deleted, folder_in_use, compiled_files]
 with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(cpu_count()) as pool:
     list(pool.map(lambda t: t(Path(tmp).resolve()), tests))
 print("\n".join(wrong) or f"All {len(tests)} projects end up as expected.")
