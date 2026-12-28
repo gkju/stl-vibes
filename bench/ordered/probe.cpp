@@ -1,5 +1,5 @@
 // Nanoseconds for a dependent load from 56 MB: about the latency of the L3 on the core group with 96 MB,
-// and mostly memory on the one with 32 MB. WSL does not say on which group a CPU runs.
+// and mostly memory on the one with 32 MB. A virtual machine does not say on which group a CPU runs.
 #include <chrono>
 #include <cstdint>
 #include <cstdio>

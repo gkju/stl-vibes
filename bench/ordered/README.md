@@ -48,6 +48,8 @@ python3 bench/ordered/run.py gcc=./build-multi --impls std,eastl,vibes \
 
 `walk_equal` is the time for each element found, search included. `visit_empty` erases and searches in containers that have never held anything, for each container. In `find_dependent` and `next_from_old`, the elements are asked for in random order. In `find_dependent`, about every fourth lookup asks for the same key as the one before, so its rows show less than the cost of a real chain. The results are in [`results/multi.csv`](results/multi.csv).
 
+`run.py` and `writes.py` write a second file, `<out>.machine.csv`, with the free memory, the swap in use and the peak memory of every run, and they repeat a run if anything was swapped. On processors with two sizes of L3 cache, such as the 9950X3D, build `probe.cpp` and pass it with `--probe`: the file then also has the latency of 56 MB of memory before and after each run, which tells the core groups apart.
+
 ## Tiny containers
 
 `tiny.cpp` times 512 sets or maps that hold only a few elements each. It needs no EASTL.
@@ -60,5 +62,7 @@ taskset -c 2 ./build-tiny std 0 1 2 4 8 16 32 > tiny.csv
 With `std` as the first argument it times `std::set` and `std::map` too. The numbers after it are the elements in each container. Times are nanoseconds per container, except that a lookup counts one search. `bytes` is all memory of one container that was filled one by one, and `bytes_copy` that of its copy.
 
 `results/tiny.csv` has the medians of three rounds. `results/tiny-to-large.csv` compares `set`, `map`, `fastset` and `fastmap` before and after they got their form for few elements, with 16 to 65,536 numbers. In that file `find_dependent` is not a real chain for `fastset`: the compiler knows that the key it finds is the one it searched for, and does not wait for it.
+
+Compare two versions of the library only with the same arguments. The benchmark destroys 512 containers at once, and glibc then gives the memory back to the system, so the next round pays for new pages. How much depends on what ran before. With `GLIBC_TUNABLES=glibc.malloc.trim_threshold=134217728` it keeps the memory: copies of 12 strings then take 77 ns instead of about twice that, and `std::set` 132 ns. `results/tiny.csv` uses the default.
 
 Every round has new keys and searches for them in a new order. With the same ones each time, the processor learns the outcome of thousands of branches, and `std::set` looks several times faster than it is with keys it has not seen.
