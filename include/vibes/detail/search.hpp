@@ -1,5 +1,6 @@
 #pragma once
 
+#include "keys.hpp"
 #include "sequence.hpp"
 #include "sort.hpp"
 
@@ -73,8 +74,8 @@ std::size_t bound(const T* a, std::size_t n, T key) {
     while (n > width<T>) {
         const auto half = n / 2;
         const auto x = a[lo + half];
-        const bool before = Down ? key < x : x < key;
-        if (before || (Upper && x == key)) {
+        // Stated without equality, so that a NaN key gives the answer std gives.
+        if (Upper ? !(Down ? x < key : key < x) : (Down ? key < x : x < key)) {
             lo += half + 1;
             n -= half + 1;
         } else n = half;
@@ -87,8 +88,42 @@ std::size_t bound(const T* a, std::size_t n, T key) {
 }
 
 template<class I, class C>
-concept ordered_integers = integer_range<I> && (sorting::sorts_up<C, std::iter_value_t<I>> ||
-                                                sorting::sorts_down<C, std::iter_value_t<I>>);
+concept ordered_lanes = lane_range<I> && (sorting::sorts_up<C, std::iter_value_t<I>> ||
+                                          sorting::sorts_down<C, std::iter_value_t<I>>);
+template<class I, class C>
+concept ordered_integers = integer_range<I> && ordered_lanes<I, C>;
+
+// The element type can stand in for the key type if it holds the key exactly
+// and the comparison then keeps its meaning. Mixed signs would change it.
+template<class V, class K>
+concept ordered_key = std::same_as<V, K> ||
+    (std::integral<V> && std::integral<K> && !std::same_as<K, bool> && sizeof(K) <= 8 &&
+     std::is_signed_v<V> == std::is_signed_v<K>) ||
+    (std::floating_point<V> && (std::same_as<K, float> || std::same_as<K, double> ||
+                                (std::integral<K> && sizeof(K) <= 8)));
+
+// Test each byte against a set of any size at once. The set is a table of 256
+// bits. The upper five bits of a byte pick a table byte, the lower three a bit.
+#ifdef __AVX512VBMI__
+inline constexpr bool has_byte_sets = true;
+template<class T>
+std::size_t find_byte_of(const T* p, std::size_t n, const T* keys, std::size_t m) {
+    alignas(64) std::uint8_t table[64] = {};
+    for (std::size_t j = 0; j < m; ++j) {
+        const auto key = static_cast<std::uint8_t>(keys[j]);
+        table[key >> 3] = static_cast<std::uint8_t>(table[key >> 3] | 1 << (key & 7));
+    }
+    const auto set = _mm512_load_si512(table);
+    const auto powers = _mm512_set1_epi64(static_cast<long long>(0x8040201008040201));
+    return first_match<false>(p, n, [&](const __m512i& v, std::size_t) {
+        const auto high = _mm512_and_si512(_mm512_srli_epi16(v, 3), _mm512_set1_epi8(31));
+        const auto low = _mm512_and_si512(v, _mm512_set1_epi8(7));
+        return _mm512_test_epi8_mask(_mm512_permutexvar_epi8(high, set), _mm512_shuffle_epi8(powers, low));
+    });
+}
+#else
+inline constexpr bool has_byte_sets = false;
+#endif
 #endif
 
 } // namespace vibes::detail
@@ -140,7 +175,14 @@ constexpr I find_first_of(I first, I last, J begin, J end) {
     if constexpr (detail::same_lanes<I, J>) {
         using T = std::iter_value_t<I>;
         if (begin == end) return last;
-        if (detail::use_blocks(first, last) && end - begin <= 8) {
+#ifdef __AVX512VBMI__
+        if constexpr (sizeof(T) == 1) {
+            if (detail::use_blocks(first, last) && end - begin > 4)
+                return first + detail::find_byte_of(std::to_address(first), last - first,
+                                                    std::to_address(begin), end - begin);
+        }
+#endif
+        if (detail::use_blocks(first, last) && end - begin <= 32) {
             const auto* keys = std::to_address(begin);
             const auto m = end - begin;
             return first + detail::first_match<false>(std::to_address(first), last - first,
@@ -183,10 +225,17 @@ constexpr I search_n(I first, I last, Size count, const T& value, P pred) {
 template<class I, class T, class C = std::less<>>
 constexpr I lower_bound(I first, I last, const T& key, C comp = {}) {
 #if VIBES_AVX512
-    if constexpr (detail::ordered_integers<I, C> && std::same_as<T, std::iter_value_t<I>>) {
-        if (detail::use_blocks(first, last))
-            return first + detail::bound<false, detail::sorting::sorts_down<C, T>>(
-                std::to_address(first), last - first, key);
+    if constexpr (detail::ordered_lanes<I, C>) {
+        using V = std::iter_value_t<I>;
+        if constexpr (detail::ordered_key<V, T>) {
+            // A key the element type cannot hold leaves the search to std.
+            V same;
+            if (detail::use_blocks(first, last) && (std::same_as<V, T> || detail::exact_key(key, same))) {
+                if constexpr (std::same_as<V, T>) same = key;
+                return first + detail::bound<false, detail::sorting::sorts_down<C, V>>(
+                    std::to_address(first), last - first, same);
+            }
+        }
     }
 #endif
     return std::lower_bound(first, last, key, comp);
@@ -195,10 +244,17 @@ constexpr I lower_bound(I first, I last, const T& key, C comp = {}) {
 template<class I, class T, class C = std::less<>>
 constexpr I upper_bound(I first, I last, const T& key, C comp = {}) {
 #if VIBES_AVX512
-    if constexpr (detail::ordered_integers<I, C> && std::same_as<T, std::iter_value_t<I>>) {
-        if (detail::use_blocks(first, last))
-            return first + detail::bound<true, detail::sorting::sorts_down<C, T>>(
-                std::to_address(first), last - first, key);
+    if constexpr (detail::ordered_lanes<I, C>) {
+        using V = std::iter_value_t<I>;
+        if constexpr (detail::ordered_key<V, T>) {
+            // A key the element type cannot hold leaves the search to std.
+            V same;
+            if (detail::use_blocks(first, last) && (std::same_as<V, T> || detail::exact_key(key, same))) {
+                if constexpr (std::same_as<V, T>) same = key;
+                return first + detail::bound<true, detail::sorting::sorts_down<C, V>>(
+                    std::to_address(first), last - first, same);
+            }
+        }
     }
 #endif
     return std::upper_bound(first, last, key, comp);

@@ -62,9 +62,12 @@ constexpr T inner_product(I first, I last, J second, T init, Sum add = {}, Produ
             return detail::dot_product(std::to_address(first), std::to_address(second), last - first, init);
     }
 #endif
-    for (; first != last; ++first, ++second)
-        init = add(std::move(init), mul(*first, *second));
-    return init;
+    // Without operations of its own the host adds a * b in one expression, which a
+    // compiler may fuse. Keep that rounding.
+    if constexpr (std::same_as<Sum, std::plus<>> && std::same_as<Product, std::multiplies<>>)
+        return std::inner_product(first, last, second, std::move(init));
+    else
+        return std::inner_product(first, last, second, std::move(init), add, mul);
 }
 
 template<class I, class T = std::iter_value_t<I>, class Op = std::plus<>>
@@ -82,6 +85,10 @@ constexpr T reduce(I first, I last, T init = {}, Op op = {}) {
     if constexpr (detail::real_accumulator<I, T> && detail::standard_op<Op, std::plus, T>) {
         if (detail::use_blocks(first, last))
             return detail::reduce_real<false, T>(std::to_address(first), nullptr, last - first, init);
+    } else if constexpr (detail::real_accumulator<I, T> && detail::regroups<T, Op>) {
+        const auto n = static_cast<std::size_t>(last - first);
+        if (!std::is_constant_evaluated() && n >= 4 * detail::width<T>)
+            return detail::reduce_lanes(n, init, op, [p = std::to_address(first)](std::size_t i) { return p[i]; });
     }
 #endif
     return std::reduce(first, last, std::move(init), op);
@@ -98,6 +105,16 @@ constexpr T transform_reduce(I first, I last, J second, T init, Sum add, Product
                   detail::standard_op<Sum, std::plus, T> && detail::standard_op<Product, std::multiplies, T>) {
         if (detail::use_blocks(first, last))
             return detail::reduce_real<true>(std::to_address(first), std::to_address(second), last - first, init);
+    } else if constexpr (detail::lane_range<I> && detail::lane_range<J> && std::floating_point<T> &&
+                         sizeof(T) <= 8 && detail::regroups<T, Sum>) {
+        if constexpr (std::same_as<std::invoke_result_t<Product&, std::iter_reference_t<I>, std::iter_reference_t<J>>, T>) {
+            using D = std::iter_difference_t<I>;
+            const auto n = static_cast<std::size_t>(last - first);
+            if (!std::is_constant_evaluated() && n >= 4 * detail::width<T>)
+                return detail::reduce_lanes(n, init, add, [&](std::size_t i) {
+                    return mul(first[static_cast<D>(i)], second[static_cast<std::iter_difference_t<J>>(i)]);
+                });
+        }
     }
 #endif
     return std::transform_reduce(first, last, second, std::move(init), add, mul);
@@ -116,6 +133,16 @@ constexpr T transform_reduce(I first, I last, T init, Sum add, Unary fn) {
                                                        detail::bit_operation<T, Sum>)) {
         if (detail::use_blocks(first, last))
             return detail::reduce_words<Sum, Unary>(std::to_address(first), last - first, init);
+    } else if constexpr (detail::lane_range<I> && std::floating_point<T> && sizeof(T) <= 8 && detail::regroups<T, Sum>) {
+        // Compilers vectorise the integer form of this loop, but may not regroup
+        // a floating-point sum on their own.
+        if constexpr (std::same_as<std::invoke_result_t<Unary&, std::iter_reference_t<I>>, T>) {
+            const auto n = static_cast<std::size_t>(last - first);
+            if (!std::is_constant_evaluated() && n >= 4 * detail::width<T>)
+                return detail::reduce_lanes(n, init, add, [&](std::size_t i) {
+                    return fn(first[static_cast<std::iter_difference_t<I>>(i)]);
+                });
+        }
     }
 #endif
     return std::transform_reduce(first, last, std::move(init), add, fn);
@@ -125,7 +152,7 @@ template<class I, class O, class Op = std::minus<>>
 constexpr O adjacent_difference(I first, I last, O out, Op op = {}) {
 #if VIBES_AVX512
     using T = std::iter_value_t<I>;
-    if constexpr (detail::same_integers<I, O> && detail::word<T> && detail::standard_op<Op, std::minus, T>) {
+    if constexpr (detail::same_lanes<I, O> && detail::standard_op<Op, std::minus, T>) {
         if (detail::use_blocks(first, last) &&
             !detail::writes_ahead(std::to_address(first), std::to_address(out), last - first)) {
             detail::differences(std::to_address(first), std::to_address(out), last - first);
@@ -140,8 +167,8 @@ namespace detail {
 template<bool Exclusive, class Unary = std::identity, class I, class O, class Op, class T>
 constexpr bool try_scan(I first, I last, O out, const Op&, const T& init) {
 #if VIBES_AVX512
-    if constexpr (same_integers<I, O> && word<T> && std::same_as<T, std::iter_value_t<I>> &&
-                  unary_operation<T, Unary> && (standard_op<Op, std::plus, T> || bit_operation<T, Op>)) {
+    if constexpr (same_lanes<I, O> && std::same_as<T, std::iter_value_t<I>> &&
+                  unary_operation<T, Unary> && scan_operation<T, Op>) {
         if (use_blocks(first, last) &&
             !writes_ahead(std::to_address(first), std::to_address(out), last - first)) {
             prefix_scan<Exclusive, Op, Unary>(std::to_address(first), std::to_address(out), last - first, init);
@@ -174,7 +201,7 @@ constexpr O partial_sum(I first, I last, O out, Op op = {}) {
 
 template<class I, class O, class Op, class T>
 constexpr O inclusive_scan(I first, I last, O out, Op op, T init) {
-    if constexpr (detail::same_integers<I, O>) {
+    if constexpr (detail::same_lanes<I, O>) {
         if (detail::try_scan<false>(first, last, out, op, init)) return out + (last - first);
     }
     return std::inclusive_scan(first, last, out, op, std::move(init));
@@ -182,7 +209,7 @@ constexpr O inclusive_scan(I first, I last, O out, Op op, T init) {
 
 template<class I, class O, class Op = std::plus<>>
 constexpr O inclusive_scan(I first, I last, O out, Op op = {}) {
-    if constexpr (detail::same_integers<I, O>) {
+    if constexpr (detail::same_lanes<I, O>) {
         if (detail::scan_without_init(first, last, out, op))
             return out + (last - first);
     }
@@ -191,7 +218,7 @@ constexpr O inclusive_scan(I first, I last, O out, Op op = {}) {
 
 template<class I, class O, class T, class Op = std::plus<>>
 constexpr O exclusive_scan(I first, I last, O out, T init, Op op = {}) {
-    if constexpr (detail::same_integers<I, O>) {
+    if constexpr (detail::same_lanes<I, O>) {
         if (detail::try_scan<true>(first, last, out, op, init)) return out + (last - first);
     }
     return std::exclusive_scan(first, last, out, std::move(init), op);
@@ -199,7 +226,7 @@ constexpr O exclusive_scan(I first, I last, O out, T init, Op op = {}) {
 
 template<class I, class O, class T, class Op, class Unary>
 constexpr O transform_exclusive_scan(I first, I last, O out, T init, Op op, Unary fn) {
-    if constexpr (detail::same_integers<I, O>) {
+    if constexpr (detail::same_lanes<I, O>) {
         if (detail::try_scan<true, Unary>(first, last, out, op, init)) return out + (last - first);
     }
     return std::transform_exclusive_scan(first, last, out, std::move(init), op, fn);
@@ -207,7 +234,7 @@ constexpr O transform_exclusive_scan(I first, I last, O out, T init, Op op, Unar
 
 template<class I, class O, class Op, class Unary, class T>
 constexpr O transform_inclusive_scan(I first, I last, O out, Op op, Unary fn, T init) {
-    if constexpr (detail::same_integers<I, O>) {
+    if constexpr (detail::same_lanes<I, O>) {
         if (detail::try_scan<false, Unary>(first, last, out, op, init)) return out + (last - first);
     }
     return std::transform_inclusive_scan(first, last, out, op, fn, std::move(init));
@@ -215,7 +242,7 @@ constexpr O transform_inclusive_scan(I first, I last, O out, Op op, Unary fn, T 
 
 template<class I, class O, class Op, class Unary>
 constexpr O transform_inclusive_scan(I first, I last, O out, Op op, Unary fn) {
-    if constexpr (detail::same_integers<I, O>) {
+    if constexpr (detail::same_lanes<I, O>) {
         if (detail::scan_without_init<Unary>(first, last, out, op)) return out + (last - first);
     }
     return std::transform_inclusive_scan(first, last, out, op, fn);

@@ -46,6 +46,30 @@ void merge_blocks(const T* a, const T* ae, const T* b, const T* be, T* out) {
     std::merge(a, ae, b, be, out, order::before);
 }
 
+// Zeros of either sign compare equal, so a merge must keep their order, and the
+// set operations must take them from the right input. Equal numbers are otherwise
+// identical. Handle the numbers before the zeros, the zeros, and the rest in turn.
+// NaN has no place in a sorted range.
+template<class T, bool Down, class Blocks, class Host>
+void around_zeros(const T* a, const T* ae, const T* b, const T* be, Blocks blocks, Host host) {
+    if constexpr (std::floating_point<T>) {
+        const auto zeros = [](const T* p, const T* end) {
+            const auto n = static_cast<std::size_t>(end - p);
+            const auto lo = bound<false, Down>(p, n, T{0});
+            return std::pair{p + lo, p + lo + bound<true, Down>(p + lo, n - lo, T{0})};
+        };
+        const auto [a0, a1] = zeros(a, ae);
+        const auto [b0, b1] = zeros(b, be);
+        if (a0 != a1 || b0 != b1) {
+            blocks(a, a0, b, b0);
+            host(a0, a1, b0, b1);
+            blocks(a1, ae, b1, be);
+            return;
+        }
+    }
+    blocks(a, ae, b, be);
+}
+
 enum class set_op { intersection, difference, unite, symmetric, includes };
 
 template<class T>
@@ -54,6 +78,16 @@ void emit(T*& dest, __m512i x, bits mask) {
         compress(dest, mask, x);
         dest += std::popcount(mask);
     }
+}
+
+template<set_op Op, bool Down, class T>
+auto set_rest(const T* a, const T* ae, const T* b, const T* be, T* out) {
+    using order = sorting::order<T, Down>;
+    if constexpr (Op == set_op::intersection) return std::set_intersection(a, ae, b, be, out, order::before);
+    if constexpr (Op == set_op::difference) return std::set_difference(a, ae, b, be, out, order::before);
+    if constexpr (Op == set_op::unite) return std::set_union(a, ae, b, be, out, order::before);
+    if constexpr (Op == set_op::symmetric) return std::set_symmetric_difference(a, ae, b, be, out, order::before);
+    if constexpr (Op == set_op::includes) return std::includes(a, ae, b, be, order::before);
 }
 
 // Deal with a full window from each input. A window ends at the earlier
@@ -127,23 +161,50 @@ auto set_blocks(const T* a, const T* ae, const T* b, const T* be, T* out) {
         a += na;
         b += nb;
     }
-    if constexpr (Op == set_op::intersection) return std::set_intersection(a, ae, b, be, out, order::before);
-    if constexpr (Op == set_op::difference) return std::set_difference(a, ae, b, be, out, order::before);
-    if constexpr (Op == set_op::unite) return std::set_union(a, ae, b, be, out, order::before);
-    if constexpr (Op == set_op::symmetric) return std::set_symmetric_difference(a, ae, b, be, out, order::before);
-    if constexpr (Op == set_op::includes) return std::includes(a, ae, b, be, order::before);
+    return set_rest<Op, Down>(a, ae, b, be, out);
 }
 
 template<class I, class J, class C>
-concept ordered_words = same_integers<I, J> && ordered_integers<I, C> && word<std::iter_value_t<I>>;
+concept ordered_words = same_lanes<I, J> && ordered_lanes<I, C> && sizeof(std::iter_value_t<I>) >= 4;
+
+template<class I, class J>
+concept word_output = same_lanes<I, J>;
 
 template<set_op Op, class I, class J, class O, class C>
 O set_output(I a, I ae, J b, J be, O out, C) {
     using T = std::iter_value_t<I>;
-    auto* p = std::to_address(out);
-    auto* end = set_blocks<Op, sorting::sorts_down<C, T>>(
-        std::to_address(a), std::to_address(ae), std::to_address(b), std::to_address(be), p);
+    constexpr bool down = sorting::sorts_down<C, T>;
+    auto* const p = std::to_address(out);
+    auto* end = p;
+    around_zeros<T, down>(std::to_address(a), std::to_address(ae), std::to_address(b), std::to_address(be),
+        [&](const T* x, const T* xe, const T* y, const T* ye) { end = set_blocks<Op, down>(x, xe, y, ye, end); },
+        [&](const T* x, const T* xe, const T* y, const T* ye) { end = set_rest<Op, down>(x, xe, y, ye, end); });
     return end == p ? out : out + (end - p);
+}
+
+template<bool Down, class T>
+bool includes_blocks(const T* a, const T* ae, const T* b, const T* be) {
+    bool all = true;
+    const auto part = [&](const T* x, const T* xe, const T* y, const T* ye) {
+        all = all && set_blocks<set_op::includes, Down>(x, xe, y, ye, static_cast<T*>(nullptr));
+    };
+    around_zeros<T, Down>(a, ae, b, be, part, [&](const T* x, const T* xe, const T* y, const T* ye) {
+        all = all && set_rest<set_op::includes, Down>(x, xe, y, ye, static_cast<T*>(nullptr));
+    });
+    return all;
+}
+
+template<bool Down, class T>
+void merge_all(const T* a, const T* ae, const T* b, const T* be, T* out) {
+    const auto host = [&](const T* x, const T* xe, const T* y, const T* ye) {
+        out = std::merge(x, xe, y, ye, out, sorting::order<T, Down>::before);
+    };
+    around_zeros<T, Down>(a, ae, b, be, [&](const T* x, const T* xe, const T* y, const T* ye) {
+        constexpr auto w = static_cast<std::ptrdiff_t>(width<T>);
+        if (xe - x < w || ye - y < w) return host(x, xe, y, ye);
+        merge_blocks<T, Down>(x, xe, y, ye, out);
+        out += (xe - x) + (ye - y);
+    }, host);
 }
 #endif
 } // namespace vibes::detail
@@ -153,10 +214,10 @@ namespace vibes {
 template<class I, class J, class O, class C = std::less<>>
 constexpr O merge(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
-    if constexpr (detail::ordered_words<I, J, C> && detail::same_integers<I, O>) {
+    if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
         if (detail::use_blocks(a, ae) && detail::use_blocks(b, be)) {
             using T = std::iter_value_t<I>;
-            detail::merge_blocks<T, detail::sorting::sorts_down<C, T>>(
+            detail::merge_all<detail::sorting::sorts_down<C, T>>(
                 std::to_address(a), std::to_address(ae), std::to_address(b), std::to_address(be), std::to_address(out));
             return out + (ae - a) + (be - b);
         }
@@ -191,8 +252,8 @@ constexpr bool includes(I a, I ae, J b, J be, C comp = {}) {
     if constexpr (detail::ordered_words<I, J, C>) {
         if (detail::use_blocks(a, ae) && detail::use_blocks(b, be)) {
             using T = std::iter_value_t<I>;
-            return detail::set_blocks<detail::set_op::includes, detail::sorting::sorts_down<C, T>>(
-                std::to_address(a), std::to_address(ae), std::to_address(b), std::to_address(be), static_cast<T*>(nullptr));
+            return detail::includes_blocks<detail::sorting::sorts_down<C, T>>(
+                std::to_address(a), std::to_address(ae), std::to_address(b), std::to_address(be));
         }
     }
 #endif
@@ -202,7 +263,7 @@ constexpr bool includes(I a, I ae, J b, J be, C comp = {}) {
 template<class I, class J, class O, class C = std::less<>>
 constexpr O set_intersection(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
-    if constexpr (detail::ordered_words<I, J, C> && detail::same_integers<I, O>) {
+    if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
         if (detail::use_blocks(a, ae) && detail::use_blocks(b, be))
             return detail::set_output<detail::set_op::intersection>(a, ae, b, be, out, comp);
     }
@@ -213,7 +274,7 @@ constexpr O set_intersection(I a, I ae, J b, J be, O out, C comp = {}) {
 template<class I, class J, class O, class C = std::less<>>
 constexpr O set_union(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
-    if constexpr (detail::ordered_words<I, J, C> && detail::same_integers<I, O>) {
+    if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
         if (detail::use_blocks(a, ae) && detail::use_blocks(b, be))
             return detail::set_output<detail::set_op::unite>(a, ae, b, be, out, comp);
     }
@@ -224,7 +285,7 @@ constexpr O set_union(I a, I ae, J b, J be, O out, C comp = {}) {
 template<class I, class J, class O, class C = std::less<>>
 constexpr O set_difference(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
-    if constexpr (detail::ordered_words<I, J, C> && detail::same_integers<I, O>) {
+    if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
         if (detail::use_blocks(a, ae) && detail::use_blocks(b, be))
             return detail::set_output<detail::set_op::difference>(a, ae, b, be, out, comp);
     }
@@ -235,7 +296,7 @@ constexpr O set_difference(I a, I ae, J b, J be, O out, C comp = {}) {
 template<class I, class J, class O, class C = std::less<>>
 constexpr O set_symmetric_difference(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
-    if constexpr (detail::ordered_words<I, J, C> && detail::same_integers<I, O>) {
+    if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
         if (detail::use_blocks(a, ae) && detail::use_blocks(b, be))
             return detail::set_output<detail::set_op::symmetric>(a, ae, b, be, out, comp);
     }

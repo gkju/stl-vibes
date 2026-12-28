@@ -1,0 +1,167 @@
+// Keys of another type than the elements, packed bools, byte sets, narrow scans.
+#include <vibes/algorithm.hpp>
+#include <vibes/numeric.hpp>
+#include "check.hpp"
+#include "sizes.hpp"
+
+#include <cstdint>
+#include <limits>
+#include <random>
+
+#if defined(__GNUC__)
+#pragma GCC diagnostic ignored "-Wsign-compare"
+#endif
+
+template<class T, class K>
+void mixed(const std::vector<T>& v, K key) {
+    const auto a = v.begin(), b = v.end();
+    CHECK(vibes::find(a, b, key) == std::find(a, b, key));
+    CHECK(vibes::count(a, b, key) == std::count(a, b, key));
+    auto x = v, y = v;
+    x.erase(vibes::remove(x.begin(), x.end(), key), x.end());
+    y.erase(std::remove(y.begin(), y.end(), key), y.end());
+    CHECK(x == y);
+    std::vector<T> out(y.size());
+    CHECK(vibes::remove_copy(a, b, out.begin(), key) == out.end() && out == y);
+    x = y = v;
+    vibes::replace(x.begin(), x.end(), key, static_cast<K>(3));
+    std::replace(y.begin(), y.end(), key, static_cast<K>(3));
+    CHECK(x == y);
+}
+
+template<class T, class K>
+void bounds(std::vector<T> v, K key) {
+    std::sort(v.begin(), v.end());
+    CHECK(vibes::lower_bound(v.begin(), v.end(), key) == std::lower_bound(v.begin(), v.end(), key));
+    CHECK(vibes::upper_bound(v.begin(), v.end(), key) == std::upper_bound(v.begin(), v.end(), key));
+    CHECK(vibes::binary_search(v.begin(), v.end(), key) == std::binary_search(v.begin(), v.end(), key));
+    std::reverse(v.begin(), v.end());
+    // Converting negative elements to an unsigned key type can break the order.
+    if (std::is_partitioned(v.begin(), v.end(), [&](T x) { return x > key; }) &&
+        std::is_partitioned(v.begin(), v.end(), [&](T x) { return !(key > x); }))
+        CHECK(vibes::equal_range(v.begin(), v.end(), key, std::greater<>{}) == std::equal_range(v.begin(), v.end(), key, std::greater<>{}));
+}
+
+template<class T>
+void key_types() {
+    std::mt19937 rng(3);
+    using lim = std::numeric_limits<T>;
+    for (int n : test_sizes<T>()) {
+        std::vector<T> v(n);
+        for (auto& x : v) x = rng() % 5 ? static_cast<T>(rng() % 6) : rng() % 2 ? lim::max() : lim::lowest();
+        const auto all = [&](auto key) {
+            mixed(v, key);
+            bounds(v, key);
+        };
+        for (int key : {0, 2, 3, 5, -1, -128, 127, 255, 256, 65535, 1 << 24}) {
+            all(key);
+            all(static_cast<unsigned>(key));
+            all(static_cast<long long>(key));
+            all(static_cast<unsigned long long>(key));
+            all(static_cast<std::int8_t>(key));
+        }
+        all(0x100000002ll);
+        all(0x8000000000000000ull);
+        mixed(v, true);
+        if constexpr (std::floating_point<T>)
+            for (double key : {0.0, -0.0, 2.0, 0.1, 1e300, -1e300, std::numeric_limits<double>::infinity(),
+                               -std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN(),
+                               static_cast<double>(lim::max())}) {
+                all(key);
+                all(static_cast<float>(std::min(std::max(key, -3e38), 3e38)));
+            }
+        else
+            mixed(v, 2.5);
+    }
+    // The key may be an element of the range.
+    std::vector<T> x(200);
+    for (int i = 0; i < 200; ++i) x[i] = static_cast<T>(i % 7);
+    auto y = x;
+    CHECK(vibes::remove(x.begin(), x.end(), x[3]) - x.begin() == std::remove(y.begin(), y.end(), y[3]) - y.begin());
+}
+
+void packed() {
+    std::mt19937 rng(9);
+    for (int density : {0, 1, 50, 99, 100}) {
+        for (int n : {0, 1, 63, 64, 65, 127, 128, 200, 1000}) {
+            std::vector<bool> v(n);
+            for (int i = 0; i < n; ++i) v[i] = static_cast<int>(rng() % 100) < density;
+            const auto& c = v;
+            for (int i = 0; i <= n; i += 1 + static_cast<int>(rng() % 7)) {
+                for (int j = i; j <= n; j += 1 + static_cast<int>(rng() % 31)) {
+                    for (bool key : {false, true}) {
+                        CHECK(vibes::count(v.begin() + i, v.begin() + j, key) == std::count(v.begin() + i, v.begin() + j, key));
+                        CHECK(vibes::find(c.begin() + i, c.begin() + j, key) == std::find(c.begin() + i, c.begin() + j, key));
+                    }
+                    CHECK(vibes::count(v.begin() + i, v.begin() + j, 1) == std::count(v.begin() + i, v.begin() + j, 1));
+                    CHECK(vibes::find(v.begin() + i, v.begin() + j, 2) == v.begin() + j);
+                }
+            }
+        }
+    }
+}
+
+template<class T>
+void byte_sets() {
+    std::mt19937 rng(21);
+    for (int n : test_sizes<T>()) {
+        std::vector<T> v(n);
+        for (auto& x : v) x = static_cast<T>(rng());
+        for (int m : {0, 1, 4, 5, 9, 33, 100, 256}) {
+            std::vector<T> keys(m);
+            for (int range : {4, 256}) {
+                for (auto& x : keys) x = static_cast<T>(rng() % range + 256 - range);
+                CHECK(vibes::find_first_of(v.begin(), v.end(), keys.begin(), keys.end()) ==
+                      std::find_first_of(v.begin(), v.end(), keys.begin(), keys.end()));
+            }
+        }
+    }
+}
+
+template<class T>
+void narrow() {
+    std::mt19937 rng(8);
+    for (int n : test_sizes<T>()) {
+        std::vector<T> v(n), got(n + 1, T{1}), want(got);
+        for (auto& x : v) x = static_cast<T>(rng());
+        const auto a = v.begin(), b = v.end();
+        const auto check = [&](auto op) {
+            vibes::partial_sum(a, b, got.begin(), op);
+            std::partial_sum(a, b, want.begin(), op);
+            CHECK(got == want);
+            vibes::inclusive_scan(a, b, got.begin(), op, T{77});
+            std::inclusive_scan(a, b, want.begin(), op, T{77});
+            CHECK(got == want);
+            vibes::exclusive_scan(a, b, got.begin(), T{77}, op);
+            std::exclusive_scan(a, b, want.begin(), T{77}, op);
+            CHECK(got == want);
+        };
+        check(std::plus<>{});
+        check(std::bit_or<>{});
+        check(std::bit_and<T>{});
+        check(std::bit_xor<>{});
+        vibes::adjacent_difference(a, b, got.begin());
+        std::adjacent_difference(a, b, want.begin());
+        CHECK(got == want);
+    }
+}
+
+int main() {
+    key_types<std::uint8_t>();
+    key_types<std::int16_t>();
+    key_types<int>();
+    key_types<std::uint32_t>();
+    key_types<std::int64_t>();
+    key_types<float>();
+    key_types<double>();
+    packed();
+    byte_sets<char>();
+    byte_sets<std::uint8_t>();
+    byte_sets<std::int16_t>();
+    narrow<std::uint8_t>();
+    narrow<std::int8_t>();
+    narrow<std::uint16_t>();
+    narrow<std::int16_t>();
+    narrow<int>();
+    narrow<std::uint64_t>();
+}

@@ -233,15 +233,19 @@ inline constexpr bool can_compress =
     sizeof(T) >= 4;
 #endif
 
+// Pack the kept lanes in a register, then store them. The form that packs straight
+// into memory is microcoded on Zen 4 and Zen 5. The mask must keep something.
 template<class T>
 void compress(T* dest, bits keep, __m512i v) {
     static_assert(can_compress<T>);
-    if constexpr (sizeof(T) == 4) _mm512_mask_compressstoreu_epi32(dest, keep, v);
-    else if constexpr (sizeof(T) == 8) _mm512_mask_compressstoreu_epi64(dest, keep, v);
+    const auto count = active(static_cast<std::size_t>(std::popcount(keep)));
+    if constexpr (sizeof(T) == 4) v = _mm512_maskz_compress_epi32(static_cast<__mmask16>(keep), v);
+    else if constexpr (sizeof(T) == 8) v = _mm512_maskz_compress_epi64(static_cast<__mmask8>(keep), v);
 #ifdef __AVX512VBMI2__
-    else if constexpr (sizeof(T) == 1) _mm512_mask_compressstoreu_epi8(dest, keep, v);
-    else _mm512_mask_compressstoreu_epi16(dest, keep, v);
+    else if constexpr (sizeof(T) == 1) v = _mm512_maskz_compress_epi8(keep, v);
+    else v = _mm512_maskz_compress_epi16(static_cast<__mmask32>(keep), v);
 #endif
+    masked_store(dest, count, v);
 }
 
 template<bool Invert, class T, class Test>
@@ -251,6 +255,7 @@ std::size_t pack(const T* p, std::size_t n, T* dest, Test compare) {
     const auto emit = [&](__m512i v, bits live) {
         const bits hits = compare(v, i, live);
         const bits keep = live & (Invert ? ~hits : hits);
+        if (!keep) return;
         // Load before writing. For in-place removal, written never passes the input.
         compress(dest + written, keep, v);
         written += std::popcount(keep);

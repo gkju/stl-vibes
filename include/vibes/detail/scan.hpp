@@ -48,8 +48,15 @@ inline constexpr bool bit_operation = standard_op<Op, std::bit_or, T> ||
 template<class T, class Op>
 constexpr T identity_value() {
     if constexpr (standard_op<Op, std::bit_and, T>) return static_cast<T>(~T{0});
+    // Adding a negative zero changes no number. A positive one would lose -0.
+    if constexpr (std::floating_point<T>) return -T{0};
     return T{0};
 }
+
+// Operations whose prefixes may be regrouped. A scan may regroup its additions,
+// also in floating point. partial_sum may not.
+template<class T, class Op>
+inline constexpr bool scan_operation = standard_op<Op, std::plus, T> || (std::integral<T> && bit_operation<T, Op>);
 
 template<class Op, class Unary, word T>
 T reduce_words(const T* a, std::size_t n, T init) {
@@ -119,14 +126,17 @@ T reduce_real(const T* a, const T* b, std::size_t n, T init) {
     return init;
 }
 
-// Shift across the entire ZMM, including the 128-bit lane boundaries.
-template<int D, word T>
+// Shift by D elements across the entire ZMM, including the 128-bit lane
+// boundaries. The freed lanes take the last elements of 'prev'.
+template<int D, class T>
 __m512i shift_in(__m512i x, __m512i prev) {
-    if constexpr (sizeof(T) == 4) return _mm512_alignr_epi32(x, prev, 16 - D);
-    else return _mm512_alignr_epi64(x, prev, 8 - D);
+    constexpr int bytes = D * static_cast<int>(sizeof(T));
+    if constexpr (bytes % 8 == 0 && sizeof(T) == 8) return _mm512_alignr_epi64(x, prev, 8 - D);
+    else if constexpr (bytes % 4 == 0) return _mm512_alignr_epi32(x, prev, 16 - bytes / 4);
+    else return _mm512_alignr_epi8(x, _mm512_alignr_epi32(x, prev, 12), 16 - bytes);
 }
 
-template<word T>
+template<class T>
 void differences(const T* a, T* out, std::size_t n) {
     auto prev = _mm512_setzero_si512();
     const auto block = [&](__m512i x) {
@@ -143,22 +153,32 @@ void differences(const T* a, T* out, std::size_t n) {
     }
 }
 
-template<bool Exclusive, class Op, class Unary, word T>
+// Copy the last lane into every lane.
+template<class T>
+__m512i spread_last(__m512i x) {
+    if constexpr (sizeof(T) == 8) return _mm512_permutexvar_epi64(_mm512_set1_epi64(7), x);
+    else if constexpr (sizeof(T) == 4) return _mm512_permutexvar_epi32(_mm512_set1_epi32(15), x);
+    else if constexpr (sizeof(T) == 2) return _mm512_permutexvar_epi16(_mm512_set1_epi16(31), x);
+    else return _mm512_broadcastb_epi8(_mm_srli_si128(_mm512_extracti32x4_epi32(x, 3), 15));
+}
+
+// Combine each lane with every earlier lane, doubling the distance.
+template<class Op, class T, int D = 1>
+__m512i prefix_lanes(__m512i x, __m512i fill) {
+    if constexpr (D < static_cast<int>(width<T>))
+        return prefix_lanes<Op, T, 2 * D>(binary_lanes<T, Op>(shift_in<D, T>(x, fill), x), fill);
+    else return x;
+}
+
+template<bool Exclusive, class Op, class Unary, class T>
 void prefix_scan(const T* a, T* out, std::size_t n, T init) {
     const auto fill = broadcast(identity_value<T, Op>());
     auto carry = broadcast(init);
     const auto block = [&](__m512i in) {
         // Only the last lane of each local prefix feeds the next block.
-        auto x = unary_lanes<T, Unary>(in);
-        x = binary_lanes<T, Op>(x, shift_in<1, T>(x, fill));
-        x = binary_lanes<T, Op>(x, shift_in<2, T>(x, fill));
-        x = binary_lanes<T, Op>(x, shift_in<4, T>(x, fill));
-        if constexpr (sizeof(T) == 4) x = binary_lanes<T, Op>(x, shift_in<8, T>(x, fill));
+        const auto x = prefix_lanes<Op, T>(unary_lanes<T, Unary>(in), fill);
         const auto result = binary_lanes<T, Op>(carry, Exclusive ? shift_in<1, T>(x, fill) : x);
-        if constexpr (sizeof(T) == 4)
-            carry = binary_lanes<T, Op>(carry, _mm512_permutexvar_epi32(_mm512_set1_epi32(15), x));
-        else
-            carry = binary_lanes<T, Op>(carry, _mm512_permutexvar_epi64(_mm512_set1_epi64(7), x));
+        carry = binary_lanes<T, Op>(carry, spread_last<T>(x));
         return result;
     };
     std::size_t i = 0;
@@ -170,5 +190,25 @@ void prefix_scan(const T* a, T* out, std::size_t n, T init) {
     }
 }
 
+// Reduce any terms under any operation, for sums that the standard lets us
+// regroup and reorder. Four vectors' worth of plain variables, combined lane by
+// lane, turn into vector operations if the term and the operation allow it.
+template<class T, class Op, class Term>
+T reduce_lanes(std::size_t n, T init, Op& op, Term term) {
+    constexpr auto lanes = 4 * width<T>;
+    alignas(64) T acc[lanes];
+    for (std::size_t j = 0; j < lanes; ++j) acc[j] = term(j);
+    std::size_t i = lanes;
+    for (; n - i >= lanes; i += lanes)
+        for (std::size_t j = 0; j < lanes; ++j) acc[j] = op(acc[j], term(i + j));
+    for (auto half = lanes / 2; half; half /= 2)
+        for (std::size_t j = 0; j < half; ++j) acc[j] = op(acc[j], acc[j + half]);
+    init = op(init, acc[0]);
+    for (; i < n; ++i) init = op(init, term(i));
+    return init;
+}
+
+template<class T, class Op>
+concept regroups = std::same_as<std::invoke_result_t<Op&, T, T>, T>;
 } // namespace vibes::detail
 #endif

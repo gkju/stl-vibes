@@ -1,0 +1,149 @@
+#pragma once
+
+#include "search.hpp"
+
+#include <utility>
+
+namespace vibes::detail {
+
+template<class T>
+constexpr bool is_number(T x) { return x == x; }
+
+#if VIBES_AVX512
+
+// Update the running extreme with a vector of new elements. If either lane is
+// NaN, or both are zeros, the packed operations return their second operand.
+// With the running value there, NaN never enters, just as x < best is false.
+template<bool Max, class T>
+__m512i improve(__m512i best, __m512i x) {
+    return sorting::order<T, false>::template pick<Max>(x, best);
+}
+
+// Copy the extreme lane into every lane. Staying in vector registers avoids a
+// round trip through a general register before the comparisons that follow.
+template<bool Max, class T>
+__m512i spread_extreme(__m512i x) {
+    x = improve<Max, T>(x, _mm512_shuffle_i64x2(x, x, 0x4e));
+    x = improve<Max, T>(x, _mm512_shuffle_i64x2(x, x, 0xb1));
+    x = improve<Max, T>(x, _mm512_shuffle_epi32(x, _MM_PERM_BADC));
+    if constexpr (sizeof(T) <= 4) x = improve<Max, T>(x, _mm512_shuffle_epi32(x, _MM_PERM_CDAB));
+    if constexpr (sizeof(T) <= 2) x = improve<Max, T>(x, _mm512_rol_epi32(x, 16));
+    if constexpr (sizeof(T) == 1)
+        x = improve<Max, T>(x, _mm512_or_si512(_mm512_slli_epi16(x, 8), _mm512_srli_epi16(x, 8)));
+    return x;
+}
+
+template<class T>
+T first_lane(__m512i x) {
+    T out;
+    const auto low = _mm512_castsi512_si128(x);
+    std::memcpy(&out, &low, sizeof(T));
+    return out;
+}
+
+// Extreme of each lane over at least one full vector, starting from 'a', which
+// must hold a number in every lane. Four independent chains hide the latency of
+// min and max. Repeating an element cannot change the result, so the tail is
+// one full load that overlaps earlier elements.
+template<bool Max, class T>
+__m512i extreme_lanes(const T* p, std::size_t n, __m512i a) {
+    constexpr auto w = width<T>;
+    const auto load = [p](std::size_t i) { return _mm512_loadu_si512(p + i); };
+    std::size_t i = 0;
+    if (n >= 4 * w) {
+        auto b = a, c = a, d = a;
+        for (; n - i >= 4 * w; i += 4 * w) {
+            a = improve<Max, T>(a, load(i));
+            b = improve<Max, T>(b, load(i + w));
+            c = improve<Max, T>(c, load(i + 2 * w));
+            d = improve<Max, T>(d, load(i + 3 * w));
+        }
+        a = improve<Max, T>(improve<Max, T>(a, b), improve<Max, T>(c, d));
+    }
+    for (; n - i >= w; i += w) a = improve<Max, T>(a, load(i));
+    return i == n ? a : improve<Max, T>(a, load(n - w));
+}
+
+template<bool Max, class T>
+std::pair<T, T> extreme_values(const T* p, std::size_t n) {
+    constexpr auto w = width<T>;
+    const auto start = broadcast(p[0]);
+    // The last vector first, so a partial one needs no padding value.
+    const auto last = _mm512_loadu_si512(p + n - w);
+    auto x = improve<Max, T>(start, last), y = improve<!Max, T>(start, last);
+    for (std::size_t i = 0; i + w < n; i += w) {
+        const auto v = _mm512_loadu_si512(p + i);
+        x = improve<Max, T>(x, v);
+        y = improve<!Max, T>(y, v);
+    }
+    return {first_lane<T>(spread_extreme<Max, T>(x)), first_lane<T>(spread_extreme<!Max, T>(y))};
+}
+
+// Position of a value known to be present, given in every lane of 'value'.
+template<class T>
+std::size_t position(const T* p, std::size_t n, __m512i value) {
+    return first_match<false>(p, n, [&](const __m512i& x, std::size_t) { return matches<T>(x, value); });
+}
+
+// Long enough that the check after each block costs little, and short enough
+// that the position search stays within the L1 cache.
+template<class T>
+inline constexpr std::size_t extreme_block = 8192 / sizeof(T);
+
+// A long range is read once. A check after each block notes where the extreme
+// last improved. Only a strictly better value counts, so the earliest tie wins
+// and the position search stays in that block.
+template<bool Max, class T>
+std::size_t extreme_index_long(const T* p, std::size_t n) {
+    constexpr auto w = width<T>, block = extreme_block<T>;
+    auto best = broadcast(p[0]);
+    std::size_t at = 0, length = w;
+    const auto check = [&](__m512i lanes, std::size_t i, std::size_t size) {
+        if (Max ? below<T>(best, lanes) : below<T>(lanes, best)) {
+            best = spread_extreme<Max, T>(lanes);
+            at = i;
+            length = size;
+        }
+    };
+    // The first vector covers the elements before the next cache line.
+    check(improve<Max, T>(best, _mm512_loadu_si512(p)), 0, w);
+    const auto address = reinterpret_cast<std::uintptr_t>(p);
+    std::size_t i = ((64 - address) & 63) / sizeof(T);
+    for (; n - i >= block; i += block) check(extreme_lanes<Max>(p + i, block, best), i, block);
+    if (i != n) {
+        // Read back over earlier elements if less than one vector is left.
+        i = std::min(i, n - w);
+        check(extreme_lanes<Max>(p + i, n - i, best), i, n - i);
+    }
+    return at + position(p + at, length, best);
+}
+
+// Index of the first smallest, or with Max the first largest, element. Requires
+// at least one full vector.
+template<bool Max, class T>
+std::size_t extreme_index(const T* p, std::size_t n) {
+    if (!is_number(p[0])) return 0;
+    if (n >= 2 * extreme_block<T>) return extreme_index_long<Max>(p, n);
+    return position(p, n, spread_extreme<Max, T>(extreme_lanes<Max>(p, n, broadcast(p[0]))));
+}
+
+// Lanes that compare unequal and are not NaN.
+template<class T>
+bits ordered_unequal(__m512i a, __m512i b) {
+    if constexpr (std::same_as<T, float>)
+        return _mm512_cmp_ps_mask(_mm512_castsi512_ps(a), _mm512_castsi512_ps(b), _CMP_NEQ_OQ);
+    else if constexpr (std::same_as<T, double>)
+        return _mm512_cmp_pd_mask(_mm512_castsi512_pd(a), _mm512_castsi512_pd(b), _CMP_NEQ_OQ);
+    else return matches<T>(a, b) ^ active(width<T>);
+}
+
+template<class T>
+std::size_t first_ordered_difference(const T* a, const T* b, std::size_t n) {
+    return first_match<false>(a, n, [=](const __m512i& x, std::size_t i) {
+        const auto y = n - i >= width<T> ? _mm512_loadu_si512(b + i) : load_tail(b + i, active(n - i));
+        return ordered_unequal<T>(x, y);
+    });
+}
+
+#endif
+} // namespace vibes::detail
