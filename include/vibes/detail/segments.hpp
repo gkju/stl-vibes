@@ -51,7 +51,13 @@ struct line_marks {
 
     // How many keys like this one went on to a later group.
     static unsigned counter(std::byte* g, std::uint64_t h) noexcept { return static_cast<unsigned>(marks(g) >> place(h)) & most; }
-    static bool passed(std::byte* g, std::uint64_t h) noexcept { return counter(g, h) != 0; }
+    static bool passed(std::byte* g, std::uint64_t h) noexcept {
+#if defined(__clang__)
+        // Otherwise Clang takes these 8 bytes out of the vector that has the line, which is slower than a load.
+        __asm__("" : "+r"(g));
+#endif
+        return counter(g, h) != 0;
+    }
     // A counter that is full stays full. That costs a few searches a step more.
     static void count(std::byte* g, std::uint64_t h) noexcept {
         if (counter(g, h) != most) marks(g) += std::uint64_t{1} << place(h);
@@ -195,7 +201,9 @@ private:
     std::size_t slot(std::uint64_t h) const noexcept { return std::size_t{static_cast<std::uint32_t>(h)} >> down_; }
     void set_depth(unsigned d) noexcept { depth_ = d, down_ = 32 - d; }
     std::byte* segment(std::uint64_t h) const noexcept {
-        if (!depth_) return one_;
+        // Always easy to guess. Without the hint, Clang computes both and loads what a conditional move picks,
+        // and then everything waits for that load.
+        if (!depth_) [[likely]] return one_;
         return dir_[slot(h)];
     }
     std::byte* segment_in(std::size_t slot) const noexcept { return depth_ ? dir_[slot] : one_; }
