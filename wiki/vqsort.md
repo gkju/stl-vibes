@@ -13,7 +13,7 @@ The plan is the same as in [`std::sort`](algorithms.md#sorting). Only the parts 
 | Finish small pieces | Insertion sort, up to about 32 keys | A sorting network, up to 256 keys |
 | Bad luck | Heap sort | Heap sort |
 
-**Ours:** A first version is written with AVX-512 and follows the paper closely. It is much faster on large arrays of random numbers. It is slower on very small ones, and on some that are already in order.
+**Ours:** A first version is written with AVX-512 and starts from the paper's ideas. Small arrays have their own code, so it is faster than `std::sort` at nearly every size.
 
 <details>
 <summary>Where ours differs from the paper</summary>
@@ -29,15 +29,15 @@ The plan is the same as in [`std::sort`](algorithms.md#sorting). Only the parts 
 <details>
 <summary>Where ours wins and where it loses</summary>
 
-Compared with `std::sort` from GCC and Clang, on one Ryzen 9 9950X3D under WSL. These were recorded during development and were not repeated for this wiki.
+Compared with `std::sort` from GCC and Clang, on one Ryzen 9 9950X3D under WSL. The [benchmark page](../bench/sort/README.md) has the details.
 
 | Input | Result |
 |---|---|
-| Random 16-bit and 32-bit keys, 4,096 or more | About 20 to 28 times faster |
-| Random 64-bit keys, 4,096 or more | About 10 to 13 times faster |
-| Fewer than about 16 random keys | Slower. Two 32-bit keys take about 75 ns instead of 3 to 5 |
-| Fewer than about 96 keys that are already in order | Slower |
-| Some 64-bit inputs that are already ascending or descending | Slower, down to 0.6 times the speed |
+| Random keys, 2 to 8 | About 6 to 10 times faster |
+| Random keys, 1,000 or more | About 10 to 30 times faster |
+| Keys that are already in order | Faster from 9 keys on, because it checks for that first |
+| Exactly 5 or 6 keys, always in order | Up to 1 ns slower |
+| 10 or 12 keys that were written just before | Up to 4 ns slower |
 
 </details>
 
@@ -88,6 +88,8 @@ Comparing two vectors is cheap. Comparing keys inside one vector needs extra shu
 Most designs then turn the grid on its side, so that the sorted columns become rows. vqsort skips that and merges the columns where they are.
 
 The grid has 16 rows, and as many columns as fit in a vector, up to 16. That gives 256 keys for 32-bit numbers with AVX-512, and 128 for 64-bit ones. Pieces that don't fill the grid are padded with a value that sorts last.
+
+Ours uses fewer rows for smaller pieces, and none at all for up to 8 keys. With the full grid, sorting 2 keys took as long as sorting 16.
 
 </details>
 

@@ -128,10 +128,10 @@ struct network {
 };
 
 // One bit for each of 32 cells that equals q.
-template<class K>
+template<class K, int N = slots>
 std::uint32_t equal_mask(const K* a, K q) noexcept {
     std::uint32_t mask = 0;
-    for (int i = 0; i < slots; i += 64 / static_cast<int>(sizeof(K))) {
+    for (int i = 0; i < N; i += 64 / static_cast<int>(sizeof(K))) {
         std::uint32_t m;
         if constexpr (std::is_same_v<K, float>) m = _mm512_cmp_ps_mask(_mm512_loadu_ps(a + i), _mm512_set1_ps(q), _CMP_EQ_OQ);
         else if constexpr (std::is_same_v<K, double>) m = _mm512_cmp_pd_mask(_mm512_loadu_pd(a + i), _mm512_set1_pd(q), _CMP_EQ_OQ);
@@ -153,7 +153,9 @@ struct lazy_layout {
     static constexpr int leaf_least = leaf_slots / 4; // Fewer merges than with half.
 
     using key_type = Key;
+    using mapped_type = Mapped;
     using end_type = none;
+    using storage = absent<3>;
     using inner_slot = Key;
     using inner_item = none;
     using leaf_slot = Key;
@@ -162,7 +164,7 @@ struct lazy_layout {
     struct key_cells : cells<Key, leaf_capacity> {
         std::uint8_t count;
         bool sorted; // If not, the keys may still happen to be in order.
-        void pad(int) noexcept {}
+        void pad(int, int = 0) noexcept {}
     };
     struct alignas(64) leaf {
         key_cells keys;
@@ -191,6 +193,9 @@ struct lazy_layout {
     static inner_slot slot_of(const Key& k) noexcept { return k; }
     static inner_item last_item(const leaf&, index) noexcept { return {}; }
 
+    // Which of N keys are k. For the changes that wait in fastbufferset.
+    template<int N>
+    static std::uint32_t matches(const Key* keys, Key k) noexcept { return equal_mask<Key, N>(keys, k); }
     // Where k is, in any order, or -1.
     static int find(const leaf& l, Key k) noexcept {
         const std::uint64_t found = both(equal_mask(l.keys.at, k), equal_mask(l.keys.at + slots, k)) & alive(l);
@@ -290,10 +295,8 @@ private:
 // Only keys that vectors can compare gain from this. All others use the leaves of
 // fastfastset and fastfastmap, and so does a build without AVX-512.
 template<class Key, class Mapped, class Compare>
-using write_layout = typename decltype([] {
-    if constexpr (pick_guide<Key, Compare>(0) == guide::number && (sizeof(Key) == 4 || sizeof(Key) == 8)) return std::type_identity<lazy_layout<Key, Mapped, Compare>>();
-    else return std::type_identity<inline_layout<Key, Mapped, Compare>>();
-}())::type;
+using write_layout = std::conditional_t<pick_guide<Key, Compare>(0) == guide::number && (sizeof(Key) == 4 || sizeof(Key) == 8),
+                                        lazy_layout<Key, Mapped, Compare>, inline_layout<Key, Mapped, Compare>>;
 
 #else
 

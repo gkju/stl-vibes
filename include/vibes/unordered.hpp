@@ -307,9 +307,12 @@ public:
 
     // ------------------------------------------------------- lookup
 
-    iterator find(const Key& k) { return to(search(k)); }
-    const_iterator find(const Key& k) const { return to(search(k)); }
-    bool contains(const Key& k) const { return search(k) != npos; }
+    iterator find(const Key& k) { return find_key<iterator>(k); }
+    const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
+    bool contains(const Key& k) const {
+        if constexpr (keeps_keys) return index_.template lookup_key<false>(hash_with(hash_, k), k);
+        else return search(k) != npos;
+    }
     size_type count(const Key& k) const { return contains(k); }
     std::pair<iterator, iterator> equal_range(const Key& k) { return just(find(k)); }
     std::pair<const_iterator, const_iterator> equal_range(const Key& k) const { return just(find(k)); }
@@ -348,8 +351,8 @@ public:
 
     template<class... Args>
     std::pair<iterator, bool> emplace(Args&&... args) {
-        if constexpr (is_value<Args...>) return insert(std::forward<Args>(args)...);
-        else if constexpr (starts_with_key<Args...>) return try_emplace(std::forward<Args>(args)...);
+        if constexpr (just_one<value_type, Args...>) return insert(std::forward<Args>(args)...);
+        else if constexpr (is_map && first_of_two<Key, Args...>) return try_emplace(std::forward<Args>(args)...);
         else {
             // The key is known only once the element exists.
             pending made(*this, std::forward<Args>(args)...);
@@ -552,19 +555,17 @@ public:
     void max_load_factor(float) noexcept {}
 
     void rehash(size_type buckets) {
+        if (buckets > max_size()) throw std::length_error("vibes: too many buckets");
         const size_type cells = index::cells_for(std::max(size(), buckets));
         if (cells > index_.cells() || (buckets == 0 && cells < index_.cells())) rebuild(cells);
     }
     // Erasures may have lowered the limit of a table that is large enough.
-    void reserve(size_type n) { if (n > index_.limit()) rebuild(std::max(index::cells_for(n), index_.cells())); }
+    void reserve(size_type n) {
+        if (n > max_size()) throw std::length_error("vibes: too many elements");
+        if (n > index_.limit()) rebuild(std::max(index::cells_for(n), index_.cells()));
+    }
 
 private:
-    template<class... Args> static constexpr bool is_value = false;
-    template<class A> static constexpr bool is_value<A> = std::is_same_v<std::remove_cvref_t<A>, value_type>;
-
-    template<class... Args> static constexpr bool starts_with_key = false;
-    template<class A, class B>
-    static constexpr bool starts_with_key<A, B> = is_map && std::is_same_v<std::remove_cvref_t<A>, Key>;
 
     // A constructed element that is not in the set yet.
     struct pending {
@@ -592,6 +593,16 @@ private:
     template<class Q>
     std::size_t search(const Q& q, std::uint64_t h) const {
         return index_.find(h, q, [&](const element* e) { return equal_(types::key_of(e->value), q); });
+    }
+    template<class It>
+    It find_key(const Key& k) const {
+        if constexpr (keeps_keys) {
+            auto* p = index_.template lookup_key<true>(hash_with(hash_, k), k);
+            return p ? It(*p) : It();
+        } else {
+            const auto pos = search(k);
+            return pos == npos ? It() : It(*index_.cell(pos));
+        }
     }
     iterator to(std::size_t pos) noexcept { return pos == npos ? iterator() : iterator(*index_.cell(pos)); }
     const_iterator to(std::size_t pos) const noexcept { return pos == npos ? const_iterator() : const_iterator(*index_.cell(pos)); }

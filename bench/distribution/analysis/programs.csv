@@ -1,0 +1,1081 @@
+program,version,seconds,user_cycles,instructions,branches,branch_misses,cache_misses,page_faults
+Ninja dry run,vibes,0.933944,,,,,,
+GEOS iterated buffer,fast,0.590407,,,,,,
+GEOS iterated buffer,vibes,0.596191,,,,,,
+SymEngine series,std,0.064898,,,,,,
+bedtools intersect,fitted,0.030580,,,,,,
+Ninja dry run,std,0.944569,,,,,,
+Ninja dry run,fitted,0.931630,,,,,,
+SymEngine series,fitted,0.047883,,,,,,
+SymEngine series,vibes,0.048725,,,,,,
+GEOS iterated buffer,std,0.612892,,,,,,
+SymEngine series,fast,0.061933,,,,,,
+Gmsh eddyblade,std,0.665102,,,,,,
+Gmsh eddyblade,fast,0.699687,,,,,,
+bedtools intersect,std,0.038583,,,,,,
+bedtools intersect,vibes,0.035397,,,,,,
+bedtools intersect,fast,0.035498,,,,,,
+Ninja dry run,fast,0.950940,,,,,,
+Gmsh eddyblade,vibes,0.643236,,,,,,
+GEOS iterated buffer,vibes,0.612993,,,,,,
+GEOS iterated buffer,std,0.616180,,,,,,
+GEOS iterated buffer,fast,0.615426,,,,,,
+Ninja dry run,vibes,0.964496,,,,,,
+Gmsh eddyblade,fast,0.634754,,,,,,
+Gmsh eddyblade,vibes,0.649204,,,,,,
+SymEngine series,fast,0.053595,,,,,,
+bedtools intersect,fitted,0.029253,,,,,,
+Ninja dry run,fast,0.931013,,,,,,
+bedtools intersect,fast,0.035170,,,,,,
+Ninja dry run,fitted,0.932938,,,,,,
+Ninja dry run,std,0.950601,,,,,,
+SymEngine series,vibes,0.048362,,,,,,
+bedtools intersect,vibes,0.040981,,,,,,
+SymEngine series,std,0.064890,,,,,,
+bedtools intersect,std,0.036552,,,,,,
+Gmsh eddyblade,std,0.665582,,,,,,
+SymEngine series,fitted,0.050742,,,,,,
+SymEngine series,std,0.072782,,,,,,
+SymEngine series,fast,0.057332,,,,,,
+SymEngine series,fitted,0.047793,,,,,,
+bedtools intersect,std,0.036918,,,,,,
+Ninja dry run,std,0.951139,,,,,,
+Gmsh eddyblade,std,0.656256,,,,,,
+GEOS iterated buffer,std,0.627342,,,,,,
+bedtools intersect,fast,0.043855,,,,,,
+Ninja dry run,vibes,0.948787,,,,,,
+SymEngine series,vibes,0.052343,,,,,,
+Ninja dry run,fitted,0.943591,,,,,,
+bedtools intersect,fitted,0.029115,,,,,,
+Gmsh eddyblade,fast,0.621204,,,,,,
+bedtools intersect,vibes,0.034823,,,,,,
+GEOS iterated buffer,fast,0.587333,,,,,,
+Gmsh eddyblade,vibes,0.721001,,,,,,
+Ninja dry run,fast,1.006749,,,,,,
+GEOS iterated buffer,vibes,0.587111,,,,,,
+SymEngine series,fast,0.050500,,,,,,
+Ninja dry run,std,0.961206,,,,,,
+bedtools intersect,fitted,0.029011,,,,,,
+Ninja dry run,vibes,0.941127,,,,,,
+Gmsh eddyblade,std,0.654431,,,,,,
+bedtools intersect,fast,0.034752,,,,,,
+Ninja dry run,fast,0.989338,,,,,,
+bedtools intersect,std,0.035837,,,,,,
+GEOS iterated buffer,vibes,0.582193,,,,,,
+GEOS iterated buffer,std,0.608634,,,,,,
+Gmsh eddyblade,fast,0.626656,,,,,,
+Ninja dry run,fitted,0.927952,,,,,,
+GEOS iterated buffer,fast,0.587901,,,,,,
+SymEngine series,std,0.064986,,,,,,
+SymEngine series,fitted,0.048888,,,,,,
+Gmsh eddyblade,vibes,0.631852,,,,,,
+bedtools intersect,vibes,0.034129,,,,,,
+SymEngine series,vibes,0.048354,,,,,,
+SymEngine series,vibes,0.048529,,,,,,
+Gmsh eddyblade,vibes,0.624751,,,,,,
+GEOS iterated buffer,std,0.614492,,,,,,
+bedtools intersect,vibes,0.035272,,,,,,
+Gmsh eddyblade,fast,0.636524,,,,,,
+GEOS iterated buffer,fast,0.617918,,,,,,
+bedtools intersect,fast,0.035225,,,,,,
+GEOS iterated buffer,vibes,0.605085,,,,,,
+bedtools intersect,fitted,0.029704,,,,,,
+SymEngine series,fitted,0.049924,,,,,,
+Ninja dry run,vibes,0.961680,,,,,,
+Ninja dry run,fitted,0.931980,,,,,,
+bedtools intersect,std,0.036308,,,,,,
+SymEngine series,fast,0.049999,,,,,,
+Gmsh eddyblade,std,0.727427,,,,,,
+Ninja dry run,std,0.972545,,,,,,
+Ninja dry run,fast,0.938927,,,,,,
+SymEngine series,std,0.065220,,,,,,
+SymEngine series,std,0.065330,,,,,,
+Ninja dry run,vibes,0.927724,,,,,,
+Ninja dry run,fast,0.937488,,,,,,
+SymEngine series,fast,0.058978,,,,,,
+GEOS iterated buffer,fast,0.610179,,,,,,
+SymEngine series,vibes,0.052486,,,,,,
+bedtools intersect,fitted,0.029526,,,,,,
+Gmsh eddyblade,vibes,0.626626,,,,,,
+SymEngine series,fitted,0.049428,,,,,,
+bedtools intersect,fast,0.035765,,,,,,
+Ninja dry run,std,0.937541,,,,,,
+bedtools intersect,vibes,0.033886,,,,,,
+GEOS iterated buffer,vibes,0.602842,,,,,,
+Ninja dry run,fitted,0.956337,,,,,,
+GEOS iterated buffer,std,0.617590,,,,,,
+Gmsh eddyblade,std,0.675282,,,,,,
+Gmsh eddyblade,fast,0.628860,,,,,,
+bedtools intersect,std,0.036625,,,,,,
+SymEngine series,std,0.066091,,,,,,
+bedtools intersect,vibes,0.034343,,,,,,
+Ninja dry run,fitted,0.959828,,,,,,
+Gmsh eddyblade,std,0.655734,,,,,,
+GEOS iterated buffer,fast,0.592399,,,,,,
+GEOS iterated buffer,vibes,0.601244,,,,,,
+Ninja dry run,fast,0.963096,,,,,,
+SymEngine series,fitted,0.058307,,,,,,
+SymEngine series,vibes,0.054633,,,,,,
+bedtools intersect,fast,0.035606,,,,,,
+SymEngine series,fast,0.050997,,,,,,
+Gmsh eddyblade,fast,0.625424,,,,,,
+GEOS iterated buffer,std,0.605551,,,,,,
+bedtools intersect,fitted,0.029484,,,,,,
+Ninja dry run,vibes,0.989958,,,,,,
+Ninja dry run,std,0.955732,,,,,,
+Gmsh eddyblade,vibes,0.642867,,,,,,
+bedtools intersect,std,0.036850,,,,,,
+SymEngine series,vibes,0.050567,,,,,,
+bedtools intersect,fitted,0.029802,,,,,,
+GEOS iterated buffer,vibes,0.595942,,,,,,
+SymEngine series,std,0.067199,,,,,,
+bedtools intersect,vibes,0.034727,,,,,,
+Ninja dry run,fast,0.980672,,,,,,
+Ninja dry run,fitted,0.947773,,,,,,
+GEOS iterated buffer,fast,0.603994,,,,,,
+GEOS iterated buffer,std,0.611707,,,,,,
+Gmsh eddyblade,vibes,0.640953,,,,,,
+bedtools intersect,fast,0.038787,,,,,,
+Ninja dry run,vibes,0.943310,,,,,,
+Gmsh eddyblade,std,0.651168,,,,,,
+SymEngine series,fast,0.050149,,,,,,
+SymEngine series,fitted,0.047985,,,,,,
+Gmsh eddyblade,fast,0.626155,,,,,,
+Ninja dry run,std,0.956374,,,,,,
+bedtools intersect,std,0.036871,,,,,,
+GEOS iterated buffer,fast,0.609946,,,,,,
+Gmsh eddyblade,fast,0.638774,,,,,,
+Gmsh eddyblade,std,0.676267,,,,,,
+GEOS iterated buffer,vibes,0.583779,,,,,,
+Ninja dry run,fitted,0.925306,,,,,,
+Gmsh eddyblade,vibes,0.639309,,,,,,
+bedtools intersect,fitted,0.029463,,,,,,
+SymEngine series,std,0.067933,,,,,,
+bedtools intersect,std,0.036468,,,,,,
+SymEngine series,fitted,0.047206,,,,,,
+Ninja dry run,vibes,0.938438,,,,,,
+Ninja dry run,std,1.009031,,,,,,
+bedtools intersect,fast,0.035370,,,,,,
+SymEngine series,vibes,0.049558,,,,,,
+SymEngine series,fast,0.050467,,,,,,
+Ninja dry run,fast,0.941036,,,,,,
+bedtools intersect,vibes,0.034344,,,,,,
+GEOS iterated buffer,std,0.623402,,,,,,
+Ninja dry run,vibes,0.950298,,,,,,
+bedtools intersect,fitted,0.030623,,,,,,
+Ninja dry run,fast,0.966174,,,,,,
+Gmsh eddyblade,vibes,0.620684,,,,,,
+GEOS iterated buffer,fast,0.581944,,,,,,
+bedtools intersect,fast,0.034380,,,,,,
+GEOS iterated buffer,vibes,0.609535,,,,,,
+Gmsh eddyblade,fast,0.628966,,,,,,
+GEOS iterated buffer,std,0.618285,,,,,,
+Ninja dry run,fitted,0.924009,,,,,,
+bedtools intersect,vibes,0.035201,,,,,,
+SymEngine series,std,0.065752,,,,,,
+Ninja dry run,std,0.962484,,,,,,
+Gmsh eddyblade,std,0.649996,,,,,,
+SymEngine series,vibes,0.049203,,,,,,
+bedtools intersect,std,0.038578,,,,,,
+SymEngine series,fitted,0.049012,,,,,,
+SymEngine series,fast,0.050328,,,,,,
+Gmsh eddyblade,vibes,0.622926,,,,,,
+Ninja dry run,fast,0.934106,,,,,,
+GEOS iterated buffer,std,0.635964,,,,,,
+SymEngine series,fast,0.062811,,,,,,
+bedtools intersect,fast,0.034747,,,,,,
+Gmsh eddyblade,std,0.675401,,,,,,
+SymEngine series,fitted,0.047842,,,,,,
+bedtools intersect,fitted,0.029546,,,,,,
+GEOS iterated buffer,fast,0.647933,,,,,,
+GEOS iterated buffer,vibes,0.587460,,,,,,
+Ninja dry run,std,0.934223,,,,,,
+bedtools intersect,vibes,0.038932,,,,,,
+Ninja dry run,vibes,0.929812,,,,,,
+Gmsh eddyblade,fast,0.611745,,,,,,
+SymEngine series,vibes,0.048371,,,,,,
+Ninja dry run,fitted,0.922400,,,,,,
+SymEngine series,std,0.068905,,,,,,
+bedtools intersect,std,0.036581,,,,,,
+GEOS iterated buffer,vibes,0.580689,,,,,,
+bedtools intersect,fitted,0.029735,,,,,,
+Gmsh eddyblade,vibes,0.631790,,,,,,
+Ninja dry run,std,0.938875,,,,,,
+GEOS iterated buffer,std,0.607890,,,,,,
+SymEngine series,vibes,0.048743,,,,,,
+SymEngine series,fast,0.049707,,,,,,
+Ninja dry run,fast,0.953975,,,,,,
+GEOS iterated buffer,fast,0.584472,,,,,,
+bedtools intersect,fast,0.035033,,,,,,
+Ninja dry run,vibes,0.910347,,,,,,
+bedtools intersect,vibes,0.036162,,,,,,
+Ninja dry run,fitted,0.910407,,,,,,
+bedtools intersect,std,0.036603,,,,,,
+SymEngine series,std,0.063775,,,,,,
+Gmsh eddyblade,fast,0.608800,,,,,,
+SymEngine series,fitted,0.048581,,,,,,
+Gmsh eddyblade,std,0.639303,,,,,,
+Ninja dry run,vibes,0.910745,,,,,,
+bedtools intersect,std,0.036178,,,,,,
+SymEngine series,std,0.064502,,,,,,
+bedtools intersect,fast,0.041755,,,,,,
+Ninja dry run,fitted,0.917303,,,,,,
+GEOS iterated buffer,std,0.601673,,,,,,
+Gmsh eddyblade,vibes,0.677218,,,,,,
+Gmsh eddyblade,fast,0.615910,,,,,,
+SymEngine series,vibes,0.052278,,,,,,
+SymEngine series,fast,0.049198,,,,,,
+SymEngine series,fitted,0.047989,,,,,,
+Gmsh eddyblade,std,0.654004,,,,,,
+bedtools intersect,vibes,0.037980,,,,,,
+bedtools intersect,fitted,0.029534,,,,,,
+Ninja dry run,fast,0.922684,,,,,,
+GEOS iterated buffer,vibes,0.595622,,,,,,
+GEOS iterated buffer,fast,0.583003,,,,,,
+Ninja dry run,std,0.929375,,,,,,
+bedtools intersect,fitted,0.028740,,,,,,
+SymEngine series,fitted,0.048212,,,,,,
+GEOS iterated buffer,std,0.602566,,,,,,
+Ninja dry run,fitted,0.919434,,,,,,
+GEOS iterated buffer,vibes,0.579113,,,,,,
+bedtools intersect,std,0.036855,,,,,,
+Ninja dry run,vibes,0.920840,,,,,,
+bedtools intersect,vibes,0.034344,,,,,,
+GEOS iterated buffer,fast,0.585859,,,,,,
+Ninja dry run,std,0.932654,,,,,,
+SymEngine series,vibes,0.049225,,,,,,
+Ninja dry run,fast,0.922965,,,,,,
+bedtools intersect,fast,0.035202,,,,,,
+SymEngine series,std,0.063960,,,,,,
+Gmsh eddyblade,std,0.645417,,,,,,
+Gmsh eddyblade,vibes,0.622620,,,,,,
+Gmsh eddyblade,fast,0.616204,,,,,,
+SymEngine series,fast,0.049797,,,,,,
+Ninja dry run,fitted,0.930053,,,,,,
+GEOS iterated buffer,fast,0.624878,,,,,,
+SymEngine series,fast,0.052671,,,,,,
+SymEngine series,vibes,0.056839,,,,,,
+GEOS iterated buffer,std,0.610050,,,,,,
+bedtools intersect,fast,0.038019,,,,,,
+Ninja dry run,fast,1.065096,,,,,,
+bedtools intersect,std,0.043058,,,,,,
+SymEngine series,std,0.065726,,,,,,
+Ninja dry run,vibes,0.928624,,,,,,
+GEOS iterated buffer,vibes,0.602440,,,,,,
+Ninja dry run,std,0.983659,,,,,,
+bedtools intersect,fitted,0.029741,,,,,,
+SymEngine series,fitted,0.063201,,,,,,
+Gmsh eddyblade,vibes,0.641929,,,,,,
+Gmsh eddyblade,fast,0.619494,,,,,,
+bedtools intersect,vibes,0.034103,,,,,,
+Gmsh eddyblade,std,0.675428,,,,,,
+GEOS iterated buffer,fast,0.593933,,,,,,
+Ninja dry run,std,0.988998,,,,,,
+Ninja dry run,fast,0.939526,,,,,,
+SymEngine series,fitted,0.048328,,,,,,
+bedtools intersect,fast,0.037329,,,,,,
+GEOS iterated buffer,vibes,0.604164,,,,,,
+Ninja dry run,vibes,0.936092,,,,,,
+bedtools intersect,fitted,0.029551,,,,,,
+SymEngine series,std,0.066309,,,,,,
+Gmsh eddyblade,std,0.659313,,,,,,
+GEOS iterated buffer,std,0.623150,,,,,,
+Gmsh eddyblade,fast,0.635872,,,,,,
+SymEngine series,vibes,0.050303,,,,,,
+bedtools intersect,std,0.036420,,,,,,
+SymEngine series,fast,0.059228,,,,,,
+Gmsh eddyblade,vibes,0.643289,,,,,,
+Ninja dry run,fitted,0.966839,,,,,,
+bedtools intersect,vibes,0.034333,,,,,,
+Ninja dry run,vibes,0.966978,,,,,,
+bedtools intersect,fitted,0.030326,,,,,,
+Gmsh eddyblade,fast,0.635842,,,,,,
+Ninja dry run,fast,0.935173,,,,,,
+GEOS iterated buffer,fast,0.666938,,,,,,
+Ninja dry run,fitted,0.991516,,,,,,
+Gmsh eddyblade,std,0.659453,,,,,,
+SymEngine series,std,0.066346,,,,,,
+Ninja dry run,std,0.976983,,,,,,
+bedtools intersect,std,0.036531,,,,,,
+Gmsh eddyblade,vibes,0.639220,,,,,,
+SymEngine series,fitted,0.069447,,,,,,
+bedtools intersect,vibes,0.034404,,,,,,
+bedtools intersect,fast,0.034637,,,,,,
+GEOS iterated buffer,vibes,0.585056,,,,,,
+SymEngine series,fast,0.050334,,,,,,
+GEOS iterated buffer,std,0.602577,,,,,,
+SymEngine series,vibes,0.054374,,,,,,
+Ninja dry run,fitted,0.951135,,,,,,
+Ninja dry run,vibes,0.938555,,,,,,
+SymEngine series,std,0.065360,,,,,,
+SymEngine series,fast,0.056255,,,,,,
+GEOS iterated buffer,std,0.609744,,,,,,
+bedtools intersect,std,0.036347,,,,,,
+bedtools intersect,vibes,0.034488,,,,,,
+Ninja dry run,fast,0.944418,,,,,,
+bedtools intersect,fast,0.035370,,,,,,
+SymEngine series,fitted,0.048879,,,,,,
+SymEngine series,vibes,0.049456,,,,,,
+GEOS iterated buffer,fast,0.595944,,,,,,
+Gmsh eddyblade,vibes,0.628284,,,,,,
+GEOS iterated buffer,vibes,0.584478,,,,,,
+Gmsh eddyblade,fast,0.632527,,,,,,
+Ninja dry run,std,0.939396,,,,,,
+bedtools intersect,fitted,0.029207,,,,,,
+Gmsh eddyblade,std,0.665170,,,,,,
+SymEngine series,vibes,0.048910,,,,,,
+Ninja dry run,std,0.944390,,,,,,
+GEOS iterated buffer,std,0.612611,,,,,,
+Ninja dry run,vibes,0.929059,,,,,,
+Gmsh eddyblade,std,0.659111,,,,,,
+bedtools intersect,fitted,0.029369,,,,,,
+Ninja dry run,fitted,0.929867,,,,,,
+Gmsh eddyblade,vibes,0.701754,,,,,,
+GEOS iterated buffer,fast,0.591890,,,,,,
+bedtools intersect,fast,0.036020,,,,,,
+SymEngine series,fitted,0.048383,,,,,,
+Ninja dry run,fast,0.938728,,,,,,
+bedtools intersect,std,0.036355,,,,,,
+Gmsh eddyblade,fast,0.655503,,,,,,
+SymEngine series,std,0.064679,,,,,,
+bedtools intersect,vibes,0.034306,,,,,,
+GEOS iterated buffer,vibes,0.598663,,,,,,
+SymEngine series,fast,0.051384,,,,,,
+bedtools intersect,fitted,0.029469,,,,,,
+GEOS iterated buffer,vibes,0.605212,,,,,,
+bedtools intersect,vibes,0.034427,,,,,,
+SymEngine series,vibes,0.049043,,,,,,
+Ninja dry run,fitted,0.941790,,,,,,
+Ninja dry run,std,0.955197,,,,,,
+SymEngine series,fast,0.049546,,,,,,
+SymEngine series,fitted,0.048665,,,,,,
+Gmsh eddyblade,fast,0.637876,,,,,,
+GEOS iterated buffer,std,0.608359,,,,,,
+GEOS iterated buffer,fast,0.603231,,,,,,
+bedtools intersect,fast,0.035250,,,,,,
+Ninja dry run,vibes,0.930355,,,,,,
+SymEngine series,std,0.072706,,,,,,
+Gmsh eddyblade,vibes,0.646171,,,,,,
+Gmsh eddyblade,std,0.665965,,,,,,
+bedtools intersect,std,0.040363,,,,,,
+Ninja dry run,fast,0.954903,,,,,,
+Ninja dry run,fast,0.970294,,,,,,
+Ninja dry run,fitted,0.947851,,,,,,
+bedtools intersect,std,0.036917,,,,,,
+Ninja dry run,std,0.969241,,,,,,
+SymEngine series,fast,0.058088,,,,,,
+SymEngine series,std,0.064613,,,,,,
+SymEngine series,fitted,0.047838,,,,,,
+bedtools intersect,fitted,0.029512,,,,,,
+Gmsh eddyblade,fast,0.646760,,,,,,
+GEOS iterated buffer,vibes,0.589559,,,,,,
+Ninja dry run,vibes,0.950281,,,,,,
+SymEngine series,vibes,0.049047,,,,,,
+bedtools intersect,fast,0.035000,,,,,,
+Gmsh eddyblade,vibes,0.637627,,,,,,
+GEOS iterated buffer,fast,0.586867,,,,,,
+Gmsh eddyblade,std,0.650231,,,,,,
+bedtools intersect,vibes,0.035657,,,,,,
+GEOS iterated buffer,std,0.609670,,,,,,
+bedtools intersect,fitted,0.029875,,,,,,
+GEOS iterated buffer,fast,0.658303,,,,,,
+bedtools intersect,vibes,0.035165,,,,,,
+SymEngine series,std,0.065162,,,,,,
+Ninja dry run,vibes,0.976300,,,,,,
+Gmsh eddyblade,vibes,0.629762,,,,,,
+SymEngine series,fast,0.050062,,,,,,
+Ninja dry run,std,0.975841,,,,,,
+bedtools intersect,fast,0.036049,,,,,,
+bedtools intersect,std,0.037423,,,,,,
+Ninja dry run,fitted,0.954536,,,,,,
+GEOS iterated buffer,vibes,0.584651,,,,,,
+SymEngine series,fitted,0.049106,,,,,,
+Ninja dry run,fast,0.942739,,,,,,
+SymEngine series,vibes,0.048816,,,,,,
+Gmsh eddyblade,std,0.669649,,,,,,
+GEOS iterated buffer,std,0.609667,,,,,,
+Gmsh eddyblade,fast,0.620326,,,,,,
+SymEngine series,std,0.064345,,,,,,
+SymEngine series,fitted,0.047985,,,,,,
+Gmsh eddyblade,vibes,0.625530,,,,,,
+bedtools intersect,fitted,0.029634,,,,,,
+Ninja dry run,std,0.985842,,,,,,
+bedtools intersect,std,0.037034,,,,,,
+Gmsh eddyblade,fast,0.634605,,,,,,
+Ninja dry run,vibes,0.951297,,,,,,
+bedtools intersect,vibes,0.035208,,,,,,
+SymEngine series,vibes,0.049290,,,,,,
+Ninja dry run,fitted,0.959397,,,,,,
+bedtools intersect,fast,0.036402,,,,,,
+Ninja dry run,fast,1.019551,,,,,,
+SymEngine series,fast,0.049979,,,,,,
+GEOS iterated buffer,std,0.611306,,,,,,
+Gmsh eddyblade,std,0.645570,,,,,,
+GEOS iterated buffer,fast,0.587468,,,,,,
+GEOS iterated buffer,vibes,0.580775,,,,,,
+GEOS iterated buffer,fast,0.592302,,,,,,
+bedtools intersect,std,0.036539,,,,,,
+SymEngine series,vibes,0.048823,,,,,,
+bedtools intersect,vibes,0.044753,,,,,,
+GEOS iterated buffer,std,0.607279,,,,,,
+Ninja dry run,fast,1.010137,,,,,,
+SymEngine series,fast,0.051176,,,,,,
+Ninja dry run,vibes,0.952048,,,,,,
+Ninja dry run,fitted,0.960105,,,,,,
+SymEngine series,std,0.073673,,,,,,
+Gmsh eddyblade,fast,0.640810,,,,,,
+bedtools intersect,fitted,0.030513,,,,,,
+Gmsh eddyblade,std,0.691250,,,,,,
+Ninja dry run,std,0.957955,,,,,,
+Gmsh eddyblade,vibes,0.645415,,,,,,
+GEOS iterated buffer,vibes,0.612107,,,,,,
+bedtools intersect,fast,0.036682,,,,,,
+SymEngine series,fitted,0.052134,,,,,,
+Gmsh eddyblade,vibes,0.673426,,,,,,
+Ninja dry run,vibes,0.924352,,,,,,
+SymEngine series,std,0.090275,,,,,,
+GEOS iterated buffer,fast,0.594888,,,,,,
+GEOS iterated buffer,vibes,0.579892,,,,,,
+bedtools intersect,fast,0.035313,,,,,,
+SymEngine series,fast,0.058956,,,,,,
+bedtools intersect,vibes,0.034230,,,,,,
+SymEngine series,fitted,0.048552,,,,,,
+Gmsh eddyblade,std,0.656512,,,,,,
+Ninja dry run,std,0.991608,,,,,,
+Ninja dry run,fast,0.951317,,,,,,
+Gmsh eddyblade,fast,0.639304,,,,,,
+Ninja dry run,fitted,0.984295,,,,,,
+GEOS iterated buffer,std,0.610457,,,,,,
+bedtools intersect,std,0.037029,,,,,,
+bedtools intersect,fitted,0.029147,,,,,,
+SymEngine series,vibes,0.048195,,,,,,
+Gmsh eddyblade,fast,0.627865,,,,,,
+bedtools intersect,std,0.036972,,,,,,
+bedtools intersect,fitted,0.029858,,,,,,
+Ninja dry run,std,0.964940,,,,,,
+Gmsh eddyblade,std,0.664716,,,,,,
+Ninja dry run,fitted,0.958960,,,,,,
+Ninja dry run,vibes,0.980676,,,,,,
+GEOS iterated buffer,vibes,0.592338,,,,,,
+SymEngine series,vibes,0.048935,,,,,,
+bedtools intersect,fast,0.035219,,,,,,
+GEOS iterated buffer,fast,0.607406,,,,,,
+Ninja dry run,fast,0.948293,,,,,,
+SymEngine series,std,0.067217,,,,,,
+GEOS iterated buffer,std,0.658797,,,,,,
+bedtools intersect,vibes,0.035512,,,,,,
+SymEngine series,fast,0.051373,,,,,,
+SymEngine series,fitted,0.049485,,,,,,
+Gmsh eddyblade,vibes,0.662036,,,,,,
+SymEngine series,fast,0.050794,,,,,,
+Ninja dry run,std,0.974589,,,,,,
+SymEngine series,fitted,0.047995,,,,,,
+bedtools intersect,fast,0.036617,,,,,,
+GEOS iterated buffer,fast,0.596733,,,,,,
+Ninja dry run,fitted,0.939791,,,,,,
+bedtools intersect,vibes,0.034151,,,,,,
+Ninja dry run,vibes,0.954431,,,,,,
+bedtools intersect,fitted,0.029662,,,,,,
+SymEngine series,std,0.064953,,,,,,
+Gmsh eddyblade,std,0.657732,,,,,,
+bedtools intersect,std,0.045515,,,,,,
+GEOS iterated buffer,vibes,0.596958,,,,,,
+Gmsh eddyblade,fast,0.628026,,,,,,
+GEOS iterated buffer,std,0.616708,,,,,,
+SymEngine series,vibes,0.053272,,,,,,
+Ninja dry run,fast,0.935073,,,,,,
+Gmsh eddyblade,vibes,0.662813,,,,,,
+SymEngine series,std,0.072140,,,,,,
+Ninja dry run,vibes,0.962237,,,,,,
+Gmsh eddyblade,std,0.658323,,,,,,
+Ninja dry run,fast,1.011208,,,,,,
+GEOS iterated buffer,vibes,0.602315,,,,,,
+GEOS iterated buffer,std,0.607604,,,,,,
+bedtools intersect,fitted,0.029631,,,,,,
+SymEngine series,fitted,0.055886,,,,,,
+Gmsh eddyblade,fast,0.636192,,,,,,
+Ninja dry run,std,0.954653,,,,,,
+Ninja dry run,fitted,1.012399,,,,,,
+bedtools intersect,std,0.036357,,,,,,
+SymEngine series,vibes,0.072051,,,,,,
+bedtools intersect,fast,0.035008,,,,,,
+bedtools intersect,vibes,0.034190,,,,,,
+GEOS iterated buffer,fast,0.590234,,,,,,
+SymEngine series,fast,0.050451,,,,,,
+Gmsh eddyblade,vibes,0.630822,,,,,,
+bedtools intersect,fast,0.035403,,,,,,
+SymEngine series,std,0.065514,,,,,,
+Ninja dry run,fitted,0.936935,,,,,,
+Gmsh eddyblade,std,0.654788,,,,,,
+Ninja dry run,std,0.954468,,,,,,
+bedtools intersect,fitted,0.032774,,,,,,
+SymEngine series,vibes,0.048737,,,,,,
+Ninja dry run,vibes,0.938195,,,,,,
+Gmsh eddyblade,vibes,0.635076,,,,,,
+GEOS iterated buffer,std,0.626200,,,,,,
+GEOS iterated buffer,fast,0.594224,,,,,,
+SymEngine series,fast,0.053500,,,,,,
+GEOS iterated buffer,vibes,0.584849,,,,,,
+bedtools intersect,vibes,0.034960,,,,,,
+Ninja dry run,fast,0.955880,,,,,,
+Gmsh eddyblade,fast,0.622279,,,,,,
+SymEngine series,fitted,0.052788,,,,,,
+bedtools intersect,std,0.036596,,,,,,
+Gmsh eddyblade,std,0.669465,,,,,,
+Gmsh eddyblade,fast,0.627878,,,,,,
+Ninja dry run,std,1.008781,,,,,,
+GEOS iterated buffer,std,0.626580,,,,,,
+SymEngine series,vibes,0.052917,,,,,,
+bedtools intersect,fast,0.035181,,,,,,
+SymEngine series,fitted,0.048831,,,,,,
+SymEngine series,std,0.064879,,,,,,
+bedtools intersect,fitted,0.029409,,,,,,
+Ninja dry run,fitted,0.930458,,,,,,
+bedtools intersect,vibes,0.034214,,,,,,
+GEOS iterated buffer,fast,0.590024,,,,,,
+SymEngine series,fast,0.050012,,,,,,
+Ninja dry run,fast,0.946430,,,,,,
+bedtools intersect,std,0.036943,,,,,,
+Ninja dry run,vibes,0.926542,,,,,,
+GEOS iterated buffer,vibes,0.603227,,,,,,
+Gmsh eddyblade,vibes,0.679538,,,,,,
+bedtools intersect,std,,134309557,493950601,111617831,368639,258134,6614
+Ninja dry run,fast,,2245933751,3547457940,773875060,10708394,16403063,24779
+SymEngine series,vibes,,285838220,1169605001,249201552,56495,42777,279
+Gmsh eddyblade,fast,,3089606400,5234553733,776814564,33922801,9063919,31039
+Ninja dry run,std,,2292656832,3559133295,799565088,11844235,16688742,23901
+GEOS iterated buffer,std,,3489755529,8006162552,1623657650,38276335,20122255,2919
+Gmsh eddyblade,std,,3230511748,5254395674,795160901,36983019,9307367,31047
+SymEngine series,std,,334114152,1186061214,260627962,2415988,36668,278
+bedtools intersect,vibes,,123227573,442444053,86287689,288661,166111,6540
+GEOS iterated buffer,fast,,3080792215,7899939320,1589352781,35294621,16525377,3493
+Gmsh eddyblade,vibes,,2995974473,5223129274,777253489,33905707,9062486,31046
+Ninja dry run,vibes,,2189267645,3464765520,766326466,10178095,16582669,25763
+bedtools intersect,fitted,,136660757,386633311,82890122,296910,285685,6458
+SymEngine series,fast,,315427943,1201054933,250684151,71576,209605,264
+GEOS iterated buffer,vibes,,3124268597,7893885542,1590817153,35197129,16909442,1366
+Ninja dry run,fitted,,2271160886,3551040157,775287926,10228734,16685156,24899
+bedtools intersect,fast,,125314039,452267469,86228184,284306,177446,6631
+SymEngine series,fitted,,239581467,1161849684,250134274,31596,21423,260
+Ninja dry run,fitted,,2250301353,3551043952,775288562,10182050,16648046,24899
+Ninja dry run,std,,2272112649,3559139977,799566170,11811615,16888074,23902
+GEOS iterated buffer,std,,3259384797,8006220537,1623671757,37845720,17446510,2920
+bedtools intersect,std,,132719681,493950583,111617823,312293,184067,6612
+Ninja dry run,fast,,2248639979,3547458043,773875082,10325082,16712584,24778
+Gmsh eddyblade,std,,3255441076,5254444697,795170709,37039030,9418298,31041
+bedtools intersect,vibes,,125211065,442444045,86287672,285742,174269,6540
+SymEngine series,fast,,251423061,1201054805,250684019,43360,22004,267
+GEOS iterated buffer,fast,,3319924539,7899962523,1589361887,35546018,19456231,3501
+GEOS iterated buffer,vibes,,3071354542,7893840615,1590805783,35144864,16869223,1366
+bedtools intersect,fast,,126354520,452267470,86228188,285157,194223,6631
+bedtools intersect,fitted,,95959318,386633250,82890061,278286,148013,6457
+SymEngine series,std,,324237972,1186061226,260627966,2360362,30663,280
+SymEngine series,vibes,,242396051,1169604982,249201541,57225,31786,285
+Ninja dry run,vibes,,2334464937,3464758082,766325238,10176256,17611746,25762
+Gmsh eddyblade,fast,,3038973140,5234560106,776814528,33957564,9368308,31043
+Gmsh eddyblade,vibes,,3071031145,5223377905,777466540,34003421,9258365,31045
+SymEngine series,fitted,,236332136,1161849692,250134272,28126,26709,257
+Ninja dry run,std,,2390829674,3559141128,799566377,11809470,17667929,23904
+SymEngine series,std,,350708761,1186061229,260627973,2359868,29558,282
+Gmsh eddyblade,std,,3158069725,5254451309,795172054,36965073,9459259,31041
+SymEngine series,vibes,,300743269,1169605013,249201564,58492,142514,283
+GEOS iterated buffer,std,,3223383882,8006071932,1623634939,37916444,17814302,2929
+Ninja dry run,fast,,2354336731,3547458288,773875315,10466598,17829135,24780
+Ninja dry run,fitted,,2321220810,3551037246,775287434,10494348,16905278,24898
+GEOS iterated buffer,fast,,3106957777,7899895780,1589343408,35482832,17923696,3493
+GEOS iterated buffer,vibes,,3055218067,7893966080,1590839401,35195042,17858030,1367
+Gmsh eddyblade,fast,,3157358335,5234583119,776819152,34092470,10226694,31038
+bedtools intersect,fitted,,97132453,386633254,82890065,279188,161759,6458
+SymEngine series,fitted,,243612031,1161849703,250134289,33696,35708,255
+bedtools intersect,vibes,,124862418,442444050,86287677,287211,196474,6539
+bedtools intersect,std,,132845837,493950609,111617831,309267,189372,6611
+SymEngine series,fast,,263391760,1201054796,250684014,52515,34522,265
+Ninja dry run,vibes,,2305146268,3464756424,766324946,10178237,17602576,25761
+bedtools intersect,fast,,125404427,452267471,86228186,282068,182878,6631
+Gmsh eddyblade,vibes,,3269815366,5223078020,777243292,34312543,10500572,31041
+GEOS iterated buffer,fast,,3244868521,7899977990,1589364083,35638413,18525405,3494
+SymEngine series,fitted,,241123075,1161849682,250134268,28787,31914,256
+Ninja dry run,fitted,,2328303106,3551045905,775288901,10231716,17227874,24899
+bedtools intersect,fitted,,97451232,386633265,82890067,283461,167605,6459
+SymEngine series,std,,330205193,1186061219,260627963,2387835,56715,277
+Gmsh eddyblade,std,,3203655709,5253900574,795061891,37000067,9649091,31047
+bedtools intersect,vibes,,121586726,442444030,86287667,286657,183696,6542
+Gmsh eddyblade,fast,,3132814177,5234750442,776852605,34049860,9736352,31036
+Gmsh eddyblade,vibes,,3153069419,5223106510,777248918,34095793,9607204,31040
+bedtools intersect,fast,,126684375,452267471,86228186,284681,192974,6633
+GEOS iterated buffer,std,,3521191465,8006200358,1623669873,38518487,20653997,2916
+Ninja dry run,std,,2385501617,3559140671,799566313,11833688,17825096,23900
+SymEngine series,fast,,307153373,1201054807,250684022,53622,109916,262
+Ninja dry run,fast,,2313221611,3547464671,773876192,10298338,17154005,24779
+SymEngine series,vibes,,240798080,1169604985,249201540,48303,29736,280
+bedtools intersect,std,,134311869,493950599,111617829,332954,195205,6614
+GEOS iterated buffer,vibes,,3151199420,7893914675,1590827620,35316070,17916359,1367
+Ninja dry run,vibes,,2303922916,3464756432,766324978,10222409,17614610,25761
+GEOS iterated buffer,vibes,,3248616859,7893948905,1590835230,35742206,20150350,1367
+GEOS iterated buffer,std,,3256814505,8006061895,1623633515,37986506,17633791,2921
+bedtools intersect,std,,133318434,493950642,111617832,312280,190377,6611
+bedtools intersect,vibes,,123343968,442444057,86287676,289766,191920,6541
+Ninja dry run,vibes,,2311398173,3464764752,766326359,10307361,17744075,25762
+SymEngine series,vibes,,241259827,1169604986,249201541,47760,27805,281
+Ninja dry run,fitted,,2305676631,3551044668,775288699,10200532,17104475,24899
+bedtools intersect,fitted,,97355189,386633257,82890064,278538,176036,6459
+Ninja dry run,fast,,2320757656,3547468329,773876813,10459302,17228218,24780
+bedtools intersect,fast,,125768601,452267465,86228184,283553,191907,6630
+SymEngine series,fast,,265562202,1201054863,250684021,51532,57906,267
+SymEngine series,fitted,,234902387,1161849695,250134274,31194,22028,260
+Gmsh eddyblade,fast,,3072952819,5234752236,776852970,33934624,9622954,31039
+Gmsh eddyblade,std,,3330713841,5254295301,795140834,37091379,10299571,31046
+GEOS iterated buffer,fast,,3034619621,7899947985,1589356831,35224011,16666091,3495
+SymEngine series,std,,327669599,1186061220,260627964,2430315,35252,280
+Ninja dry run,std,,2415954095,3559133406,799565108,11982084,18209905,23904
+Gmsh eddyblade,vibes,,3107593187,5223062001,777240014,33922373,9539233,31042
+bedtools intersect,fitted,,108449891,386633268,82890069,282112,174668,6458
+SymEngine series,fitted,,283620500,1161849684,250134274,1034010,27358,257
+Ninja dry run,fitted,,2276156318,3551044313,775288771,10172499,17240418,24898
+Gmsh eddyblade,fast,,3250836447,5234472865,776797169,34170985,10233745,31046
+SymEngine series,std,,340941188,1186061224,260627973,2414869,49359,281
+SymEngine series,vibes,,263603051,1169604982,249201541,70402,49204,282
+Ninja dry run,vibes,,2313681549,3464762949,766326047,10153037,17825611,25761
+Ninja dry run,std,,2382427602,3559139991,799566193,11844297,18018033,23903
+bedtools intersect,fast,,155527353,452267466,86228191,289791,232861,6630
+Gmsh eddyblade,vibes,,3098760934,5223146006,777256851,34001311,9707125,31048
+Gmsh eddyblade,std,,3227840093,5254442399,795170225,36964637,9715776,31040
+GEOS iterated buffer,std,,3321015179,8006177167,1623661846,37958401,18864986,2920
+bedtools intersect,std,,137075995,493950591,111617821,309347,210087,6611
+SymEngine series,fast,,295690984,1201054822,250684032,65209,98294,265
+GEOS iterated buffer,fast,,3096279383,7900099533,1589394025,35376920,17123261,3493
+bedtools intersect,vibes,,123707703,442444044,86287671,288324,185708,6541
+Ninja dry run,fast,,2381062950,3547459181,773875286,10499465,17514675,24779
+GEOS iterated buffer,vibes,,3068676667,7893934581,1590830093,35217807,16969098,1365
+Gmsh eddyblade,vibes,,3117781165,5223140394,777255714,34065213,9708593,31038
+SymEngine series,fitted,,235319779,1161849680,250134266,28285,25883,254
+Ninja dry run,fast,,2251165749,3547465596,773876340,10291943,17069580,24780
+bedtools intersect,std,,134395526,493950596,111617823,315531,209095,6611
+bedtools intersect,vibes,,129775488,442444048,86287668,284419,199566,6540
+SymEngine series,std,,329192666,1186061220,260627964,2405509,62259,278
+GEOS iterated buffer,std,,3150790959,8006117107,1623646500,37851615,16451312,2919
+bedtools intersect,fast,,126546078,452267472,86228187,293421,189905,6630
+Ninja dry run,std,,2342911725,3559142289,799566580,11911363,17702426,23904
+Ninja dry run,fitted,,2299802124,3551043897,775288545,10206978,17104886,24900
+SymEngine series,fast,,272708325,1201054826,250684036,42845,23007,264
+Gmsh eddyblade,fast,,3123501763,5234550518,776812643,33996037,9677976,31042
+GEOS iterated buffer,vibes,,3062405072,7893882505,1590818024,35229104,17094941,1367
+bedtools intersect,fitted,,96864257,386633250,82890061,276925,169644,6458
+SymEngine series,vibes,,242000498,1169604983,249201538,43586,33463,280
+GEOS iterated buffer,fast,,3035162392,7899993888,1589370330,35334705,16478643,3492
+Gmsh eddyblade,std,,3275586457,5254425411,795166842,37075604,9853567,31038
+Ninja dry run,vibes,,2328313192,3464756483,766324995,10180628,17669600,25762
+GEOS iterated buffer,fast,,3054992499,7899927851,1589353488,35332462,17165676,3492
+Ninja dry run,fitted,,2310484669,3551044609,775288684,10194643,17356056,24899
+bedtools intersect,std,,140089835,493950584,111617828,311377,194331,6613
+GEOS iterated buffer,std,,3261001620,8006170987,1623659101,37868632,17689705,2920
+Gmsh eddyblade,fast,,3128495477,5234716919,776845936,34028932,9620981,31041
+bedtools intersect,fitted,,97161194,386633249,82890060,278830,154744,6458
+bedtools intersect,fast,,126836734,452267471,86228186,284138,180941,6632
+Ninja dry run,std,,2525904123,3559133590,799565329,11993818,18579675,23903
+SymEngine series,vibes,,240410759,1169605018,249201545,80838,33454,283
+SymEngine series,fast,,251497082,1201054804,250684018,43260,27923,266
+SymEngine series,fitted,,246428747,1161849687,250134273,59881,21341,259
+GEOS iterated buffer,vibes,,3119413643,7893917820,1590824819,35318060,17517276,1366
+Ninja dry run,fast,,2322110087,3547458031,773875141,10404414,17231458,24781
+bedtools intersect,vibes,,123261846,442444024,86287668,287049,184427,6541
+Gmsh eddyblade,std,,3227308879,5254370020,795155791,37005749,9702479,31041
+SymEngine series,std,,327156327,1186061218,260627962,2388407,47852,278
+Ninja dry run,vibes,,2293662205,3464764120,766326213,10138824,17777144,25761
+Gmsh eddyblade,vibes,,3092586993,5223178740,777263363,33913500,9578097,31040
+Gmsh eddyblade,fast,,3284969499,5234709953,776844578,33988943,10121335,31044
+GEOS iterated buffer,std,,3280454052,8006157378,1623656579,37852676,17935441,2919
+Ninja dry run,std,,2329889007,3559140998,799566347,11745004,17680307,23903
+SymEngine series,std,,326946078,1186061239,260627960,2388378,27050,279
+GEOS iterated buffer,vibes,,3061202169,7893956689,1590836088,35185796,16965645,1374
+Gmsh eddyblade,vibes,,3184659941,5223150981,777257857,34032621,9750990,31036
+Ninja dry run,fast,,2324184841,3547457936,773875076,10285504,17274753,24780
+SymEngine series,vibes,,242467041,1169604979,249201538,45047,23142,283
+bedtools intersect,vibes,,122720716,442444054,86287673,285630,195288,6540
+bedtools intersect,fitted,,97175300,386633261,82890062,277598,155237,6457
+Gmsh eddyblade,std,,3223988593,5254402512,795162334,36922103,9638212,31099
+bedtools intersect,std,,136953586,493950583,111617823,308634,204383,6612
+SymEngine series,fast,,263091223,1201054807,250684017,43580,27155,265
+Ninja dry run,fitted,,2288762924,3551037612,775287432,10156718,17185999,24899
+SymEngine series,fitted,,253484295,1161849688,250134278,28131,23524,258
+Ninja dry run,vibes,,2250462793,3464756431,766324996,10157925,17621349,25761
+GEOS iterated buffer,fast,,3100491318,7899935327,1589353943,35336458,17548042,3494
+bedtools intersect,fast,,127067495,452267485,86228192,285460,189269,6631
+GEOS iterated buffer,vibes,,3190320066,7893941350,1590832602,35236980,18620607,1367
+bedtools intersect,fitted,,99140178,386633277,82890068,277025,170250,6459
+SymEngine series,fitted,,240280285,1161849681,250134267,29360,29394,256
+Ninja dry run,fast,,2353053366,3547464326,773876145,10310113,17118649,24779
+SymEngine series,fast,,272617909,1201054799,250684017,43542,35783,265
+Ninja dry run,vibes,,2277590325,3464763050,766326052,10143858,17654367,25761
+GEOS iterated buffer,fast,,3049342031,7899952647,1589358110,35656842,16419359,3495
+Gmsh eddyblade,fast,,3110939569,5234717356,776846041,33866346,9699359,31093
+SymEngine series,vibes,,264605754,1169604983,249201542,47302,35982,283
+Ninja dry run,fitted,,2343990417,3551045322,775288787,10266516,17417379,24901
+bedtools intersect,vibes,,122691079,442444105,86287673,286358,205772,6539
+Gmsh eddyblade,vibes,,3037237820,5223184330,777264488,33948642,9746224,31043
+GEOS iterated buffer,std,,3155296181,8006087237,1623639050,37921528,17219915,2919
+bedtools intersect,std,,133336856,493950596,111617826,315708,196694,6613
+Gmsh eddyblade,std,,3164827463,5254407146,795163177,36833686,9641221,31041
+Ninja dry run,std,,2347717808,3559140436,799566249,11754835,17952421,23902
+SymEngine series,std,,330435763,1186061213,260627961,2357465,47071,279
+bedtools intersect,fast,,127173672,452267469,86228188,285747,197624,6631
+SymEngine series,vibes,,240237654,1169604980,249201543,44832,31796,283
+GEOS iterated buffer,vibes,,3057682990,7893854276,1590809494,35131173,17220018,1365
+SymEngine series,fitted,,239679679,1161849692,250134274,33638,23062,259
+bedtools intersect,fitted,,98565441,386633264,82890065,290879,163424,6459
+SymEngine series,std,,352948618,1186061223,260627971,2412869,30715,281
+SymEngine series,fast,,295520731,1201054805,250684019,98028,33248,264
+Gmsh eddyblade,fast,,3108709626,5234893193,776881174,33901176,9719443,31037
+GEOS iterated buffer,std,,3178885949,8006105152,1623641975,37852124,18155308,2919
+Ninja dry run,std,,2614973047,3559133642,799565366,11954738,19083323,23903
+Ninja dry run,vibes,,2304103049,3464756501,766324939,10140120,17884253,25761
+Gmsh eddyblade,vibes,,3141692158,5223180942,777263867,34037079,10010365,31038
+Ninja dry run,fitted,,2271634587,3551045219,775288787,10222383,17314349,24899
+Gmsh eddyblade,std,,3290433769,5254465228,795174802,36988214,10123202,31045
+bedtools intersect,fast,,126452536,452267464,86228189,282557,189067,6631
+bedtools intersect,std,,136674049,493950583,111617822,312909,205678,6615
+bedtools intersect,vibes,,123400999,442444034,86287678,293864,181136,6541
+GEOS iterated buffer,fast,,3067411763,7899977643,1589365504,35410497,17250544,3493
+Ninja dry run,fast,,2383908702,3547457994,773875113,10402999,17400239,24779
+Gmsh eddyblade,fast,,3116873168,5234813702,776865285,33847720,9949736,31041
+Ninja dry run,fitted,,2339315735,3551044677,775288684,10240957,17429668,24898
+bedtools intersect,vibes,,122465755,442444042,86287670,286463,187322,6540
+Ninja dry run,fast,,2416611540,3547466352,773876508,10280331,17506546,24781
+Ninja dry run,std,,2405814448,3559141111,799566388,11855021,17920911,23903
+Gmsh eddyblade,vibes,,3191244367,5222432592,777114150,33953823,10033391,31040
+GEOS iterated buffer,vibes,,3108017284,7893880843,1590817769,35268100,18463024,1366
+SymEngine series,fitted,,239458736,1161849690,250134272,29794,35659,255
+bedtools intersect,fast,,126814019,452267471,86228186,282687,185376,6630
+Ninja dry run,vibes,,2573297974,3464756388,766324999,10131041,18355705,25762
+bedtools intersect,fitted,,108167814,386633277,82890070,288623,229152,6457
+GEOS iterated buffer,fast,,3098999822,7899944807,1589356218,35326605,18048849,3492
+bedtools intersect,std,,134668343,493950591,111617830,313260,200298,6615
+GEOS iterated buffer,std,,3162872368,8006120761,1623647115,37845049,16896050,2920
+SymEngine series,std,,325358530,1186061225,260627965,2402187,38626,278
+SymEngine series,vibes,,240868723,1169604982,249201541,53809,31457,284
+SymEngine series,fast,,280177853,1201054810,250684024,104265,45138,274
+Gmsh eddyblade,std,,3301647456,5254324551,795146699,37158537,9924284,31040
+SymEngine series,vibes,,335546974,1169605021,249201557,62889,80538,283
+Gmsh eddyblade,vibes,,3651968318,5223073717,777242826,34243590,11811272,31096
+Ninja dry run,std,,2470408505,3559133549,799565144,11857612,17859999,23903
+Gmsh eddyblade,std,,3255370057,5254413026,795164380,36949252,9911115,31044
+SymEngine series,fast,,276959979,1201054815,250684022,44523,51470,266
+SymEngine series,std,,328309551,1186061220,260627964,2407972,40154,280
+bedtools intersect,fitted,,96656209,386633265,82890066,278163,155951,6459
+Ninja dry run,fitted,,2324023460,3551037226,775287461,10194056,17375245,24899
+Ninja dry run,fast,,2323589854,3547457937,773875091,10340861,17359742,24779
+GEOS iterated buffer,fast,,3074371310,7899971903,1589362786,35417290,17059062,3494
+bedtools intersect,std,,132861010,493950588,111617822,315179,197921,6612
+Gmsh eddyblade,fast,,3097943578,5234732192,776848964,34040748,9666725,31039
+bedtools intersect,fast,,132302600,452267458,86228187,283904,193386,6633
+Ninja dry run,vibes,,2339914431,3464762647,766325986,10173574,17952983,25762
+SymEngine series,fitted,,380017467,1161849710,250134296,60680,405092,255
+bedtools intersect,vibes,,122862990,442444033,86287670,287150,184198,6541
+GEOS iterated buffer,std,,3190064600,8006127714,1623648256,37898312,17480943,2918
+GEOS iterated buffer,vibes,,3170952847,7893958042,1590837185,35237337,18000130,1369
+bedtools intersect,fitted,,97047080,386633274,82890068,281739,154593,6458
+Ninja dry run,std,,2391400177,3559142229,799566576,11875964,17820911,23903
+Ninja dry run,fast,,2300264242,3547467772,773876714,10440717,17111303,24780
+GEOS iterated buffer,fast,,3215533289,7899944096,1589355524,35544758,18613212,3494
+Ninja dry run,fitted,,2310923273,3551043724,775288574,10248518,16950961,24897
+bedtools intersect,fast,,126091089,452267470,86228188,283534,180576,6631
+SymEngine series,fitted,,243768288,1161849681,250134271,29952,21136,258
+bedtools intersect,vibes,,121286236,442444036,86287673,283687,172226,6544
+SymEngine series,vibes,,252976541,1169604984,249201543,65816,37013,281
+bedtools intersect,std,,132404640,493950581,111617821,313631,189901,6613
+SymEngine series,fast,,251726902,1201054809,250684019,53545,29198,264
+GEOS iterated buffer,vibes,,3133940702,7893835273,1590805114,35211077,17819362,1374
+Gmsh eddyblade,fast,,3086122219,5234623227,776827460,33846311,9307095,31038
+Gmsh eddyblade,vibes,,3121838638,5223109233,777249491,34091220,9634814,31040
+SymEngine series,std,,330385483,1186061227,260627971,2405025,44477,280
+GEOS iterated buffer,std,,3206628180,8006069869,1623633852,37864169,17409593,2921
+Gmsh eddyblade,std,,3361451186,5254386778,795159307,36996465,10361696,31038
+Ninja dry run,vibes,,2364085666,3464756443,766324965,10173734,17478795,25761
+bedtools intersect,fitted,,98410155,386633265,82890066,279235,150793,6458
+bedtools intersect,std,,134369388,493950600,111617830,315724,184082,6614
+SymEngine series,fast,,253370952,1201054798,250684012,43943,22494,265
+GEOS iterated buffer,vibes,,3116589010,7893805658,1590796981,35273486,18005314,1366
+Gmsh eddyblade,std,,3389196094,5254175219,795116846,37116388,9936444,31040
+bedtools intersect,fast,,125554629,452267461,86228186,284337,192882,6631
+bedtools intersect,vibes,,122124451,442444040,86287671,290232,190793,6542
+Ninja dry run,vibes,,2299361557,3464765410,766326436,10225380,17347527,25761
+Gmsh eddyblade,fast,,3204441601,5234750636,776852682,34311945,9963465,31039
+Ninja dry run,std,,2392293398,3559139964,799566208,11871667,17685550,23903
+SymEngine series,fitted,,236395350,1161849678,250134264,27536,34560,254
+Ninja dry run,fast,,2463843419,3547464859,773876375,10516295,17654160,24779
+GEOS iterated buffer,std,,3198099870,8006068781,1623634127,37957372,18048530,2919
+Gmsh eddyblade,vibes,,3174072613,5222695051,777166665,33982391,9768486,31038
+SymEngine series,std,,328324776,1186061217,260627961,2442976,49676,278
+SymEngine series,vibes,,243603457,1169604978,249201537,44544,42583,282
+Ninja dry run,fitted,,2366372639,3551046478,775289012,10375250,16899343,24899
+GEOS iterated buffer,fast,,3157840303,7899965376,1589360679,35408032,18346877,3490
+Gmsh eddyblade,std,,3276049053,5254441221,795164873,37145568,9590347,31042
+Ninja dry run,std,,2387641736,3559133423,799565104,11812572,17489749,23904
+bedtools intersect,fast,,127977946,452267457,86228181,284366,187921,6632
+Ninja dry run,vibes,,2252962738,3464756421,766324949,10125308,17171835,25761
+Ninja dry run,fast,,2353626801,3547458055,773875091,10362815,17183199,24779
+SymEngine series,fast,,290358160,1201054811,250684025,52092,97840,266
+SymEngine series,std,,326177986,1186061217,260627961,2395403,27069,278
+SymEngine series,fitted,,242027881,1161849685,250134271,33354,40517,256
+Gmsh eddyblade,fast,,3216178465,5235086578,777083222,34476307,9931365,31052
+SymEngine series,vibes,,301071446,1169604997,249201556,81167,110661,283
+bedtools intersect,vibes,,123260651,442444026,86287663,285210,188440,6539
+bedtools intersect,std,,135315539,493950583,111617823,310448,208379,6611
+GEOS iterated buffer,fast,,3122731138,7899900880,1589347131,35310743,17542289,3493
+bedtools intersect,fitted,,99698929,386633263,82890064,281720,156491,6457
+GEOS iterated buffer,std,,3368872790,8006123431,1623647168,38342199,19817204,2920
+GEOS iterated buffer,vibes,,3163737721,7893913846,1590827011,35331181,18469683,1370
+Ninja dry run,fitted,,2331968917,3551037320,775287473,10181336,17186709,24898
+Gmsh eddyblade,vibes,,3105993940,5223063290,777240291,33996688,9536320,31041
+Gmsh eddyblade,vibes,,3085774251,5223074139,777242457,34081219,9686099,31042
+GEOS iterated buffer,std,,3155555603,8006120917,1623646627,37800105,16752369,2921
+bedtools intersect,fitted,,97396318,386633250,82890061,278263,150845,6457
+SymEngine series,fitted,,254481389,1161849680,250134270,29989,60099,259
+GEOS iterated buffer,vibes,,3100699883,7893897683,1590819746,35247107,17250165,1366
+Gmsh eddyblade,fast,,3188104997,5234767943,776856124,33964460,10118498,31044
+bedtools intersect,std,,133096215,493950587,111617822,314967,205921,6613
+Ninja dry run,fast,,2417150348,3547465557,773876333,10524558,17760676,24778
+Ninja dry run,std,,2433714867,3559140922,799566354,11955660,18194260,23902
+Ninja dry run,fitted,,2245250418,3551044008,775288573,10192540,17151703,24899
+SymEngine series,fast,,252174508,1201054823,250684010,45955,37629,264
+SymEngine series,vibes,,242344057,1169604977,249201536,114203,33391,282
+GEOS iterated buffer,fast,,3056243109,7899915382,1589348891,35308862,17005369,3494
+Gmsh eddyblade,std,,3241133290,5254382526,795158278,36958160,9763587,31043
+SymEngine series,std,,415896018,1186061241,260627981,2356005,202197,283
+bedtools intersect,fast,,126075536,452267477,86228192,282821,181741,6630
+Ninja dry run,vibes,,2271040204,3464756637,766324940,10124387,17645457,25761
+bedtools intersect,vibes,,147716442,442444040,86287677,287901,212262,6544
+Ninja dry run,fast,,2380056244,3547458117,773875145,10302779,17625036,24777
+SymEngine series,std,,326434464,1186061220,260627960,2404404,27165,280
+Gmsh eddyblade,fast,,3092962821,5234786441,776859806,33935666,9818261,31042
+Gmsh eddyblade,std,,3224490923,5254429675,795167694,37105312,9662535,31038
+Gmsh eddyblade,vibes,,3144521375,5223176984,777263036,34100887,10114014,31037
+bedtools intersect,vibes,,122677580,442444030,86287667,286576,189270,6540
+SymEngine series,fitted,,237386263,1161849695,250134270,28429,22881,253
+GEOS iterated buffer,std,,3295969466,8006088597,1623639594,38362477,19076806,2922
+bedtools intersect,std,,132797425,493950600,111617830,307332,190332,6618
+Ninja dry run,fitted,,2268777457,3551046282,775288963,10154735,17074817,24899
+SymEngine series,fast,,299644388,1201054804,250684022,48841,71115,264
+Ninja dry run,std,,2438988840,3559141875,799566513,12155332,18107367,23902
+bedtools intersect,fitted,,96443453,386633246,82890057,278490,159251,6457
+bedtools intersect,fast,,129169179,452267462,86228187,283494,187260,6630
+Ninja dry run,vibes,,2309545434,3464756707,766324993,10147628,17941296,25762
+GEOS iterated buffer,fast,,3061627143,7899956960,1589358843,35320267,16871240,3492
+GEOS iterated buffer,vibes,,3180505246,7893906662,1590822801,35375183,18994884,1373
+SymEngine series,vibes,,241471242,1169604982,249201541,54739,29971,282
+GEOS iterated buffer,fast,,3155397798,7899919508,1589348844,35550113,18050433,3494
+Gmsh eddyblade,std,,3211185825,5253926961,795067139,37081797,9704958,31037
+SymEngine series,std,,328124659,1186061220,260627964,2389193,25116,281
+Ninja dry run,fast,,2272645260,3547465546,773876390,10465331,16982609,24780
+SymEngine series,fitted,,242534561,1161849688,250134270,29162,27112,255
+Ninja dry run,vibes,,2316177220,3464763705,766326187,10189219,17771763,25761
+Gmsh eddyblade,fast,,3199019429,5233815181,776665585,34082387,9930847,31045
+SymEngine series,vibes,,243155211,1169604989,249201544,47647,48735,280
+GEOS iterated buffer,vibes,,3036124535,7893817894,1590799808,35230421,16909494,1376
+SymEngine series,fast,,254078183,1201054798,250684012,50678,26338,263
+bedtools intersect,fast,,125897396,452267465,86228184,284786,188434,6630
+Ninja dry run,fitted,,2274562914,3551037249,775287454,10223895,17160407,24899
+bedtools intersect,std,,144207537,493950586,111617826,318556,221964,6612
+GEOS iterated buffer,std,,3206347523,8006100950,1623642346,37949181,17106572,2920
+Gmsh eddyblade,vibes,,3124923900,5223133030,777254239,34208624,9925974,31044
+bedtools intersect,vibes,,123056996,442444075,86287677,283676,191700,6540
+Ninja dry run,std,,2420228177,3559139951,799566203,11876940,18041548,23903
+bedtools intersect,fitted,,99178850,386633269,82890070,280760,160148,6458
+Ninja dry run,vibes,,2224778780,3464763188,766326056,10112003,17569844,25762
+Gmsh eddyblade,vibes,,3265367560,5223163804,777260884,34302101,10639936,31094
+bedtools intersect,fast,,126875223,452267476,86228185,283421,193736,6630
+GEOS iterated buffer,std,,3207312599,8006128589,1623650433,37890810,17430602,2918
+bedtools intersect,std,,132889067,493950592,111617825,311545,187806,6611
+bedtools intersect,vibes,,122577198,442444040,86287673,282977,182579,6542
+Gmsh eddyblade,fast,,3198564420,5234730781,776848722,34115020,10103335,31042
+bedtools intersect,fitted,,98432390,386633281,82890069,278868,164471,6462
+SymEngine series,fitted,,235703834,1161849689,250134271,27042,22265,257
+Gmsh eddyblade,std,,3200672946,5254094370,795100625,37050527,9647238,31039
+Ninja dry run,fitted,,2282681471,3551042428,775288280,10219524,16939215,24898
+Ninja dry run,std,,2396659676,3559133295,799565071,11852021,18045517,23904
+GEOS iterated buffer,fast,,3121119933,7899919108,1589348783,35401748,17924029,3491
+SymEngine series,fast,,247386878,1201054807,250684017,46012,30845,267
+SymEngine series,std,,325294697,1186061219,260627959,2390116,33503,279
+Ninja dry run,fast,,2332326971,3547457995,773875098,10341024,17464669,24780
+GEOS iterated buffer,vibes,,3177852559,7893866468,1590813026,35682790,18132940,1365
+SymEngine series,vibes,,243057931,1169604994,249201549,47078,33876,287
+bedtools intersect,std,,134083821,493950588,111617827,317433,211010,6612
+SymEngine series,fast,,246127121,1201054799,250684013,43701,23084,265
+GEOS iterated buffer,fast,,3194487763,7899965021,1589365413,35564763,18058553,3493
+Ninja dry run,fitted,,2264630388,3551039555,775287851,10271403,16853174,24899
+Gmsh eddyblade,fast,,3324846388,5234767361,776856214,34668600,10774349,31041
+bedtools intersect,vibes,,124952226,442444041,86287668,287977,192012,6540
+Gmsh eddyblade,vibes,,3165970424,5223144063,777256451,34108196,9884224,31036
+bedtools intersect,fitted,,97137442,386633251,82890062,280114,154801,6458
+Ninja dry run,fast,,2342974448,3547464587,773876188,10462849,17277547,24780
+Ninja dry run,std,,2326481776,3559143308,799566743,11829186,17465495,23904
+Ninja dry run,vibes,,2319512498,3464764396,766326270,10243507,17619413,25761
+GEOS iterated buffer,std,,3156160661,8006102946,1623644028,37829176,16993418,2920
+bedtools intersect,fast,,126591737,452267462,86228187,282911,177527,6632
+SymEngine series,std,,328151461,1186061203,260627951,2393036,29403,277
+SymEngine series,vibes,,243262046,1169604988,249201543,60120,28331,282
+SymEngine series,fitted,,241515776,1161849679,250134269,45411,24281,258
+Gmsh eddyblade,std,,3238805789,5254282703,795138300,37010193,9696505,31043
+GEOS iterated buffer,vibes,,3130986563,7893887951,1590818775,35355057,18320836,1367
+SymEngine series,std,,332167179,1186061215,260627963,2400721,45859,279
+GEOS iterated buffer,fast,,3181510722,7899907441,1589346092,35451571,17768722,3493
+GEOS iterated buffer,vibes,,3333458691,7893972870,1590840487,35413151,18846099,1365
+Ninja dry run,vibes,,2237813717,3464756369,766324933,10177423,17423194,25761
+bedtools intersect,fitted,,96570085,386633266,82890067,277838,170082,6459
+Gmsh eddyblade,vibes,,3102219465,5223125495,777252731,34066307,9697945,31045
+Ninja dry run,fitted,,2264560547,3551046633,775288984,10192641,17015982,24899
+SymEngine series,vibes,,244326029,1169604974,249201537,57260,40859,281
+SymEngine series,fitted,,238024307,1161849683,250134269,27603,38157,257
+bedtools intersect,vibes,,122855606,442444034,86287671,287604,194334,6540
+bedtools intersect,std,,132384227,493950596,111617826,312206,198659,6613
+bedtools intersect,fast,,128062148,452267450,86228182,284830,197290,6630
+Gmsh eddyblade,fast,,3056436496,5234845454,776871646,33962095,9630519,31041
+Ninja dry run,fast,,2361600448,3547466395,773876509,10470559,17734921,24780
+Ninja dry run,std,,2360843825,3559143689,799566816,11827962,17852722,23902
+SymEngine series,fast,,247441614,1201054821,250684019,44868,25979,265
+Gmsh eddyblade,std,,3229108751,5254368502,795155456,37042714,9846931,31035
+GEOS iterated buffer,std,,3276662874,8006080880,1623637838,38078089,17857138,2919
+Gmsh eddyblade,fast,,3270097127,5234674515,776837458,34533105,10321852,31041
+SymEngine series,fast,,281686382,1201054833,250684031,49353,55427,267
+GEOS iterated buffer,vibes,,3252531741,7893919649,1590827682,35835867,20019991,1364
+Ninja dry run,std,,2434343403,3559140635,799566326,12349694,17880903,23904
+GEOS iterated buffer,std,,3170198486,8006178073,1623663155,37900510,16952618,2918
+SymEngine series,std,,325014538,1186061206,260627954,2396513,34006,277
+bedtools intersect,std,,132714211,493950581,111617821,310998,191576,6612
+Ninja dry run,fast,,2251011661,3547458224,773875095,10312802,16837890,24779
+GEOS iterated buffer,fast,,3069430799,7900022533,1589376371,35368376,17286514,3492
+SymEngine series,vibes,,239670207,1169605008,249201547,64257,26458,282
+SymEngine series,fitted,,238383769,1161849684,250134270,31138,30693,254
+bedtools intersect,vibes,,128441279,442444043,86287673,287398,189605,6541
+Ninja dry run,vibes,,2276083980,3464756427,766324962,10171769,18037327,25762
+Ninja dry run,fitted,,2343486144,3551037271,775287447,10213249,17099554,24898
+bedtools intersect,fitted,,97185810,386633265,82890066,282114,169954,6461
+Gmsh eddyblade,vibes,,3124175568,5223137489,777255159,34070261,9692662,31037
+Gmsh eddyblade,std,,3206476352,5254443065,795170371,37063165,9762291,31039
+bedtools intersect,fast,,126079838,452267474,86228189,284277,184949,6631
+Ninja dry run,std,,2464367086,3559139824,799566196,11830639,18022642,23904
+Ninja dry run,vibes,,2236576143,3464762839,766326011,10102239,17436165,25761
+SymEngine series,vibes,,251534618,1169604997,249201548,45640,38519,283
+bedtools intersect,std,,133117969,493950584,111617824,320650,192924,6613
+Gmsh eddyblade,std,,3284821326,5254691852,795210413,37073377,9935644,31040
+bedtools intersect,vibes,,124358267,442444036,86287673,288171,196874,6541
+GEOS iterated buffer,std,,3243510986,8006154303,1623657130,38052581,18508533,2919
+SymEngine series,fast,,249629694,1201054793,250684011,46643,22687,264
+Ninja dry run,fast,,2307506210,3547458037,773875110,10376114,17190060,24779
+Gmsh eddyblade,vibes,,3095517720,5223170653,777261781,34171559,9546402,31038
+GEOS iterated buffer,fast,,3046464046,7899975382,1589364389,35351420,16736300,3494
+SymEngine series,fitted,,261937787,1161849687,250134273,30614,54251,253
+SymEngine series,std,,329267501,1186061240,260627964,2421459,43590,277
+GEOS iterated buffer,vibes,,3082501580,7893849091,1590807745,35265323,17105733,1366
+Gmsh eddyblade,fast,,3154024449,5234779416,776858448,34096915,9944598,31053
+bedtools intersect,fitted,,98520975,386633266,82890067,280042,171768,6457
+bedtools intersect,fast,,126641514,452267468,86228187,285084,192556,6631
+Ninja dry run,fitted,,2326271116,3551045185,775288787,10196968,17192107,24898
+bedtools intersect,vibes,,122573915,442444073,86287672,289353,181137,6542
+bedtools intersect,fast,,136236772,452267472,86228191,286070,199131,6631
+Gmsh eddyblade,fast,,3262480136,5234578125,776818422,34672488,10986232,31044
+bedtools intersect,std,,135170789,493950577,111617819,310840,194703,6613
+Ninja dry run,fitted,,2248412890,3551043908,775288550,10225656,16694624,24899
+Gmsh eddyblade,std,,3313589492,5254410626,795163909,37161086,10032686,31037
+SymEngine series,fitted,,240446292,1161849739,250134269,30952,28672,256
+GEOS iterated buffer,vibes,,3081191869,7893897758,1590820458,35201852,17207319,1366
+Ninja dry run,fast,,2419404132,3547467583,773876714,10537392,17385866,24777
+SymEngine series,std,,322777876,1186061219,260627963,2381936,39073,279
+bedtools intersect,fitted,,97103870,386633262,82890063,278643,162780,6456
+Ninja dry run,std,,2347562195,3559142508,799566618,11834429,17649066,23904
+GEOS iterated buffer,std,,3221734336,8006136655,1623652083,37867196,17754591,2920
+GEOS iterated buffer,fast,,3077036971,7899945897,1589355605,35393248,17007581,3492
+Ninja dry run,vibes,,2220097339,3464756415,766324931,10170705,17333347,25761
+SymEngine series,fast,,339299959,1201054815,250684029,53083,78430,265
+SymEngine series,vibes,,240911131,1169604980,249201539,53975,25877,283
+Gmsh eddyblade,vibes,,3051022083,5223058641,777239357,33947066,9525081,31042
+Ninja dry run,fast,,2277183879,3547468322,773876695,10298191,16868553,24779
+GEOS iterated buffer,fast,,3085347843,7899978453,1589364531,35435397,17425206,3494
+Gmsh eddyblade,std,,3310832332,5254463713,795174509,37191966,10453690,31043
+bedtools intersect,std,,133274053,493950584,111617820,316208,196809,6613
+bedtools intersect,vibes,,122626839,442444053,86287676,284563,201220,6539
+SymEngine series,fitted,,239164928,1161849681,250134267,28249,23888,256
+GEOS iterated buffer,vibes,,3073057791,7893858803,1590811062,35211792,16989789,1366
+SymEngine series,std,,329107369,1186061224,260627964,2438164,43656,279
+Gmsh eddyblade,vibes,,3081755508,5222677393,777164430,34109825,9586933,31041
+Ninja dry run,std,,2385006568,3559141063,799566406,11862775,17701962,23904
+SymEngine series,vibes,,241626489,1169604989,249201544,44958,33890,283
+Gmsh eddyblade,fast,,3175879813,5234765604,776855647,33998495,9846599,31043
+GEOS iterated buffer,std,,3210706485,8006091660,1623641191,37966696,17704928,2919
+Ninja dry run,fitted,,2346703820,3551037237,775287464,10328599,17295937,24898
+SymEngine series,fast,,247173588,1201054801,250684011,43467,30321,264
+bedtools intersect,fast,,129509564,452267458,86228183,300815,212066,6632
+Ninja dry run,vibes,,2449620191,3464756711,766325176,10277633,18378002,25761
+bedtools intersect,fitted,,96952175,386633250,82890060,279776,156185,6456
+Ninja dry run,fast,,2487041268,3547458016,773875137,10569679,17986931,24780
+GEOS iterated buffer,fast,,3066850262,7899929770,1589353198,35386807,17117018,3491
+bedtools intersect,std,,135568347,493950594,111617827,313264,193677,6613
+bedtools intersect,fitted,,96608986,386633260,82890063,285834,153575,6458
+Gmsh eddyblade,fast,,3072693943,5234781367,776858849,34011391,9590894,31043
+Ninja dry run,fitted,,2295943104,3551043946,775288586,10196101,17309933,24898
+Ninja dry run,std,,2413287261,3559140130,799566208,11823605,18251730,23901
+Gmsh eddyblade,std,,3226960089,5254425665,795166893,36944352,9663556,31047
+bedtools intersect,fast,,127082358,452267468,86228186,284260,186063,6632
+SymEngine series,fast,,247864583,1201054799,250684013,58923,33350,264
+bedtools intersect,vibes,,123114676,442444042,86287672,283456,196089,6541
+Ninja dry run,vibes,,2296607619,3464756444,766324967,10211222,17664445,25761
+SymEngine series,std,,333684731,1186061224,260627968,2398870,24048,282
+SymEngine series,fitted,,244616380,1161849680,250134270,28130,24646,257
+SymEngine series,vibes,,250794256,1169604991,249201546,53467,59155,283
+GEOS iterated buffer,vibes,,3061767581,7893947209,1590833313,35215193,16793135,1365
+Gmsh eddyblade,vibes,,3069761483,5222703904,777168395,34022482,9588027,31044
+GEOS iterated buffer,std,,3167510634,8006063365,1623631660,37824389,17318784,2918
+SymEngine series,std,,330050927,1186061217,260627965,2405594,40872,281
+Ninja dry run,fast,,2444321459,3547459114,773875312,10413776,18381491,24778
+bedtools intersect,fitted,,96297808,386633260,82890064,279532,157285,6458
+bedtools intersect,fast,,130463040,452267470,86228189,284616,196887,6634
+GEOS iterated buffer,fast,,3046119538,7899949298,1589355128,35316906,16742043,3495
+Ninja dry run,vibes,,2273257447,3464757109,766324989,10176873,17421878,25762
+SymEngine series,vibes,,262120323,1169604977,249201540,47746,38248,279
+Ninja dry run,std,,2466365898,3559133346,799565097,12030008,18223693,23904
+Gmsh eddyblade,std,,3257622870,5254448437,795171517,37067393,9957533,31099
+Gmsh eddyblade,fast,,3060824651,5234740018,776850516,33952143,9514475,31036
+Gmsh eddyblade,vibes,,3068299129,5222908773,777209418,33957070,9593682,31048
+bedtools intersect,vibes,,122968826,442444061,86287675,284724,187593,6542
+GEOS iterated buffer,vibes,,3324947482,7893938894,1590834020,35528375,18732534,1367
+SymEngine series,fast,,272303428,1201054806,250684020,50370,30201,266
+bedtools intersect,std,,133103334,493950589,111617823,315510,196855,6613
+GEOS iterated buffer,std,,3422709357,8006154567,1623657440,38322347,20361078,2917
+Ninja dry run,fitted,,2287744258,3551045792,775288911,10320531,16998797,24899
+SymEngine series,fitted,,243503546,1161849701,250134273,32688,32276,258
+Ninja dry run,fitted,,2295991324,3551045656,775288868,10250407,17179093,24898
+SymEngine series,fitted,,236189290,1161849708,250134274,27369,31760,255
+bedtools intersect,std,,133971409,493950608,111617829,319860,203882,6611
+Ninja dry run,fast,,2270460305,3547465937,773876389,10418671,16984230,24780
+GEOS iterated buffer,std,,3311126717,8006119932,1623646666,37991646,17912872,2918
+bedtools intersect,vibes,,122982792,442444045,86287672,283996,181685,6540
+Gmsh eddyblade,std,,3198569094,5254448585,795171461,37063201,9529527,31042
+Gmsh eddyblade,vibes,,3076000977,5223106650,777248965,33876675,9655739,31040
+GEOS iterated buffer,fast,,3054953314,7899948770,1589357681,35361133,16960790,3494
+bedtools intersect,fitted,,98050227,386633259,82890060,279290,165460,6456
+Ninja dry run,std,,2324830837,3559133370,799565078,11798378,17713850,23904
+GEOS iterated buffer,vibes,,3263892002,7893898727,1590820572,35431747,19173513,1369
+Ninja dry run,vibes,,2356781813,3464765497,766326488,10186852,18107606,25761
+Gmsh eddyblade,fast,,3191553130,5234821392,776866831,34200987,10203237,31038
+SymEngine series,std,,331065206,1186061220,260627964,2373586,31047,280
+SymEngine series,fast,,248761676,1201054805,250684015,43373,30695,264
+bedtools intersect,fast,,129766551,452267460,86228185,284946,205376,6630
+SymEngine series,vibes,,286627580,1169604980,249201543,53383,71163,280
+bedtools intersect,fitted,,96272154,386633246,82890057,280106,162408,6458
+GEOS iterated buffer,vibes,,3052218322,7893864143,1590812027,35224948,17696166,1364
+Ninja dry run,vibes,,2272075219,3464763243,766326096,10241722,17573039,25761
+bedtools intersect,vibes,,155673693,442444044,86287674,293252,240414,6540
+SymEngine series,std,,327737300,1186061218,260627962,2417340,35525,279
+Gmsh eddyblade,vibes,,3123130978,5223166604,777260980,34062499,9634253,31041
+SymEngine series,fast,,247393895,1201054828,250684022,44799,29650,269
+SymEngine series,vibes,,240047348,1169604985,249201540,52488,40514,283
+Gmsh eddyblade,fast,,3160081590,5234781444,776858847,34059249,9904521,31042
+Ninja dry run,fitted,,2244146543,3551037349,775287469,10380704,17134166,24898
+GEOS iterated buffer,std,,3196954615,8006104264,1623644084,38060334,17481833,2920
+bedtools intersect,std,,137105605,493950589,111617829,319601,208091,6617
+Gmsh eddyblade,std,,3277664500,5254443039,795170379,37202716,10268496,31047
+SymEngine series,fitted,,361111853,1161849715,250134294,54554,173644,256
+bedtools intersect,fast,,126683113,452267468,86228193,284673,194040,6631
+GEOS iterated buffer,fast,,3089253177,7899948509,1589357332,35400470,17502376,3493
+Ninja dry run,fast,,2435762173,3547458065,773875165,10340725,17782495,24780
+Ninja dry run,std,,2376666049,3559133380,799565103,11761891,17747592,23904

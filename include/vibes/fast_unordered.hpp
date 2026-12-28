@@ -1,7 +1,8 @@
 #pragma once
 
 #include "detail/checked.hpp"
-#include "detail/hash_table.hpp"
+#include "detail/found.hpp"
+#include "detail/segments.hpp"
 
 #include <initializer_list>
 #include <iterator>
@@ -38,22 +39,54 @@ struct flat_types<Key, void> {
     static constexpr bool is_map = false;
 };
 
-// Everything the fast and fastfast containers share. Keys and values sit in the
-// table itself and move when it grows.
+// Counts erasures in the low half, and in the high half whatever gives positions
+// a new meaning. It only grows, so an iterator can tell that nothing has changed.
+struct change_count {
+    static constexpr std::uint64_t one_move = std::uint64_t{1} << 32;
+    std::uint64_t n = 0;
+
+    void erased() noexcept { ++n; }
+    void moved() noexcept { n += one_move; }
+    static void swapped(change_count& a, change_count& b) noexcept { a.n = b.n = std::max(a.n, b.n) + one_move; }
+};
+
+// Elements of up to this many bytes may sit in the table itself.
+#ifndef VIBES_MOST_BYTES_IN_TABLE
+#define VIBES_MOST_BYTES_IN_TABLE 256
+#endif
+
+// Whether elements sit in the table. They must be small, and moving them must not
+// throw, so that growth can't fail half-way. The others stay in an element_store
+// and never move.
+template<class Key, class Mapped, class Allocator>
+constexpr bool sits_in_table() {
+    if constexpr (std::is_void_v<Mapped>) return sits_in_table<Key, char, Allocator>();
+    // A type that contains such a map of itself is incomplete here.
+    else if constexpr (!requires { sizeof(Mapped); }) return false;
+    // Some allocators want to see every construction and destruction.
+    else if constexpr (requires(Allocator& a, char* c) { a.construct(c); } || requires(Allocator& a, char* c) { a.destroy(c); }) return false;
+    else return std::is_nothrow_move_constructible_v<Key> && std::is_nothrow_move_constructible_v<Mapped> && sizeof(Key) <= VIBES_MOST_BYTES_IN_TABLE && sizeof(Mapped) <= VIBES_MOST_BYTES_IN_TABLE &&
+        sizeof(flat_cell<Key, Mapped>) <= VIBES_MOST_BYTES_IN_TABLE + 8 && alignof(flat_cell<Key, Mapped>) <= 64;
+}
+
+// Everything the fast and fastfast containers share.
 template<class Key, class Mapped, class Hash, class Equal, class Allocator>
 class flat_table : public flat_types<Key, Mapped> {
 protected:
     using types = flat_types<Key, Mapped>;
     using types::is_map;
     static constexpr bool keeps_keys = plain_key<Key, Hash, Equal>;
-    using cell = flat_cell<Key, Mapped>;
-    using index = table<std::conditional_t<keeps_keys, key_groups<Key, Mapped>, tag_groups<cell>>>;
+    static constexpr bool inside = sits_in_table<Key, Mapped, Allocator>();
+    using element = flat_cell<Key, Mapped>;
+    using line = std::conditional_t<keeps_keys, line_of_keys<Key, std::conditional_t<inside, Mapped, std::uint32_t>>,
+                                    std::conditional_t<inside, line_of_tags<element>, line_of_numbers>>;
+    using index = segments<line>;
+    using spot = typename index::spot;
+    struct no_store {};
+    using store = std::conditional_t<inside, no_store, element_store<element>>;
     using alloc_traits = std::allocator_traits<Allocator>;
-    // Some allocators want to see every construction and destruction.
-    static constexpr bool plain_allocator = !requires(Allocator& a, char* c) { a.construct(c); } && !requires(Allocator& a, char* c) { a.destroy(c); };
     // A stand-in for void, so that signatures below stay valid for sets.
     using mapped = std::conditional_t<is_map, Mapped, char>;
-
     template<class Q>
     static constexpr bool other_key = !keeps_keys && transparent<Hash> && transparent<Equal>;
 
@@ -70,12 +103,16 @@ public:
     flat_table() = default;
     explicit flat_table(size_type n, const Hash& hash = Hash(), const Equal& equal = Equal(), const Allocator& alloc = Allocator())
         : hash_(hash), equal_(equal), alloc_(alloc) { reserve(n); }
+    flat_table(size_type n, const Allocator& alloc) : flat_table(n, Hash(), Equal(), alloc) {}
+    flat_table(size_type n, const Hash& hash, const Allocator& alloc) : flat_table(n, hash, Equal(), alloc) {}
     explicit flat_table(const Allocator& alloc) : alloc_(alloc) {}
 
     flat_table(const flat_table& o)
-        : flat_table(0, o.hash_, o.equal_, alloc_traits::select_on_container_copy_construction(o.alloc_)) { copy_cells(o); }
+        : flat_table(0, o.hash_, o.equal_, alloc_traits::select_on_container_copy_construction(o.alloc_)) { copy_elements(o); }
     flat_table(flat_table&& o) noexcept(std::is_nothrow_copy_constructible_v<Hash> && std::is_nothrow_copy_constructible_v<Equal>)
-        : hash_(o.hash_), equal_(o.equal_), alloc_(std::move(o.alloc_)), index_(std::exchange(o.index_, {})) { o.moved(); }
+        : hash_(o.hash_), equal_(o.equal_), alloc_(std::move(o.alloc_)) { steal(o); }
+    flat_table(const flat_table& o, const std::type_identity_t<Allocator>& alloc) : flat_table(0, o.hash_, o.equal_, alloc) { copy_elements(o); }
+    flat_table(flat_table&& o, const std::type_identity_t<Allocator>& alloc) : flat_table(0, o.hash_, o.equal_, alloc) { take(o); }
     ~flat_table() { destroy(); }
 
     flat_table& operator=(const flat_table& o) {
@@ -84,7 +121,7 @@ public:
         if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) alloc_ = o.alloc_;
         hash_ = o.hash_;
         equal_ = o.equal_;
-        copy_cells(o);
+        copy_elements(o);
         return *this;
     }
     flat_table& operator=(flat_table&& o) noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_move_assignable_v<Hash> &&
@@ -94,12 +131,7 @@ public:
         hash_ = std::move(o.hash_);
         equal_ = std::move(o.equal_);
         if constexpr (alloc_traits::propagate_on_container_move_assignment::value) alloc_ = std::move(o.alloc_);
-        if (alloc_ == o.alloc_) index_ = std::exchange(o.index_, {});
-        else if (!o.empty()) {
-            index_.allocate(alloc_, o.index_.cells());
-            take_cells(o.index_, o.alloc_);
-        }
-        o.moved();
+        take(o);
         return *this;
     }
 
@@ -109,62 +141,36 @@ public:
 
     [[nodiscard]] bool empty() const noexcept { return index_.size() == 0; }
     size_type size() const noexcept { return index_.size(); }
-    size_type max_size() const noexcept { return static_cast<size_type>(std::numeric_limits<std::ptrdiff_t>::max()) / (2 * sizeof(cell)); }
-    // How many elements fit before the next growth.
+    size_type max_size() const noexcept {
+        const auto most = std::min<size_type>(static_cast<size_type>(std::numeric_limits<std::ptrdiff_t>::max()) / (2 * sizeof(element)), index::most_cells);
+        return inside ? most : std::min<size_type>(most, std::numeric_limits<std::uint32_t>::max() / 2);
+    }
+    // About how many elements fit before the table grows.
     size_type capacity() const noexcept { return index_.limit(); }
 
-    // ------------------------------------------------------- lookup
-
-    bool contains(const Key& k) const { return search(k) != npos; }
-    size_type count(const Key& k) const { return contains(k); }
-    template<class Q> requires other_key<Q> bool contains(const Q& q) const { return search(q) != npos; }
-    template<class Q> requires other_key<Q> size_type count(const Q& q) const { return contains(q); }
-
-    // The stored key of a set or the value of a map, or null. The pointer is
-    // good until the next insertion, erasure or reserve().
-    const Key* get(const Key& k) const requires (!is_map) { return key_or_null(search(k)); }
-    mapped* get(const Key& k) requires is_map { return value_or_null(search(k)); }
-    const mapped* get(const Key& k) const requires is_map { return value_or_null(search(k)); }
-    template<class Q> requires (other_key<Q> && !is_map) const Key* get(const Q& q) const { return key_or_null(search(q)); }
-    template<class Q> requires (other_key<Q> && is_map) mapped* get(const Q& q) { return value_or_null(search(q)); }
-    template<class Q> requires (other_key<Q> && is_map) const mapped* get(const Q& q) const { return value_or_null(search(q)); }
-
-    // These references are as short-lived as the pointers from get().
-    mapped& at(const Key& k) requires is_map { return *existing(get(k)); }
-    const mapped& at(const Key& k) const requires is_map { return *existing(get(k)); }
-    mapped& operator[](const Key& k) requires is_map { return *index_value(put(k).first); }
-    mapped& operator[](Key&& k) requires is_map { return *index_value(put(std::move(k)).first); }
-
-    // f(key) for a set, f(key, value) for a map. If f returns a bool, false
-    // stops the loop. f must not insert or erase.
-    template<class F>
-    void for_each(F f) const { index_.for_each([&](std::size_t pos) { return call(f, *this, pos); }); }
-    template<class F>
-    void for_each(F f) requires is_map { index_.for_each([&](std::size_t pos) { return call(f, *this, pos); }); }
-
-    // ------------------------------------------------------ removal
-
-    size_type erase(const Key& k) { return erase_at(search(k)); }
-    template<class Q> requires other_key<Q> size_type erase(const Q& q) { return erase_at(search(q)); }
-
-    // Erases what pred(key) or pred(key, value) accepts.
-    template<class Pred>
-    friend size_type erase_if(flat_table& t, Pred pred) {
-        const size_type before = t.size();
-        t.index_.for_each([&](std::size_t pos) { if (call(pred, t, pos)) t.erase_at(pos); });
-        return before - t.size();
-    }
-
     void clear() noexcept {
-        destroy_cells();
+        destroy_elements();
         index_.forget_all();
-        moved();
+        if constexpr (!inside) store_.forget_all();
+        changes_.moved();
     }
 
-    void reserve(size_type n) { if (n > index_.limit()) rebuild(index::cells_for(n)); }
+    void reserve(size_type n) { if (n > index_.limit()) rebuild(n); }
     void shrink_to_fit() {
-        if (empty()) { index_.release(alloc_); moved(); }
-        else if (index::cells_for(size()) < index_.cells()) rebuild(index::cells_for(size()));
+        if (empty()) destroy();
+        else rebuild(size());
+    }
+
+    // There are no buckets with elements of their own, so this is only for code
+    // that looks at how full a table is, or wants to set its size.
+    size_type bucket_count() const noexcept { return std::max<size_type>(1, capacity()); }
+    size_type max_bucket_count() const noexcept { return max_size(); }
+    float load_factor() const noexcept { return static_cast<float>(size()) / static_cast<float>(bucket_count()); }
+    float max_load_factor() const noexcept { return 1.0f; }
+    void max_load_factor(float) noexcept {} // The standard allows ignoring it.
+    void rehash(size_type n) {
+        if (n) reserve(n);
+        else shrink_to_fit();
     }
 
     void swap(flat_table& o) noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_swappable_v<Hash> && std::is_nothrow_swappable_v<Equal>) {
@@ -173,195 +179,325 @@ public:
         swap(hash_, o.hash_);
         swap(equal_, o.equal_);
         swap(index_, o.index_);
-        changes_ = o.changes_ = std::max(changes_, o.changes_);
-        moved();
-        o.moved();
+        if constexpr (!inside) swap(store_, o.store_);
+        change_count::swapped(changes_, o.changes_);
+    }
+
+    // ------------------------------------------------------- lookup
+
+    bool contains(const Key& k) const {
+        if constexpr (keeps_keys) return index_.has(hash_with(hash_, k), k);
+        else return static_cast<bool>(search(k));
+    }
+    size_type count(const Key& k) const { return contains(k); }
+    template<class Q> requires other_key<Q> bool contains(const Q& q) const { return static_cast<bool>(search(q)); }
+    template<class Q> requires other_key<Q> size_type count(const Q& q) const { return contains(q); }
+
+    // The stored key of a set or the value of a map, or nothing. It works like a
+    // pointer that can't be moved to a neighbour, and is good until the next
+    // insertion, erasure or reserve().
+    found<const Key> get(const Key& k) const requires (!is_map) { return key_or_nothing(search(k)); }
+    found<mapped> get(const Key& k) requires is_map { return value_or_nothing(search(k)); }
+    found<const mapped> get(const Key& k) const requires is_map { return value_or_nothing(search(k)); }
+    template<class Q> requires (other_key<Q> && !is_map) found<const Key> get(const Q& q) const { return key_or_nothing(search(q)); }
+    template<class Q> requires (other_key<Q> && is_map) found<mapped> get(const Q& q) { return value_or_nothing(search(q)); }
+    template<class Q> requires (other_key<Q> && is_map) found<const mapped> get(const Q& q) const { return value_or_nothing(search(q)); }
+
+    // These references are as short-lived as what get() returns.
+    mapped& at(const Key& k) requires is_map { return value_at(existing(search(k))); }
+    const mapped& at(const Key& k) const requires is_map { return value_at(existing(search(k))); }
+    mapped& operator[](const Key& k) requires is_map { return value_at(put(k).first); }
+    mapped& operator[](Key&& k) requires is_map { return value_at(put(std::move(k)).first); }
+
+    // f(key) for a set, f(key, value) for a map. If f returns a bool, false
+    // stops the loop. f must not insert or erase.
+    template<class F>
+    void for_each(F f) const { each([&](auto&& at) { return call(f, *this, at); }); }
+    template<class F>
+    void for_each(F f) requires is_map { each([&](auto&& at) { return call(f, *this, at); }); }
+
+    // ------------------------------------------------------ removal
+
+    size_type erase(const Key& k) { return erase_found(k); }
+    template<class Q> requires other_key<Q> size_type erase(const Q& q) { return erase_found(q); }
+
+    // Erases what pred(key) or pred(key, value) accepts.
+    template<class Pred>
+    friend size_type erase_if(flat_table& t, Pred pred) {
+        const size_type before = t.size();
+        t.index_.for_each([&](spot at) { if (call(pred, t, at)) t.erase_at(at, t.hash_of()(at)); });
+        return before - t.size();
     }
 
     friend bool operator==(const flat_table& a, const flat_table& b) {
         if (a.size() != b.size()) return false;
-        for (std::size_t pos = a.index_.first(); pos != npos; pos = a.index_.next(pos)) {
-            const std::size_t other = b.search(a.key_at(pos));
-            if (other == npos) return false;
-            if constexpr (is_map) { if (!(a.value_at(pos) == b.value_at(other))) return false; }
-            else if (!(a.key_at(pos) == b.key_at(other))) return false;
-        }
-        return true;
+        bool same = true;
+        a.each([&](auto&& at) {
+            const spot other = b.search(a.key_at(at));
+            if (!other) same = false;
+            else if constexpr (is_map) same = a.value_at(at) == b.value_at(other);
+            else same = a.key_at(at) == b.key_at(other);
+            return same;
+        });
+        return same;
     }
 
 protected:
-    // Counts erasures in the low half and moves of the whole table in the high
-    // half. It only grows, so an iterator can tell that nothing has changed.
-    // Insertions that don't grow the table disturb no iterator and don't count.
-    static constexpr std::uint64_t one_move = std::uint64_t{1} << 32;
-    void moved() noexcept { changes_ += one_move; }
-
-    const Key& key_at(std::size_t pos) const noexcept {
-        if constexpr (keeps_keys) return index_.key(pos);
-        else return index_.cell(pos)->key;
+    const Key& key_at(spot at) const noexcept {
+        if constexpr (keeps_keys) return line::keys(at.g)[at.i];
+        else if constexpr (inside) return index::cell_at(at)->key;
+        else return store_[*index::cell_at(at)].key;
     }
-    mapped& value_at(std::size_t pos) const noexcept requires is_map {
-        if constexpr (keeps_keys) return *index_.cell(pos);
-        else return index_.cell(pos)->value;
+    mapped& value_at(spot at) const noexcept requires is_map {
+        if constexpr (!inside) return store_[*index::cell_at(at)].value;
+        else if constexpr (keeps_keys) return *index::cell_at(at);
+        else return index::cell_at(at)->value;
+    }
+    static const Key& key_at(const element& e) noexcept { return e.key; }
+    static mapped& value_at(element& e) noexcept requires is_map { return e.value; }
+
+    // f(spot) or f(element) for every element, in the order of the memory.
+    template<class F>
+    void each(F f) const {
+        if constexpr (inside) index_.for_each(f);
+        else store_.for_each(f);
     }
 
     template<class Q>
-    std::size_t search(const Q& q) const { return search(q, hash_with(hash_, q)); }
+    spot search(const Q& q) const { return search(q, hash_with(hash_, q)); }
     template<class Q>
-    std::size_t search(const Q& q, std::uint64_t h) const {
-        return index_.find(h, q, [&](const auto& c) {
+    spot search(const Q& q, std::uint64_t h) const {
+        return index_.find(h, q, [&](spot at) {
             if constexpr (keeps_keys) return true;
-            else return equal_(c.key, q);
+            else return equal_(key_at(at), q);
         });
     }
 
+    struct placed {
+        spot first;
+        bool second; // Whether it is new.
+        std::uint64_t hash;
+    };
     // Finds the key, or adds it with a value made from args.
     template<class K, class... Args>
-    std::pair<std::size_t, bool> put(K&& k, Args&&... args) {
+    placed put(K&& k, Args&&... args) {
         const std::uint64_t h = hash_with(hash_, k);
-        if (const std::size_t pos = search(k, h); pos != npos) return {pos, false};
-        const bool full = index_.size() >= index_.limit();
-        if (full || pace_.due(index_.size() / 8)) [[unlikely]] {
-            // The arguments may refer to elements that are about to move.
-            cell made(std::forward<K>(k), std::forward<Args>(args)...);
-            rebuild(full ? index_.cells_for_one_more() : index_.cells());
-            if constexpr (is_map) return {add(h, std::move(made.key), std::move(made.value)), true};
-            else return {add(h, std::move(made.key)), true};
+        if (const spot at = search(k, h)) return {at, false, h};
+        if constexpr (!inside) {
+            // The arguments may refer to elements, so make the new one first. It is in nobody's way.
+            struct pending {
+                flat_table& t;
+                typename store::ticket ticket;
+                bool made = false, kept = false;
+                ~pending() {
+                    if (kept) return;
+                    if (made) alloc_traits::destroy(t.alloc_, std::addressof(t.store_[ticket.n]));
+                    t.store_.cancel(ticket);
+                }
+            } p{*this, store_.prepare(alloc_)};
+            element& e = store_[p.ticket.n];
+            alloc_traits::construct(alloc_, std::addressof(e), std::forward<K>(k), std::forward<Args>(args)...);
+            p.made = true;
+            index_.make_room(alloc_, h, hash_of());
+            const spot at = index_.add_at(h);
+            line::set(at.g, at.i, h, e.key);
+            *index::cell_at(at) = p.ticket.n;
+            store_.commit(p.ticket);
+            p.kept = true;
+            return {at, true, h};
+        } else {
+            if (!index_.has_room(h) || pace_.due(size() / 8)) [[unlikely]] return {fill_grown(h, std::forward<K>(k), std::forward<Args>(args)...), true, h};
+            return {fill(h, std::forward<K>(k), std::forward<Args>(args)...), true, h};
         }
-        return {add(h, std::forward<K>(k), std::forward<Args>(args)...), true};
     }
 
-    size_type erase_at(std::size_t pos) noexcept {
-        if (pos == npos) return 0;
-        destroy_at(alloc_, index_, pos);
-        index_.remove(pos);
-        ++changes_;
-        return 1;
+    void erase_at(spot at, std::uint64_t h) noexcept {
+        if constexpr (!inside) {
+            const std::uint32_t n = *index::cell_at(at);
+            alloc_traits::destroy(alloc_, std::addressof(store_[n]));
+            store_.give_back(n);
+        } else if constexpr (index::cell_bytes != 0) std::destroy_at(index::cell_at(at));
+        index_.remove(at, h);
+        changes_.erased();
+    }
+
+    // ------------------------------------------- positions, for iterators
+
+    // The number of the element, or of the cell if the elements are inside.
+    std::size_t first() const noexcept { if constexpr (inside) return index_.first(); else return store_.first(); }
+    std::size_t next(std::size_t pos) const noexcept { if constexpr (inside) return index_.next(pos); else return store_.next(pos); }
+    bool holds(std::size_t pos) const noexcept { if constexpr (inside) return index_.holds(pos); else return store_.holds(pos); }
+    decltype(auto) seen_at(std::size_t pos) const noexcept {
+        if constexpr (inside) return index_.at(pos);
+        else return store_[static_cast<std::uint32_t>(pos)];
+    }
+    std::size_t position(spot at, std::uint64_t h) const noexcept {
+        if constexpr (inside) return index_.number(at, h);
+        else return *index::cell_at(at);
+    }
+    template<class Q>
+    std::size_t position_of(const Q& q) const {
+        const std::uint64_t h = hash_with(hash_, q);
+        const spot at = search(q, h);
+        return at ? position(at, h) : npos;
     }
 
     template<class V>
-    std::pair<std::size_t, bool> put_value(V&& v) {
+    placed put_value(V&& v) {
         if constexpr (is_map) return put(std::forward<V>(v).first, std::forward<V>(v).second);
         else return put(std::forward<V>(v));
     }
     template<class... Args>
-    std::pair<std::size_t, bool> put_made(Args&&... args) {
+    placed put_made(Args&&... args) {
         if constexpr (is_map) {
-            if constexpr (starts_with_key<Args...>) return put(std::forward<Args>(args)...);
+            if constexpr (first_of_two<Key, Args...>) return put(std::forward<Args>(args)...);
+            else if constexpr (just_one<value_type, Args...> || just_one<std::pair<Key, Mapped>, Args...>) return put_value(std::forward<Args>(args)...);
             else return put_value(std::pair<Key, Mapped>(std::forward<Args>(args)...));
         } else {
-            if constexpr (is_key<Args...>) return put(std::forward<Args>(args)...);
+            if constexpr (just_one<Key, Args...>) return put(std::forward<Args>(args)...);
             else return put(Key(std::forward<Args>(args)...));
         }
     }
     template<class K, class M>
-    std::pair<std::size_t, bool> put_or_assign(K&& k, M&& m) requires is_map {
+    placed put_or_assign(K&& k, M&& m) requires is_map {
         const auto at = put(std::forward<K>(k), std::forward<M>(m));
         if (!at.second) value_at(at.first) = std::forward<M>(m);
         return at;
     }
 
 private:
-    template<class... Args> static constexpr bool is_key = false;
-    template<class A> static constexpr bool is_key<A> = std::is_same_v<std::remove_cvref_t<A>, Key>;
-    template<class... Args> static constexpr bool starts_with_key = false;
-    template<class A, class B> static constexpr bool starts_with_key<A, B> = is_key<A>;
-
-    const Key* key_or_null(std::size_t pos) const noexcept { return pos == npos ? nullptr : std::addressof(key_at(pos)); }
-    mapped* value_or_null(std::size_t pos) const noexcept requires is_map { return pos == npos ? nullptr : std::addressof(value_at(pos)); }
-    mapped* index_value(std::size_t pos) const noexcept requires is_map { return std::addressof(value_at(pos)); }
-    template<class P>
-    static P* existing(P* p) {
-        if (!p) throw std::out_of_range("vibes: no such key");
-        return p;
+    found<const Key> key_or_nothing(spot at) const noexcept { return at ? found<const Key>(key_at(at)) : nullptr; }
+    found<mapped> value_or_nothing(spot at) const noexcept requires is_map { return at ? found<mapped>(value_at(at)) : nullptr; }
+    static spot existing(spot at) {
+        if (!at) throw std::out_of_range("vibes: no such key");
+        return at;
     }
-    template<class F, class Self>
-    static decltype(auto) call(F& f, Self& self, std::size_t pos) {
-        if constexpr (!is_map) return f(self.key_at(pos));
-        else if constexpr (std::is_const_v<Self>) return f(self.key_at(pos), std::as_const(self.value_at(pos)));
-        else return f(self.key_at(pos), self.value_at(pos));
+    template<class F, class Self, class At>
+    static decltype(auto) call(F& f, Self& self, At&& at) {
+        if constexpr (!is_map) return f(self.key_at(at));
+        else if constexpr (std::is_const_v<Self>) return f(self.key_at(at), std::as_const(self.value_at(at)));
+        else return f(self.key_at(at), self.value_at(at));
+    }
+
+    // Hashes the element of a cell again, when the table grows. An line_of_numbers has kept what is needed.
+    auto hash_of() const noexcept {
+        if constexpr (!inside && !keeps_keys) return [](spot at) noexcept -> std::uint64_t { return line::hashes(at.g)[at.i]; };
+        else return [this](spot at) noexcept(std::is_nothrow_invocable_v<const Hash&, const Key&>) -> std::uint64_t {
+            // During growth there are cells in two tables, but a spot points right at its cell.
+            return hash_with(hash_, key_at(at));
+        };
+    }
+
+    // On its own, so that insertions that don't grow the table stay small.
+    template<class K, class... Args>
+#if defined(__GNUC__)
+    [[gnu::noinline, gnu::cold]]
+#endif
+    spot fill_grown(std::uint64_t h, K&& k, Args&&... args) {
+        // The arguments may refer to elements that are about to move.
+        element made(std::forward<K>(k), std::forward<Args>(args)...);
+        {
+            // Making room may take several steps, and elements have moved even if only a later one throws.
+            struct tell {
+                change_count& changes;
+                ~tell() { changes.moved(); }
+            } always{changes_};
+            if constexpr (always_move) index_.rebuild_for(alloc_, size() + 1, hash_of());
+            index_.make_room(alloc_, h, hash_of());
+        }
+        if constexpr (is_map) return fill(h, std::move(made.key), std::move(made.value));
+        else return fill(h, std::move(made.key));
     }
 
     template<class K, class... Args>
-    std::size_t add(std::uint64_t h, K&& k, Args&&... args) {
-        const std::size_t pos = index_.prepare(h);
-        if constexpr (!keeps_keys) {
-            alloc_traits::construct(alloc_, index_.cell(pos), std::forward<K>(k), std::forward<Args>(args)...);
-            index_.commit(pos, h, index_.cell(pos)->key);
+    spot fill(std::uint64_t h, K&& k, Args&&... args) {
+        if constexpr (std::is_nothrow_constructible_v<Key, K> && (!is_map || std::is_nothrow_constructible_v<mapped, Args...>)) {
+            const spot at = index_.add_at(h);
+            line::set(at.g, at.i, h, k);
+            if constexpr (!keeps_keys) ::new (static_cast<void*>(index::cell_at(at))) element(std::forward<K>(k), std::forward<Args>(args)...);
+            else if constexpr (is_map) ::new (static_cast<void*>(index::cell_at(at))) Mapped(std::forward<Args>(args)...);
+            return at;
         } else {
-            if constexpr (is_map) alloc_traits::construct(alloc_, index_.cell(pos), std::forward<Args>(args)...);
-            index_.commit(pos, h, k);
+            // Construction may throw, so it comes first.
+            const spot at = index_.next_at(h);
+            if constexpr (!keeps_keys) {
+                element* const e = ::new (static_cast<void*>(index::cell_at(at))) element(std::forward<K>(k), std::forward<Args>(args)...);
+                index_.take(at, h);
+                line::set(at.g, at.i, h, e->key);
+            } else {
+                if constexpr (is_map) ::new (static_cast<void*>(index::cell_at(at))) Mapped(std::forward<Args>(args)...);
+                index_.take(at, h);
+                line::set(at.g, at.i, h, k);
+            }
+            return at;
         }
-        return pos;
+    }
+    template<class Q>
+    size_type erase_found(const Q& q) {
+        const std::uint64_t h = hash_with(hash_, q);
+        const spot at = search(q, h);
+        if (!at) return 0;
+        erase_at(at, h);
+        return 1;
     }
 
-    static void destroy_at(Allocator& alloc, const index& in, std::size_t pos) noexcept {
-        if constexpr (!keeps_keys || is_map) alloc_traits::destroy(alloc, in.cell(pos));
+    void rebuild(size_type n) {
+        if (n > max_size()) throw std::length_error("vibes: too many elements");
+        index_.rebuild_for(alloc_, n, hash_of());
+        if constexpr (inside) changes_.moved();
     }
-    void destroy_cells() noexcept {
-        if constexpr (!std::is_trivially_destructible_v<Key> || !std::is_trivially_destructible_v<mapped> || !plain_allocator)
-            index_.for_each([&](std::size_t pos) { destroy_at(alloc_, index_, pos); });
+    void take(flat_table& o) {
+        if (alloc_ == o.alloc_) steal(o);
+        else {
+            copy_elements<true>(o);
+            o.destroy();
+        }
+    }
+    void steal(flat_table& o) noexcept {
+        index_ = std::exchange(o.index_, {});
+        if constexpr (!inside) store_ = std::exchange(o.store_, {});
+        changes_.moved();
+        o.changes_.moved();
+    }
+    void destroy_elements() noexcept {
+        if constexpr (!inside) store_.for_each([&](element& e) { alloc_traits::destroy(alloc_, std::addressof(e)); });
+        else if constexpr (!std::is_trivially_destructible_v<element>) index_.for_each([](spot at) { std::destroy_at(index::cell_at(at)); });
     }
     void destroy() noexcept {
-        destroy_cells();
+        destroy_elements();
         index_.release(alloc_);
-        moved();
+        if constexpr (!inside) store_.release(alloc_);
+        changes_.moved();
     }
-
-    void rebuild(std::size_t cells) {
-        struct owner {
-            index table;
-            const Allocator& alloc;
-            ~owner() { table.release(alloc); }
-        } other{{}, alloc_};
-        other.table.allocate(alloc_, cells);
-        std::swap(index_, other.table);
-        moved();
-        take_cells(other.table, alloc_);
-    }
-    // Moves every cell here from another table, which uses the allocator of. If hashing or moving one throws,
-    // all elements of both are lost and both tables are left empty.
-    void take_cells(index& from, Allocator& of) {
-        std::size_t pos = from.first();
-        try {
-            for (; pos != npos; pos = from.next(pos)) {
-                if constexpr (keeps_keys) {
-                    const Key& k = from.key(pos);
-                    if constexpr (is_map) add(hash_with(hash_, k), k, std::move(*from.cell(pos)));
-                    else add(hash_with(hash_, k), k);
-                } else {
-                    cell& c = *from.cell(pos);
-                    add(hash_with(hash_, c.key), std::move(c));
-                }
-                destroy_at(of, from, pos);
-            }
-        } catch (...) {
-            for (; pos != npos; pos = from.next(pos)) destroy_at(of, from, pos);
-            from.forget_all();
-            clear();
-            throw;
-        }
-        from.forget_all();
-    }
-    void copy_cells(const flat_table& o) {
+    // Into a table without memory. Every element keeps its place, so nothing is hashed.
+    template<bool Move = false>
+    void copy_elements(const flat_table& o) {
         if (o.empty()) return;
-        index_.allocate(alloc_, o.index_.cells());
-        moved();
-        if constexpr (std::is_trivially_copyable_v<Key> && std::is_trivially_copyable_v<mapped> && plain_allocator) index_.copy_bytes(o.index_);
-        else o.index_.for_each([&](std::size_t pos) {
-            const std::uint64_t h = hash_with(hash_, o.key_at(pos));
-            if constexpr (keeps_keys) add(h, o.key_at(pos), std::as_const(*o.index_.cell(pos)));
-            else add(h, std::as_const(*o.index_.cell(pos)));
-        });
+        if constexpr (!inside) {
+            try {
+                store_.copy_all(alloc_, o.store_, [&](element* to, element& from) {
+                    if constexpr (Move) alloc_traits::construct(alloc_, to, std::move(from));
+                    else alloc_traits::construct(alloc_, to, std::as_const(from));
+                });
+                index_.template copy_all<false>(alloc_, o.index_);
+            } catch (...) {
+                destroy();
+                throw;
+            }
+        } else index_.template copy_all<Move>(alloc_, o.index_);
+        changes_.moved();
     }
 
-protected:
     [[no_unique_address]] Hash hash_;
     [[no_unique_address]] Equal equal_;
     [[no_unique_address]] Allocator alloc_;
+
+protected:
     index index_;
-    std::uint64_t changes_ = 0;
+    [[no_unique_address]] store store_;
+    change_count changes_;
     [[no_unique_address]] detail::move_pace pace_;
+    const Equal& equal() const noexcept { return equal_; }
 };
 
 template<class Key, class Mapped, class Hash, class Equal, class Allocator>
@@ -372,11 +508,25 @@ class fastfast_table : public flat_table<Key, Mapped, Hash, Equal, Allocator> {
 
 public:
     using typename base::value_type;
+    using typename base::size_type;
     using base::base;
     fastfast_table() = default;
-    fastfast_table(std::initializer_list<value_type> values) : fastfast_table(values.begin(), values.end()) {}
+    fastfast_table(std::initializer_list<value_type> values, size_type n = 0, const Hash& hash = Hash(), const Equal& equal = Equal(), const Allocator& alloc = Allocator())
+        : fastfast_table(values.begin(), values.end(), n, hash, equal, alloc) {}
+    fastfast_table(std::initializer_list<value_type> values, size_type n, const Allocator& alloc) : fastfast_table(values, n, Hash(), Equal(), alloc) {}
+    fastfast_table(std::initializer_list<value_type> values, size_type n, const Hash& hash, const Allocator& alloc) : fastfast_table(values, n, hash, Equal(), alloc) {}
     template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
-    fastfast_table(I first, I last) { insert(first, last); }
+    fastfast_table(I first, I last, size_type n = 0, const Hash& hash = Hash(), const Equal& equal = Equal(), const Allocator& alloc = Allocator())
+        : base(n, hash, equal, alloc) { insert(first, last); }
+    template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
+    fastfast_table(I first, I last, size_type n, const Allocator& alloc) : fastfast_table(first, last, n, Hash(), Equal(), alloc) {}
+    template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
+    fastfast_table(I first, I last, size_type n, const Hash& hash, const Allocator& alloc) : fastfast_table(first, last, n, hash, Equal(), alloc) {}
+    fastfast_table& operator=(std::initializer_list<value_type> values) {
+        this->clear();
+        insert(values);
+        return *this;
+    }
 
     // Another name for get().
     auto find(const Key& k) { return this->get(k); }
@@ -387,8 +537,11 @@ public:
     // All of these return true if they added an element.
     bool insert(const value_type& v) { return this->put_value(v).second; }
     bool insert(value_type&& v) { return this->put_value(std::move(v)).second; }
+    template<class P> requires (is_map && std::is_constructible_v<value_type, P&&> && !std::is_same_v<std::remove_cvref_t<P>, value_type>)
+    bool insert(P&& p) { return emplace(std::forward<P>(p)); }
     template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
-    void insert(I first, I last) { for (; first != last; ++first) this->put_value(*first); }
+    void insert(I first, I last) { for (; first != last; ++first) this->put_made(*first); }
+    void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
     template<class... Args>
     bool emplace(Args&&... args) { return this->put_made(std::forward<Args>(args)...).second; }
     template<class M> requires is_map
@@ -398,15 +551,15 @@ public:
 
     // The value, old or new, and whether it is new. As short-lived as get().
     template<class... Args> requires is_map
-    std::pair<mapped*, bool> try_emplace(const Key& k, Args&&... args) { return found(this->put(k, std::forward<Args>(args)...)); }
+    std::pair<found<mapped>, bool> try_emplace(const Key& k, Args&&... args) { return value_and_new(this->put(k, std::forward<Args>(args)...)); }
     template<class... Args> requires is_map
-    std::pair<mapped*, bool> try_emplace(Key&& k, Args&&... args) { return found(this->put(std::move(k), std::forward<Args>(args)...)); }
+    std::pair<found<mapped>, bool> try_emplace(Key&& k, Args&&... args) { return value_and_new(this->put(std::move(k), std::forward<Args>(args)...)); }
 
     friend void swap(fastfast_table& a, fastfast_table& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
 private:
-    std::pair<mapped*, bool> found(std::pair<std::size_t, bool> at) const noexcept requires is_map {
-        return {std::addressof(this->value_at(at.first)), at.second};
+    std::pair<found<mapped>, bool> value_and_new(const typename base::placed& at) const noexcept requires is_map {
+        return {found<mapped>(this->value_at(at.first)), at.second};
     }
 };
 
@@ -447,11 +600,11 @@ public:
     // has been erased. A set's key is right here and needs no look at the table.
     reference operator*() const {
         if constexpr (!is_map) return key();
-        else return reference(key(), table_->value_at(current()));
+        else return reference(key(), table_->value_at(table_->seen_at(current())));
     }
     pointer operator->() const {
         if constexpr (!is_map) return std::addressof(key());
-        else return arrow{key(), table_->value_at(current())};
+        else return arrow{key(), table_->value_at(table_->seen_at(current()))};
     }
 
     // If the key was erased, this goes on from where it was. If the table has
@@ -459,14 +612,14 @@ public:
     // changes the order, so a loop that inserts may skip or repeat elements.
     lazy_iterator& operator++() {
         std::size_t pos = pos_;
-        if (changes_ != table_->changes_) [[unlikely]] {
+        if (changes_ != table_->changes_.n) [[unlikely]] {
             pos = place();
             if (pos == npos) {
-                if ((changes_ ^ table_->changes_) >= Table::one_move) return *this = lazy_iterator();
+                if ((changes_ ^ table_->changes_.n) >= change_count::one_move) return *this = lazy_iterator();
                 pos = pos_;
             }
         }
-        go(table_->index_.next(pos));
+        go(table_->next(pos));
         return *this;
     }
     lazy_iterator operator++(int) { lazy_iterator old = *this; ++*this; return old; }
@@ -474,7 +627,7 @@ public:
     friend bool operator==(const lazy_iterator& a, const lazy_iterator& b) {
         if (a.pos_ == npos || b.pos_ == npos) return a.pos_ == b.pos_;
         if (a.changes_ == b.changes_) return a.pos_ == b.pos_;
-        return a.table_->equal_(a.key(), b.key());
+        return a.table_->equal()(a.key(), b.key());
     }
 
 private:
@@ -484,14 +637,14 @@ private:
     lazy_iterator(const Table* t, std::size_t pos) : table_(t) { go(pos); }
     void go(std::size_t pos) {
         pos_ = pos;
-        changes_ = table_->changes_;
-        if (pos != npos) key_ = table_->key_at(pos);
+        changes_ = table_->changes_.n;
+        if (pos != npos) key_ = table_->key_at(table_->seen_at(pos));
     }
     // Where the element is now, or npos.
     std::size_t place() const {
-        if (changes_ == table_->changes_) [[likely]] return pos_;
-        if (table_->index_.holds(pos_) && table_->equal_(table_->key_at(pos_), key())) return pos_;
-        return table_->search(key());
+        if (changes_ == table_->changes_.n) [[likely]] return pos_;
+        if (table_->holds(pos_) && table_->equal()(table_->key_at(table_->seen_at(pos_)), key())) return pos_;
+        return table_->position_of(key());
     }
     std::size_t current() const {
         const std::size_t pos = place();
@@ -520,25 +673,47 @@ public:
     using iterator = lazy_iterator<fast_table>;
     using const_iterator = iterator;
     using difference_type = std::ptrdiff_t;
+    using reference = typename iterator::reference; // A copy, as from the iterators.
+    using const_reference = reference;
+    using pointer = typename iterator::pointer;
+    using const_pointer = pointer;
 
     using base::base;
     fast_table() = default;
-    fast_table(std::initializer_list<value_type> values) : fast_table(values.begin(), values.end()) {}
+    fast_table(std::initializer_list<value_type> values, size_type n = 0, const Hash& hash = Hash(), const Equal& equal = Equal(), const Allocator& alloc = Allocator())
+        : fast_table(values.begin(), values.end(), n, hash, equal, alloc) {}
+    fast_table(std::initializer_list<value_type> values, size_type n, const Allocator& alloc) : fast_table(values, n, Hash(), Equal(), alloc) {}
+    fast_table(std::initializer_list<value_type> values, size_type n, const Hash& hash, const Allocator& alloc) : fast_table(values, n, hash, Equal(), alloc) {}
     template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
-    fast_table(I first, I last) { insert(first, last); }
+    fast_table(I first, I last, size_type n = 0, const Hash& hash = Hash(), const Equal& equal = Equal(), const Allocator& alloc = Allocator())
+        : base(n, hash, equal, alloc) { insert(first, last); }
+    template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
+    fast_table(I first, I last, size_type n, const Allocator& alloc) : fast_table(first, last, n, Hash(), Equal(), alloc) {}
+    template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
+    fast_table(I first, I last, size_type n, const Hash& hash, const Allocator& alloc) : fast_table(first, last, n, hash, Equal(), alloc) {}
+    fast_table& operator=(std::initializer_list<value_type> values) {
+        this->clear();
+        insert(values);
+        return *this;
+    }
 
-    iterator begin() const { return iterator(this, this->empty() ? npos : this->index_.first()); }
+    iterator begin() const { return iterator(this, this->first()); }
     iterator end() const { return iterator(); }
     iterator cbegin() const { return begin(); }
     iterator cend() const { return end(); }
 
-    iterator find(const Key& k) const { return iterator(this, this->search(k)); }
-    template<class Q> requires other_key<Q> iterator find(const Q& q) const { return iterator(this, this->search(q)); }
+    iterator find(const Key& k) const { return iterator(this, this->position_of(k)); }
+    template<class Q> requires other_key<Q> iterator find(const Q& q) const { return iterator(this, this->position_of(q)); }
+    std::pair<iterator, iterator> equal_range(const Key& k) const { return just(find(k)); }
+    template<class Q> requires other_key<Q> std::pair<iterator, iterator> equal_range(const Q& q) const { return just(find(q)); }
 
     std::pair<iterator, bool> insert(const value_type& v) { return at_new(this->put_value(v)); }
     std::pair<iterator, bool> insert(value_type&& v) { return at_new(this->put_value(std::move(v))); }
+    template<class P> requires (is_map && std::is_constructible_v<value_type, P&&> && !std::is_same_v<std::remove_cvref_t<P>, value_type>)
+    std::pair<iterator, bool> insert(P&& p) { return emplace(std::forward<P>(p)); }
     template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
-    void insert(I first, I last) { for (; first != last; ++first) this->put_value(*first); }
+    void insert(I first, I last) { for (; first != last; ++first) this->put_made(*first); }
+    void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
     template<class... Args>
     std::pair<iterator, bool> emplace(Args&&... args) { return at_new(this->put_made(std::forward<Args>(args)...)); }
     template<class... Args> requires is_map
@@ -550,6 +725,22 @@ public:
     template<class M> requires is_map
     std::pair<iterator, bool> insert_or_assign(Key&& k, M&& m) { return at_new(this->put_or_assign(std::move(k), std::forward<M>(m))); }
 
+    // With a hint, which a hash table has no use for.
+    iterator insert(const iterator&, const value_type& v) { return insert(v).first; }
+    iterator insert(const iterator&, value_type&& v) { return insert(std::move(v)).first; }
+    template<class P> requires (is_map && std::is_constructible_v<value_type, P&&> && !std::is_same_v<std::remove_cvref_t<P>, value_type>)
+    iterator insert(const iterator&, P&& p) { return emplace(std::forward<P>(p)).first; }
+    template<class... Args>
+    iterator emplace_hint(const iterator&, Args&&... args) { return emplace(std::forward<Args>(args)...).first; }
+    template<class... Args> requires is_map
+    iterator try_emplace(const iterator&, const Key& k, Args&&... args) { return try_emplace(k, std::forward<Args>(args)...).first; }
+    template<class... Args> requires is_map
+    iterator try_emplace(const iterator&, Key&& k, Args&&... args) { return try_emplace(std::move(k), std::forward<Args>(args)...).first; }
+    template<class M> requires is_map
+    iterator insert_or_assign(const iterator&, const Key& k, M&& m) { return insert_or_assign(k, std::forward<M>(m)).first; }
+    template<class M> requires is_map
+    iterator insert_or_assign(const iterator&, Key&& k, M&& m) { return insert_or_assign(std::move(k), std::forward<M>(m)).first; }
+
     using base::erase;
     // Returns the element after it. Does nothing if it is already gone.
     iterator erase(const iterator& it) {
@@ -558,8 +749,8 @@ public:
             iterator after = it;
             return ++after;
         }
-        const std::size_t next = this->index_.next(pos);
-        this->erase_at(pos);
+        const std::size_t next = this->next(pos);
+        base::erase(it.key());
         return iterator(this, next);
     }
     iterator erase(iterator first, const iterator& last) {
@@ -570,7 +761,12 @@ public:
     friend void swap(fast_table& a, fast_table& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
 private:
-    std::pair<iterator, bool> at_new(std::pair<std::size_t, bool> at) const { return {iterator(this, at.first), at.second}; }
+    static std::pair<iterator, iterator> just(iterator it) {
+        iterator after = it;
+        if (it != iterator()) ++after;
+        return {std::move(it), std::move(after)};
+    }
+    std::pair<iterator, bool> at_new(const typename base::placed& at) const { return {iterator(this, this->position(at.first, at.hash)), at.second}; }
 };
 
 } // namespace detail::hashing

@@ -183,7 +183,7 @@ void choose_splitters(const typename O::key* keys, std::size_t n, int log, class
         const auto r = work.random();
         sample[i] = keys[n >> 32 ? r % n : (r >> 32) * n >> 32];
     }
-    if (size <= base_size<T>) sort_base<O>(sample, size, work.base);
+    if (size <= base_size<T>) sort_base<O>(sample, size);
     else quicksort<O>(sample, size, 2 * std::bit_width(size) + 4, work.base, work.random);
     c.build(sample, size, log);
 }
@@ -346,7 +346,7 @@ int log_buckets(std::size_t n) {
 
 template<class O>
 void sort_leaf(typename O::key* keys, std::size_t n, workspace<typename O::key>& work) {
-    if (n <= base_size<typename O::key>) sort_base<O>(keys, n, work.base);
+    if (n <= base_size<typename O::key>) sort_base<O>(keys, n);
     else quicksort<O>(keys, n, 2 * std::bit_width(n) + 2, work.base, work.random);
 }
 

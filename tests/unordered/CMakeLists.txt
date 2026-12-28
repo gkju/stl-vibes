@@ -26,4 +26,5 @@ endfunction()
 foreach(part RANGE 3) # Parts only spread the compile time.
   unordered_test(${part} "" -march=native)
   unordered_test(${part} "_scalar" -DVIBES_DISABLE_SIMD)
+  unordered_test(${part} "_small_segments" -march=native -DVIBES_SEGMENT_BYTES=2048) # Splits much earlier.
 endforeach()

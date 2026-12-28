@@ -1,0 +1,108 @@
+#pragma once
+
+#include "simd.hpp"
+
+#include <array>
+#include <functional>
+
+#if VIBES_AVX512
+namespace vibes::detail {
+
+template<class T>
+concept word = std::integral<T> && (sizeof(T) == 4 || sizeof(T) == 8);
+
+template<class F, template<class> class Op, class T>
+inline constexpr bool standard_op = std::same_as<F, Op<void>> || std::same_as<F, Op<T>>;
+
+template<class T, class F>
+inline constexpr bool lane_operation =
+    standard_op<F, std::plus, T> || standard_op<F, std::minus, T> ||
+    standard_op<F, std::bit_and, T> || standard_op<F, std::bit_or, T> ||
+    standard_op<F, std::bit_xor, T> ||
+    (standard_op<F, std::multiplies, T> && (sizeof(T) == 4
+#ifdef __AVX512DQ__
+                                            || sizeof(T) == 8
+#endif
+                                            ));
+
+template<class T>
+__m512i add_lanes(__m512i a, __m512i b) {
+    if constexpr (sizeof(T) == 1) return _mm512_add_epi8(a, b);
+    if constexpr (sizeof(T) == 2) return _mm512_add_epi16(a, b);
+    if constexpr (sizeof(T) == 4) return _mm512_add_epi32(a, b);
+    return _mm512_add_epi64(a, b);
+}
+
+template<class T, class F>
+__m512i binary_lanes(__m512i a, __m512i b) {
+    static_assert(lane_operation<T, F>);
+    if constexpr (standard_op<F, std::plus, T>) return add_lanes<T>(a, b);
+    if constexpr (standard_op<F, std::minus, T>) {
+        if constexpr (sizeof(T) == 1) return _mm512_sub_epi8(a, b);
+        if constexpr (sizeof(T) == 2) return _mm512_sub_epi16(a, b);
+        if constexpr (sizeof(T) == 4) return _mm512_sub_epi32(a, b);
+        return _mm512_sub_epi64(a, b);
+    }
+    if constexpr (standard_op<F, std::bit_and, T>) return _mm512_and_si512(a, b);
+    if constexpr (standard_op<F, std::bit_or, T>) return _mm512_or_si512(a, b);
+    if constexpr (standard_op<F, std::bit_xor, T>) return _mm512_xor_si512(a, b);
+#ifdef __AVX512DQ__
+    if constexpr (sizeof(T) == 8) return _mm512_mullo_epi64(a, b);
+#endif
+    return _mm512_mullo_epi32(a, b);
+}
+
+template<class T>
+bool writes_ahead(const T* src, const T* out, std::size_t n) {
+    const auto distance = reinterpret_cast<std::uintptr_t>(out) - reinterpret_cast<std::uintptr_t>(src);
+    return distance != 0 && distance / sizeof(T) < n;
+}
+
+template<class T, class F>
+void transform_blocks(const T* a, const T* b, T* out, std::size_t n) {
+    std::size_t i = 0;
+    for (; n - i >= width<T>; i += width<T>) {
+        auto x = binary_lanes<T, F>(_mm512_loadu_si512(a + i), _mm512_loadu_si512(b + i));
+        _mm512_storeu_si512(out + i, x);
+    }
+    if (i != n) {
+        const auto m = active(n - i);
+        masked_store(out + i, m, binary_lanes<T, F>(load_tail(a + i, m), load_tail(b + i, m)));
+    }
+}
+
+template<bool Increment, class T>
+void generate_blocks(T* out, std::size_t n, T first) {
+    auto x = broadcast(first);
+    if constexpr (Increment) {
+        alignas(64) static constexpr auto offsets = [] {
+            std::array<T, width<T>> v{};
+            for (std::size_t j = 0; j < v.size(); ++j) v[j] = static_cast<T>(j);
+            return v;
+        }();
+        x = add_lanes<T>(x, _mm512_load_si512(offsets.data()));
+    }
+    std::size_t i = 0;
+    for (; n - i >= width<T>; i += width<T>) {
+        _mm512_storeu_si512(out + i, x);
+        if constexpr (Increment) x = add_lanes<T>(x, broadcast(static_cast<T>(width<T>)));
+    }
+    if (i != n) masked_store(out + i, active(n - i), x);
+}
+
+template<class T>
+__m512i reversed(const T* p) {
+    const auto x = _mm512_loadu_si512(p);
+    if constexpr (sizeof(T) == 8)
+        return _mm512_permutexvar_epi64(_mm512_set_epi64(0,1,2,3,4,5,6,7), x);
+    if constexpr (sizeof(T) == 4)
+        return _mm512_permutexvar_epi32(_mm512_set_epi32(0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15), x);
+    const auto y = _mm512_permutexvar_epi16(_mm512_set_epi16(
+        0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31), x);
+    if constexpr (sizeof(T) == 1)
+        return _mm512_or_si512(_mm512_srli_epi16(y, 8), _mm512_slli_epi16(y, 8));
+    return y;
+}
+
+} // namespace vibes::detail
+#endif
