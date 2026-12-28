@@ -197,7 +197,7 @@ Type"><a href="#unordered"><code>unordered_map</code>, <code>unordered_set</code
 
 Type"><a href="#sorting"><code>sort</code></a></td>
 <td data-l="How it usually works">Quicksort, with insertion sort and heap sort as helpers</td>
-<td data-l="Ours">First version written with AVX-512, based on <a href="#vqsort">vqsort</a></td>
+<td data-l="Ours">First version written with AVX-512, starting from <a href="#vqsort">vqsort</a></td>
 </tr>
 <tr>
 <td data-l="
@@ -599,7 +599,7 @@ Type"><code>fastbufferset</code>, <code>fastbuffermap</code></td>
 <article id="bminus">
 <h1>Our sets and maps</h1>
 <p class="short"> One B-tree with wide nodes, in three versions. The first keeps every promise <code>std::set</code> made in C++11. The other two give up promises that few programs use, and get faster for it. A variant of the last one is made for sets that mostly change.</p>
-<p>The tree follows Sergey Slotin's <a href="https://en.algorithmica.org/hpc/data-structures/b-tree/">B− tree</a> (&quot;B minus tree&quot;), from his book on fast algorithms. It is the default layout for now. Other layouts and cache tuning come later.</p>
+<p>The tree builds on Sergey Slotin's <a href="https://en.algorithmica.org/hpc/data-structures/b-tree/">B− tree</a> (&quot;B minus tree&quot;), from his book on fast algorithms. It is the default layout for now. Other layouts and cache tuning come later.</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -2769,7 +2769,7 @@ auto&amp; e = *it;                                     // does not compile, *it 
 <li><strong>A full group remembers</strong> which kinds of keys had to go elsewhere. That is why most searches end in the first group.</li>
 <li><strong>The hash is mixed once more</strong> by a multiplication, because <code>std::hash</code> of an integer is often the integer itself.</li>
 </ul>
-<p>The groups of tags and the way full groups are remembered follow <a href="https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html">Boost's <code>unordered_flat_map</code></a>. Comparing whole integer keys and keeping the elements in separate blocks are additions.</p>
+<p>The groups of tags and the way full groups are remembered started from <a href="https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html">Boost's <code>unordered_flat_map</code></a>. Comparing whole integer keys and keeping the elements in separate blocks are additions.</p>
 <h2 id="how-fast-the-hash-tables-are">How fast the hash tables are</h2>
 <p class="short"> Compared with <code>std</code> and <a href="https://github.com/electronicarts/EASTL">EASTL</a>, all three are faster on average. But <code>unordered</code> finds and reads more slowly than EASTL, it counts more slowly than both, and each of the three loses somewhere.</p>
 <p>Each number says how many times as fast we are, averaged over six kinds of keys, six sizes from 16 to 1.6 million, and both GCC and Clang. Below 1 we are slower. For memory, below 1 means we need more.</p>
@@ -3222,7 +3222,7 @@ File"><code>bench/unordered/bench.cpp</code>, <code>bench/unordered/run.py</code
 <li>If the memory isn't available, both still work, only more slowly.</li>
 </ul>
 </details>
-<p class="ours"><strong>Ours</strong> A first version is written with AVX-512. It follows <a href="#vqsort">vqsort</a>, which does the same job with SIMD. It is much faster on large random arrays, and slower on very small ones and some that are already in order.</p>
+<p class="ours"><strong>Ours</strong> A first version is written with AVX-512. It starts from the ideas of <a href="#vqsort">vqsort</a>, which does the same job with SIMD. It is much faster on large random arrays, and slower on very small ones and some that are already in order.</p>
 <h2 id="searching-counting-and-filtering">Searching, counting and filtering</h2>
 <p class="short"> The standard versions are plain loops, one element at a time. The library relies on the compiler to turn them into SIMD, or passes the job to a C function such as <code>memchr</code>.</p>
 <ul>
@@ -3498,7 +3498,7 @@ Step">Bad luck</td>
 </tr>
 </tbody>
 </table></div>
-<p class="ours"><strong>Ours</strong> A first version is written with AVX-512 and follows the paper closely. It is much faster on large arrays of random numbers. It is slower on very small ones, and on some that are already in order.</p>
+<p class="ours"><strong>Ours</strong> A first version is written with AVX-512 and starts from the paper's ideas. It is much faster on large arrays of random numbers. It is slower on very small ones, and on some that are already in order.</p>
 <details>
 <summary>Where ours differs from the paper</summary>
 <ul>

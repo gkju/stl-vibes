@@ -13,7 +13,7 @@ The plan is the same as in [`std::sort`](algorithms.md#sorting). Only the parts 
 | Finish small pieces | Insertion sort, up to about 32 keys | A sorting network, up to 256 keys |
 | Bad luck | Heap sort | Heap sort |
 
-**Ours:** A first version is written with AVX-512 and follows the paper closely. It is much faster on large arrays of random numbers. It is slower on very small ones, and on some that are already in order.
+**Ours:** A first version is written with AVX-512 and starts from the paper's ideas. It is much faster on large arrays of random numbers. It is slower on very small ones, and on some that are already in order.
 
 <details>
 <summary>Where ours differs from the paper</summary>
