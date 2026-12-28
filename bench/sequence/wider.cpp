@@ -279,12 +279,23 @@ void run(const char* type) {
         FILTER("rare", rare, rare)
         FILTER("most", most, most)
         FILTER("opaque", opaque, opaque)
+        // The same as half, with bounds that only the caller knows.
+        T low = 19, high = 70;
+        keep(low);
+        keep(high);
+        const auto between = [low, high](T x) { return low < x && x < high; };
+        const auto between_bits = [low, high](T x) { return (low < x) & (x < high); };
+        FILTER("between", between, between_bits)
         BRANCHY_OP("partition", changing, { while (a != e) { if (half(*a)) ++a; else std::swap(*a, *--e); } keep(a); },
            partition(a, e, half_bits),
            keep(lib::partition(a, e, half));)
         T* const scratch = p.out.data();
         BRANCHY_OP("stable_partition", changing, { keep(std::stable_partition(a, e, half)); },
            stable_partition(a, e, scratch, half_bits), keep(lib::stable_partition(a, e, half));)
+        SHARED_OP("unique", changing, { auto to = a; for (auto i = a; ++i != e;) if (*to != *i) *++to = *i; ++to; keep(to); },
+           keep(lib::unique(a, e));)
+        SHARED_OP("rotate", changing, { std::reverse(a, a + (e - a) / 3); std::reverse(a + (e - a) / 3, e); std::reverse(a, e); keep(a); },
+           keep(lib::rotate(a, a + (e - a) / 3, e));)
         SHARED_OP("min_element", each, {
                T lo = *a; for (auto i = a; i != e; ++i) lo = *i < lo ? *i : lo;
                auto i = a; while (*i != lo) ++i; keep(i); },

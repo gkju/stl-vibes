@@ -9,6 +9,22 @@
 namespace vibes::detail {
 
 #if VIBES_AVX512
+// Lanes equal to one of the keys. For integers the difference to the nearest key
+// stays in a vector, since moving a mask per key to a general register is slow.
+template<class T>
+bits matches_any(const __m512i& v, const T* keys, std::ptrdiff_t m) {
+    if constexpr (std::integral<T>) {
+        using order = sorting::order<std::make_unsigned_t<T>, false>;
+        auto least = _mm512_xor_si512(v, broadcast(keys[0]));
+        for (std::ptrdiff_t j = 1; j < m; ++j) least = order::first(least, _mm512_xor_si512(v, broadcast(keys[j])));
+        return matches<T>(least, _mm512_setzero_si512());
+    } else {
+        auto found = matches<T>(v, broadcast(keys[0]));
+        for (std::ptrdiff_t j = 1; j < m; ++j) found |= matches<T>(v, broadcast(keys[j]));
+        return found;
+    }
+}
+
 // Each lane is a possible start, including starts whose matches cross a
 // vector boundary. The last candidate ends exactly at the input boundary.
 template<bool Last, class T>
@@ -187,16 +203,11 @@ constexpr I find_first_of(I first, I last, J begin, J end) {
                                                     std::to_address(begin), end - begin);
         }
 #endif
-        if (detail::use_lanes(first, last) && end - begin <= 32) {
+        if (!std::is_constant_evaluated() && end - begin <= 32 && (last - first) * (end - begin) >= 8) {
             const auto* keys = std::to_address(begin);
             const auto m = end - begin;
             return first + detail::first_match<false>(std::to_address(first), last - first,
-                [=](__m512i v, std::size_t) {
-                    auto mask = detail::matches<T>(v, detail::broadcast(keys[0]));
-                    for (int j = 1; j < m; ++j)
-                        mask |= detail::matches<T>(v, detail::broadcast(keys[j]));
-                    return mask;
-                });
+                [=](const __m512i& v, std::size_t) { return detail::matches_any(v, keys, m); });
         }
     }
 #endif

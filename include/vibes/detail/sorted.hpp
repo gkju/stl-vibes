@@ -17,8 +17,8 @@ template<class Order>
     b = sorting::merge_lanes<Order, w / 2>(b);
 }
 
-// A merge of two inputs of at least one vector each. 'carry' holds the later half
-// of the last pair, so the later input head is at least as large as every key in it.
+// A merge of two inputs. 'carry' holds the later half of the last pair, so the
+// later input head is at least as large as every key in it.
 // Floats of one sign order like their bits, or in reverse if Negative, and integer
 // lanes need fewer instructions. The zeros are merged elsewhere.
 template<class T, bool Down, bool Negative>
@@ -27,16 +27,24 @@ struct block_merge {
     using lane = std::conditional_t<std::integral<T>, T, std::conditional_t<sizeof(T) == 4, std::int32_t, std::int64_t>>;
     static constexpr auto w = std::ptrdiff_t(width<T>);
     const T *a, *ae, *b, *be;
-    T* out;
+    T *out, *end;
     __m512i carry;
 
     block_merge(const T* a0, const T* a1, const T* b0, const T* b1, T* to)
-        : a(a0 + w), ae(a1), b(b0), be(b1), out(to), carry(_mm512_loadu_si512(a0)) {}
+        : a(a0 + std::min(a1 - a0, w)), ae(a1), b(b0), be(b1), out(to),
+          end(to + (a1 - a0) + (b1 - b0)), carry(load_up_to(a0, static_cast<std::size_t>(a1 - a0), broadcast(last_key()))) {}
+
+    // Orders after every key of this sign, or is that very key.
+    static T last_key() {
+        if constexpr (std::integral<T>) return order::last_value();
+        else if constexpr (Down == Negative) return order::last_value();
+        else return Negative ? -T{0} : T{0};
+    }
 
     [[gnu::always_inline]] bool full() const { return ae - a >= w && be - b >= w; }
 
     [[gnu::always_inline]] void take(__m512i next) {
-        merge_pair<sorting::order<lane, Down != Negative>>(carry, next);
+        merge_pair<lane_order>(carry, next);
         _mm512_storeu_si512(out, carry);
         out += w;
         carry = next;
@@ -54,26 +62,42 @@ struct block_merge {
         take(next);
     }
 
+    // Merge what is left as if last keys without end followed both inputs, and store
+    // only as many as are real. No branch depends on which input runs out first.
     void finish() {
         while (full()) step();
-        // One input has less than a vector left. Go on while the other is next.
-        for (;;) {
-            if (a == ae || (b != be && order::before(*b, *a))) {
-                std::swap(a, b);
-                std::swap(ae, be);
-            }
-            if (ae - a < w) break;
-            const auto next = _mm512_loadu_si512(a);
-            a += w;
-            take(next);
+        const T last = last_key();
+        const auto padding = broadcast(last);
+        while (a != ae || b != be) {
+            const auto na = ae - a, nb = be - b;
+            const T *x = na ? a : &last, *y = nb ? b : &last;
+            const auto second = std::ptrdiff_t{0} - (order::before(*y, *x) | !na);
+            const auto from_x = reinterpret_cast<std::uintptr_t>(x), from_y = reinterpret_cast<std::uintptr_t>(y);
+            const auto n = std::min(w, na ^ ((na ^ nb) & second));
+            auto next = load_first(reinterpret_cast<const T*>(from_x ^ ((from_x ^ from_y) & second)), n, padding);
+            a += n & ~second;
+            b += n & second;
+            merge_pair<lane_order>(carry, next);
+            store_rest();
+            carry = next;
         }
-        alignas(64) T tail[w];
-        _mm512_store_si512(tail, carry);
-        for (T x : tail) {
-            while (a != ae && order::before(*a, x)) *out++ = *a++;
-            *out++ = x;
-        }
-        std::merge(a, ae, b, be, out, order::before);
+        store_rest();
+    }
+
+private:
+    using lane_order = sorting::order<lane, Down != Negative>;
+
+    [[gnu::always_inline]] void store_rest() {
+        const auto n = std::min(w, end - out);
+        masked_store(out, (bits{1} << n) - 1, carry);
+        out += n;
+    }
+
+    // Up to one vector, possibly nothing.
+    static __m512i load_first(const T* p, std::ptrdiff_t n, __m512i fill) {
+        const auto mask = (1u << n) - 1;
+        if constexpr (sizeof(T) == 4) return _mm512_mask_loadu_epi32(fill, static_cast<__mmask16>(mask), p);
+        else return _mm512_mask_loadu_epi64(fill, static_cast<__mmask8>(mask), p);
     }
 };
 
@@ -288,8 +312,7 @@ void merge_all(const T* a, const T* ae, const T* b, const T* be, T* out) {
         out = std::merge(x, xe, y, ye, out, sorting::order<T, Down>::before);
     };
     around_zeros<T, Down, true>(a, ae, b, be, [&](const T* x, const T* xe, const T* y, const T* ye) {
-        constexpr auto w = static_cast<std::ptrdiff_t>(width<T>);
-        if (xe - x < w || ye - y < w) return host(x, xe, y, ye);
+        if (x == xe || y == ye || (xe - x) + (ye - y) < 8) return host(x, xe, y, ye);
         if (std::floating_point<T> && *x < 0) merge_blocks<Down, true>(x, xe, y, ye, out);
         else merge_blocks<Down, false>(x, xe, y, ye, out);
         out += (xe - x) + (ye - y);
@@ -304,7 +327,7 @@ template<class I, class J, class O, class C = std::less<>>
 constexpr O merge(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
     if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
-        if (detail::use_blocks(a, ae) && detail::use_blocks(b, be)) {
+        if (detail::use_lanes(a, ae) && detail::use_lanes(b, be)) {
             using T = std::iter_value_t<I>;
             detail::merge_all<detail::sorting::sorts_down<C, T>>(
                 std::to_address(a), std::to_address(ae), std::to_address(b), std::to_address(be), std::to_address(out));
