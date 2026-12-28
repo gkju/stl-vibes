@@ -763,6 +763,50 @@ void exceptions() {
     }
 }
 
+// Up to four strings live in one block without a table. The fifth brings the table.
+void few_without_table() {
+    using A = counting<std::pair<const std::string, int>, true>;
+    using map = vibes::unordered_map<std::string, int, std::hash<std::string>, std::equal_to<std::string>, A>;
+    ledger book;
+    {
+        map m(A{book});
+        std::vector<std::pair<const std::string, int>*> at;
+        for (int i = 0; i < 4; ++i) {
+            const auto [it, added] = m.emplace(std::piecewise_construct, std::forward_as_tuple("key " + std::to_string(i)), std::forward_as_tuple(i));
+            CHECK(added && book.blocks == 1 && m.bucket_count() == 4);
+            at.push_back(std::addressof(*it));
+            if (i < 3) CHECK(!m.emplace(std::piecewise_construct, std::forward_as_tuple("key " + std::to_string(i)), std::forward_as_tuple(9)).second); // In a full block it would need another one.
+            CHECK(!m.try_emplace("key " + std::to_string(i), 9).second);
+            inspect::check(m);
+        }
+        const map copy = m;
+        CHECK(copy == m && book.blocks == 2);
+        std::size_t in_buckets = 0;
+        for (std::size_t b = 0; b < m.bucket_count(); ++b) in_buckets += m.bucket_size(b);
+        CHECK(in_buckets == 4 && m.load_factor() == 1.0f);
+
+        CHECK(m.erase("key 1") == 1 && m.erase("key 1") == 0 && !m.contains("key 1") && m.size() == 3);
+        CHECK(m.erase(m.find("key 0")) != m.end() && m.count("key 0") == 0 && m.size() == 2);
+        inspect::check(m);
+        for (int i = 4; i < 7; ++i) { m["key " + std::to_string(i)] = i; inspect::check(m); }
+        CHECK(book.blocks == 4 && m.size() == 5 && m.bucket_count() > 4);
+        CHECK(std::addressof(*m.find("key 2")) == at[2] && std::addressof(*m.find("key 3")) == at[3]);
+        for (const int i : {2, 3, 4, 5, 6}) CHECK(m.at("key " + std::to_string(i)) == i);
+
+        map moved = std::move(m);
+        CHECK(moved.size() == 5 && m.empty() && m.begin() == m.end());
+        m = copy;
+        m.clear();
+        CHECK(m.empty() && !m.contains("key 0") && m.insert({"key 0", 1}).second && m.size() == 1);
+        m.swap(moved);
+        CHECK(m.size() == 5 && moved.size() == 1 && moved.contains("key 0"));
+        m.reserve(100);
+        inspect::check(m);
+        inspect::check(moved);
+    }
+    CHECK(book.blocks == 0 && book.objects == 0);
+}
+
 void failed_allocations() {
     using A = counting<std::pair<const int, int>, true>;
     for (long at = 0; at < 30; ++at) {
@@ -1002,6 +1046,7 @@ void local_iterators(std::size_t largest = 3000) {
     exceptions<vibes::unordered_map<std::uint64_t, tracked, tracked_hash>>();
     exceptions<vibes::fast_unordered_map<tracked, tracked, tracked_hash>>();
     exceptions<vibes::fastfast_unordered_map<std::uint64_t, tracked, tracked_hash>>();
+    few_without_table();
     failed_allocations();
     failed_splits();
     first_goes_first<vibes::unordered_set<int>>(200000);
