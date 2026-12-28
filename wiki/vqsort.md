@@ -36,8 +36,8 @@ Compared with `std::sort` from GCC and Clang, on one Ryzen 9 9950X3D under WSL. 
 | Random keys, 2 to 8 | About 6 to 10 times faster |
 | Random keys, 1,000 or more | About 10 to 30 times faster |
 | Keys that are already in order | Faster from 9 keys on, because it checks for that first |
-| Exactly 5 or 6 keys, always in order | Up to 1 ns slower |
-| 12 keys that were copied into place just before | About 20 ns instead of 15 to 18. Other numbers of keys are being [measured again](https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md) |
+| 2 to 4 ascending keys that were written just before | 5.5 to 10.4 ns instead of 3.2 to 9.0, writing and reading included |
+| 12 `uint64_t` keys that were copied into place just before | About 20 ns instead of 18, with GCC |
 
 </details>
 
