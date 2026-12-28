@@ -115,11 +115,13 @@ A pointer that is gone before the next change is harmless, so `m[k] = v` and `fo
 
 Iterators are judged by what ours can do. `fastset` and `fastmap` find a small key again after a change (up to 16 bytes, copied bit by bit), and `fast_unordered_*` any key. So an old iterator only counts against `fastset` and `fastmap`, and only with other keys, such as strings. If one needs a new search, a note says so, because it costs time. Iterators of `fast_unordered_*`, and those of `fastset` with small keys, return copies, so a pointer to what they return does not last either.
 
+An ordered container also needs an order that depends on nothing but its keys. `fastset` and `fastmap` may compare with a key that was erased earlier, so they lose elements if the program erases a key, changes what decides its place, and inserts it again. An example is a set of node numbers sorted by a table of distances. If the comparison follows a pointer in the key, that object may be gone. So the answer is "check" for a comparison that reads a variable outside the keys, has members of its own, follows a pointer or reference, or is only known when the program runs. `std::string_view` keys count as pointers. Comparing the pointers themselves is fine, and so are constants. This also covers an `operator<` of the key's class, and whatever these functions call.
+
 A note that says `before switching` marks code that would mean something else with the `fast` type, although it would still compile. An example is a reference taken through an iterator of an unordered map, because `fast_unordered_map`'s iterators return copies. If you switch by hand, change those lines first. `--apply` does that where it can, and otherwise picks another type.
 
 ## What it guarantees
 
-If the answer is "can be", then no pointer, reference or iterator to an element of that container is used after a change that could move the element, on any path through the program, for any input. The exception is an iterator that finds its key again. This holds under these assumptions:
+If the answer is "can be", then no pointer, reference or iterator to an element of that container is used after a change that could move the element, on any path through the program, for any input. The exception is an iterator that finds its key again. And the order of a set or map depends on its keys alone. This holds under these assumptions:
 
 - **The tool reads the whole program.** Every source file that touches the container is in `compile_commands.json` and compiles. If a file has errors, everything it may use is "may". If a function without source gets a container, or a pointer to an element, that container is "may". A library that is linked with the program and calls its functions without being told of them is not seen.
 - **Code without source keeps to its interface.** It calls functions of the program only if it was given a pointer to them, and reaches only objects that it was given or that are global.
@@ -137,7 +139,7 @@ The tool does not run the program. It assumes that every branch can be taken and
 
 It is a program too, and may have mistakes. These tests look for them, and the first two run in `ctest`:
 
-- 359 small programs, most of which keep a pointer in a way that is hard to follow. Each is switched, built with `VIBES_CHECK_POINTERS` and AddressSanitizer, run, and compared with the original.
+- 373 small programs, most of which keep a pointer in a way that is hard to follow. Each is switched, built with `VIBES_CHECK_POINTERS` and AddressSanitizer, run, and compared with the original.
 - Random programs that keep, pass and drop pointers in many ways, tested in the same way: `tests/pointers/random_programs.py <element-pointers> --count 1000`.
 - The [real programs](#real-programs) below.
 
@@ -161,7 +163,7 @@ Multisets and multimaps have no `fast` type yet.
 
 ## How it works
 
-`collect.cpp` reads one file at a time. For each function it works out which variables and temporaries may point into which container, and which of them are still needed at each change and each call. `link.cpp` then puts the functions together: what each one changes, returns and keeps, including through virtual calls, function pointers, lambdas and threads. `outside.cpp` reads the bodies of library functions to see which of the program's functions they call. A pointer that is followed lives in a local variable, a temporary, or an object that is passed by reference. Wherever else it goes, into a member, a global or a cast, it counts as kept for good. A member such as `Graph::nodes_` counts as one container for all objects of its class, but if two different objects are involved, the answer is only "may".
+`collect.cpp` reads one file at a time. For each function it works out which variables and temporaries may point into which container, and which of them are still needed at each change and each call. `link.cpp` then puts the functions together: what each one changes, returns and keeps, including through virtual calls, function pointers, lambdas and threads. `outside.cpp` reads the bodies of library functions to see which of the program's functions they call. `order.cpp` reads the comparisons. A pointer that is followed lives in a local variable, a temporary, or an object that is passed by reference. Wherever else it goes, into a member, a global or a cast, it counts as kept for good. A member such as `Graph::nodes_` counts as one container for all objects of its class, but if two different objects are involved, the answer is only "may".
 
 `types.cpp` collects where container types are written and which of them values pass between. `rewrite.cpp` picks a type for each group of them, writes the new source and compiles it.
 

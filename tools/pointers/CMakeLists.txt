@@ -10,7 +10,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 find_package(Clang REQUIRED CONFIG)
-add_executable(element-pointers main.cpp collect.cpp outside.cpp types.cpp link.cpp rewrite.cpp)
+add_executable(element-pointers main.cpp collect.cpp outside.cpp order.cpp types.cpp link.cpp rewrite.cpp)
 target_include_directories(element-pointers SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})
 separate_arguments(definitions UNIX_COMMAND "${LLVM_DEFINITIONS}")
 target_compile_definitions(element-pointers PRIVATE ${definitions} "CLANG_RESOURCE_DIR=\"${LLVM_LIBRARY_DIR}/clang/${LLVM_VERSION_MAJOR}\""
