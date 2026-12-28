@@ -483,3 +483,21 @@ void passed_to_unseen_code() {
     unseen(m);
     x = 1;
 }
+template<class F, class G>
+void call_both(F f, G g) { f(); g(); }
+void two_lambdas() {
+    std::map<int, long> m; // expect: stable
+    long& x = m[1];
+    call_both([&] { m[2] = 1; }, [&] { m[3] = 1; });
+    x = 2;
+}
+void an_iterator_owns_nothing() {
+    std::map<int, std::map<int, long>> m; // expect: fast
+    std::map<int, std::map<int, long>>::iterator i = m.find(1);
+    if (i != m.end()) use(i->second.size());
+}
+void several_equal_keys() {
+    std::multimap<int, long> m; // expect: fast
+    m.insert({1, 2});
+    use(m.count(1));
+}

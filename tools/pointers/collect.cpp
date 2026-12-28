@@ -187,6 +187,7 @@ struct file {
         i.type = text(t.getNonReferenceType().getUnqualifiedType().getAsString(policy));
         i.loc = where(l);
         i.kind = *container(c);
+        i.multi = c->getName().contains("multi");
         i.remembers = remembered(type_arg(c, 0));
     }
     std::string function_key(const DeclContext* c) {
@@ -1093,9 +1094,9 @@ private:
         c.callee = f_.text(usr(d));
         c.loc = f_.where(x->getExprLoc());
         c.args = std::move(list);
-        c.live = std::move(live);
+        c.live = live;
         c.listed = true;
-        for (const auto* a : args) if (const auto* l = lambda(a)) call_lambda(x, l, {}, c.live);
+        for (const auto* a : args) if (const auto* l = lambda(a)) call_lambda(x, l, {}, live); // This adds to calls, which may move c.
     }
     argument pass(const Expr* e, QualType param, const state& s) {
         argument a;
@@ -1201,7 +1202,7 @@ public:
     // vector<map<...>> v: the maps inside are one entry, v[].
     void inner(const std::string& key, const std::string& name, QualType t, const DeclaratorDecl* d, int depth) {
         while (t->isArrayType()) t = QualType(t->getArrayElementTypeNoTypeQual(), 0);
-        if (t->isPointerType() || t->isReferenceType()) return; // Declared elsewhere.
+        if (t->isPointerType() || t->isReferenceType() || file::iterator_like(record(t))) return; // Declared elsewhere.
         if (f_.container_in(t)) return f_.describe({f_.text(key), 0}, name, t, d->getLocation(), true);
         if (const auto* args = template_args(record(t)); args && depth < 4)
             for (const auto& a : args->asArray()) if (a.getKind() == TemplateArgument::Type && f_.mentions_container(a.getAsType())) return inner(key, name, a.getAsType(), d, depth + 1);

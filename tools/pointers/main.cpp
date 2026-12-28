@@ -36,8 +36,10 @@ struct printer {
     const std::map<sym, report>& reports;
     const std::string& text(sym s) const { return a.text[s]; }
 
-    static const char* fast(family f) {
-        switch (f) {
+    // What takes the place of a container, or nothing if we have no fast version.
+    std::string fast(const place_info& i) const {
+        if (i.multi) return "";
+        switch (i.kind) {
         case family::ordered_set: return "vibes::fastset";
         case family::ordered_map: return "vibes::fastmap";
         case family::unordered_set: return "vibes::fast_unordered_set";
@@ -68,6 +70,7 @@ struct printer {
     }
     void human() const {
         std::map<verdict, int> count;
+        int none = 0;
         std::vector<std::pair<sym, const report*>> order;
         for (const auto& [k, r] : reports) order.emplace_back(k, &r);
         const auto place = [&](sym k) {
@@ -78,10 +81,11 @@ struct printer {
         std::sort(order.begin(), order.end(), [&](const auto& x, const auto& y) { return place(x.first) < place(y.first); });
         for (const auto& [k, r] : order) {
             const auto& i = a.places.at(k);
-            ++count[r->answer];
+            r->answer == verdict::movable && fast(i).empty() ? ++none : ++count[r->answer];
             llvm::outs() << text(i.loc) << ": ";
             const std::string what = "'" + text(i.name) + "' (" + text(i.type) + ")";
-            if (r->answer == verdict::movable) llvm::outs() << "remark: " << what << " can be " << fast(i.kind) << "\n";
+            const std::string to = fast(i).empty() ? "the fast type" : fast(i);
+            if (r->answer == verdict::movable) llvm::outs() << "remark: " << what << (fast(i).empty() ? " does not need elements that stay in place, but there is no fast type for it yet" : " can be " + to) << "\n";
             else if (r->answer == verdict::unsure) llvm::outs() << "warning: " << what << " may need elements that stay in place\n";
             else llvm::outs() << "warning: " << what << (r->proof.empty() ? " uses node handles, so it has to stay in std\n" : " needs elements that stay in place\n");
             explain(r->proof);
@@ -90,13 +94,13 @@ struct printer {
             if (r->answer == verdict::unsure) for (const auto& [who, at] : r->unseen) note(at, "is passed to a function whose body was not among the files");
             if (r->answer == verdict::movable && !r->searches.empty()) {
                 const auto& f = *r->searches.begin();
-                note(f.taken, std::to_string(r->searches.size()) + (r->searches.size() == 1 ? " iterator is" : " iterators are") + " used after a change, such as this one; " + fast(i.kind) + "'s find their key again, at the price of a search");
+                note(f.taken, std::to_string(r->searches.size()) + (r->searches.size() == 1 ? " iterator is" : " iterators are") + " used after a change, such as this one; " + to + "'s find their key again, at the price of a search");
             }
             if (r->answer != verdict::stable && !r->copies.empty()) {
-                note(r->copies.begin()->kept_at, "before switching: " + std::string(fast(i.kind)) + "'s iterators return copies, so take this reference from at() (" + std::to_string(r->copies.size()) + " place" + (r->copies.size() == 1 ? "" : "s") + ")");
+                note(r->copies.begin()->kept_at, "before switching: " + to + "'s iterators return copies, so take this reference from at() (" + std::to_string(r->copies.size()) + " place" + (r->copies.size() == 1 ? "" : "s") + ")");
             }
         }
-        llvm::outs() << order.size() << (order.size() == 1 ? " container: " : " containers: ") << count[verdict::movable] << " can use a fast type, " << count[verdict::stable] << " cannot, " << count[verdict::unsure] << " to check by hand\n";
+        llvm::outs() << order.size() << (order.size() == 1 ? " container: " : " containers: ") << count[verdict::movable] << " can use a fast type, " << count[verdict::stable] << " cannot, " << count[verdict::unsure] << " to check by hand" << (none ? ", " + std::to_string(none) + " could, but there is no fast type for multisets and multimaps yet" : "") << "\n";
     }
     llvm::json::Array list(const std::set<finding>& all) const {
         llvm::json::Array r;
@@ -116,7 +120,7 @@ struct printer {
             for (const auto& [w, at] : r.unseen) unseen.push_back(text(at));
             for (const auto& [w, at] : r.std_only) only.push_back(text(at));
             all.push_back(llvm::json::Object{{"name", text(i.name)}, {"type", text(i.type)}, {"declared", text(i.loc)},
-                {"verdict", r.answer == verdict::movable ? "fast" : r.answer == verdict::stable ? "stable" : "check"}, {"fast_type", fast(i.kind)},
+                {"verdict", r.answer == verdict::movable ? "fast" : r.answer == verdict::stable ? "stable" : "check"}, {"fast_type", fast(i)},
                 {"proof", list(r.proof)}, {"maybe", list(r.maybe)}, {"iterators_that_search_again", list(r.searches)}, {"references_to_copies", list(r.copies)},
                 {"passed_to_unseen_code", std::move(unseen)}, {"node_handles", std::move(only)}});
         }

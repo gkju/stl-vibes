@@ -41,6 +41,7 @@ enum class family { ordered_set, ordered_map, unordered_set, unordered_map };
 struct place_info {
     sym name = 0, type = 0, loc = 0;
     family kind = family::ordered_set;
+    bool multi = false;     // Holds equal keys.
     bool remembers = false; // An ordered fast iterator finds its key again after a change.
     bool declared = false;  // By value, in the program's own code: something one could replace.
 };

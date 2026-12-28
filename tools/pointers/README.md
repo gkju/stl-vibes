@@ -67,13 +67,13 @@ These are the answers for five programs, on 4 cores. Test programs in the same b
 
 | Program | Files | Containers | `fast` | Not | By hand | Time |
 | --- | --- | --- | --- | --- | --- | --- |
-| Ninja 1.11.1 | 55 | 43 | 43 | 0 | 0 | 3 s |
-| bedtools 2.31.1 | 162 | 68 | 64 | 3 | 1 | 14 s |
-| GEOS 3.12.1 | 709 | 366 | 363 | 0 | 3 | 77 s |
-| HiGHS 1.16.1 | 238 | 59 | 57 | 0 | 2 | 40 s |
-| Gmsh 4.12.1 | 510 | 1,342 | 1,317 | 17 | 8 | 71 s |
+| Ninja 1.11.1 | 55 | 42 | 42 | 0 | 0 | 5 s |
+| bedtools 2.31.1 | 162 | 62 | 56, and 2 multimaps | 3 | 1 | 22 s |
+| GEOS 3.12.1 | 709 | 366 | 363 | 0 | 3 | 2 min |
+| HiGHS 1.16.1 | 238 | 58 | 52, and 4 multimaps | 0 | 2 | 1 min |
+| Gmsh 4.12.1 | 510 | 1,241 | 1,152, and 64 multisets and multimaps | 17 | 8 | 2 min |
 
-Four bedtools files did not compile here and were left out.
+Multisets and multimaps have no `fast` type yet. Four bedtools files did not compile here and were left out.
 
 - **Gmsh** has the clearest case. `adaptiveVertex::add` inserts into a `std::set` and returns a pointer to the element, and its callers collect several of those before using them.
 - **HiGHS** keeps set iterators in vectors. For most of its sets that is fine, since the keys are pairs of numbers. Two sets have 24-byte keys, and those are the two to check by hand.
