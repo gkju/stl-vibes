@@ -140,22 +140,22 @@ Two rules differ from `fastfastset`:
 
 It needs AVX-512 and numbers or pointers of 4 or 8 bytes with `std::less` or `std::greater`. With other keys, such as strings, it is the same as `fastfastset`.
 
-A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there:
+A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there. Other work ran on the machine, so these are the fastest of four runs:
 
 | | `std::set` | `fastfastset` | `fastwriteset` |
 |---|---|---|---|
-| Add in random order | 313 | 44 | 29 |
-| Add or remove one | 455 | 49 | 26 |
-| The same, with 10% short walks | 574 | 51 | 31 |
-| Half changes, half short walks | 910 | 58 | 54 |
-| 90% short walks | 1,585 | 62 | 62 |
-| Is it there, many separate lookups | 633 | 19 | 19 |
-| `lower_bound` | 637 | 18 | 23 |
-| Walk through all, for the first time | 105 | 1.2 | 1.0 |
-| Walk through all again | 106 | 1.1 | 0.4 |
-| Walk through all after many random changes | 107 | 1.0 | 1.6 |
+| Add in random order | 424 | 30 | 29 |
+| Add or remove one | 499 | 31 | 27 |
+| The same, with 10% short walks | 586 | 32 | 32 |
+| Half changes, half short walks | 956 | 42 | 56 |
+| 90% short walks | 1,662 | 61 | 59 |
+| Is it there, many separate lookups | 755 | 20 | 20 |
+| `lower_bound` | 736 | 24 | 26 |
+| Walk through all, for the first time | 117 | 0.8 | 1.0 |
+| Walk through all again | 120 | 1.2 | 0.4 |
+| Walk through all after many random changes | 117 | 1.1 | 2.0 |
 
-The numbers for `fastfastset` in this table are from before it moved keys with vector instructions. In a first timing with that, adding or removing one takes 34 ns with a million keys, and 9 ns against 6 in `fastwriteset` with 1,024. So `fastwriteset` is now mostly worth it for very large sets.
+**It pays off only when nearly all calls are changes.** `fastfastset` now moves its keys with a few vector instructions, so most of the difference is gone. The clearest gain is in small sets: with 1,024 keys, adding or removing one takes 6.2 ns against 8.9. With 10% short walks the two are equal, and with 65,536 keys they are equal even without walks.
 
 <details>
 <summary>Where it loses to <code>fastfastset</code></summary>
@@ -164,13 +164,12 @@ GCC, nanoseconds each, `fastfastset` → `fastwriteset`:
 
 | Case | Result |
 |---|---|
-| Taking out the first key and adding one, 16 keys | 22 → 36, because each `first` sorts the leaf again. With 65,536 keys 44 → 49 |
+| Taking out the first key and adding one, 16 keys | 20 → 35, because each `first` sorts the leaf again. With 65,536 keys 35 → 47 |
 | `lower_bound` | Up to 6.3 against 4.0 with 16 keys, and 23 against 18 with a million |
 | First walk with 16 or 1,024 keys, for each key | 0.3 → 0.6 and 0.8 → 1.2 |
 | 32-bit keys with 64-bit values, walking after many changes, a million keys | 1.5 → 5.3 |
-| The same map, half changes and half short walks | 37 → 47 with 65,536 keys, 89 → 105 with a million |
+| Half changes, half short walks | 17 → 25 with 1,024 keys, 22 → 36 with 65,536, and 18 → 30 in a map with 1,024 |
 | 64-bit keys, lookups | 5.4 → 8.5 with 16 keys, 13 → 16 with 65,536 |
-| 64-bit keys, half short walks, 65,536 keys | 38 → 43 |
 | Adding 16 keys in ascending order, for each | 11 → 13, and 15 → 23 in the map |
 | Memory with 16 keys, for each | 26 → 34 bytes, and 42 → 66 in the map. From 1,024 keys on it needs about 15% less |
 
@@ -199,6 +198,8 @@ A million random 32-bit keys in a set, GCC, nanoseconds each:
 | Search and walk 100 keys | 10,180 | 10,040 | 1,231 | 495 | 285 |
 | Remove one, add one (each) | 524 | 612 | 127 | 72 | 65 |
 | Bytes for each key | 48 | 48 | 35 | 8 | 8 |
+
+These numbers are from before the leaves moved their keys with vector instructions. Since then, adding in random order takes about 15% less in `vibes::set` and 35% less in the fast versions, and removing one and adding one about 25% less in all three.
 
 The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why the second row gains so much more than the third.
 

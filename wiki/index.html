@@ -872,7 +872,7 @@ Watch out for"><strong>Reading can move keys</strong></td>
 </tbody>
 </table></div>
 <p>It needs AVX-512 and numbers or pointers of 4 or 8 bytes with <code>std::less</code> or <code>std::greater</code>. With other keys, such as strings, it is the same as <code>fastfastset</code>.</p>
-<p>A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there:</p>
+<p>A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there. Other work ran on the machine, so these are the fastest of four runs:</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -887,85 +887,85 @@ Watch out for"><strong>Reading can move keys</strong></td>
 <td data-l="
 
 ">Add in random order</td>
-<td data-l="std::set">313</td>
-<td data-l="fastfastset">44</td>
+<td data-l="std::set">424</td>
+<td data-l="fastfastset">30</td>
 <td data-l="fastwriteset">29</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Add or remove one</td>
-<td data-l="std::set">455</td>
-<td data-l="fastfastset">49</td>
-<td data-l="fastwriteset">26</td>
+<td data-l="std::set">499</td>
+<td data-l="fastfastset">31</td>
+<td data-l="fastwriteset">27</td>
 </tr>
 <tr>
 <td data-l="
 
 ">The same, with 10% short walks</td>
-<td data-l="std::set">574</td>
-<td data-l="fastfastset">51</td>
-<td data-l="fastwriteset">31</td>
+<td data-l="std::set">586</td>
+<td data-l="fastfastset">32</td>
+<td data-l="fastwriteset">32</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Half changes, half short walks</td>
-<td data-l="std::set">910</td>
-<td data-l="fastfastset">58</td>
-<td data-l="fastwriteset">54</td>
+<td data-l="std::set">956</td>
+<td data-l="fastfastset">42</td>
+<td data-l="fastwriteset">56</td>
 </tr>
 <tr>
 <td data-l="
 
 ">90% short walks</td>
-<td data-l="std::set">1,585</td>
-<td data-l="fastfastset">62</td>
-<td data-l="fastwriteset">62</td>
+<td data-l="std::set">1,662</td>
+<td data-l="fastfastset">61</td>
+<td data-l="fastwriteset">59</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Is it there, many separate lookups</td>
-<td data-l="std::set">633</td>
-<td data-l="fastfastset">19</td>
-<td data-l="fastwriteset">19</td>
+<td data-l="std::set">755</td>
+<td data-l="fastfastset">20</td>
+<td data-l="fastwriteset">20</td>
 </tr>
 <tr>
 <td data-l="
 
 "><code>lower_bound</code></td>
-<td data-l="std::set">637</td>
-<td data-l="fastfastset">18</td>
-<td data-l="fastwriteset">23</td>
+<td data-l="std::set">736</td>
+<td data-l="fastfastset">24</td>
+<td data-l="fastwriteset">26</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Walk through all, for the first time</td>
-<td data-l="std::set">105</td>
-<td data-l="fastfastset">1.2</td>
+<td data-l="std::set">117</td>
+<td data-l="fastfastset">0.8</td>
 <td data-l="fastwriteset">1.0</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Walk through all again</td>
-<td data-l="std::set">106</td>
-<td data-l="fastfastset">1.1</td>
+<td data-l="std::set">120</td>
+<td data-l="fastfastset">1.2</td>
 <td data-l="fastwriteset">0.4</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Walk through all after many random changes</td>
-<td data-l="std::set">107</td>
-<td data-l="fastfastset">1.0</td>
-<td data-l="fastwriteset">1.6</td>
+<td data-l="std::set">117</td>
+<td data-l="fastfastset">1.1</td>
+<td data-l="fastwriteset">2.0</td>
 </tr>
 </tbody>
 </table></div>
-<p>The numbers for <code>fastfastset</code> in this table are from before it moved keys with vector instructions. In a first timing with that, adding or removing one takes 34 ns with a million keys, and 9 ns against 6 in <code>fastwriteset</code> with 1,024. So <code>fastwriteset</code> is now mostly worth it for very large sets.</p>
+<p><strong>It pays off only when nearly all calls are changes.</strong> <code>fastfastset</code> now moves its keys with a few vector instructions, so most of the difference is gone. The clearest gain is in small sets: with 1,024 keys, adding or removing one takes 6.2 ns against 8.9. With 10% short walks the two are equal, and with 65,536 keys they are equal even without walks.</p>
 <details>
 <summary>Where it loses to <code>fastfastset</code></summary>
 <p>GCC, nanoseconds each, <code>fastfastset</code> → <code>fastwriteset</code>:</p>
@@ -981,7 +981,7 @@ Watch out for"><strong>Reading can move keys</strong></td>
 <td data-l="
 
 Case">Taking out the first key and adding one, 16 keys</td>
-<td data-l="Result">22 → 36, because each <code>first</code> sorts the leaf again. With 65,536 keys 44 → 49</td>
+<td data-l="Result">20 → 35, because each <code>first</code> sorts the leaf again. With 65,536 keys 35 → 47</td>
 </tr>
 <tr>
 <td data-l="
@@ -1004,20 +1004,14 @@ Case">32-bit keys with 64-bit values, walking after many changes, a million keys
 <tr>
 <td data-l="
 
-Case">The same map, half changes and half short walks</td>
-<td data-l="Result">37 → 47 with 65,536 keys, 89 → 105 with a million</td>
+Case">Half changes, half short walks</td>
+<td data-l="Result">17 → 25 with 1,024 keys, 22 → 36 with 65,536, and 18 → 30 in a map with 1,024</td>
 </tr>
 <tr>
 <td data-l="
 
 Case">64-bit keys, lookups</td>
 <td data-l="Result">5.4 → 8.5 with 16 keys, 13 → 16 with 65,536</td>
-</tr>
-<tr>
-<td data-l="
-
-Case">64-bit keys, half short walks, 65,536 keys</td>
-<td data-l="Result">38 → 43</td>
 </tr>
 <tr>
 <td data-l="
@@ -1128,6 +1122,7 @@ Case">Memory with 16 keys, for each</td>
 </tr>
 </tbody>
 </table></div>
+<p>These numbers are from before the leaves moved their keys with vector instructions. Since then, adding in random order takes about 15% less in <code>vibes::set</code> and 35% less in the fast versions, and removing one and adding one about 25% less in all three.</p>
 <p>The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why the second row gains so much more than the third.</p>
 <details>
 <summary>Where they lose</summary>
