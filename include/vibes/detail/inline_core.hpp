@@ -544,8 +544,8 @@ public:
                 if constexpr (remembers) key_ = here();
                 return *this;
             }
-            const auto [l, p] = after_leaf(core_, leaf_, pos_);
-            return set(l, p);
+            if (core_->tree_.small()) return set(nowhere, 0);
+            return set(core_->template bound_in_tree<true>(here()));
         }
         const auto [l, p] = look<true>(core_, leaf_, pos_, remembered());
         return set(l, p);
@@ -583,12 +583,6 @@ private:
             assert(!"a fastset or fastmap iterator was used after a change, and its key type is not remembered");
             return here();
         }
-    }
-    // The first element after the last one of a leaf.
-    [[gnu::noinline]] static spot after_leaf(const Core* core, index l, int p) {
-        if (core->tree_.small()) return {nowhere, 0};
-        const auto c = core->template bound<true>(core->tree_.keys(l)[p]);
-        return {c.leaf, c.pos};
     }
     // Where the iterator is now. Leaves it unchanged, so reading stays thread-safe.
     [[gnu::always_inline]] spot place() const {
