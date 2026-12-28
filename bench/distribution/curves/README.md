@@ -83,7 +83,7 @@ Speed of `pieces<>` against the faster of `vibes::set` and `fastset`:
 ## Where it loses
 
 - **Small sets.** With 1,024 and 4,096 keys it still finds keys faster in most shapes, but inserting is up to twice as slow as in the tree, because the table is made anew each time the set grows. With 256 keys that aren't uniform the tree is usually better at both.
-- **Real programs.** In the recordings of bedtools, GEOS, Gmsh, Ninja and SymEngine it never was the fastest type. GEOS and Gmsh build hundreds of sets with 300 to 600 keys each, and in the others the keys are dense or uniform, so a simpler type does better.
+- **Real programs.** In the recordings of bedtools, GEOS, Gmsh, Ninja and SymEngine it never was the fastest type. GEOS and Gmsh build hundreds of sets with 300 to 600 keys each, and in the others the keys are dense or uniform, so a simpler type does better. The numbers are in [structures](../structures/README.md).
 - **Uniform keys with 10% in clusters.** Inserting is only 0.6× as fast as in the tree. `uniform<>` is better there, and leaves the clusters to the tree.
 - **Ascending and drifting keys.** New keys always come after the last line, so inserting is slightly slower than in the tree.
 - **Uniform keys.** `uniform<>` inserts faster, because it has nothing to fit. For uniform `double` keys it also finds keys faster, 3.5× against 2.1×, because it works with the values. `pieces<>` works with their bits, which aren't uniform.

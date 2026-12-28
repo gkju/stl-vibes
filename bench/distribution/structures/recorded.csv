@@ -1,0 +1,715 @@
+input,type,ns,hits,round
+bedtools,uniform,9.380,161456,0
+bedtools,pgm,29.970,161456,0
+ninja running,std_hash,16.756,261357,0
+symengine,lipp,cannot,,0
+bedtools,fast,7.390,161456,0
+gmsh,std_hash,11.251,153281,0
+bedtools,vibes,5.258,161456,0
+ninja wanted,lipp,cannot,,0
+gmsh,filtered,8.331,153281,0
+geos,std,31.118,283190,0
+ninja running,vibes,15.440,261357,0
+ninja wanted,std_hash,13.092,439544,0
+symengine,filtered,6.314,5991,0
+ninja running,recent,17.376,261357,0
+geos,uniform,16.354,283190,0
+symengine,uniform,2.883,5991,0
+symengine,pieces,3.216,5991,0
+symengine,vibes,6.354,5991,0
+ninja wanted,fast,14.078,439544,0
+geos,fast_hash,8.840,283190,0
+ninja running,pgm,54.028,261357,0
+gmsh,quantiles,10.147,153281,0
+ninja wanted,alex,46.518,439544,0
+ninja wanted,std,35.700,439544,0
+ninja wanted,remembered,15.197,439544,0
+ninja running,pieces,21.666,261357,0
+ninja wanted,dense,16.435,439544,0
+geos,vibes,12.263,283190,0
+bedtools,std_hash,3.561,161456,0
+gmsh,fast_hash,4.119,153281,0
+symengine,remembered,8.914,5991,0
+ninja running,uniform,9.487,261357,0
+geos,std_hash,16.678,283190,0
+bedtools,remembered,5.195,161456,0
+gmsh,vibes,6.513,153281,0
+ninja wanted,art,18.458,439544,0
+gmsh,pgm,11.541,153281,0
+bedtools,fast_hash,2.193,161456,0
+ninja wanted,uniform,7.870,439544,0
+gmsh,dense,13.853,153281,0
+gmsh,remembered,16.016,153281,0
+geos,recent,11.901,283190,0
+bedtools,filtered,2.801,161456,0
+bedtools,art,7.133,161456,0
+geos,dense,19.316,283190,0
+geos,lipp,slow,,0
+bedtools,dense,3.751,161456,0
+ninja running,art,26.562,261357,0
+geos,fast,12.529,283190,0
+symengine,dense,2.766,5991,0
+ninja running,lipp,cannot,,0
+gmsh,uniform,13.706,153281,0
+ninja wanted,recent,11.933,439544,0
+bedtools,pieces,5.346,161456,0
+geos,pieces,22.592,283190,0
+geos,filtered,14.138,283190,0
+geos,alex,69.317,283197,0
+ninja running,dense,26.475,261357,0
+gmsh,art,25.500,153281,0
+ninja wanted,pgm,46.653,439544,0
+gmsh,alex,48.134,153291,0
+bedtools,std,7.819,161456,0
+bedtools,lipp,1741.651,161456,0
+ninja wanted,pieces,22.144,439544,0
+ninja wanted,quantiles,20.718,439544,0
+ninja running,fast_hash,5.863,261357,0
+symengine,fast,5.487,5991,0
+geos,pgm,20.112,283190,0
+ninja running,std,35.790,261357,0
+bedtools,recent,4.443,161456,0
+symengine,fast_hash,4.916,5991,0
+bedtools,alex,10.477,161456,0
+geos,remembered,20.938,283190,0
+ninja running,fast,16.856,261357,0
+gmsh,fast,6.959,153281,0
+symengine,quantiles,4.944,5991,0
+ninja wanted,filtered,13.635,439544,0
+ninja running,quantiles,21.367,261357,0
+bedtools,quantiles,7.183,161456,0
+gmsh,pieces,14.037,153281,0
+gmsh,lipp,slow,,0
+ninja wanted,fast_hash,5.257,439544,0
+symengine,std,8.773,5991,0
+ninja running,remembered,12.334,261357,0
+symengine,art,cannot,,0
+symengine,alex,cannot,,0
+symengine,pgm,cannot,,0
+ninja running,filtered,16.506,261357,0
+geos,art,25.211,283190,0
+geos,quantiles,24.776,283190,0
+symengine,recent,7.838,5991,0
+ninja wanted,vibes,12.189,439544,0
+gmsh,recent,6.114,153281,0
+gmsh,std,22.507,153281,0
+symengine,std_hash,2.436,5991,0
+ninja running,alex,48.361,261355,0
+symengine,remembered,8.675,5991,0
+bedtools,fast_hash,2.183,161456,0
+bedtools,filtered,2.807,161456,0
+geos,remembered,21.078,283190,0
+ninja wanted,recent,12.454,439544,0
+bedtools,lipp,1752.558,161456,0
+symengine,uniform,2.982,5991,0
+ninja running,fast,16.768,261357,0
+ninja running,alex,48.469,261355,0
+symengine,pieces,3.183,5991,0
+ninja running,dense,27.594,261357,0
+symengine,std_hash,2.437,5991,0
+ninja running,pieces,23.105,261357,0
+geos,pieces,22.861,283190,0
+geos,lipp,slow,,0
+geos,art,25.401,283190,0
+gmsh,fast_hash,4.152,153281,0
+geos,quantiles,24.488,283190,0
+ninja running,pgm,54.264,261357,0
+bedtools,art,7.289,161456,0
+ninja wanted,fast,14.246,439544,0
+ninja running,filtered,17.931,261357,0
+gmsh,fast,6.862,153281,0
+symengine,filtered,6.513,5991,0
+ninja wanted,std_hash,14.555,439544,0
+symengine,pgm,cannot,,0
+ninja wanted,remembered,15.604,439544,0
+ninja running,remembered,12.749,261357,0
+gmsh,pgm,11.588,153281,0
+bedtools,remembered,5.221,161456,0
+symengine,recent,7.741,5991,0
+geos,fast,12.408,283190,0
+gmsh,remembered,16.044,153281,0
+bedtools,recent,4.523,161456,0
+gmsh,std,23.016,153281,0
+ninja running,art,27.145,261357,0
+geos,vibes,12.295,283190,0
+geos,uniform,16.619,283190,0
+ninja running,vibes,15.313,261357,0
+symengine,std,8.792,5991,0
+ninja running,std,30.568,261357,0
+ninja running,uniform,9.672,261357,0
+ninja wanted,uniform,7.945,439544,0
+ninja wanted,std,36.636,439544,0
+ninja wanted,lipp,cannot,,0
+ninja wanted,dense,16.556,439544,0
+symengine,vibes,7.055,5991,0
+bedtools,std,7.772,161456,0
+ninja wanted,pgm,46.581,439544,0
+geos,std_hash,16.453,283190,0
+geos,alex,69.511,283197,0
+ninja wanted,alex,47.481,439544,0
+ninja running,lipp,cannot,,0
+ninja wanted,art,19.281,439544,0
+ninja running,std_hash,17.191,261357,0
+ninja running,fast_hash,5.741,261357,0
+gmsh,uniform,13.758,153281,0
+gmsh,art,25.629,153281,0
+symengine,quantiles,4.979,5991,0
+gmsh,quantiles,10.073,153281,0
+gmsh,lipp,slow,,0
+symengine,dense,2.854,5991,0
+bedtools,pieces,5.574,161456,0
+ninja wanted,filtered,13.064,439544,0
+bedtools,std_hash,3.546,161456,0
+gmsh,std_hash,11.153,153281,0
+bedtools,dense,3.758,161456,0
+symengine,art,cannot,,0
+geos,pgm,20.687,283190,0
+symengine,fast_hash,4.895,5991,0
+symengine,alex,cannot,,0
+symengine,lipp,cannot,,0
+symengine,fast,5.568,5991,0
+geos,fast_hash,8.849,283190,0
+ninja wanted,vibes,12.262,439544,0
+gmsh,pieces,13.986,153281,0
+gmsh,alex,48.493,153291,0
+geos,dense,19.473,283190,0
+gmsh,filtered,8.186,153281,0
+bedtools,vibes,5.242,161456,0
+bedtools,fast,7.232,161456,0
+gmsh,recent,6.092,153281,0
+bedtools,alex,10.520,161456,0
+geos,std,31.505,283190,0
+gmsh,dense,13.705,153281,0
+ninja wanted,fast_hash,5.347,439544,0
+bedtools,uniform,9.069,161456,0
+bedtools,quantiles,7.201,161456,0
+ninja running,quantiles,20.872,261357,0
+gmsh,vibes,6.507,153281,0
+ninja wanted,pieces,22.620,439544,0
+bedtools,pgm,30.052,161456,0
+geos,filtered,14.156,283190,0
+geos,recent,11.817,283190,0
+ninja running,recent,16.709,261357,0
+ninja wanted,quantiles,20.839,439544,0
+ninja wanted,std,37.929,439544,0
+ninja wanted,remembered,15.387,439544,0
+ninja wanted,pgm,45.956,439544,0
+bedtools,dense,3.794,161456,0
+ninja wanted,filtered,12.918,439544,0
+bedtools,pieces,5.342,161456,0
+ninja running,pieces,21.641,261357,0
+bedtools,lipp,1899.567,161456,0
+ninja running,pgm,55.514,261357,0
+geos,alex,69.370,283197,0
+gmsh,lipp,slow,,0
+bedtools,alex,10.565,161456,0
+geos,vibes,12.370,283190,0
+bedtools,recent,4.556,161456,0
+bedtools,std,7.770,161456,0
+symengine,std,8.773,5991,0
+ninja running,remembered,12.520,261357,0
+gmsh,recent,6.185,153281,0
+geos,uniform,16.388,283190,0
+gmsh,art,25.413,153281,0
+gmsh,fast_hash,4.187,153281,0
+ninja running,vibes,16.068,261357,0
+ninja running,filtered,16.847,261357,0
+bedtools,uniform,9.304,161456,0
+ninja running,recent,17.011,261357,0
+symengine,alex,cannot,,0
+ninja wanted,fast,14.347,439544,0
+ninja running,fast,17.234,261357,0
+geos,lipp,slow,,0
+symengine,uniform,2.921,5991,0
+symengine,fast_hash,4.907,5991,0
+ninja wanted,fast_hash,5.384,439544,0
+ninja running,lipp,cannot,,0
+geos,std_hash,16.397,283190,0
+ninja running,fast_hash,5.784,261357,0
+ninja wanted,uniform,7.855,439544,0
+gmsh,dense,13.790,153281,0
+symengine,remembered,8.650,5991,0
+geos,quantiles,24.684,283190,0
+geos,fast_hash,8.854,283190,0
+gmsh,vibes,6.526,153281,0
+symengine,vibes,6.422,5991,0
+ninja wanted,vibes,13.222,439544,0
+gmsh,std,22.876,153281,0
+ninja running,std_hash,19.793,261357,0
+bedtools,fast,7.455,161456,0
+ninja wanted,pieces,23.042,439544,0
+ninja running,uniform,9.706,261357,0
+geos,recent,12.006,283190,0
+ninja running,art,26.913,261357,0
+geos,filtered,14.259,283190,0
+symengine,fast,5.632,5991,0
+geos,dense,19.252,283190,0
+gmsh,quantiles,10.087,153281,0
+ninja wanted,quantiles,22.148,439544,0
+geos,art,25.496,283190,0
+bedtools,vibes,5.273,161456,0
+bedtools,fast_hash,2.196,161456,0
+gmsh,filtered,8.163,153281,0
+geos,pgm,20.531,283190,0
+symengine,dense,2.798,5991,0
+ninja running,std,31.548,261357,0
+bedtools,quantiles,7.288,161456,0
+gmsh,uniform,13.794,153281,0
+geos,std,31.732,283190,0
+ninja running,quantiles,21.040,261357,0
+bedtools,filtered,2.828,161456,0
+geos,fast,12.580,283190,0
+ninja wanted,std_hash,14.348,439544,0
+ninja wanted,dense,16.419,439544,0
+bedtools,art,7.095,161456,0
+gmsh,alex,48.253,153291,0
+ninja running,dense,27.543,261357,0
+symengine,pieces,3.301,5991,0
+bedtools,remembered,5.278,161456,0
+gmsh,pieces,14.715,153281,0
+ninja running,alex,48.106,261355,0
+ninja wanted,art,18.488,439544,0
+gmsh,pgm,11.557,153281,0
+gmsh,std_hash,11.289,153281,0
+ninja wanted,lipp,cannot,,0
+geos,pieces,22.608,283190,0
+symengine,recent,7.862,5991,0
+ninja wanted,recent,11.944,439544,0
+symengine,std_hash,2.359,5991,0
+ninja wanted,alex,47.095,439544,0
+gmsh,fast,6.802,153281,0
+symengine,pgm,cannot,,0
+symengine,lipp,cannot,,0
+symengine,quantiles,5.069,5991,0
+symengine,filtered,6.458,5991,0
+bedtools,std_hash,3.636,161456,0
+gmsh,remembered,15.926,153281,0
+geos,remembered,20.980,283190,0
+bedtools,pgm,30.144,161456,0
+symengine,art,cannot,,0
+geos,pieces,22.750,283190,0
+ninja running,vibes,15.506,261357,0
+gmsh,fast,6.874,153281,0
+ninja running,uniform,9.633,261357,0
+symengine,lipp,cannot,,0
+geos,alex,70.030,283197,0
+symengine,filtered,6.280,5991,0
+bedtools,dense,3.873,161456,0
+gmsh,alex,47.879,153291,0
+geos,vibes,12.495,283190,0
+ninja wanted,alex,47.018,439544,0
+ninja running,quantiles,20.981,261357,0
+bedtools,std,7.643,161456,0
+geos,std,31.442,283190,0
+gmsh,filtered,8.310,153281,0
+bedtools,std_hash,3.630,161456,0
+symengine,pgm,cannot,,0
+gmsh,vibes,6.529,153281,0
+gmsh,pgm,11.527,153281,0
+gmsh,remembered,15.854,153281,0
+bedtools,fast_hash,2.351,161456,0
+bedtools,alex,10.574,161456,0
+bedtools,pieces,5.395,161456,0
+ninja wanted,lipp,cannot,,0
+symengine,art,cannot,,0
+bedtools,lipp,1791.273,161456,0
+ninja wanted,fast_hash,5.385,439544,0
+bedtools,fast,7.276,161456,0
+ninja running,pieces,21.843,261357,0
+symengine,quantiles,4.974,5991,0
+symengine,dense,2.803,5991,0
+ninja wanted,pieces,22.449,439544,0
+ninja running,dense,26.891,261357,0
+gmsh,recent,6.093,153281,0
+geos,dense,19.099,283190,0
+gmsh,lipp,slow,,0
+symengine,fast_hash,4.964,5991,0
+ninja wanted,recent,11.879,439544,0
+symengine,pieces,3.243,5991,0
+ninja wanted,uniform,7.921,439544,0
+geos,fast,12.427,283190,0
+ninja running,alex,48.190,261355,0
+ninja running,std,31.775,261357,0
+ninja wanted,dense,16.985,439544,0
+geos,pgm,20.524,283190,0
+gmsh,pieces,14.161,153281,0
+ninja wanted,pgm,46.384,439544,0
+ninja running,filtered,17.283,261357,0
+bedtools,recent,4.470,161456,0
+gmsh,std,22.850,153281,0
+gmsh,uniform,13.747,153281,0
+ninja running,fast,16.717,261357,0
+symengine,remembered,8.697,5991,0
+bedtools,uniform,9.510,161456,0
+geos,filtered,14.255,283190,0
+ninja running,std_hash,18.734,261357,0
+ninja running,lipp,cannot,,0
+symengine,vibes,6.368,5991,0
+bedtools,vibes,5.280,161456,0
+ninja running,recent,16.802,261357,0
+geos,uniform,16.498,283190,0
+geos,art,25.426,283190,0
+symengine,alex,cannot,,0
+symengine,std_hash,2.300,5991,0
+symengine,uniform,2.881,5991,0
+ninja wanted,remembered,16.090,439544,0
+geos,recent,11.941,283190,0
+ninja wanted,quantiles,20.792,439544,0
+gmsh,std_hash,11.261,153281,0
+geos,std_hash,16.390,283190,0
+ninja wanted,filtered,13.061,439544,0
+ninja wanted,art,18.728,439544,0
+gmsh,art,25.124,153281,0
+gmsh,dense,13.874,153281,0
+bedtools,art,7.178,161456,0
+geos,lipp,slow,,0
+bedtools,remembered,5.156,161456,0
+symengine,fast,5.997,5991,0
+ninja running,pgm,53.998,261357,0
+gmsh,quantiles,10.129,153281,0
+ninja wanted,std,39.749,439544,0
+ninja running,art,26.604,261357,0
+geos,remembered,20.658,283190,0
+ninja wanted,std_hash,14.081,439544,0
+ninja wanted,fast,14.080,439544,0
+gmsh,fast_hash,4.185,153281,0
+ninja running,fast_hash,5.552,261357,0
+ninja running,remembered,12.572,261357,0
+bedtools,pgm,29.968,161456,0
+ninja wanted,vibes,12.205,439544,0
+symengine,recent,13.249,5991,0
+geos,quantiles,24.543,283190,0
+bedtools,quantiles,7.404,161456,0
+symengine,std,8.754,5991,0
+geos,fast_hash,8.791,283190,0
+bedtools,filtered,2.828,161456,0
+symengine,alex,cannot,,0
+ninja wanted,pieces,22.614,439544,0
+ninja wanted,quantiles,21.129,439544,0
+bedtools,vibes,5.243,161456,0
+ninja wanted,fast_hash,5.347,439544,0
+geos,remembered,20.758,283190,0
+gmsh,fast,6.765,153281,0
+symengine,pieces,3.222,5991,0
+bedtools,alex,10.585,161456,0
+bedtools,quantiles,7.379,161456,0
+ninja running,uniform,9.664,261357,0
+geos,lipp,slow,,0
+ninja wanted,remembered,15.579,439544,0
+ninja running,filtered,16.841,261357,0
+symengine,std_hash,2.358,5991,0
+ninja running,fast_hash,5.647,261357,0
+ninja wanted,recent,11.813,439544,0
+symengine,remembered,8.613,5991,0
+ninja running,alex,47.612,261355,0
+bedtools,pgm,30.082,161456,0
+bedtools,fast_hash,2.107,161456,0
+ninja running,std,32.074,261357,0
+geos,art,25.215,283190,0
+gmsh,std_hash,11.376,153281,0
+bedtools,dense,3.735,161456,0
+ninja running,fast,16.584,261357,0
+ninja wanted,alex,47.163,439544,0
+geos,recent,11.993,283190,0
+ninja running,art,26.959,261357,0
+gmsh,pieces,14.262,153281,0
+bedtools,filtered,2.782,161456,0
+geos,pgm,20.180,283190,0
+symengine,filtered,6.690,5991,0
+ninja running,recent,17.026,261357,0
+symengine,uniform,2.904,5991,0
+ninja wanted,dense,16.838,439544,0
+bedtools,recent,4.450,161456,0
+bedtools,lipp,1747.176,161456,0
+geos,uniform,16.360,283190,0
+ninja running,lipp,cannot,,0
+geos,dense,19.420,283190,0
+symengine,pgm,cannot,,0
+bedtools,std,7.765,161456,0
+ninja wanted,fast,14.195,439544,0
+bedtools,remembered,5.253,161456,0
+geos,filtered,14.213,283190,0
+geos,quantiles,24.615,283190,0
+ninja wanted,filtered,13.583,439544,0
+bedtools,pieces,5.444,161456,0
+ninja running,remembered,12.518,261357,0
+ninja running,std_hash,17.902,261357,0
+gmsh,vibes,6.696,153281,0
+ninja wanted,std_hash,14.291,439544,0
+symengine,quantiles,5.067,5991,0
+gmsh,quantiles,10.409,153281,0
+ninja running,pgm,57.085,261357,0
+geos,std,31.839,283190,0
+gmsh,uniform,13.769,153281,0
+ninja wanted,std,37.935,439544,0
+ninja running,vibes,15.669,261357,0
+symengine,fast,5.561,5991,0
+gmsh,filtered,8.227,153281,0
+ninja wanted,vibes,12.631,439544,0
+bedtools,art,7.341,161456,0
+geos,pieces,22.589,283190,0
+ninja running,pieces,21.810,261357,0
+symengine,fast_hash,4.928,5991,0
+gmsh,alex,48.124,153291,0
+gmsh,fast_hash,4.134,153281,0
+ninja wanted,uniform,7.856,439544,0
+gmsh,remembered,15.896,153281,0
+ninja running,dense,27.625,261357,0
+bedtools,std_hash,3.556,161456,0
+bedtools,fast,7.393,161456,0
+gmsh,recent,6.153,153281,0
+ninja wanted,pgm,46.474,439544,0
+ninja wanted,art,18.834,439544,0
+gmsh,lipp,slow,,0
+geos,vibes,12.376,283190,0
+gmsh,std,22.943,153281,0
+geos,fast,12.758,283190,0
+symengine,lipp,cannot,,0
+geos,alex,68.724,283197,0
+gmsh,art,25.591,153281,0
+bedtools,uniform,9.789,161456,0
+gmsh,dense,14.942,153281,0
+geos,fast_hash,8.910,283190,0
+ninja running,quantiles,20.657,261357,0
+gmsh,pgm,11.432,153281,0
+symengine,art,cannot,,0
+symengine,dense,2.777,5991,0
+symengine,vibes,6.329,5991,0
+symengine,recent,7.714,5991,0
+ninja wanted,lipp,cannot,,0
+symengine,std,8.781,5991,0
+geos,std_hash,18.499,283190,0
+ninja running,lipp,cannot,,0
+geos,fast,13.000,283190,0
+geos,recent,12.357,283190,0
+ninja wanted,std_hash,15.002,439544,0
+geos,std_hash,16.520,283190,0
+symengine,vibes,6.352,5991,0
+ninja running,alex,47.745,261355,0
+geos,uniform,16.487,283190,0
+symengine,fast_hash,4.968,5991,0
+bedtools,fast_hash,2.091,161456,0
+symengine,dense,2.876,5991,0
+symengine,filtered,6.261,5991,0
+symengine,pgm,cannot,,0
+ninja running,std,34.038,261357,0
+ninja wanted,art,18.748,439544,0
+bedtools,vibes,5.263,161456,0
+bedtools,recent,4.509,161456,0
+ninja wanted,remembered,15.228,439544,0
+ninja wanted,pieces,22.406,439544,0
+gmsh,std,22.606,153281,0
+ninja running,pgm,53.862,261357,0
+ninja wanted,lipp,cannot,,0
+bedtools,std,7.894,161456,0
+gmsh,vibes,6.610,153281,0
+ninja running,remembered,12.779,261357,0
+gmsh,recent,6.110,153281,0
+ninja running,std_hash,18.845,261357,0
+ninja running,dense,27.473,261357,0
+symengine,alex,cannot,,0
+ninja running,pieces,22.413,261357,0
+bedtools,pgm,30.151,161456,0
+gmsh,fast,7.117,153281,0
+geos,pgm,20.636,283190,0
+symengine,lipp,cannot,,0
+ninja wanted,vibes,13.351,439544,0
+ninja wanted,alex,48.393,439544,0
+bedtools,std_hash,3.573,161456,0
+gmsh,std_hash,11.381,153281,0
+ninja wanted,std,43.199,439544,0
+geos,art,25.153,283190,0
+bedtools,alex,10.532,161456,0
+geos,fast_hash,8.885,283190,0
+ninja running,vibes,15.541,261357,0
+symengine,pieces,3.239,5991,0
+bedtools,remembered,5.142,161456,0
+bedtools,filtered,2.824,161456,0
+symengine,fast,5.573,5991,0
+symengine,quantiles,4.920,5991,0
+symengine,remembered,8.725,5991,0
+bedtools,quantiles,7.286,161456,0
+bedtools,pieces,5.435,161456,0
+ninja running,fast_hash,5.872,261357,0
+ninja running,uniform,9.527,261357,0
+ninja wanted,dense,17.080,439544,0
+ninja wanted,fast,14.293,439544,0
+symengine,std,8.790,5991,0
+gmsh,pgm,11.560,153281,0
+bedtools,dense,3.823,161456,0
+geos,vibes,12.334,283190,0
+symengine,std_hash,2.386,5991,0
+geos,quantiles,24.401,283190,0
+geos,std,31.783,283190,0
+geos,dense,19.325,283190,0
+ninja running,fast,16.703,261357,0
+ninja wanted,pgm,46.846,439544,0
+bedtools,fast,7.350,161456,0
+gmsh,quantiles,10.070,153281,0
+symengine,recent,7.874,5991,0
+gmsh,remembered,16.054,153281,0
+bedtools,uniform,9.235,161456,0
+bedtools,lipp,1791.749,161456,0
+ninja running,art,26.805,261357,0
+geos,lipp,slow,,0
+gmsh,dense,14.218,153281,0
+gmsh,uniform,13.628,153281,0
+gmsh,fast_hash,4.177,153281,0
+bedtools,art,7.150,161456,0
+symengine,uniform,2.943,5991,0
+gmsh,alex,48.270,153291,0
+ninja wanted,filtered,12.962,439544,0
+ninja running,filtered,16.670,261357,0
+gmsh,lipp,slow,,0
+geos,alex,69.077,283197,0
+geos,remembered,20.649,283190,0
+ninja wanted,uniform,7.943,439544,0
+ninja wanted,quantiles,21.392,439544,0
+gmsh,art,25.708,153281,0
+ninja running,recent,17.281,261357,0
+gmsh,pieces,14.089,153281,0
+geos,pieces,22.856,283190,0
+ninja running,quantiles,21.662,261357,0
+ninja wanted,fast_hash,5.511,439544,0
+geos,filtered,14.499,283190,0
+gmsh,filtered,8.461,153281,0
+symengine,art,cannot,,0
+ninja wanted,recent,13.003,439544,0
+symengine,recent,7.738,5991,0
+gmsh,uniform,13.653,153281,0
+symengine,std,8.792,5991,0
+bedtools,lipp,1840.504,161456,0
+geos,alex,69.025,283197,0
+symengine,alex,cannot,,0
+ninja wanted,filtered,12.914,439544,0
+gmsh,recent,6.237,153281,0
+gmsh,dense,13.828,153281,0
+ninja wanted,uniform,7.868,439544,0
+geos,fast_hash,8.879,283190,0
+ninja running,recent,18.139,261357,0
+ninja running,vibes,15.776,261357,0
+gmsh,lipp,slow,,0
+bedtools,std,7.942,161456,0
+geos,filtered,14.764,283190,0
+bedtools,fast,7.448,161456,0
+gmsh,fast_hash,4.134,153281,0
+symengine,std_hash,2.491,5991,0
+gmsh,pieces,14.154,153281,0
+geos,vibes,12.251,283190,0
+bedtools,vibes,5.219,161456,0
+ninja wanted,pgm,46.506,439544,0
+geos,recent,11.881,283190,0
+geos,art,24.966,283190,0
+ninja running,fast,17.067,261357,0
+gmsh,art,25.243,153281,0
+geos,uniform,16.506,283190,0
+bedtools,dense,3.849,161456,0
+ninja running,pgm,59.469,261357,0
+gmsh,vibes,6.663,153281,0
+gmsh,remembered,15.816,153281,0
+ninja running,fast_hash,5.634,261357,0
+ninja running,quantiles,20.833,261357,0
+geos,pieces,22.824,283190,0
+geos,remembered,20.729,283190,0
+ninja wanted,remembered,15.381,439544,0
+ninja running,alex,48.330,261355,0
+bedtools,alex,10.571,161456,0
+gmsh,fast,6.857,153281,0
+ninja running,remembered,12.571,261357,0
+ninja wanted,quantiles,20.845,439544,0
+ninja wanted,fast,14.497,439544,0
+ninja running,lipp,cannot,,0
+geos,fast,12.590,283190,0
+geos,lipp,slow,,0
+ninja running,filtered,16.749,261357,0
+gmsh,std_hash,11.214,153281,0
+bedtools,art,7.121,161456,0
+symengine,pieces,3.310,5991,0
+ninja running,art,26.791,261357,0
+geos,quantiles,24.683,283190,0
+symengine,quantiles,5.004,5991,0
+geos,dense,19.371,283190,0
+ninja wanted,alex,47.040,439544,0
+symengine,vibes,6.459,5991,0
+symengine,remembered,8.665,5991,0
+geos,std,31.675,283190,0
+symengine,pgm,cannot,,0
+ninja wanted,fast_hash,5.416,439544,0
+ninja running,pieces,21.753,261357,0
+bedtools,uniform,14.641,161456,0
+symengine,lipp,cannot,,0
+symengine,art,cannot,,0
+bedtools,recent,4.515,161456,0
+ninja wanted,lipp,cannot,,0
+ninja running,dense,27.029,261357,0
+symengine,fast_hash,4.926,5991,0
+gmsh,pgm,11.521,153281,0
+bedtools,fast_hash,2.192,161456,0
+symengine,filtered,6.345,5991,0
+gmsh,std,22.871,153281,0
+bedtools,remembered,5.164,161456,0
+gmsh,alex,48.668,153291,0
+symengine,dense,2.769,5991,0
+bedtools,pieces,5.460,161456,0
+ninja wanted,pieces,22.688,439544,0
+ninja wanted,art,18.768,439544,0
+gmsh,quantiles,10.030,153281,0
+geos,pgm,20.234,283190,0
+symengine,uniform,2.902,5991,0
+ninja running,uniform,9.560,261357,0
+bedtools,filtered,2.880,161456,0
+ninja wanted,vibes,12.279,439544,0
+symengine,fast,6.055,5991,0
+ninja running,std_hash,18.330,261357,0
+bedtools,quantiles,7.326,161456,0
+ninja wanted,std,38.160,439544,0
+bedtools,std_hash,3.623,161456,0
+bedtools,pgm,30.371,161456,0
+ninja wanted,dense,16.619,439544,0
+ninja wanted,std_hash,14.773,439544,0
+ninja running,std,34.830,261357,0
+gmsh,filtered,8.657,153281,0
+geos,std_hash,16.830,283190,0
+ninja wanted,recent,12.198,439544,0
+ninja wanted,roaring,cannot,,0
+symengine,roaring,cannot,,0
+bedtools,roaring,cannot,,0
+gmsh,roaring,29.193,153281,0
+geos,roaring,28.009,283190,0
+ninja running,roaring,cannot,,0
+ninja wanted,roaring,cannot,,0
+symengine,roaring,cannot,,0
+bedtools,roaring,cannot,,0
+geos,roaring,28.082,283190,0
+ninja running,roaring,cannot,,0
+gmsh,roaring,28.618,153281,0
+bedtools,roaring,cannot,,0
+gmsh,roaring,29.118,153281,0
+geos,roaring,28.445,283190,0
+symengine,roaring,cannot,,0
+ninja wanted,roaring,cannot,,0
+ninja running,roaring,cannot,,0
+symengine,roaring,cannot,,0
+bedtools,roaring,cannot,,0
+ninja running,roaring,cannot,,0
+gmsh,roaring,28.755,153281,0
+ninja wanted,roaring,cannot,,0
+geos,roaring,28.195,283190,0
+bedtools,roaring,cannot,,0
+ninja wanted,roaring,cannot,,0
+geos,roaring,30.415,283190,0
+symengine,roaring,cannot,,0
+gmsh,roaring,29.891,153281,0
+ninja running,roaring,cannot,,0
+ninja wanted,roaring,cannot,,0
+gmsh,roaring,29.829,153281,0
+bedtools,roaring,cannot,,0
+ninja running,roaring,cannot,,0
+geos,roaring,28.684,283190,0
+symengine,roaring,cannot,,0
+ninja wanted,roaring,cannot,,0
+ninja running,roaring,cannot,,0
+geos,roaring,28.683,283190,0
+bedtools,roaring,cannot,,0
+gmsh,roaring,29.881,153281,0
+symengine,roaring,cannot,,0
