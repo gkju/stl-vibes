@@ -13,8 +13,8 @@
 #include <type_traits>
 #include <utility>
 
-// The key order and the base case that the vectorised sorts share. Both follow
-// vqsort, https://arxiv.org/abs/2205.05982. Section numbers below refer to it.
+// The key order and the base case that the vectorised sorts share. Both start
+// from vqsort, https://arxiv.org/abs/2205.05982. Section numbers below refer to it.
 
 namespace vibes::detail::sorting {
 

@@ -268,22 +268,22 @@ Two rules differ from `fastfastset`:
 
 It needs AVX-512 and numbers or pointers of 4 or 8 bytes with `std::less` or `std::greater`. With other keys, such as strings, it is the same as `fastfastset`.
 
-A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there. Other work ran on the machine, so these are the fastest of four runs:
+A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there. These are the medians of three rounds in [`write-heavy.csv`](https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/write-heavy.csv), and other work ran on the machine:
 
 | | `std::set` | `fastfastset` | `fastwriteset` |
 |---|---|---|---|
-| Add in random order | 424 | 30 | 29 |
-| Add or remove one | 499 | 31 | 27 |
-| The same, with 5% short walks | 586 | 32 | 32 |
-| Two thirds changes, one third short walks | 956 | 42 | 56 |
-| 82% short walks | 1,662 | 61 | 59 |
-| Is it there, many separate lookups | 755 | 20 | 20 |
-| `lower_bound` | 736 | 24 | 26 |
-| Walk through all, for the first time | 117 | 0.8 | 1.0 |
-| Walk through all again | 120 | 1.2 | 0.4 |
-| Walk through all after many random changes | 117 | 1.1 | 2.0 |
+| Add in random order | 292 | 29 | 28 |
+| Add or remove one | 457 | 29 | 27 |
+| The same, with 5% short walks | 500 | 30 | 32 |
+| Two thirds changes, one third short walks | 822 | 41 | 54 |
+| 82% short walks | 1,448 | 57 | 58 |
+| Is it there, many separate lookups | 607 | 19 | 18 |
+| `lower_bound` | 580 | 17 | 22 |
+| Walk through all, for the first time | 116 | 0.7 | 1.0 |
+| Walk through all again | 104 | 0.9 | 0.5 |
+| Walk through all after many random changes | 100 | 0.8 | 1.5 |
 
-**It pays off only when nearly all calls are changes.** `fastfastset` now moves its keys with a few vector instructions, so most of the difference is gone. The clearest gain is in small sets: with 1,024 keys, adding or removing one takes 6.2 ns against 8.9. With 5% short walks the two are equal, and with 65,536 keys they are equal even without walks.
+**It pays off only when nearly all calls are changes.** `fastfastset` now moves its keys with a few vector instructions, so most of the difference is gone. The clearest gain is in small sets: with 1,024 keys, adding or removing one takes 6.2 ns against 8.6. With 5% short walks the two are equal, and with 65,536 keys they are equal even without walks.
 
 <details>
 <summary>With 16 million keys, too many for the L3 cache</summary>
@@ -314,12 +314,12 @@ GCC, nanoseconds each, `fastfastset` → `fastwriteset`:
 |---|---|
 | Taking out the first key and adding one, 16 keys | 20 → 35, because each `first` sorts the leaf again. With 65,536 keys 33 → 46 |
 | `lower_bound` | 3.7 → 7.1 with 16 keys, 17 → 22 with a million, and 131 → 261 with 16 million |
-| First walk with 16 or 1,024 keys, for each key | 0.3 → 0.6 and 0.8 → 1.2 |
-| 32-bit keys with 64-bit values, walking after many changes, a million keys | 1.5 → 5.3 |
-| Two thirds changes, one third short walks | 17 → 25 with 1,024 keys, 22 → 36 with 65,536, and 18 → 30 in a map with 1,024 |
-| 64-bit keys, lookups | 5.4 → 8.5 with 16 keys, 13 → 16 with 65,536 |
-| Adding 16 keys in ascending order, for each | 11 → 13, and 15 → 23 in the map |
-| Memory with 16 keys, for each | About 8 bytes more, and 24 more in the map. From 1,024 keys on it needs about 15% less |
+| First walk with 16 or 1,024 keys, for each key | 0.3 → 0.5 and 0.6 → 0.9 |
+| 32-bit keys with 64-bit values, walking after many changes, a million keys | 1.3 → 4.1 |
+| Two thirds changes, one third short walks | 17 → 24 with 1,024 keys, 22 → 35 with 65,536, and 18 → 30 in a map with 1,024 |
+| 64-bit keys, lookups | 5.1 → 8.4 with 16 keys, 12 → 15 with 65,536 |
+| Adding 16 keys in ascending order, for each | 11 → 13, and 14 → 22 in the map |
+| Memory with 16 keys, for each | About 8 bytes more, and 24 more in the map. From 1,024 keys on it needs 12 to 16% less |
 
 </details>
 
@@ -456,7 +456,7 @@ A million random 32-bit keys in a set, GCC, nanoseconds each:
 | Remove one, add one (each) | 524 | 612 | 127 | 72 | 65 |
 | Bytes for each key | 48 | 48 | 35 | 8 | 8 |
 
-These numbers are from before the leaves moved their keys with vector instructions. Since then, adding in random order takes about 15% less in `vibes::set` and 35% less in the fast versions, and removing one and adding one about 25% less in all three.
+These numbers are from before the leaves moved their keys with vector instructions. In a [later run](https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/write-heavy.csv), adding in random order took 27 to 30% less in the fast versions, and removing one and adding one 35 to 46% less. `vibes::set` has not been timed again at this size.
 
 The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why lookups that wait for each other gain much less than the second row. We withdrew the timings of lookups that each wait for the last. About every fourth repeated the key before it, which made them too fast for every container. They are being measured again, see the [corrections](https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md).
 
@@ -488,11 +488,11 @@ Nanoseconds each, GCC. The first number is for 32-bit keys, the second for keys 
 
 | | Keys | `std::set` | `eastl::set` | `vibes::set` | `fastset` |
 |---|---|---|---|---|---|
-| `++` after one other key was added | 16 | 15 / 15 | 16 / 16 | 24 / 24 | 13 / 25 |
+| `++` after one other key was added | 16 | 16 / 15 | 16 / 16 | 24 / 24 | 13 / 25 |
 | | 1,024 | 18 / 18 | 19 / 19 | 4.4 / 5.0 | 9.1 / 9.9 |
 | | 65,536 | 19 / 18 | 20 / 20 | 4.3 / 4.5 | 8.3 / 11 |
 | | 1,048,576 | 55 / 55 | 62 / 64 | 35 / 34 | 41 / 55 |
-| `++` on an iterator saved before many changes | 16 | 17 / 18 | 19 / 19 | 32 / 35 | 24 / 47 |
+| `++` on an iterator saved before many changes | 16 | 17 / 18 | 19 / 19 | 32 / 34 | 24 / 47 |
 | | 1,024 | 19 / 20 | 21 / 21 | 14 / 15 | 19 / 52 |
 | | 65,536 | 19 / 18 | 21 / 19 | 13 / 14 | 20 / 62 |
 | | 1,048,576 | 61 / 61 | 69 / 71 | 111 / 109 | 91 / 239 |
@@ -504,7 +504,7 @@ Nanoseconds each, GCC. The first number is for 32-bit keys, the second for keys 
 - **A tree of separate nodes has it easy here.** Its iterator is a pointer that stays right, so a change costs it nothing. `fastset` has to check, and sometimes search.
 - **Erasing while walking** pays off in `fastset` only for large sets. `vibes::set` is ahead of `std::set` at every size.
 - With Clang, looking close by first made that walk slower for 32-bit keys: 6.6 to 12 ns with 16 keys, and 18 to 21 with 1,024. In return, `++` after one added key takes less than half as long from 1,024 keys on.
-- All of it is in [`iterators-gcc.csv`](https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results/iterators-gcc.csv), with maps too.
+- The rows with 16 keys are in [`iterators-small-gcc.csv`](https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/iterators-small-gcc.csv), measured after sets of few keys got their own form. The others are in [`iterators-gcc.csv`](https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/iterators-gcc.csv), from before it. Both have maps too.
 
 </details>
 

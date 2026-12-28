@@ -42,7 +42,7 @@ Speed relative to std, large inputs first, then small. Above 1 is faster. Each c
 
 - `vibes` is `vibes::set`, `map`, `unordered_set`, `unordered_map` and `sort`. `fast` is the `fast` containers with the same sort, so programs that only sort have no entry.
 - EASTL cannot run the four programs marked – in its columns. They build a `std::vector<std::pair>` from a map, and `eastl::pair` does not convert to `std::pair`.
-- **No program is more than 2% slower with `vibes`.** The geometric mean over programs and sizes is 1.63 with GCC and 1.57 with Clang. Without the two that gain most, `sparse_poly` and `kolmogorov_smirnov`, it is 1.49 and 1.43.
+- **No program is more than 2% slower with `vibes`.** The geometric mean over programs and sizes is 1.63 with GCC and 1.56 with Clang. Without the two that gain most, `sparse_poly` and `kolmogorov_smirnov`, it is 1.49 and 1.43.
 - **`fast` is slower than std in some programs.** `window_median` runs at 0.67 to 0.75 of std's speed and small `intervals` at 0.72 to 0.82. Small `anagrams`, and `closest_pair` with Clang, lose 2 to 3%.
 - **`sparse_poly` is not sparse for long.** In the large input, 97% of the exponents between the smallest and the largest occur in the product. A `std::vector` indexed by the exponent suits that better than any map, but it is another program.
 - **EASTL's sort beats ours** in `suffix_array` and small `kruskal`, where ours hands the work to `std::sort`.

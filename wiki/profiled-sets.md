@@ -115,15 +115,17 @@ How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are
 | Operation | Uniform | Bell curve | Ascending | Dense | Drifting | Clustered |
 |---|--:|--:|--:|--:|--:|--:|
 | Insert into an empty one | 6.04× | 3.41× | 4.65× | 16× | 3.87× | 2.12× |
-| Find a key that is there | 61× | 24× | 62× | 149× | 16× | 14× |
+| Find a key that is there, many separate lookups | 61× | 24× | 62× | 149× | 16× | 14× |
+| The same, each waiting for the last | 9.03× | 5.51× | 9.91× | 22× | 9.02× | 4.83× |
 | Find another key of the same shape | 58× | 23× | – | 148× | – | 8.05× |
-| Find, each waiting for the last | 9.03× | 5.51× | 9.91× | 22× | 9.02× | 4.83× |
 | `lower_bound` | 27× | 14× | – | 70× | – | 12× |
 | Search, then walk 10 keys | 7.30× | 5.55× | – | 10× | – | 5.62× |
 | Walk through everything | 42× | 32× | 10× | 20× | 27× | 21× |
 | Erase the oldest, insert a new one | 29× | 15× | 4.12× | 49× | 8.23× | 3.00× |
 | Erase the smallest, insert a larger one | 2.86× | 2.03× | 2.05× | 28× | 3.18× | 2.30× |
 | Memory | 4.88× | 4.33× | 5.55× | 80× | 4.46× | 5.57× |
+
+**The 61× and 149× hold only for many separate lookups**, which the processor can overlap when it doesn't have to guess the way. When each lookup needs the answer of the last, it is 9× and 22×. The other searches in the table are separate ones too.
 
 </details>
 
@@ -155,7 +157,7 @@ How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are
 
 Speed relative to std, GCC / Clang. The types were picked by the tool from the small inputs.
 
-**The 30.32× is a fair timing of a poor choice of container.** 97% of the exponents between the smallest and the largest occur in the product, so it is hardly sparse, and a plain `std::vector` indexed by the exponent suits it better. In an outside test on another processor that rewrite was 1.4 to 4.4 times as fast as `dense<>`. We have not timed it ourselves yet. `dense<>` gets part of the way by changing only the type.
+**The 30.32× is a fair timing of a poor choice of container.** 97% of the exponents between the smallest and the largest occur in the product, so it is hardly sparse, and a plain `std::vector` indexed by the exponent suits it better. We have not timed that rewrite yet. `dense<>` gets part of the way by changing only the type.
 
 These were measured on one Ryzen 9 9950X3D under WSL, with GCC. The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/distribution/README.md) have the method and the raw data. The benchmark notes also have sets of a million keys. There are also 64-bit and `double` keys, which gain a little less when inserting. `float` keys gain about as much as `double`. Clang has only been timed in whole programs.
 
@@ -167,14 +169,6 @@ Computing a position from the key goes back to interpolation search and bucket s
 - [RadixSpline](https://arxiv.org/abs/2004.14541) and [PLEX](https://arxiv.org/abs/2108.05117) join straight lines into the shape of the data. Ours always uses 32, so that one node of the tree can pick among them.
 - [Hist-Tree](https://www.cidrdb.org/cidr2021/papers/cidr2021_paper20.pdf) shows how far simple counting into equal buckets goes.
 - [Are Updatable Learned Indexes Ready?](https://www.vldb.org/pvldb/vol15/p3004-wongkham.pdf) measures how such indexes fail when data changes, which is why our benchmarks include wrong and drifting patterns.
-
-Picking containers from a profile isn't new either:
-
-- [Perflint](https://doi.org/10.1109/CGO.2009.36), and libstdc++'s former [profile mode](https://gcc.gnu.org/onlinedocs/gcc-6.4.0/libstdc++/manual/manual/profile_mode.html), advise on the containers of a C++ program after a recorded run.
-- [Brainy](https://doi.org/10.1145/1993498.1993509) guides the choice with learned cost models.
-- [Chameleon](https://doi.org/10.1145/1542476.1542522), [CollectionSwitch](https://doi.org/10.1145/3168825) and [Makor and others](https://arxiv.org/abs/2502.20536) pick collections for Java programs, some of them while the program runs.
-- [Artemis](https://arxiv.org/abs/1706.03232) searches for the best choices by running a program's tests, in Java and C++.
-- [Syndex](https://arxiv.org/abs/2612.11649) writes a whole read-only index for one data set.
 
 pogo++ replays the recorded calls on each candidate, and fits the layout of a container to its recorded keys.
 

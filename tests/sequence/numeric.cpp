@@ -61,6 +61,9 @@ void check() {
             std::transform(y, y + n, rhs, y, op);
             CHECK(a == b);
         };
+        CHECK(vibes::transform(first, last, x, std::bit_not<>{}) == x + n);
+        std::transform(first, last, y, std::bit_not<>{});
+        CHECK(a == b);
         transform(std::plus<>{});
         transform(std::minus<T>{});
         transform(std::multiplies<>{});
@@ -83,6 +86,19 @@ void check() {
                                  [&](auto... it) { return std::fn(it... __VA_OPT__(,) __VA_ARGS__); })
         COMPARE(partial_sum);
         COMPARE(inclusive_scan);
+        COMPARE(partial_sum, std::bit_and<>{});
+        COMPARE(inclusive_scan, std::bit_or<T>{});
+        COMPARE(inclusive_scan, std::bit_xor<>{}, init);
+        COMPARE(transform_inclusive_scan, std::bit_and<>{}, std::bit_not<T>{});
+        COMPARE(transform_inclusive_scan, std::plus<>{}, std::negate<T>{}, init);
+        COMPARE(transform_exclusive_scan, init, std::bit_xor<T>{}, std::bit_not<>{});
+        COMPARE(transform_exclusive_scan, init, std::plus<>{}, std::identity{});
+        CHECK(vibes::transform_reduce(first, last, init, std::plus<>{}, std::negate<T>{}) ==
+              std::transform_reduce(first, last, init, std::plus<>{}, std::negate<T>{}));
+        CHECK(vibes::accumulate(first, last, init, std::bit_xor<>{}) ==
+              std::accumulate(first, last, init, std::bit_xor<>{}));
+        CHECK(vibes::reduce(first, last, init, std::bit_and<>{}) ==
+              std::reduce(first, last, init, std::bit_and<>{}));
         COMPARE(inclusive_scan, std::plus<T>{}, init);
         COMPARE(exclusive_scan, init);
         COMPARE(exclusive_scan, init, std::bit_xor<>{});
@@ -92,7 +108,27 @@ void check() {
     }
 }
 
+template<class T>
+void check_real() {
+    std::vector<T> a(129);
+    for (std::size_t n = 0; n < a.size(); ++n) {
+        a[n] = static_cast<T>(n % 11);
+        const auto first = a.begin(), last = first + n;
+        CHECK(vibes::reduce(first, last, T{4}) == std::reduce(first, last, T{4}));
+        CHECK(vibes::transform_reduce(first, last, first, T{3}) ==
+              std::transform_reduce(first, last, first, T{3}));
+    }
+    a[0] = static_cast<T>(1e20);
+    a[1] = -a[0];
+    CHECK(vibes::accumulate(a.begin(), a.end(), T{}) == std::accumulate(a.begin(), a.end(), T{}));
+    std::vector<T> ones(a.size(), T{1});
+    CHECK(vibes::inner_product(a.begin(), a.end(), ones.begin(), T{}) ==
+          std::inner_product(a.begin(), a.end(), ones.begin(), T{}));
+}
+
 int main() {
+    check_real<float>();
+    check_real<double>();
     check<std::uint8_t>();
     check<std::uint16_t>();
     check<std::uint32_t>();
@@ -107,6 +143,9 @@ int main() {
     std::vector<std::uint32_t> high(65, 0xffffffffu);
     CHECK(vibes::inner_product(high.begin(), high.end(), high.begin(), 0ULL) == 65);
     CHECK(vibes::reduce(high.begin(), high.end(), 0ULL) == std::reduce(high.begin(), high.end(), 0ULL));
+    std::vector<std::int32_t> neg(1007, -130), pos(1007, 17);
+    CHECK(vibes::inner_product(neg.begin(), neg.end(), pos.begin(), 5LL) == 5LL - 130LL * 17 * 1007);
+    CHECK(vibes::transform_reduce(neg.begin(), neg.end(), pos.begin(), 5LL) == 5LL - 130LL * 17 * 1007);
     auto x = high;
     vibes::partial_sum(high.begin(), high.end(), x.begin(), std::bit_xor<>{});
     CHECK(x[63] == 0 && x[64] == high[64]);

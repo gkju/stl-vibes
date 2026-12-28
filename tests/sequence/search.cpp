@@ -1,0 +1,101 @@
+#include <vibes/algorithm.hpp>
+#include "check.hpp"
+
+#include <array>
+#include <cstdint>
+#include <forward_list>
+#include <numeric>
+#include <random>
+#include <vector>
+
+template<class T>
+void search_cases() {
+    std::mt19937 rng(801);
+    constexpr int w = 64 / sizeof(T);
+    for (int n = 0; n <= 4 * w + 3; ++n) {
+        std::vector<T> input(n + 3);
+        T* first = input.data() + 3;
+        T* last = first + n;
+        for (auto i = first; i != last; ++i) *i = static_cast<T>(rng() % 4);
+        for (int len : {0, 1, 2, 3, 5, 8, 11, w - 1, w, w + 2, n, n + 1}) {
+            std::vector<T> pattern(len + 1, T{1});
+            T* p = pattern.data() + 1;
+            if (n >= len) std::copy_n(first + (rng() % (n - len + 1)), len, p);
+            for (int trial = 0; trial < 2; ++trial) {
+                CHECK(vibes::search(first, last, p, p + len) == std::search(first, last, p, p + len));
+                CHECK(vibes::find_end(first, last, p, p + len) == std::find_end(first, last, p, p + len));
+                CHECK(vibes::find_first_of(first, last, p, p + len) == std::find_first_of(first, last, p, p + len));
+                if (len) p[len / 2] = T{9};
+            }
+        }
+        for (int run : {0, 3, w, w + 1, 2 * w, n}) {
+            const int size = std::min(n, run);
+            std::fill_n(first + (n - size) / 2, size, T{1});
+            for (int count : {-1, 0, 1, 2, 3, 7, w - 1, w, w + 1, w * 2, size, size + 1})
+                CHECK(vibes::search_n(first, last, count, T{1}) == std::search_n(first, last, count, T{1}));
+        }
+    }
+}
+
+template<class T, class Compare>
+void sorted_cases(Compare comp) {
+    std::mt19937 rng(315);
+    constexpr int w = 64 / sizeof(T);
+    for (int trial = 0; trial < 800; ++trial) {
+        const int n = rng() % 234, m = rng() % 265;
+        std::vector<T> x(n + 1), y(m + 3), result(n + m + 3), expected(result);
+        T* a = x.data() + 1;
+        T* b = y.data() + 3;
+        for (int i = 0; i < n; ++i) a[i] = static_cast<T>(trial % 2 ? i * 2 : rng() % 31);
+        for (int i = 0; i < m; ++i) b[i] = static_cast<T>(trial % 2 ? i * 3 : rng() % 23);
+        if (trial % 7 == 0 && n > w) a[w] = a[w - 1];
+        if (trial % 11 == 0 && m > w) b[w] = b[w - 1];
+        if (trial % 13 == 0) std::copy_n(a, std::min(n, m), b);
+        if (trial % 17 == 0) std::fill_n(a, n, std::numeric_limits<T>::lowest());
+        std::sort(a, a + n, comp);
+        std::sort(b, b + m, comp);
+        for (T key : {T{0}, T{1}, static_cast<T>(rng() % 39), std::numeric_limits<T>::min(),
+                      std::numeric_limits<T>::max()}) {
+            CHECK(vibes::equal_range(a, a + n, key, comp) == std::equal_range(a, a + n, key, comp));
+            CHECK(vibes::upper_bound(a, a + n, key, comp) == std::upper_bound(a, a + n, key, comp));
+            CHECK(vibes::binary_search(a, a + n, key, comp) == std::binary_search(a, a + n, key, comp));
+        }
+        CHECK(vibes::includes(a, a + n, b, b + m, comp) == std::includes(a, a + n, b, b + m, comp));
+#define CHECK_MERGE(fn) do { \
+        std::fill(result.begin(), result.end(), T{49}); \
+        expected = result; \
+        const auto got = vibes::fn(a, a+n, b, b+m, result.begin()+1, comp); \
+        const auto want = std::fn(a, a+n, b, b+m, expected.begin()+1, comp); \
+        CHECK(got-result.begin() == want-expected.begin()); \
+        CHECK(result == expected); \
+    } while (false)
+        CHECK_MERGE(merge);
+        std::copy_n(a, n, result.begin() + 1);
+        std::copy_n(b, m, result.begin() + n + 1);
+        vibes::inplace_merge(result.begin() + 1, result.begin() + 1 + n, result.begin() + 1 + n + m, comp);
+        CHECK(result == expected);
+        CHECK(vibes::lexicographical_compare_three_way(a, a + n, b, b + m) ==
+              std::lexicographical_compare_three_way(a, a + n, b, b + m));
+        CHECK_MERGE(set_union);
+        CHECK_MERGE(set_difference);
+        CHECK_MERGE(set_symmetric_difference);
+        CHECK_MERGE(set_intersection);
+#undef CHECK_MERGE
+    }
+}
+
+int main() {
+    search_cases<std::uint8_t>();
+    search_cases<std::int16_t>();
+    search_cases<unsigned>();
+    search_cases<std::int64_t>();
+    sorted_cases<std::uint32_t>(std::less<>{});
+    sorted_cases<std::uint64_t>(std::greater<>{});
+    sorted_cases<int>(std::greater<int>{});
+    sorted_cases<std::int64_t>(std::less<>{});
+    sorted_cases<std::uint8_t>(std::less<>{});
+    std::forward_list<int> values{1, 2, 4};
+    CHECK(vibes::binary_search(values.begin(), values.end(), 2L));
+    CHECK(*vibes::lower_bound(values.begin(), values.end(), 3L) == 4);
+    CHECK(vibes::search(values.begin(), values.end(), std::default_searcher(values.begin(), values.end())) == values.begin());
+}
