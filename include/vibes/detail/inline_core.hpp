@@ -112,6 +112,11 @@ protected:
 
     template<class> friend struct inspect; // Defined by the tests.
 
+    // An argument may lie in this very container. Searching can sort lazy leaves, which
+    // moves it, so they keep a copy.
+    template<class T>
+    using kept = std::conditional_t<tree::lazy && std::copy_constructible<T>, T, const T&>;
+
 public:
     using core_type = inline_core; // For the tests.
     using key_type = Key;
@@ -159,8 +164,9 @@ public:
     bool contains(const Key& k) const { int p; return tree_.lookup(k, comp_, p) != nowhere; }
     template<class Q> requires transparent<Compare>
     bool contains(const Q& q) const {
-        const cursor c = bound<false>(q);
-        return c.leaf != nowhere && !comp_(q, tree_.key(c));
+        const kept<Q> copy = q;
+        const cursor c = bound<false>(copy);
+        return c.leaf != nowhere && !comp_(copy, tree_.key(c));
     }
 
     // Call f(key), or f(key, value), in order. f may return false to stop. f must
@@ -293,7 +299,7 @@ protected:
         });
     }
     template<class F>
-    void run_between(const Key& lo, const Key& hi, F& f) const {
+    void run_between(kept<Key> lo, kept<Key> hi, F& f) const {
         if (!comp_(lo, hi)) return;
         run(bound<false>(lo), bound<false>(hi), f);
     }
@@ -307,7 +313,7 @@ protected:
         if (tree_.locate(c, k, comp_)) return false;
         Key key(std::forward<K>(k));
         Mapped mapped(std::forward<Args>(args)...);
-        tree_.prepare(alloc_, c);
+        tree_.prepare(alloc_, c, key, comp_);
         place(c, std::move(key), std::move(mapped));
         ++version_;
         return true;

@@ -229,6 +229,7 @@ public:
         return c.pos < l.keys.count; // Otherwise the answer is in another leaf.
     }
     // To k, or to where insert() wants it. The path is complete unless the tree is empty.
+    // A full lazy leaf stays as it is, since k may refer into it. prepare() then finds the place.
     template<class Compare>
     bool locate(cursor& c, const Key& k, const Compare& comp) const {
         if constexpr (!few::fits) if (root_ == null) {
@@ -242,7 +243,7 @@ public:
             const leaf& l = at(c.leaf);
             c.pos = Layout::find(l, k);
             if (c.pos >= 0) return true;
-            c.pos = full(c.leaf) ? rank_leaf<false>(c.leaf, k, code, comp) : l.keys.count;
+            c.pos = l.keys.count;
             return false;
         } else return find_in_leaf<true>(c.leaf, k, code, comp, c.pos);
     }
@@ -464,6 +465,13 @@ public:
         if (!inners) return;
         rest().inners.reserve(alloc, static_cast<index>(inners));
         if constexpr (!pinned) inners_ = rest().inners.data();
+    }
+    // The same for the key k, which locate() didn't find. A full lazy leaf is put in order
+    // to be split, so neither k nor its value may refer into the tree any more.
+    template<class Allocator, class Compare>
+    void prepare(const Allocator& alloc, cursor& c, const Key& k, const Compare& comp) {
+        prepare(alloc, c);
+        if constexpr (lazy) if (c.leaf != null && full(c.leaf)) [[unlikely]] c.pos = rank_leaf<false>(c.leaf, k, code_of(k), comp);
     }
 
     // Add an element at c. fill(leaf, pos, handle) writes it into a free place.

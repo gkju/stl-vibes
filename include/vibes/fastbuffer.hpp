@@ -75,6 +75,7 @@ class buffered : private Base {
     static constexpr bool waits = tree::lazy; // Otherwise there is nothing to gain, and every change is made at once.
     static constexpr int room = 16, halfway = room / 2;
     struct nothing {};
+    template<class T> using kept = typename Base::template kept<T>; // Making the changes that wait can move what an argument refers to.
 
     template<class> friend struct inspect; // Defined by the tests.
 
@@ -135,32 +136,48 @@ public:
         return Base::contains(k);
     }
     template<class Q> requires transparent<key_compare>
-    bool contains(const Q& q) const { return settled().contains(q); }
+    bool contains(const Q& q) const {
+        const kept<Q> copy = q;
+        return settled().contains(copy);
+    }
 
     // These make the changes that wait only if one of them is to k.
-    bool insert(const Key& k) requires(!is_map) { return ready(k).insert(k); }
+    bool insert(kept<Key> k) requires(!is_map) { return ready(k).insert(k); }
     template<class... Args> requires is_map
-    bool try_emplace(const Key& k, Args&&... args) { return ready(k).try_emplace(k, std::forward<Args>(args)...); }
+    bool try_emplace(kept<Key> k, Args&&... args) {
+        if constexpr (waits) if (wait_.find(k) >= 0) [[unlikely]] {
+            if (contains(k)) return false; // This leaves the arguments alone.
+            Mapped m(std::forward<Args>(args)...);
+            return settled().try_emplace(k, std::move(m));
+        }
+        return Base::try_emplace(k, std::forward<Args>(args)...);
+    }
     template<class M> requires is_map
-    bool insert_or_assign(const Key& k, M&& m) { return ready(k).insert_or_assign(k, std::forward<M>(m)); }
-    decltype(auto) operator[](const Key& k) requires is_map { return ready(k)[k]; }
-    decltype(auto) at(const Key& k) requires is_map { return ready(k).at(k); }
-    decltype(auto) at(const Key& k) const requires is_map { return ready(k).at(k); }
-    bool erase(const Key& k) {
+    bool insert_or_assign(kept<Key> k, M&& m) {
+        if constexpr (waits) if (wait_.find(k) >= 0) [[unlikely]] {
+            Mapped copy(std::forward<M>(m));
+            return settled().insert_or_assign(k, std::move(copy));
+        }
+        return Base::insert_or_assign(k, std::forward<M>(m));
+    }
+    decltype(auto) operator[](kept<Key> k) requires is_map { return ready(k)[k]; }
+    decltype(auto) at(kept<Key> k) requires is_map { return ready(k).at(k); }
+    decltype(auto) at(kept<Key> k) const requires is_map { return ready(k).at(k); }
+    bool erase(kept<Key> k) {
         const bool erased = ready(k).erase(k);
         check_places();
         return erased;
     }
-    auto find(const Key& k) { return ready(k).find(k); }
-    auto find(const Key& k) const { return ready(k).find(k); }
+    auto find(kept<Key> k) { return ready(k).find(k); }
+    auto find(kept<Key> k) const { return ready(k).find(k); }
 
     // Everything else makes them first.
     size_type size() const { return settled().size(); }
     [[nodiscard]] bool empty() const { return settled().empty(); }
-    auto lower_bound(const Key& k) { return settled().lower_bound(k); }
-    auto lower_bound(const Key& k) const { return settled().lower_bound(k); }
-    auto upper_bound(const Key& k) { return settled().upper_bound(k); }
-    auto upper_bound(const Key& k) const { return settled().upper_bound(k); }
+    auto lower_bound(kept<Key> k) { return settled().lower_bound(k); }
+    auto lower_bound(kept<Key> k) const { return settled().lower_bound(k); }
+    auto upper_bound(kept<Key> k) { return settled().upper_bound(k); }
+    auto upper_bound(kept<Key> k) const { return settled().upper_bound(k); }
     auto first() { return settled().first(); }
     auto first() const { return settled().first(); }
     auto last() { return settled().last(); }
@@ -170,9 +187,9 @@ public:
     template<class F>
     void for_each(F f) const { settled().for_each(std::move(f)); }
     template<class F>
-    void for_each(const Key& lo, const Key& hi, F f) { settled().for_each(lo, hi, std::move(f)); }
+    void for_each(kept<Key> lo, kept<Key> hi, F f) { settled().for_each(lo, hi, std::move(f)); }
     template<class F>
-    void for_each(const Key& lo, const Key& hi, F f) const { settled().for_each(lo, hi, std::move(f)); }
+    void for_each(kept<Key> lo, kept<Key> hi, F f) const { settled().for_each(lo, hi, std::move(f)); }
     // After this, any number of threads may read at the same time until the next change.
     void sort_leaves() const {
         const Base& b = settled();
@@ -259,7 +276,7 @@ private:
             // The value stays here until nothing can fail any more.
             if (this->tree_.small() && !this->tree_.prepare_few(this->alloc_)) insert_few(c.pos, k, i);
             else {
-                this->tree_.prepare(this->alloc_, c);
+                this->tree_.prepare(this->alloc_, c, k, this->comp_);
                 this->tree_.insert(c, [&](leaf& to, int at, index) { put(to, at, k, i); });
             }
         }
