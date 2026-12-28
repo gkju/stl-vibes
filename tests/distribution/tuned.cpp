@@ -12,10 +12,12 @@ namespace {
 using random_set = vibes::tuned_set<"random", std::uint32_t>;
 using counts = vibes::tuned_map<"counts", int, int, std::greater<int>>;
 using pairs = vibes::tuned_set<"queue", std::pair<int, int>>;
+using times = vibes::tuned_set<"times", double>;
+using events = vibes::tuned_map<"events", std::pair<float, int>, int>;
 using words = vibes::tuned_set<"words", std::string>;
 #ifdef CHOSEN
 template<class S> constexpr bool fitted = requires(const S& s) { s.outside(); };
-static_assert(fitted<random_set> && fitted<counts>); // Both are several times faster than the tree.
+static_assert(fitted<random_set> && fitted<counts> && fitted<times> && fitted<events>); // All are several times faster than the tree.
 static_assert(!fitted<words>);                       // Not a number.
 #endif
 }
@@ -26,6 +28,8 @@ int main(int argc, char**) {
     random_set random;
     counts count;
     pairs queue;
+    times time;
+    events event;
     words names{"a", "b"};
     for (int i = 0; i < 200000; ++i) {
         const auto k = static_cast<std::uint32_t>(rng());
@@ -39,6 +43,11 @@ int main(int argc, char**) {
             sum += static_cast<std::uint64_t>((*queue.begin()).first);
             queue.erase(queue.begin());
         }
+        const double at = static_cast<double>(rng()) / 4 + static_cast<double>(rng() % 1000) / 1024;
+        time.insert(at);
+        if (const auto next = time.upper_bound(at / 3); next != time.end()) sum += static_cast<std::uint64_t>(*next * 2);
+        event[{static_cast<float>(rng() % 1000000) / 64, static_cast<int>(rng() % 3)}] = i;
+        sum += event.count({static_cast<float>(rng() % 1000000) / 64, 0});
         if (i % 100 == 0) names.insert(std::to_string(rng() % 1000));
     }
     for (const auto& [k, n] : count) sum = sum * 31 + static_cast<std::uint64_t>(k) * static_cast<std::uint64_t>(n);

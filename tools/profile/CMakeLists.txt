@@ -11,7 +11,7 @@ endif()
 set(EASTL_DIR "" CACHE PATH "Folder with EASTL/ and EABase/")
 
 add_executable(profile profile.cpp)
-foreach(key int unsigned long "unsigned long" float double int_pair)
+foreach(key int unsigned long "unsigned long" float double int_pair float_pair)
   string(REPLACE " " "_" name "replay_${key}")
   add_library(${name} OBJECT replay.cpp)
   target_compile_definitions(${name} PRIVATE "KEY=${key}")

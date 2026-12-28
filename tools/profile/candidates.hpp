@@ -5,6 +5,7 @@
 
 namespace profile {
 using int_pair = std::pair<int, int>;
+using float_pair = std::pair<float, int>;
 
 // What the generated header would write as template arguments. Codes as in the trace.
 struct fit {
@@ -24,7 +25,7 @@ inline constexpr const char* types[] = {"std", "eastl", "vibes", "fast", "unifor
 enum type_id { std_, eastl_, vibes_, fast_, uniform_, uniform_fit, quantiles_, quantiles_fit, dense_, dense_fit, type_count };
 
 // Replays every container of a site on each type, and throws if two types disagree. K is
-// int, unsigned, long, unsigned long, float, double or int_pair.
+// int, unsigned, long, unsigned long, float, double, int_pair or float_pair.
 template<class K>
 std::vector<timing> replay_as(const recording&, const site&, const fit&, int rounds);
 

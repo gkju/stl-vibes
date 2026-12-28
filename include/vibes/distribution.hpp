@@ -122,7 +122,16 @@ constexpr Key key_from(auto v, bool upper) noexcept {
 // Which of n buckets a key belongs to. place() never decreases as keys grow.
 template<class Key, class Bits, class Code>
 class uniform_places {
-    static constexpr bool floating = std::is_floating_point_v<Key>;
+    // Of a pair only the first half counts if it is a float. Otherwise the code of the pair is a number that works.
+    static constexpr bool pair = requires { typename Key::second_type; };
+    static double number(Bits b) noexcept {
+        if constexpr (pair) return static_cast<double>(Code::from(b).first);
+        else return static_cast<double>(Code::from(b));
+    }
+    static constexpr bool floating = [] {
+        if constexpr (pair) return std::is_floating_point_v<typename Key::first_type>;
+        else return std::is_floating_point_v<Key>;
+    }();
     static constexpr bool down = Code::flip != 0;
     struct real_line { double lo = 0, scale = 0, last = 0; };
     std::conditional_t<floating, real_line, line> line_;
@@ -133,7 +142,7 @@ public:
     void copy(const auto&, const uniform_places& o) noexcept { line_ = o.line_; }
     void fit(const auto&, const Bits* ends, std::size_t, std::size_t buckets) noexcept {
         if constexpr (floating) {
-            const double lo = static_cast<double>(Code::from(ends[0])), hi = static_cast<double>(Code::from(ends[1]));
+            const double lo = number(ends[0]), hi = number(ends[1]);
             const double width = down ? lo - hi : hi - lo;
             line_.lo = lo;
             line_.last = static_cast<double>(buckets - 1);
@@ -143,7 +152,7 @@ public:
     }
     std::size_t place(Bits b) const noexcept {
         if constexpr (floating) {
-            const double k = static_cast<double>(Code::from(b));
+            const double k = number(b);
             double x = (down ? line_.lo - k : k - line_.lo) * line_.scale;
             x = x > 0 ? x : 0; // Also for the NaN of infinity times 0.
             x = x < line_.last ? x : line_.last;

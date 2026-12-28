@@ -131,17 +131,18 @@ How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are
 
 ### In whole programs
 
-- **bedtools**, a real program that compares pieces of the genome, runs 1.24× as fast as with `std::map` after replacing one map (a quick timing on a busy machine). `fastmap` gives 1.04×. Half of its lookups are for the same 7 keys, and the tool picked a dense map. It never needs the order, so a hash table would do too.
+- **bedtools**, a real program that compares pieces of the genome, runs 1.24× as fast as with `std::map` after replacing one map. `fastmap` gives 1.04×. Half of its lookups are for the same 7 keys, and the tool picked a dense map. It never needs the order, so a hash table would do too.
 - **Infomap**, a network analysis program, hardly uses ordered containers, so there is nothing to gain.
 - **Textbook algorithms** that keep random numbers in a set gain the most:
 
 | Program | Type | `vibes::set` or `map` | `fastset` or `map` | Fitted | Fitted, small input |
 |---|---|--:|--:|--:|--:|
 | Union of intervals | `uniform<>` | 2.40× / 2.37× | 2.49× / 2.67× | **8.71× / 7.39×** | 2.05× / 1.56× |
+| Median of a sliding window | `uniform<66, 999988, 126>` | 1.20× / 1.06× | 1.04× / 0.90× | **2.84× / 2.99×** | 2.44× / 2.57× |
 
 Speed relative to std, GCC / Clang. The types were picked by the tool from the small inputs.
 
-These were measured on one Ryzen 9 9950X3D under WSL, with GCC. The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/distribution/README.md) have the method and the raw data. Larger sets, 64-bit keys and Clang have not been timed yet.
+These were measured on one Ryzen 9 9950X3D under WSL, with GCC. The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/distribution/README.md) have the method and the raw data. The benchmark notes also have sets of a million keys. 64-bit keys, `float`, `double` and Clang have not been timed yet.
 
 ## Where the idea comes from
 
@@ -190,7 +191,7 @@ cmake -S tests/distribution -B build -G Ninja && cmake --build build && ctest --
 <details>
 <summary>Limits, and what is left to do</summary>
 
-- Keys are integers, `float`, `double`, or pairs of integers that fit into 64 bits, with `std::less` or `std::greater`. `-0.0` becomes `0.0`, and `NaN` is not allowed.
+- Keys are integers, pointers, `float`, `double`, or pairs of two numbers of at most 4 bytes each, with `std::less` or `std::greater`. `-0.0` becomes `0.0`, and `NaN` is not allowed. A pair that starts with a `float` is placed by the value of that `float` alone.
 - If memory runs out while a map with complicated values grows, elements can be lost.
 - Each growth copies everything at once, so single insertions into a large set can take long.
 - The recorder logs neither `merge` nor `extract`, and iterator steps only as counts.

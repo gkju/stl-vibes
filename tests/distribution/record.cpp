@@ -55,7 +55,7 @@ void drive(std::size_t& calls) {
 int main(int, char** argv) {
     const std::string path = std::string(argv[0]) + ".trace";
     setenv("VIBES_TRACE", path.c_str(), 1);
-    std::size_t calls = 0, sites = 7;
+    std::size_t calls = 0, sites = 8;
     drive<std::set<int>>(calls);
     drive<std::map<std::int64_t, int>>(calls);
     drive<std::unordered_set<unsigned>>(calls);
@@ -68,6 +68,16 @@ int main(int, char** argv) {
         many[1] = many[0];
         many[2] = std::move(many[0]);
         CHECK(many[1].size() == 1 && *many[2].begin() == 5 && many[1] == many[2]);
+    }
+    {
+        struct fixed { // Cannot be copied or moved.
+            int n;
+            explicit fixed(int i) : n(i) {}
+            fixed(const fixed&) = delete;
+        };
+        vibes::recorded_map<int, fixed> m;
+        const auto put = [&](int k) { return m.emplace(std::piecewise_construct, std::forward_as_tuple(k), std::forward_as_tuple(2 * k)); };
+        CHECK(put(7).second && !put(7).second && m.find(7)->second.n == 14);
     }
     const auto r = profile::read(path);
     CHECK(r.sites.size() == sites && r.sites[0].kind == "i32" && r.sites[4].kind == "f64" && r.sites[1].mapped_bytes == 4);
@@ -89,6 +99,8 @@ int main(int, char** argv) {
     }
     CHECK(seen == calls);
     CHECK(r.containers[r.sites[6].containers[1]].calls.back().key == vibes::detail::order_code<int>::to(5));
+    const auto& put = r.containers[r.sites[7].containers[0]].calls;
+    CHECK(put[0].what == call::insert && put[0].hit && put[1].what == call::insert && !put[1].hit && put[1].key == put[0].key);
     std::remove(path.c_str());
     std::puts("ok");
 }

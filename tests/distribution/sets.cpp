@@ -221,12 +221,15 @@ int main() {
 #elif VIBES_TEST_PART == 1
     every_shape<double, dist::uniform<>>();
     every_shape<float, dist::uniform<0, 1>>();
+    every_shape<std::pair<float, int>, dist::uniform<>>();
+    every_shape<std::pair<float, float>, dist::uniform<0, 5000>>();
     every_shape<std::uint8_t, dist::uniform<>>();
     every_shape<std::uint64_t, dist::uniform<>>();
 #elif VIBES_TEST_PART == 2
     every_shape<std::uint32_t, dist::quantiles<>>();
     every_shape<std::int64_t, dist::quantiles<cuts>>();
     every_shape<double, dist::quantiles<>>();
+    every_shape<float, dist::quantiles<>>();
     every_shape<std::int16_t, dist::quantiles<cuts>>();
 #else
     every_shape<int, dist::dense<>>();

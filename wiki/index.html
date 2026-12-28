@@ -1886,7 +1886,7 @@ Operation">Memory</td>
 </details>
 <h3>In whole programs</h3>
 <ul>
-<li><strong>bedtools</strong>, a real program that compares pieces of the genome, runs 1.24× as fast as with <code>std::map</code> after replacing one map (a quick timing on a busy machine). <code>fastmap</code> gives 1.04×. Half of its lookups are for the same 7 keys, and the tool picked a dense map. It never needs the order, so a hash table would do too.</li>
+<li><strong>bedtools</strong>, a real program that compares pieces of the genome, runs 1.24× as fast as with <code>std::map</code> after replacing one map. <code>fastmap</code> gives 1.04×. Half of its lookups are for the same 7 keys, and the tool picked a dense map. It never needs the order, so a hash table would do too.</li>
 <li><strong>Infomap</strong>, a network analysis program, hardly uses ordered containers, so there is nothing to gain.</li>
 <li><strong>Textbook algorithms</strong> that keep random numbers in a set gain the most:</li>
 </ul>
@@ -1912,10 +1912,20 @@ Program">Union of intervals</td>
 <td data-l="Fitted" style="text-align:right"><strong>8.71× / 7.39×</strong></td>
 <td data-l="Fitted, small input" style="text-align:right">2.05× / 1.56×</td>
 </tr>
+<tr>
+<td data-l="
+
+Program">Median of a sliding window</td>
+<td data-l="Type"><code>uniform&lt;66, 999988, 126&gt;</code></td>
+<td data-l="vibes::set or map" style="text-align:right">1.20× / 1.06×</td>
+<td data-l="fastset or map" style="text-align:right">1.04× / 0.90×</td>
+<td data-l="Fitted" style="text-align:right"><strong>2.84× / 2.99×</strong></td>
+<td data-l="Fitted, small input" style="text-align:right">2.44× / 2.57×</td>
+</tr>
 </tbody>
 </table></div>
 <p>Speed relative to std, GCC / Clang. The types were picked by the tool from the small inputs.</p>
-<p>These were measured on one Ryzen 9 9950X3D under WSL, with GCC. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/distribution/README.md">benchmark notes</a> have the method and the raw data. Larger sets, 64-bit keys and Clang have not been timed yet.</p>
+<p>These were measured on one Ryzen 9 9950X3D under WSL, with GCC. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/distribution/README.md">benchmark notes</a> have the method and the raw data. The benchmark notes also have sets of a million keys. 64-bit keys, <code>float</code>, <code>double</code> and Clang have not been timed yet.</p>
 <h2 id="where-the-idea-comes-from">Where the idea comes from</h2>
 <p>Computing a position from the key goes back to interpolation search and bucket sort. These papers use it for indexes that learn their data, and shaped this version:</p>
 <ul>
@@ -2007,7 +2017,7 @@ File"><code>bench/distribution/</code></td>
 <details>
 <summary>Limits, and what is left to do</summary>
 <ul>
-<li>Keys are integers, <code>float</code>, <code>double</code>, or pairs of integers that fit into 64 bits, with <code>std::less</code> or <code>std::greater</code>. <code>-0.0</code> becomes <code>0.0</code>, and <code>NaN</code> is not allowed.</li>
+<li>Keys are integers, pointers, <code>float</code>, <code>double</code>, or pairs of two numbers of at most 4 bytes each, with <code>std::less</code> or <code>std::greater</code>. <code>-0.0</code> becomes <code>0.0</code>, and <code>NaN</code> is not allowed. A pair that starts with a <code>float</code> is placed by the value of that <code>float</code> alone.</li>
 <li>If memory runs out while a map with complicated values grows, elements can be lost.</li>
 <li>Each growth copies everything at once, so single insertions into a large set can take long.</li>
 <li>The recorder logs neither <code>merge</code> nor <code>extract</code>, and iterator steps only as counts.</li>

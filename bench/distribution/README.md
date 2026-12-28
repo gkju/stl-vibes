@@ -34,7 +34,7 @@ How fast are `distset` and `distmap` when the keys follow a known pattern, and w
 
 GCC, 32-bit keys, on one Ryzen 9 9950X3D under WSL. Medians of three rounds, with up to six of the other 31 hardware threads busy. The median spread between rounds was 4%, and 14% for the worst tenth. [results/gcc-u32.csv](results/gcc-u32.csv) has every number.
 
-**Not measured yet by this benchmark:** sets of more than 65,536 keys, 64-bit keys and `double`, maps, and Clang. The tests cover 64-bit keys, `double`, maps and Clang.
+**Not measured yet by this benchmark:** sets of more than 1,048,576 keys, 64-bit keys, `float` and `double`, maps, and Clang. The tests cover all of these but the size.
 
 How many times as fast as `fastset` with 65,536 keys. The bell curve uses `quantiles<>`, dense keys use `dense<>`, and the others use `uniform<>`:
 
@@ -96,6 +96,23 @@ With 16 keys in each set:
 | queue | 17.78 | 16.92 | 10.44 | – | 8.193 | 12.97 | 11.48 |
 | bytes | 51 | 51 | 19 | 16 | 45.5 | 137 | 37 |
 
+With 1,048,576 keys, relative to `fastset` again. This is a single round, so differences below 10% mean little. Dense keys were not timed at this size. [results/gcc-1m.csv](results/gcc-1m.csv) has the numbers in nanoseconds.
+
+| Operation | Uniform | Bell curve | Drifting | Clustered |
+|---|--:|--:|--:|--:|
+| Insert into an empty one | 2.94× | 1.52× | 1.80× | 0.83× |
+| Find a key that is there | 5.29× | 1.30× | 1.89× | 0.90× |
+| Find another key of the same shape | 4.52× | 1.58× | 5.37× | 0.90× |
+| Find, each waiting for the last | 1.56× | 1.06× | 2.14× | 0.98× |
+| `lower_bound` | 2.79× | 1.39× | 1.84× | 0.89× |
+| Search, then walk 10 keys | 1.79× | 1.16× | 1.23× | 0.94× |
+| Walk through everything | 2.32× | 1.62× | 2.06× | 0.92× |
+| Erase the oldest, insert a new one | 9.77× | 3.59× | 2.47× | 0.90× |
+| Erase the smallest, insert a larger one | 2.34× | 1.94× | 2.49× | 0.65× |
+| Memory | 1.02× | 0.82× | 0.85× | 1.00× |
+
+**Caches.** This processor has two groups of eight cores, one with 96 MB of L3 cache and one with 32 MB. WSL does not tell which group a run was on, so it is not known here. Sets of 65,536 keys take 0.5 to 0.7 MB in our types and fit into the 1 MB L2 cache, which is the same on both. `std::set` takes 3 MB. With a million keys it takes 48 MB against our 8 to 10 MB, so there the comparison with `std::set` can depend on the group.
+
 ### Where it loses to `fastset`
 
 - **Clustered keys.** No layout fits, so the set becomes a tree with one more check in front. Inserting takes 14% longer, `lower_bound` 18% and walking through everything 92%.
@@ -122,10 +139,10 @@ The tool picked `dense<73, 314715>` from a run on RefSeq exons and AluY repeats.
 
 | Input, chromosome 1 | `std::map`, ms | `vibes::map` | `fastmap` | `dense<>` | `dense<73, 314715>` |
 |---|--:|--:|--:|--:|--:|
-| GERP elements with simple repeats | 37.8 | 1.06× | 1.04× | 1.16× | 1.24× |
-| RefSeq exons with AluY repeats | 13.8 | 1.05× | 1.01× | 1.11× | 1.22× |
+| GERP elements with simple repeats | 38.0 | 1.06× | 1.04× | 1.16× | 1.24× |
+| RefSeq exons with AluY repeats | 13.6 | 1.05× | 1.02× | 1.13× | 1.24× |
 
-These are quick timings, medians of 25 runs on a machine that was also doing other work. The output was the same byte for byte.
+Medians of 60 runs each, in random order. The output was the same byte for byte.
 
 [Infomap](https://github.com/mapequation/infomap), which finds communities in networks, was recorded on the DBLP graph as well. It makes almost no calls to ordered containers there, so there was nothing to replace.
 
@@ -136,8 +153,9 @@ Some of the [classic programs](../classic/README.md) use a set or map of numbers
 | Program | Type | `vibes::set` or `map` | `fastset` or `map` | Fitted | Fitted, small input |
 |---|---|--:|--:|--:|--:|
 | Union of intervals | `uniform<>` | 2.40× / 2.37× | 2.49× / 2.67× | **8.71× / 7.39×** | 2.05× / 1.56× |
+| Median of a sliding window | `uniform<66, 999988, 126>` | 1.20× / 1.06× | 1.04× / 0.90× | **2.84× / 2.99×** | 2.44× / 2.57× |
 
-Not timed yet: median of a sliding window, longest increasing subsequence, Dijkstra, spanning tree by Manhattan distance, sparse polynomial product.
+Not timed yet: longest increasing subsequence, Dijkstra, spanning tree by Manhattan distance, sparse polynomial product.
 
 All versions print the same answers. All but std also use `vibes::sort`, so compare the last columns with `fastset` to see what the distribution adds. `closest_pair` cannot use a distribution, because its keys are two 64-bit numbers. Raw data is in [results/classic.csv](results/classic.csv).
 

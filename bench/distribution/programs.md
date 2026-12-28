@@ -27,3 +27,17 @@ Left out by rule 2:
 - **Less than 2% in any one container with keys that would fit:** ZPAQ, Draco, fastBPE, CDT, Clipper2, Infomap, OpenFst, Cppcheck, JSON for Modern C++, and the other commands of bedtools.
 
 Programs of the second list are added by the same rule once they are profiled.
+
+## What the tool picked
+
+From the recordings, before any timing:
+
+| Program | What the recording shows | Picked |
+|---|---|---|
+| bedtools `intersect` | Lookups, half of them for 7 keys. The rest of the keys lie in dense ranges | `dense<73, 314715>` |
+| SymEngine `series` | 499 exponents without gaps, and 98% of the calls change one that is there | `dense<>` |
+| Ninja, `map<Edge*, Want>` | 40,900 addresses, almost uniform. A third of the lookups go to 1% of them | The tree |
+| Ninja, running commands, `map<const Edge*, int64_t>` | 24,400 addresses, almost uniform. Each is added, looked up and erased once | `uniform<>` |
+| Gmsh | 128 keys or fewer in each set, on a smooth curve | The tree |
+
+GEOS is still to be recorded. Fixed ranges and tables are not offered for addresses, because these change with every run. In Gmsh and Ninja only the containers listed here are swapped, and their output stays the same.

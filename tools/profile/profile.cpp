@@ -66,6 +66,7 @@ std::string show(const site& s, u64 bits, bool source = false) {
 double number(const site& s, u64 bits) {
     if (s.kind == "f64") return vibes::detail::order_code<double>::from(bits);
     if (s.kind == "f32") return static_cast<double>(vibes::detail::order_code<float>::from(static_cast<u32>(bits)));
+    if (s.kind.starts_with("f32,")) return static_cast<double>(vibes::detail::order_code<float>::from(static_cast<u32>(bits >> 32)));
     return static_cast<double>(bits);
 }
 bool fits(const site& s) { return s.key_bytes != 0 && s.kind != "text" && s.kind != "other" && s.order != trace::order::other; }
@@ -289,12 +290,21 @@ fit fit_of(const profile& p) {
     return f;
 }
 
-std::vector<timing> replay(const recording& r, const site& s, const fit& f, int rounds) {
+std::vector<timing> replay_all(const recording& r, const site& s, const fit& f, int rounds) {
     if (s.kind == "f32") return replay_as<float>(r, s, f, rounds);
     if (s.kind == "f64") return replay_as<double>(r, s, f, rounds);
+    if (s.kind.starts_with("f32,")) return replay_as<float_pair>(r, s, f, rounds); // Whatever the second half is, its order is the same.
     if (s.kind == "i32,i32") return replay_as<int_pair>(r, s, f, rounds);
     if (s.key_bytes == 4) return s.kind[0] == 'i' ? replay_as<int>(r, s, f, rounds) : replay_as<unsigned>(r, s, f, rounds);
     return s.kind == "i64" ? replay_as<long>(r, s, f, rounds) : replay_as<unsigned long>(r, s, f, rounds);
+}
+std::vector<timing> replay(const recording& r, const site& s, const fit& f, int rounds) {
+    auto t = replay_all(r, s, f, rounds);
+    // Addresses are different in every run, so fixed ranges and tables are worth nothing.
+    if (s.kind == "ptr") for (const int id : {uniform_fit, quantiles_fit, dense_fit}) t[static_cast<std::size_t>(id)].ns = 0;
+    // Pairs of other types are replayed as one whole number, but are not dense as such.
+    if (s.kind.find(',') != s.kind.npos) for (const int id : {dense_, dense_fit}) t[static_cast<std::size_t>(id)].ns = 0;
+    return t;
 }
 
 // The fastest type, but only one that is clearly faster than the tree. A distribution

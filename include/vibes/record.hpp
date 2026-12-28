@@ -342,7 +342,7 @@ public:
     void insert(I first, I last) { for (; first != last; ++first) insert(value_type(*first)); }
     void insert(std::initializer_list<value_type> l) { insert(l.begin(), l.end()); }
     template<class... Args>
-    auto emplace(Args&&... args) { return insert(value_type(std::forward<Args>(args)...)); }
+    auto emplace(Args&&... args) { auto r = Base::emplace(std::forward<Args>(args)...); return added(r, key_of(*r.first)); }
     template<class... Args>
     iterator emplace_hint(const_base_iterator, Args&&... args) { return emplace(std::forward<Args>(args)...).first; }
     template<class... Args>
