@@ -141,6 +141,8 @@ How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are
 | Median of a sliding window | `uniform<66, 999988, 126>` | 1.20× / 1.06× | 1.04× / 0.90× | **2.84× / 2.99×** | 2.44× / 2.57× |
 | Longest increasing subsequence | `uniform<>` | 2.01× / 1.80× | 2.15× / 1.80× | **4.13× / 2.29×** | 2.18× / 1.46× |
 | Dijkstra, a set as the queue | `uniform<>` | 2.30× / 2.30× | 2.49× / 2.45× | **2.63× / 2.77×** | 2.13× / 1.96× |
+| Spanning tree by Manhattan distance | `uniform<>` | 1.36× / 1.21× | 1.28× / 1.13× | **1.43× / 1.21×** | 1.26× / 1.12× |
+| Sparse polynomial product | `dense<>` | 7.10× / 4.95× | 7.87× / 5.25× | **30.32× / 11.21×** | 3.01× / 2.46× |
 
 Speed relative to std, GCC / Clang. The types were picked by the tool from the small inputs.
 
