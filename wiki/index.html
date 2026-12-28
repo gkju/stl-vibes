@@ -1683,7 +1683,7 @@ auto&amp; e = *it;                                     // does not compile, *it 
 <ul>
 <li><strong><code>unordered</code> keeps pointers in one table.</strong> The elements live in blocks of up to 64, and stay there until they are erased.</li>
 <li><strong><code>fast</code> and <code>fastfast</code> keep small elements in the table itself</strong>, so there is one step through memory less.</li>
-<li><strong>They keep large elements outside.</strong> With a key or value of more than 64 bytes, the table holds only 32 bits of the hash and the element's number. Growing then never touches the elements, and the table has no big empty cells.</li>
+<li><strong>They keep large elements outside.</strong> With a key or value of more than 256 bytes, the table holds only 32 bits of the hash and the element's number. Growing then never touches the elements, and the table has no big empty cells.</li>
 </ul>
 <h2 id="how-a-fast-table-grows">How a fast table grows</h2>
 <p class="short"> It is made of segments of up to 1 MB. A full one splits in two, and the others stay as they are.</p>
@@ -2055,8 +2055,8 @@ Container and keys"><code>map</code>, 29 characters</td>
 </details>
 <p>These were measured on one Ryzen 9 9950X3D under WSL. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/unordered/README.md">benchmark notes</a> have the method, some timings in nanoseconds and the raw data.</p>
 <h2 id="the-new-table-against-the-first-one-and-boost">The new table against the first one and Boost</h2>
-<p class="short"> It fills maps 1.8 times as fast, and no insertion waits long. The price is slower finds: about the same as in the first version when the key is there, 6% slower when it isn't, and 10% slower when each waits for the last. Finds take 20 to 30% longer than in Boost.</p>
-<p>These are times of <code>fastfast_unordered_map</code>, relative to its first version and to <code>boost::unordered_flat_map</code> 1.86. As above, more than 1 means that the new table is faster, or needs less memory. Each number averages three bands of sizes, around 1,000, 30,000 and 300,000 elements. Only GCC was used.</p>
+<p class="short"> It fills maps 1.2 times as fast, no insertion waits long, and finds of keys that are there are faster too. Missing keys cost 2% more, and finds that wait for each other 5% more. Finds take 4 to 19% longer than in Boost, and for missing keys among millions of elements more than twice as long.</p>
+<p>These are times of <code>fastfast_unordered_map</code>, relative to its first version and to <code>boost::unordered_flat_map</code> 1.86. As above, more than 1 means that the new table is faster, or needs less memory. Each number averages three bands of sizes, around 1,000, 30,000 and 300,000 elements, with GCC.</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -2075,121 +2075,133 @@ Container and keys"><code>map</code>, 29 characters</td>
 <td data-l="
 
 Against the first version">Fill an empty map</td>
-<td data-l="8-byte values" style="text-align:right">1.25×</td>
-<td data-l="64-byte values" style="text-align:right">1.71×</td>
-<td data-l="256-byte values" style="text-align:right">4.97×</td>
+<td data-l="8-byte values" style="text-align:right">1.05×</td>
+<td data-l="64-byte values" style="text-align:right">1.18×</td>
+<td data-l="256-byte values" style="text-align:right">1.23×</td>
 <td data-l="16-byte struct keys" style="text-align:right">1.18×</td>
-<td data-l="256-byte struct keys" style="text-align:right">3.73×</td>
-<td data-l="12-character strings" style="text-align:right">1.38×</td>
-<td data-l="All nine kinds" style="text-align:right">1.81×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.24×</td>
+<td data-l="12-character strings" style="text-align:right">1.27×</td>
+<td data-l="All nine kinds" style="text-align:right">1.22×</td>
 </tr>
 <tr>
 <td data-l="
 
 Against the first version">Find a key that is there</td>
-<td data-l="8-byte values" style="text-align:right">1.22×</td>
-<td data-l="64-byte values" style="text-align:right">1.03×</td>
-<td data-l="256-byte values" style="text-align:right">0.77×</td>
-<td data-l="16-byte struct keys" style="text-align:right">1.33×</td>
-<td data-l="256-byte struct keys" style="text-align:right">0.69×</td>
-<td data-l="12-character strings" style="text-align:right">0.99×</td>
-<td data-l="All nine kinds" style="text-align:right">1.04×</td>
+<td data-l="8-byte values" style="text-align:right">1.42×</td>
+<td data-l="64-byte values" style="text-align:right">1.28×</td>
+<td data-l="256-byte values" style="text-align:right">1.23×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.28×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.01×</td>
+<td data-l="12-character strings" style="text-align:right">1.02×</td>
+<td data-l="All nine kinds" style="text-align:right">1.18×</td>
 </tr>
 <tr>
 <td data-l="
 
 Against the first version">Find a key that isn't</td>
-<td data-l="8-byte values" style="text-align:right">0.82×</td>
-<td data-l="64-byte values" style="text-align:right">0.74×</td>
-<td data-l="256-byte values" style="text-align:right">1.09×</td>
-<td data-l="16-byte struct keys" style="text-align:right">1.01×</td>
-<td data-l="256-byte struct keys" style="text-align:right">0.97×</td>
-<td data-l="12-character strings" style="text-align:right">1.04×</td>
-<td data-l="All nine kinds" style="text-align:right">0.94×</td>
+<td data-l="8-byte values" style="text-align:right">0.85×</td>
+<td data-l="64-byte values" style="text-align:right">0.98×</td>
+<td data-l="256-byte values" style="text-align:right">0.82×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.06×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.03×</td>
+<td data-l="12-character strings" style="text-align:right">1.12×</td>
+<td data-l="All nine kinds" style="text-align:right">0.98×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against the first version">Check for a key that is there half the time</td>
+<td data-l="8-byte values" style="text-align:right">2.99×</td>
+<td data-l="64-byte values" style="text-align:right">2.73×</td>
+<td data-l="256-byte values" style="text-align:right">2.26×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.14×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.96×</td>
+<td data-l="12-character strings" style="text-align:right">0.97×</td>
+<td data-l="All nine kinds" style="text-align:right">1.57×</td>
 </tr>
 <tr>
 <td data-l="
 
 Against the first version">Find, each waiting for the last</td>
-<td data-l="8-byte values" style="text-align:right">1.01×</td>
-<td data-l="64-byte values" style="text-align:right">1.02×</td>
-<td data-l="256-byte values" style="text-align:right">0.81×</td>
-<td data-l="16-byte struct keys" style="text-align:right">0.84×</td>
-<td data-l="256-byte struct keys" style="text-align:right">0.80×</td>
-<td data-l="12-character strings" style="text-align:right">0.87×</td>
-<td data-l="All nine kinds" style="text-align:right">0.91×</td>
+<td data-l="8-byte values" style="text-align:right">1.02×</td>
+<td data-l="64-byte values" style="text-align:right">1.05×</td>
+<td data-l="256-byte values" style="text-align:right">1.01×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.87×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.94×</td>
+<td data-l="12-character strings" style="text-align:right">0.88×</td>
+<td data-l="All nine kinds" style="text-align:right">0.95×</td>
 </tr>
 <tr>
 <td data-l="
 
 Against the first version">Put erased keys back</td>
-<td data-l="8-byte values" style="text-align:right">1.43×</td>
-<td data-l="64-byte values" style="text-align:right">1.36×</td>
-<td data-l="256-byte values" style="text-align:right">0.99×</td>
-<td data-l="16-byte struct keys" style="text-align:right">1.15×</td>
-<td data-l="256-byte struct keys" style="text-align:right">1.25×</td>
-<td data-l="12-character strings" style="text-align:right">1.08×</td>
-<td data-l="All nine kinds" style="text-align:right">1.19×</td>
+<td data-l="8-byte values" style="text-align:right">1.38×</td>
+<td data-l="64-byte values" style="text-align:right">1.39×</td>
+<td data-l="256-byte values" style="text-align:right">1.46×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.37×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.10×</td>
+<td data-l="12-character strings" style="text-align:right">1.20×</td>
+<td data-l="All nine kinds" style="text-align:right">1.27×</td>
 </tr>
 <tr>
 <td data-l="
 
 Against the first version">Erase one, insert one</td>
-<td data-l="8-byte values" style="text-align:right">1.47×</td>
-<td data-l="64-byte values" style="text-align:right">1.42×</td>
-<td data-l="256-byte values" style="text-align:right">0.66×</td>
-<td data-l="16-byte struct keys" style="text-align:right">1.15×</td>
-<td data-l="256-byte struct keys" style="text-align:right">0.86×</td>
-<td data-l="12-character strings" style="text-align:right">1.03×</td>
-<td data-l="All nine kinds" style="text-align:right">1.08×</td>
+<td data-l="8-byte values" style="text-align:right">1.45×</td>
+<td data-l="64-byte values" style="text-align:right">1.43×</td>
+<td data-l="256-byte values" style="text-align:right">1.32×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.20×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.02×</td>
+<td data-l="12-character strings" style="text-align:right">1.21×</td>
+<td data-l="All nine kinds" style="text-align:right">1.23×</td>
 </tr>
 <tr>
 <td data-l="
 
 Against the first version">Find after replacing everything</td>
 <td data-l="8-byte values" style="text-align:right">1.01×</td>
-<td data-l="64-byte values" style="text-align:right">0.97×</td>
-<td data-l="256-byte values" style="text-align:right">0.75×</td>
-<td data-l="16-byte struct keys" style="text-align:right">1.47×</td>
-<td data-l="256-byte struct keys" style="text-align:right">0.67×</td>
-<td data-l="12-character strings" style="text-align:right">1.13×</td>
-<td data-l="All nine kinds" style="text-align:right">0.99×</td>
+<td data-l="64-byte values" style="text-align:right">1.16×</td>
+<td data-l="256-byte values" style="text-align:right">1.26×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.27×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.11×</td>
+<td data-l="12-character strings" style="text-align:right">1.17×</td>
+<td data-l="All nine kinds" style="text-align:right">1.13×</td>
 </tr>
 <tr>
 <td data-l="
 
 Against the first version">Find a missing key, after that</td>
-<td data-l="8-byte values" style="text-align:right">0.77×</td>
-<td data-l="64-byte values" style="text-align:right">0.70×</td>
-<td data-l="256-byte values" style="text-align:right">0.92×</td>
-<td data-l="16-byte struct keys" style="text-align:right">0.99×</td>
-<td data-l="256-byte struct keys" style="text-align:right">0.94×</td>
-<td data-l="12-character strings" style="text-align:right">1.07×</td>
-<td data-l="All nine kinds" style="text-align:right">0.89×</td>
+<td data-l="8-byte values" style="text-align:right">0.76×</td>
+<td data-l="64-byte values" style="text-align:right">1.08×</td>
+<td data-l="256-byte values" style="text-align:right">0.82×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.96×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.01×</td>
+<td data-l="12-character strings" style="text-align:right">1.08×</td>
+<td data-l="All nine kinds" style="text-align:right">0.94×</td>
 </tr>
 <tr>
 <td data-l="
 
 Against the first version">Iterate</td>
-<td data-l="8-byte values" style="text-align:right">0.80×</td>
-<td data-l="64-byte values" style="text-align:right">0.98×</td>
-<td data-l="256-byte values" style="text-align:right">1.88×</td>
-<td data-l="16-byte struct keys" style="text-align:right">1.49×</td>
-<td data-l="256-byte struct keys" style="text-align:right">1.88×</td>
-<td data-l="12-character strings" style="text-align:right">1.32×</td>
-<td data-l="All nine kinds" style="text-align:right">1.29×</td>
+<td data-l="8-byte values" style="text-align:right">1.11×</td>
+<td data-l="64-byte values" style="text-align:right">1.29×</td>
+<td data-l="256-byte values" style="text-align:right">1.40×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.81×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.60×</td>
+<td data-l="12-character strings" style="text-align:right">1.38×</td>
+<td data-l="All nine kinds" style="text-align:right">1.39×</td>
 </tr>
 <tr>
 <td data-l="
 
 Against the first version">Copy</td>
-<td data-l="8-byte values" style="text-align:right">2.32×</td>
-<td data-l="64-byte values" style="text-align:right">0.74×</td>
-<td data-l="256-byte values" style="text-align:right">1.98×</td>
+<td data-l="8-byte values" style="text-align:right">2.45×</td>
+<td data-l="64-byte values" style="text-align:right">0.86×</td>
+<td data-l="256-byte values" style="text-align:right">0.93×</td>
 <td data-l="16-byte struct keys" style="text-align:right">0.91×</td>
-<td data-l="256-byte struct keys" style="text-align:right">0.96×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.56×</td>
 <td data-l="12-character strings" style="text-align:right">1.21×</td>
-<td data-l="All nine kinds" style="text-align:right">1.19×</td>
+<td data-l="All nine kinds" style="text-align:right">1.12×</td>
 </tr>
 <tr>
 <td data-l="
@@ -2197,11 +2209,11 @@ Against the first version">Copy</td>
 Against the first version">Memory</td>
 <td data-l="8-byte values" style="text-align:right">0.86×</td>
 <td data-l="64-byte values" style="text-align:right">0.86×</td>
-<td data-l="256-byte values" style="text-align:right">1.01×</td>
+<td data-l="256-byte values" style="text-align:right">0.86×</td>
 <td data-l="16-byte struct keys" style="text-align:right">0.91×</td>
-<td data-l="256-byte struct keys" style="text-align:right">1.06×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.98×</td>
 <td data-l="12-character strings" style="text-align:right">0.94×</td>
-<td data-l="All nine kinds" style="text-align:right">0.94×</td>
+<td data-l="All nine kinds" style="text-align:right">0.92×</td>
 </tr>
 <tr>
 <td data-l="
@@ -2209,11 +2221,11 @@ Against the first version">Memory</td>
 Against the first version">Memory after replacing everything</td>
 <td data-l="8-byte values" style="text-align:right">1.08×</td>
 <td data-l="64-byte values" style="text-align:right">1.08×</td>
-<td data-l="256-byte values" style="text-align:right">1.27×</td>
+<td data-l="256-byte values" style="text-align:right">1.08×</td>
 <td data-l="16-byte struct keys" style="text-align:right">1.14×</td>
-<td data-l="256-byte struct keys" style="text-align:right">1.33×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.24×</td>
 <td data-l="12-character strings" style="text-align:right">1.18×</td>
-<td data-l="All nine kinds" style="text-align:right">1.17×</td>
+<td data-l="All nine kinds" style="text-align:right">1.14×</td>
 </tr>
 </tbody>
 </table></div>
@@ -2235,121 +2247,133 @@ Against the first version">Memory after replacing everything</td>
 <td data-l="
 
 Against Boost">Fill an empty map</td>
-<td data-l="8-byte values" style="text-align:right">1.21×</td>
-<td data-l="64-byte values" style="text-align:right">1.59×</td>
-<td data-l="256-byte values" style="text-align:right">3.94×</td>
+<td data-l="8-byte values" style="text-align:right">1.01×</td>
+<td data-l="64-byte values" style="text-align:right">1.10×</td>
+<td data-l="256-byte values" style="text-align:right">1.05×</td>
 <td data-l="16-byte struct keys" style="text-align:right">1.08×</td>
-<td data-l="256-byte struct keys" style="text-align:right">2.94×</td>
-<td data-l="12-character strings" style="text-align:right">1.15×</td>
-<td data-l="All nine kinds" style="text-align:right">1.60×</td>
-</tr>
-<tr>
-<td data-l="
-
-Against Boost">Find a key that is there</td>
-<td data-l="8-byte values" style="text-align:right">0.91×</td>
-<td data-l="64-byte values" style="text-align:right">0.76×</td>
-<td data-l="256-byte values" style="text-align:right">0.59×</td>
-<td data-l="16-byte struct keys" style="text-align:right">0.91×</td>
-<td data-l="256-byte struct keys" style="text-align:right">0.67×</td>
-<td data-l="12-character strings" style="text-align:right">0.91×</td>
-<td data-l="All nine kinds" style="text-align:right">0.84×</td>
-</tr>
-<tr>
-<td data-l="
-
-Against Boost">Find a key that isn't</td>
-<td data-l="8-byte values" style="text-align:right">0.74×</td>
-<td data-l="64-byte values" style="text-align:right">0.58×</td>
-<td data-l="256-byte values" style="text-align:right">0.85×</td>
-<td data-l="16-byte struct keys" style="text-align:right">0.75×</td>
-<td data-l="256-byte struct keys" style="text-align:right">0.81×</td>
-<td data-l="12-character strings" style="text-align:right">0.84×</td>
-<td data-l="All nine kinds" style="text-align:right">0.78×</td>
-</tr>
-<tr>
-<td data-l="
-
-Against Boost">Find, each waiting for the last</td>
-<td data-l="8-byte values" style="text-align:right">0.83×</td>
-<td data-l="64-byte values" style="text-align:right">0.72×</td>
-<td data-l="256-byte values" style="text-align:right">0.62×</td>
-<td data-l="16-byte struct keys" style="text-align:right">0.82×</td>
-<td data-l="256-byte struct keys" style="text-align:right">0.80×</td>
-<td data-l="12-character strings" style="text-align:right">0.90×</td>
-<td data-l="All nine kinds" style="text-align:right">0.81×</td>
-</tr>
-<tr>
-<td data-l="
-
-Against Boost">Put erased keys back</td>
-<td data-l="8-byte values" style="text-align:right">1.22×</td>
-<td data-l="64-byte values" style="text-align:right">1.51×</td>
-<td data-l="256-byte values" style="text-align:right">1.18×</td>
-<td data-l="16-byte struct keys" style="text-align:right">0.94×</td>
-<td data-l="256-byte struct keys" style="text-align:right">1.16×</td>
-<td data-l="12-character strings" style="text-align:right">0.83×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.11×</td>
+<td data-l="12-character strings" style="text-align:right">1.07×</td>
 <td data-l="All nine kinds" style="text-align:right">1.11×</td>
 </tr>
 <tr>
 <td data-l="
 
-Against Boost">Erase one, insert one</td>
-<td data-l="8-byte values" style="text-align:right">1.21×</td>
-<td data-l="64-byte values" style="text-align:right">1.43×</td>
-<td data-l="256-byte values" style="text-align:right">0.79×</td>
-<td data-l="16-byte struct keys" style="text-align:right">1.08×</td>
-<td data-l="256-byte struct keys" style="text-align:right">1.13×</td>
+Against Boost">Find a key that is there</td>
+<td data-l="8-byte values" style="text-align:right">1.10×</td>
+<td data-l="64-byte values" style="text-align:right">0.93×</td>
+<td data-l="256-byte values" style="text-align:right">0.95×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.89×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.93×</td>
+<td data-l="12-character strings" style="text-align:right">0.87×</td>
+<td data-l="All nine kinds" style="text-align:right">0.97×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Find a key that isn't</td>
+<td data-l="8-byte values" style="text-align:right">0.91×</td>
+<td data-l="64-byte values" style="text-align:right">0.72×</td>
+<td data-l="256-byte values" style="text-align:right">0.68×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.84×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.87×</td>
 <td data-l="12-character strings" style="text-align:right">0.90×</td>
-<td data-l="All nine kinds" style="text-align:right">1.10×</td>
+<td data-l="All nine kinds" style="text-align:right">0.86×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Check for a key that is there half the time</td>
+<td data-l="8-byte values" style="text-align:right">2.83×</td>
+<td data-l="64-byte values" style="text-align:right">2.51×</td>
+<td data-l="256-byte values" style="text-align:right">2.45×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.05×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.02×</td>
+<td data-l="12-character strings" style="text-align:right">0.89×</td>
+<td data-l="All nine kinds" style="text-align:right">1.53×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Find, each waiting for the last</td>
+<td data-l="8-byte values" style="text-align:right">0.85×</td>
+<td data-l="64-byte values" style="text-align:right">0.72×</td>
+<td data-l="256-byte values" style="text-align:right">0.79×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.85×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.92×</td>
+<td data-l="12-character strings" style="text-align:right">0.84×</td>
+<td data-l="All nine kinds" style="text-align:right">0.84×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Put erased keys back</td>
+<td data-l="8-byte values" style="text-align:right">1.24×</td>
+<td data-l="64-byte values" style="text-align:right">1.52×</td>
+<td data-l="256-byte values" style="text-align:right">1.62×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.15×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.05×</td>
+<td data-l="12-character strings" style="text-align:right">0.89×</td>
+<td data-l="All nine kinds" style="text-align:right">1.16×</td>
+</tr>
+<tr>
+<td data-l="
+
+Against Boost">Erase one, insert one</td>
+<td data-l="8-byte values" style="text-align:right">1.22×</td>
+<td data-l="64-byte values" style="text-align:right">1.39×</td>
+<td data-l="256-byte values" style="text-align:right">1.52×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.16×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.13×</td>
+<td data-l="12-character strings" style="text-align:right">1.02×</td>
+<td data-l="All nine kinds" style="text-align:right">1.20×</td>
 </tr>
 <tr>
 <td data-l="
 
 Against Boost">Find after replacing everything</td>
-<td data-l="8-byte values" style="text-align:right">0.85×</td>
-<td data-l="64-byte values" style="text-align:right">0.77×</td>
-<td data-l="256-byte values" style="text-align:right">0.59×</td>
-<td data-l="16-byte struct keys" style="text-align:right">1.01×</td>
-<td data-l="256-byte struct keys" style="text-align:right">0.69×</td>
-<td data-l="12-character strings" style="text-align:right">0.97×</td>
-<td data-l="All nine kinds" style="text-align:right">0.85×</td>
+<td data-l="8-byte values" style="text-align:right">0.86×</td>
+<td data-l="64-byte values" style="text-align:right">0.87×</td>
+<td data-l="256-byte values" style="text-align:right">0.93×</td>
+<td data-l="16-byte struct keys" style="text-align:right">0.98×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.08×</td>
+<td data-l="12-character strings" style="text-align:right">1.02×</td>
+<td data-l="All nine kinds" style="text-align:right">0.97×</td>
 </tr>
 <tr>
 <td data-l="
 
 Against Boost">Find a missing key, after that</td>
 <td data-l="8-byte values" style="text-align:right">1.04×</td>
-<td data-l="64-byte values" style="text-align:right">0.80×</td>
-<td data-l="256-byte values" style="text-align:right">0.86×</td>
+<td data-l="64-byte values" style="text-align:right">0.90×</td>
+<td data-l="256-byte values" style="text-align:right">0.80×</td>
 <td data-l="16-byte struct keys" style="text-align:right">0.99×</td>
-<td data-l="256-byte struct keys" style="text-align:right">0.81×</td>
-<td data-l="12-character strings" style="text-align:right">0.96×</td>
-<td data-l="All nine kinds" style="text-align:right">0.93×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.88×</td>
+<td data-l="12-character strings" style="text-align:right">0.94×</td>
+<td data-l="All nine kinds" style="text-align:right">0.96×</td>
 </tr>
 <tr>
 <td data-l="
 
 Against Boost">Iterate</td>
-<td data-l="8-byte values" style="text-align:right">0.88×</td>
-<td data-l="64-byte values" style="text-align:right">0.94×</td>
-<td data-l="256-byte values" style="text-align:right">1.71×</td>
-<td data-l="16-byte struct keys" style="text-align:right">1.69×</td>
-<td data-l="256-byte struct keys" style="text-align:right">1.66×</td>
+<td data-l="8-byte values" style="text-align:right">0.90×</td>
+<td data-l="64-byte values" style="text-align:right">1.09×</td>
+<td data-l="256-byte values" style="text-align:right">1.10×</td>
+<td data-l="16-byte struct keys" style="text-align:right">1.68×</td>
+<td data-l="256-byte struct keys" style="text-align:right">1.33×</td>
 <td data-l="12-character strings" style="text-align:right">1.36×</td>
-<td data-l="All nine kinds" style="text-align:right">1.33×</td>
+<td data-l="All nine kinds" style="text-align:right">1.26×</td>
 </tr>
 <tr>
 <td data-l="
 
 Against Boost">Copy</td>
-<td data-l="8-byte values" style="text-align:right">2.08×</td>
-<td data-l="64-byte values" style="text-align:right">0.86×</td>
-<td data-l="256-byte values" style="text-align:right">0.95×</td>
+<td data-l="8-byte values" style="text-align:right">2.23×</td>
+<td data-l="64-byte values" style="text-align:right">1.00×</td>
+<td data-l="256-byte values" style="text-align:right">0.51×</td>
 <td data-l="16-byte struct keys" style="text-align:right">0.92×</td>
-<td data-l="256-byte struct keys" style="text-align:right">0.84×</td>
-<td data-l="12-character strings" style="text-align:right">0.75×</td>
-<td data-l="All nine kinds" style="text-align:right">1.04×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.54×</td>
+<td data-l="12-character strings" style="text-align:right">0.71×</td>
+<td data-l="All nine kinds" style="text-align:right">0.97×</td>
 </tr>
 <tr>
 <td data-l="
@@ -2357,11 +2381,11 @@ Against Boost">Copy</td>
 Against Boost">Memory</td>
 <td data-l="8-byte values" style="text-align:right">0.79×</td>
 <td data-l="64-byte values" style="text-align:right">0.85×</td>
-<td data-l="256-byte values" style="text-align:right">1.00×</td>
+<td data-l="256-byte values" style="text-align:right">0.85×</td>
 <td data-l="16-byte struct keys" style="text-align:right">0.91×</td>
-<td data-l="256-byte struct keys" style="text-align:right">1.05×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.98×</td>
 <td data-l="12-character strings" style="text-align:right">0.94×</td>
-<td data-l="All nine kinds" style="text-align:right">0.94×</td>
+<td data-l="All nine kinds" style="text-align:right">0.91×</td>
 </tr>
 <tr>
 <td data-l="
@@ -2369,21 +2393,22 @@ Against Boost">Memory</td>
 Against Boost">Memory after replacing everything</td>
 <td data-l="8-byte values" style="text-align:right">0.79×</td>
 <td data-l="64-byte values" style="text-align:right">0.85×</td>
-<td data-l="256-byte values" style="text-align:right">1.00×</td>
+<td data-l="256-byte values" style="text-align:right">0.85×</td>
 <td data-l="16-byte struct keys" style="text-align:right">0.91×</td>
-<td data-l="256-byte struct keys" style="text-align:right">1.05×</td>
+<td data-l="256-byte struct keys" style="text-align:right">0.98×</td>
 <td data-l="12-character strings" style="text-align:right">0.94×</td>
-<td data-l="All nine kinds" style="text-align:right">0.94×</td>
+<td data-l="All nine kinds" style="text-align:right">0.91×</td>
 </tr>
 </tbody>
 </table></div>
 <ul>
-<li><strong>The longest single insertion</strong> while filling a map with 300,000 elements took 0.27 ms with 8-byte values, 0.34 ms with short strings and 0.54 ms with 256-byte values. The first version took 3.1, 7.8 and 46 ms, and Boost 3.3, 7.1 and 43 ms. The worst of all nine kinds took 0.9 ms.</li>
-<li><strong>Large elements lose the most.</strong> They are outside the table now, so a find has to go to memory once more. With 256-byte keys and 300,000 elements, finds take twice as long as in the first version. In return, filling takes a third of the time.</li>
-<li><strong>Missing integer keys</strong> take up to 1.7 times as long at 300,000 elements. One reason is probably that a line of 8-byte keys has 16 counters, where the first version had 32 bits. So more searches go on to a second group for nothing.</li>
-<li><strong>Finds that wait for each other</strong> are slower with structs and strings. The larger tags take twice the cache.</li>
+<li><strong>The longest single insertion</strong> while filling a map with 300,000 elements took 0.56 ms with 8-byte values, 0.32 ms with short strings and 0.37 ms with 256-byte values. The first version took 2.9, 7.7 and 44 ms, and Boost 3.2, 7.1 and 41 ms. The worst of all nine kinds took 0.87 ms.</li>
+<li><strong>Missing integer keys</strong> take up to a third longer than in the first version, at around 300,000 elements. The keys are compared in the same way, but the search has to pick a segment first, and to read a counter instead of a bit.</li>
+<li><strong>Finds that wait for each other</strong> take up to 31% longer with structs and strings, also at around 300,000 elements. Probably because the larger tags take twice the cache.</li>
+<li><strong>With Clang</strong> the gains are smaller. Up to 33,000 elements, finds of present keys take about as long as in the first version, and missing integers 10 to 24% longer.</li>
+<li><strong>At 2 and 2.8 million elements</strong>, finds of present keys take 9% less time than in the first version, missing keys 14% more, and finds that wait for each other 18% more. Boost needs less than half our time for missing keys there. The likely reason is that its tags are together in one array that mostly fits in the cache, while each of our groups starts with a line of its own.</li>
 </ul>
-<p>Millions of elements have not been measured yet with the final version. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/unordered/README.md#elements-of-different-sizes">benchmark notes</a> have each band on its own.</p>
+<p>The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/unordered/README.md#elements-of-different-sizes">benchmark notes</a> have each band on its own.</p>
 <h2 id="where-unordered-differs-from-the-standard">Where <code>unordered</code> differs from the standard</h2>
 <ul>
 <li><strong>There is no <code>extract</code>, <code>merge</code> or node handle.</strong> C++17 added those. We follow C++11 here, plus later additions that don't need them, such as <code>contains</code> and <code>try_emplace</code>.</li>
@@ -2400,6 +2425,7 @@ Against Boost">Memory after replacing everything</td>
 <li>Small elements move when the table grows, and it is up to the types which ones those are. What <code>get</code>, <code>at</code> and <code>operator[]</code> give you is good until the next insertion, erasure or <code>reserve</code>.</li>
 <li><code>*it</code> copies the element, and <code>it-&gt;second</code> copies the value. Use <code>get</code> for large values.</li>
 <li>Each <code>fast</code> iterator holds a copy of its key. With long strings, every <code>find</code>, <code>insert</code> and <code>++</code> may allocate.</li>
+<li>There are no buckets. <code>bucket_count()</code> is the number of elements the table has room for, and <code>bucket(key)</code> and iterators over one bucket don't exist.</li>
 <li><code>begin()</code> skips over empty cells, so repeatedly erasing the first element of a big table is slow. <code>unordered</code> doesn't have this problem.</li>
 </ul>
 </details>
@@ -2501,7 +2527,7 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 <li>Each full group that a key went past has counted it, in the counter of its kind. A counter has 3 bits. Once it reaches 7 it stays there, which costs some searches a step and nothing else.</li>
 <li>A segment is at most 7/8 full, or 3/4 with 8-byte integer keys, whose groups are the smallest. A single group may fill up completely.</li>
 <li>If many hashes are equal, splitting doesn't separate them. A segment that has split five times more often than its share makes the whole table use fewer and larger segments instead.</li>
-<li>An element is in the table if its key and value have at most 64 bytes each, moving it can't throw, and the allocator doesn't want to see each construction. Hashes that may throw are computed before anything changes. So growing either works or leaves the table as it was.</li>
+<li>An element is in the table if its key and value have at most 256 bytes each and need no larger alignment than 64, moving it can't throw, and the allocator doesn't want to see each construction. Hashes that may throw are computed before anything changes. So growing either works or leaves the table as it was.</li>
 <li>The other elements are in chunks that double in size, and never move. An erased one's place goes to the next new element.</li>
 </ul>
 <p><strong><code>fast</code></strong></p>
@@ -2519,7 +2545,7 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 <li>Looking up many keys in one call, so that the CPU can fetch several groups at once. This should help large tables most.</li>
 <li>Huge pages for large tables. In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.</li>
 <li><code>unordered</code> still has the older table. It could get the new one too.</li>
-<li>Faster finds in the new table, above all for missing integers and for large elements. The table above has what they cost now.</li>
+<li>Faster finds of missing keys in large tables of integers. Boost needs less than half the time there.</li>
 <li>Integer keys of 1 and 2 bytes, and small structs, use tags. They could be compared directly as well.</li>
 <li>AVX2 has no special version for integer keys. The compiler gets a plain loop instead.</li>
 <li>Nothing was run on Windows or with MSVC, although the code has branches for it.</li>

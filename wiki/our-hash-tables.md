@@ -45,7 +45,7 @@ auto& e = *it;                                     // does not compile, *it is a
 
 - **`unordered` keeps pointers in one table.** The elements live in blocks of up to 64, and stay there until they are erased.
 - **`fast` and `fastfast` keep small elements in the table itself**, so there is one step through memory less.
-- **They keep large elements outside.** With a key or value of more than 64 bytes, the table holds only 32 bits of the hash and the element's number. Growing then never touches the elements, and the table has no big empty cells.
+- **They keep large elements outside.** With a key or value of more than 256 bytes, the table holds only 32 bits of the hash and the element's number. Growing then never touches the elements, and the table has no big empty cells.
 
 ## How a fast table grows
 
@@ -147,46 +147,49 @@ These were measured on one Ryzen 9 9950X3D under WSL. The [benchmark notes](http
 
 ## The new table against the first one and Boost
 
-**In short:** It fills maps 1.8 times as fast, and no insertion waits long. The price is slower finds: about the same as in the first version when the key is there, 6% slower when it isn't, and 10% slower when each waits for the last. Finds take 20 to 30% longer than in Boost.
+**In short:** It fills maps 1.2 times as fast, no insertion waits long, and finds of keys that are there are faster too. Missing keys cost 2% more, and finds that wait for each other 5% more. Finds take 4 to 19% longer than in Boost, and for missing keys among millions of elements more than twice as long.
 
-These are times of `fastfast_unordered_map`, relative to its first version and to `boost::unordered_flat_map` 1.86. As above, more than 1 means that the new table is faster, or needs less memory. Each number averages three bands of sizes, around 1,000, 30,000 and 300,000 elements. Only GCC was used.
+These are times of `fastfast_unordered_map`, relative to its first version and to `boost::unordered_flat_map` 1.86. As above, more than 1 means that the new table is faster, or needs less memory. Each number averages three bands of sizes, around 1,000, 30,000 and 300,000 elements, with GCC.
 
 | Against the first version | 8-byte values | 64-byte values | 256-byte values | 16-byte struct keys | 256-byte struct keys | 12-character strings | All nine kinds |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| Fill an empty map | 1.25× | 1.71× | 4.97× | 1.18× | 3.73× | 1.38× | 1.81× |
-| Find a key that is there | 1.22× | 1.03× | 0.77× | 1.33× | 0.69× | 0.99× | 1.04× |
-| Find a key that isn't | 0.82× | 0.74× | 1.09× | 1.01× | 0.97× | 1.04× | 0.94× |
-| Find, each waiting for the last | 1.01× | 1.02× | 0.81× | 0.84× | 0.80× | 0.87× | 0.91× |
-| Put erased keys back | 1.43× | 1.36× | 0.99× | 1.15× | 1.25× | 1.08× | 1.19× |
-| Erase one, insert one | 1.47× | 1.42× | 0.66× | 1.15× | 0.86× | 1.03× | 1.08× |
-| Find after replacing everything | 1.01× | 0.97× | 0.75× | 1.47× | 0.67× | 1.13× | 0.99× |
-| Find a missing key, after that | 0.77× | 0.70× | 0.92× | 0.99× | 0.94× | 1.07× | 0.89× |
-| Iterate | 0.80× | 0.98× | 1.88× | 1.49× | 1.88× | 1.32× | 1.29× |
-| Copy | 2.32× | 0.74× | 1.98× | 0.91× | 0.96× | 1.21× | 1.19× |
-| Memory | 0.86× | 0.86× | 1.01× | 0.91× | 1.06× | 0.94× | 0.94× |
-| Memory after replacing everything | 1.08× | 1.08× | 1.27× | 1.14× | 1.33× | 1.18× | 1.17× |
+| Fill an empty map | 1.05× | 1.18× | 1.23× | 1.18× | 1.24× | 1.27× | 1.22× |
+| Find a key that is there | 1.42× | 1.28× | 1.23× | 1.28× | 1.01× | 1.02× | 1.18× |
+| Find a key that isn't | 0.85× | 0.98× | 0.82× | 1.06× | 1.03× | 1.12× | 0.98× |
+| Check for a key that is there half the time | 2.99× | 2.73× | 2.26× | 1.14× | 0.96× | 0.97× | 1.57× |
+| Find, each waiting for the last | 1.02× | 1.05× | 1.01× | 0.87× | 0.94× | 0.88× | 0.95× |
+| Put erased keys back | 1.38× | 1.39× | 1.46× | 1.37× | 1.10× | 1.20× | 1.27× |
+| Erase one, insert one | 1.45× | 1.43× | 1.32× | 1.20× | 1.02× | 1.21× | 1.23× |
+| Find after replacing everything | 1.01× | 1.16× | 1.26× | 1.27× | 1.11× | 1.17× | 1.13× |
+| Find a missing key, after that | 0.76× | 1.08× | 0.82× | 0.96× | 1.01× | 1.08× | 0.94× |
+| Iterate | 1.11× | 1.29× | 1.40× | 1.81× | 1.60× | 1.38× | 1.39× |
+| Copy | 2.45× | 0.86× | 0.93× | 0.91× | 0.56× | 1.21× | 1.12× |
+| Memory | 0.86× | 0.86× | 0.86× | 0.91× | 0.98× | 0.94× | 0.92× |
+| Memory after replacing everything | 1.08× | 1.08× | 1.08× | 1.14× | 1.24× | 1.18× | 1.14× |
 
 | Against Boost | 8-byte values | 64-byte values | 256-byte values | 16-byte struct keys | 256-byte struct keys | 12-character strings | All nine kinds |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| Fill an empty map | 1.21× | 1.59× | 3.94× | 1.08× | 2.94× | 1.15× | 1.60× |
-| Find a key that is there | 0.91× | 0.76× | 0.59× | 0.91× | 0.67× | 0.91× | 0.84× |
-| Find a key that isn't | 0.74× | 0.58× | 0.85× | 0.75× | 0.81× | 0.84× | 0.78× |
-| Find, each waiting for the last | 0.83× | 0.72× | 0.62× | 0.82× | 0.80× | 0.90× | 0.81× |
-| Put erased keys back | 1.22× | 1.51× | 1.18× | 0.94× | 1.16× | 0.83× | 1.11× |
-| Erase one, insert one | 1.21× | 1.43× | 0.79× | 1.08× | 1.13× | 0.90× | 1.10× |
-| Find after replacing everything | 0.85× | 0.77× | 0.59× | 1.01× | 0.69× | 0.97× | 0.85× |
-| Find a missing key, after that | 1.04× | 0.80× | 0.86× | 0.99× | 0.81× | 0.96× | 0.93× |
-| Iterate | 0.88× | 0.94× | 1.71× | 1.69× | 1.66× | 1.36× | 1.33× |
-| Copy | 2.08× | 0.86× | 0.95× | 0.92× | 0.84× | 0.75× | 1.04× |
-| Memory | 0.79× | 0.85× | 1.00× | 0.91× | 1.05× | 0.94× | 0.94× |
-| Memory after replacing everything | 0.79× | 0.85× | 1.00× | 0.91× | 1.05× | 0.94× | 0.94× |
+| Fill an empty map | 1.01× | 1.10× | 1.05× | 1.08× | 1.11× | 1.07× | 1.11× |
+| Find a key that is there | 1.10× | 0.93× | 0.95× | 0.89× | 0.93× | 0.87× | 0.97× |
+| Find a key that isn't | 0.91× | 0.72× | 0.68× | 0.84× | 0.87× | 0.90× | 0.86× |
+| Check for a key that is there half the time | 2.83× | 2.51× | 2.45× | 1.05× | 1.02× | 0.89× | 1.53× |
+| Find, each waiting for the last | 0.85× | 0.72× | 0.79× | 0.85× | 0.92× | 0.84× | 0.84× |
+| Put erased keys back | 1.24× | 1.52× | 1.62× | 1.15× | 1.05× | 0.89× | 1.16× |
+| Erase one, insert one | 1.22× | 1.39× | 1.52× | 1.16× | 1.13× | 1.02× | 1.20× |
+| Find after replacing everything | 0.86× | 0.87× | 0.93× | 0.98× | 1.08× | 1.02× | 0.97× |
+| Find a missing key, after that | 1.04× | 0.90× | 0.80× | 0.99× | 0.88× | 0.94× | 0.96× |
+| Iterate | 0.90× | 1.09× | 1.10× | 1.68× | 1.33× | 1.36× | 1.26× |
+| Copy | 2.23× | 1.00× | 0.51× | 0.92× | 0.54× | 0.71× | 0.97× |
+| Memory | 0.79× | 0.85× | 0.85× | 0.91× | 0.98× | 0.94× | 0.91× |
+| Memory after replacing everything | 0.79× | 0.85× | 0.85× | 0.91× | 0.98× | 0.94× | 0.91× |
 
-- **The longest single insertion** while filling a map with 300,000 elements took 0.27 ms with 8-byte values, 0.34 ms with short strings and 0.54 ms with 256-byte values. The first version took 3.1, 7.8 and 46 ms, and Boost 3.3, 7.1 and 43 ms. The worst of all nine kinds took 0.9 ms.
-- **Large elements lose the most.** They are outside the table now, so a find has to go to memory once more. With 256-byte keys and 300,000 elements, finds take twice as long as in the first version. In return, filling takes a third of the time.
-- **Missing integer keys** take up to 1.7 times as long at 300,000 elements. One reason is probably that a line of 8-byte keys has 16 counters, where the first version had 32 bits. So more searches go on to a second group for nothing.
-- **Finds that wait for each other** are slower with structs and strings. The larger tags take twice the cache.
+- **The longest single insertion** while filling a map with 300,000 elements took 0.56 ms with 8-byte values, 0.32 ms with short strings and 0.37 ms with 256-byte values. The first version took 2.9, 7.7 and 44 ms, and Boost 3.2, 7.1 and 41 ms. The worst of all nine kinds took 0.87 ms.
+- **Missing integer keys** take up to a third longer than in the first version, at around 300,000 elements. The keys are compared in the same way, but the search has to pick a segment first, and to read a counter instead of a bit.
+- **Finds that wait for each other** take up to 31% longer with structs and strings, also at around 300,000 elements. Probably because the larger tags take twice the cache.
+- **With Clang** the gains are smaller. Up to 33,000 elements, finds of present keys take about as long as in the first version, and missing integers 10 to 24% longer.
+- **At 2 and 2.8 million elements**, finds of present keys take 9% less time than in the first version, missing keys 14% more, and finds that wait for each other 18% more. Boost needs less than half our time for missing keys there. The likely reason is that its tags are together in one array that mostly fits in the cache, while each of our groups starts with a line of its own.
 
-Millions of elements have not been measured yet with the final version. The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordered/README.md#elements-of-different-sizes) have each band on its own.
+The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordered/README.md#elements-of-different-sizes) have each band on its own.
 
 ## Where `unordered` differs from the standard
 
@@ -204,6 +207,7 @@ Millions of elements have not been measured yet with the final version. The [ben
 - Small elements move when the table grows, and it is up to the types which ones those are. What `get`, `at` and `operator[]` give you is good until the next insertion, erasure or `reserve`.
 - `*it` copies the element, and `it->second` copies the value. Use `get` for large values.
 - Each `fast` iterator holds a copy of its key. With long strings, every `find`, `insert` and `++` may allocate.
+- There are no buckets. `bucket_count()` is the number of elements the table has room for, and `bucket(key)` and iterators over one bucket don't exist.
 - `begin()` skips over empty cells, so repeatedly erasing the first element of a big table is slow. `unordered` doesn't have this problem.
 
 </details>
@@ -275,7 +279,7 @@ The tests check most of these after random operations, in `inspect` at the top o
 - Each full group that a key went past has counted it, in the counter of its kind. A counter has 3 bits. Once it reaches 7 it stays there, which costs some searches a step and nothing else.
 - A segment is at most 7/8 full, or 3/4 with 8-byte integer keys, whose groups are the smallest. A single group may fill up completely.
 - If many hashes are equal, splitting doesn't separate them. A segment that has split five times more often than its share makes the whole table use fewer and larger segments instead.
-- An element is in the table if its key and value have at most 64 bytes each, moving it can't throw, and the allocator doesn't want to see each construction. Hashes that may throw are computed before anything changes. So growing either works or leaves the table as it was.
+- An element is in the table if its key and value have at most 256 bytes each and need no larger alignment than 64, moving it can't throw, and the allocator doesn't want to see each construction. Hashes that may throw are computed before anything changes. So growing either works or leaves the table as it was.
 - The other elements are in chunks that double in size, and never move. An erased one's place goes to the next new element.
 
 **`fast`**
@@ -294,7 +298,7 @@ The tests check most of these after random operations, in `inspect` at the top o
 - Looking up many keys in one call, so that the CPU can fetch several groups at once. This should help large tables most.
 - Huge pages for large tables. In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.
 - `unordered` still has the older table. It could get the new one too.
-- Faster finds in the new table, above all for missing integers and for large elements. The table above has what they cost now.
+- Faster finds of missing keys in large tables of integers. Boost needs less than half the time there.
 - Integer keys of 1 and 2 bytes, and small structs, use tags. They could be compared directly as well.
 - AVX2 has no special version for integer keys. The compiler gets a plain loop instead.
 - Nothing was run on Windows or with MSVC, although the code has branches for it.
