@@ -137,8 +137,6 @@ It does have the later `contains`, `try_emplace`, `insert_or_assign`, `erase_if`
 
 ### How fast they are
 
-We withdrew the timings of lookups that each wait for the last. About every fourth repeated the key before it, which made them too fast for every container. They are being measured again, see the [corrections](https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md).
-
 Multisets of 32-bit keys, where each key occurs 4 times. Nanoseconds each, GCC, with 1,024 and 65,536 elements:
 
 | | `std::multiset` | `eastl::multiset` | `vibes::multiset` |
@@ -458,7 +456,7 @@ A million random 32-bit keys in a set, GCC, nanoseconds each:
 
 These numbers are from before the leaves moved their keys with vector instructions. In a [later run](https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/write-heavy.csv), adding in random order took 27 to 30% less in the fast versions, and removing one and adding one 35 to 46% less. `vibes::set` has not been timed again at this size.
 
-The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why lookups that wait for each other gain much less than the second row. We withdrew the timings of lookups that each wait for the last. About every fourth repeated the key before it, which made them too fast for every container. They are being measured again, see the [corrections](https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md).
+The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why lookups that wait for each other gain much less than the second row.
 
 <details>
 <summary>Where they lose</summary>

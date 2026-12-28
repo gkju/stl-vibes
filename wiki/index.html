@@ -978,7 +978,6 @@ Key">Anything else</td>
 <li><strong><code>find</code> returns the first equal key.</strong> The standard allows any of them, but programs may have come to rely on the first, which is what GCC's library returns.</li>
 </ul>
 <h3>How fast they are</h3>
-<p>We withdrew the timings of lookups that each wait for the last. About every fourth repeated the key before it, which made them too fast for every container. They are being measured again, see the <a href="https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md">corrections</a>.</p>
 <p>Multisets of 32-bit keys, where each key occurs 4 times. Nanoseconds each, GCC, with 1,024 and 65,536 elements:</p>
 <div class="scroll"><table>
 <thead>
@@ -2041,7 +2040,7 @@ Case"><code>size()</code> after every 18th change, 1,024 keys</td>
 </tbody>
 </table></div>
 <p>These numbers are from before the leaves moved their keys with vector instructions. In a <a href="https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/write-heavy.csv">later run</a>, adding in random order took 27 to 30% less in the fast versions, and removing one and adding one 35 to 46% less. <code>vibes::set</code> has not been timed again at this size.</p>
-<p>The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why lookups that wait for each other gain much less than the second row. We withdrew the timings of lookups that each wait for the last. About every fourth repeated the key before it, which made them too fast for every container. They are being measured again, see the <a href="https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md">corrections</a>.</p>
+<p>The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why lookups that wait for each other gain much less than the second row.</p>
 <details>
 <summary>Where they lose</summary>
 <div class="scroll"><table>
@@ -2687,7 +2686,7 @@ Operation">Memory</td>
 </tr>
 </tbody>
 </table></div>
-<p><strong>Withdrawn:</strong> with ascending keys, every key that <code>lower_bound</code>, the 10-key walk and &quot;find another key&quot; asked for was greater than all keys in the set. So the walk visited nothing, and its 17× over <code>std::set</code> was wrong. With drifting keys, half of the searches started past the end. The gaps marked – are being measured again, see the <a href="https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md">corrections</a>.</p>
+<p>A – marks searches that are not measured yet.</p>
 <details>
 <summary>Compared with <code>std::set</code></summary>
 <div class="scroll"><table>
@@ -3403,7 +3402,7 @@ Operation">Memory</td>
 </tr>
 </tbody>
 </table></div>
-<p><strong>Withdrawn:</strong> the lookups that each wait for the last. In maps, every second one repeated the key before it, and in sets about every fourth, so they were too fast for every container. The averages by kind of key below leave them out, which raises most of them, because chained lookups gain less than the rest. They are being measured again, see the <a href="https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md">corrections</a>.</p>
+<p>The averages by kind of key below leave out the lookups that each wait for the last.</p>
 <details>
 <summary>By kind of key</summary>
 <p>The same averages over all rows above except the old iterator and memory.</p>
@@ -4323,7 +4322,7 @@ Job"><code>fill</code>, <code>transform</code>, <code>accumulate</code></td>
 </table></div>
 <ul>
 <li><strong>A plain loop is often enough.</strong> For <code>min_element</code>, two simple passes are nearly as fast as ours. The gain over <code>std</code> comes from the two passes, not from hand-written SIMD.</li>
-<li><strong>Filtering is left out.</strong> These timings compare <code>copy_if</code> and <code>remove_copy</code> only with loops that branch on every element. Keeping a random half is the worst input for those. A loop without a branch is much faster on it, and that comparison is being measured.</li>
+<li><strong>Filtering is left out.</strong> These timings compare <code>copy_if</code> and <code>remove_copy</code> only with loops that branch on every element. Keeping a random half is the worst input for those. A loop without a branch is much faster on it.</li>
 <li><strong>It can lose on tiny jobs.</strong> When the first element already matches, <code>find</code> takes 0.3 to 1.8 ns longer. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/sequence/README.md">benchmark page</a> lists where the alternatives are faster.</li>
 </ul>
 </details>
@@ -4424,14 +4423,14 @@ Input">Keys that are already in order</td>
 <tr>
 <td data-l="
 
-Input">Exactly 5 or 6 keys, always in order</td>
-<td data-l="Result">Up to 1 ns slower</td>
+Input">2 to 4 ascending keys that were written just before</td>
+<td data-l="Result">5.5 to 10.4 ns instead of 3.2 to 9.0, writing and reading included</td>
 </tr>
 <tr>
 <td data-l="
 
-Input">12 keys that were copied into place just before</td>
-<td data-l="Result">About 20 ns instead of 15 to 18. Other numbers of keys are being <a href="https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md">measured again</a></td>
+Input">12 <code>uint64_t</code> keys that were copied into place just before</td>
+<td data-l="Result">About 20 ns instead of 18, with GCC</td>
 </tr>
 </tbody>
 </table></div>

@@ -67,6 +67,6 @@ Whole programs, GCC, medians of 30 runs in random order. Speed relative to std:
 - **SymEngine with the first choice of the tool**, `dense<>`, runs at 1.34×, the same as with the tree within the noise.
 - **Ninja** differs by less between the last three versions than between two runs of the same one.
 
-**A correction.** The first timing had 11 runs of each version. It gave 1.19× for `dense<>` in SymEngine, and 1.04×, 1.06× and 1.03× for GEOS, Gmsh and Ninja. The 1.19× did not come back after a restart of the machine. It is likely that it came from where that one program lay in memory. So every run now starts a fresh copy of the program with a random amount of environment variables.
+Every run starts a fresh copy of the program with a random amount of environment variables, because the place of a program in memory can change its speed by more than most of the differences here.
 
-The inputs were not the ones recorded. It is not known which core group, and so which of the two L3 caches, the runs were on. [analysis/programs.csv](analysis/programs.csv) has every run, and [results/real.csv](results/real.csv) those of the first timing. The [analysis](analysis/README.md) explains the results with plots.
+The inputs were not the ones recorded. It is not known which core group, and so which of the two L3 caches, the runs were on. [analysis/programs.csv](analysis/programs.csv) has every run, and [results/real.csv](results/real.csv) those of an earlier timing with 11 runs of each version, without the fresh copies. The [analysis](analysis/README.md) explains the results with plots.

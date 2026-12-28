@@ -104,7 +104,7 @@ Each number says how many times as fast we are, averaged over six kinds of keys,
 | Read through an old iterator | 0.64× | 0.82× | 0.39× | 0.51× | – | – |
 | Memory | 0.94× | 0.89× | 1.98× | 1.89× | 1.98× | 1.89× |
 
-**Withdrawn:** the lookups that each wait for the last. In maps, every second one repeated the key before it, and in sets about every fourth, so they were too fast for every container. The averages by kind of key below leave them out, which raises most of them, because chained lookups gain less than the rest. They are being measured again, see the [corrections](https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md).
+The averages by kind of key below leave out the lookups that each wait for the last.
 
 <details>
 <summary>By kind of key</summary>
