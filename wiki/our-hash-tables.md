@@ -94,7 +94,6 @@ Each number says how many times as fast we are, averaged over six kinds of keys,
 | Find and read | 1.10× | 0.80× | 1.58× | 1.15× | 2.00× | 1.46× |
 | Check a key that is there | 2.00× | 1.96× | 2.28× | 2.23× | 2.28× | 2.23× |
 | Check a key that isn't | 2.85× | 2.07× | 3.02× | 2.19× | 3.02× | 2.18× |
-| Find, each waiting for the last | 1.14× | 0.93× | 1.79× | 1.45× | 1.93× | 1.57× |
 | `++m[key]` | 0.79× | 0.75× | 1.18× | 1.13× | 1.20× | 1.15× |
 | Iterate | 5.33× | 5.34× | 1.29× | 1.29× | 4.03× | 4.04× |
 | Copy | 1.53× | 1.45× | 3.68× | 3.49× | 3.72× | 3.53× |
@@ -105,6 +104,8 @@ Each number says how many times as fast we are, averaged over six kinds of keys,
 | Read through an old iterator | 0.64× | 0.82× | 0.39× | 0.51× | – | – |
 | Memory | 0.94× | 0.89× | 1.98× | 1.89× | 1.98× | 1.89× |
 
+**Withdrawn:** the lookups that each wait for the last. In maps, every second one repeated the key before it, and in sets about every fourth, so they were too fast for every container. The averages by kind of key below leave them out, which raises most of them, because chained lookups gain less than the rest. They are being measured again, see the [corrections](https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md).
+
 <details>
 <summary>By kind of key</summary>
 
@@ -112,12 +113,12 @@ The same averages over all rows above except the old iterator and memory.
 
 | Container and keys | unordered / std | unordered / EASTL | fast / std | fast / EASTL | fastfast / std | fastfast / EASTL |
 |---|--:|--:|--:|--:|--:|--:|
-| `set`, random 32-bit | 3.10× | 2.61× | 5.34× | 4.51× | 6.73× | 5.67× |
-| `set`, random 64-bit | 2.58× | 2.20× | 3.48× | 2.97× | 4.16× | 3.55× |
-| `set`, 12 characters | 2.36× | 1.71× | 1.81× | 1.31× | 2.42× | 1.76× |
-| `map`, random 64-bit | 2.24× | 1.91× | 2.58× | 2.20× | 3.19× | 2.72× |
-| `map`, 0, 1, 2, … | 1.15× | 0.77× | 1.38× | 0.92× | 1.66× | 1.11× |
-| `map`, 29 characters | 1.57× | 1.31× | 1.03× | 0.86× | 1.57× | 1.32× |
+| `set`, random 32-bit | 3.37× | 2.86× | 5.56× | 4.73× | 7.14× | 6.07× |
+| `set`, random 64-bit | 2.78× | 2.40× | 3.63× | 3.12× | 4.39× | 3.78× |
+| `set`, 12 characters | 2.48× | 1.79× | 1.81× | 1.31× | 2.50× | 1.81× |
+| `map`, random 64-bit | 2.39× | 2.05× | 2.68× | 2.30× | 3.37× | 2.90× |
+| `map`, 0, 1, 2, … | 1.19× | 0.77× | 1.39× | 0.91× | 1.70× | 1.11× |
+| `map`, 29 characters | 1.63× | 1.36× | 1.02× | 0.85× | 1.59× | 1.32× |
 
 With keys 0, 1, 2 and so on, `std` and EASTL use the number itself as the hash. Neighbouring keys then sit in neighbouring buckets, which nothing that mixes its hash can match.
 
@@ -130,9 +131,9 @@ Of the individual timings, this many are more than 5% slower:
 
 | | Slower than `std` | Slower than EASTL |
 |---|--:|--:|
-| unordered | 215 of 972 | 310 of 972 |
-| fast | 192 of 972 | 221 of 972 |
-| fastfast | 48 of 900 | 92 of 900 |
+| unordered | 200 of 900 | 272 of 900 |
+| fast | 188 of 900 | 216 of 900 |
+| fastfast | 49 of 828 | 92 of 828 |
 
 - **`unordered`, reading and counting.** It goes from the table to a pointer to the element. EASTL needs one step less, and `++m[key]` is slower than in both.
 - **All three, keys that count up.** See the table above. `unordered` and `fast` are slower than EASTL there on average.
@@ -300,7 +301,6 @@ The tests check most of these after random operations, in `inspect` at the top o
 - Huge pages for large tables. In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.
 - `unordered` still has the older table. It could get the new one too.
 - Faster finds of missing keys in large tables of integers. Boost needs less than half the time there.
-- Emptying a `fast_unordered` container with `erase(begin())` takes quadratic time, because `begin()` looks for the first element from the start again: about a second for 160,000 elements.
 - Integer keys of 1 and 2 bytes, and small structs, use tags. They could be compared directly as well.
 - AVX2 has no special version for integer keys. The compiler gets a plain loop instead.
 - Nothing was run on Windows or with MSVC, although the code has branches for it.

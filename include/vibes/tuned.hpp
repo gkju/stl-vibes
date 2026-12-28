@@ -8,8 +8,8 @@
 #include "record.hpp"
 #endif
 
-// Sets and maps with a name, whose type is picked from a recording. Write the names
-// once:
+// Sets and maps with a name, whose type pogo++ (tools/profile) picks from a recording.
+// Write the names once:
 //
 //   vibes::tuned_set<"queue", std::pair<int, int>> queue;
 //

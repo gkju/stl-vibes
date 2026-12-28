@@ -190,4 +190,98 @@ I is_sorted_until(I first, I last) {
     return last;
 }
 
+template<class I, class T>
+I search_n(I first, I last, int count, T value) {
+    if (count <= 0) return first;
+    int run = 0;
+    for (; first != last; ++first) {
+        run = *first == value ? run + 1 : 0;
+        if (run == count) return first - (count - 1);
+    }
+    return last;
+}
+
+template<class I, class J>
+I find_first_of(I first, I last, J keys, J end) {
+    for (; first != last; ++first)
+        for (auto k = keys; k != end; ++k)
+            if (*first == *k) return first;
+    return last;
+}
+
+template<class I, class O, class Op, class F>
+O transform_inclusive_scan(I first, I last, O out, Op op, F fn) {
+    if (first == last) return out;
+    auto total = fn(*first++);
+    *out++ = total;
+    for (; first != last; ++first) *out++ = (total = op(total, fn(*first)));
+    return out;
+}
+
+template<class I, class T, class Op>
+T reduce(I first, I last, T init, Op op) {
+    for (; first != last; ++first) init = op(init, *first);
+    return init;
+}
+
+template<class I, class J, class T>
+T transform_reduce(I first, I last, J second, T init) {
+    return loop::inner_product(first, last, second, init);
+}
+
+template<class I, class J, class O>
+O merge(I a, I ae, J b, J be, O out) {
+    while (a != ae && b != be) *out++ = *b < *a ? *b++ : *a++;
+    while (a != ae) *out++ = *a++;
+    while (b != be) *out++ = *b++;
+    return out;
+}
+
+template<class I, class J, class O>
+O set_intersection(I a, I ae, J b, J be, O out) {
+    while (a != ae && b != be) {
+        if (*a < *b) ++a;
+        else if (*b < *a) ++b;
+        else { *out++ = *a++; ++b; }
+    }
+    return out;
+}
+
+template<class I, class J, class O>
+O set_difference(I a, I ae, J b, J be, O out) {
+    while (a != ae && b != be) {
+        if (*a < *b) *out++ = *a++;
+        else if (*b < *a) ++b;
+        else { ++a; ++b; }
+    }
+    while (a != ae) *out++ = *a++;
+    return out;
+}
+
+template<class I, class J, class O>
+O set_union(I a, I ae, J b, J be, O out) {
+    while (a != ae && b != be) {
+        if (*b < *a) *out++ = *b++;
+        else {
+            if (*a == *b) ++b;
+            *out++ = *a++;
+        }
+    }
+    while (a != ae) *out++ = *a++;
+    while (b != be) *out++ = *b++;
+    return out;
+}
+
+template<class I, class J, class O>
+O set_symmetric_difference(I a, I ae, J b, J be, O out) {
+    while (a != ae && b != be) {
+        if (*a < *b) *out++ = *a++;
+        else if (*b < *a) *out++ = *b++;
+        else { ++a; ++b; }
+    }
+    while (a != ae) *out++ = *a++;
+    while (b != be) *out++ = *b++;
+    return out;
+}
+
 } // namespace loop
