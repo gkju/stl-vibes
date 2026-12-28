@@ -575,7 +575,12 @@ private:
         std::size_t count = n <= room ? 1 : (n * 2 + 8) / 9;
         if (!fitted_ && n > room) count = std::max(count, places::expected / 6);
         const int side = !refit || !moving() ? 0 : above_ > below_ ? 1 : -1;
-        [[maybe_unused]] mapper ready;
+        struct holder { // Gives the memory back also when some allocation fails.
+            const Allocator& alloc;
+            mapper made;
+            ~holder() { made.release(alloc); }
+        } hold{alloc_, {}};
+        [[maybe_unused]] mapper& ready = hold.made;
         if (refit) {
             std::size_t over = 0;
             if constexpr (!reads_all) over = overflow(count, side);
@@ -584,8 +589,7 @@ private:
             if (over > before / 4) count = 0; // Not worth reading a bucket first.
         }
         if constexpr (reads_all) {
-            if (count <= 1) ready.release(alloc_);
-            else if (!refit) fit_all(ready, count, side);
+            if (count > 1 && !refit) fit_all(ready, count, side);
         }
         if (count || count_) rebuild_as(count, side, ready);
         patience_ = std::max<std::size_t>(32, size() / 2) << std::min(2 * failures_, 20u);

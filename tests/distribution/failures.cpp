@@ -105,6 +105,8 @@ int main() {
     both<std::uint32_t, dist::uniform<>>();
     both<double, dist::uniform<>>();
     both<std::int64_t, dist::quantiles<>>();
+    both<std::uint32_t, dist::pieces<>>();
+    both<std::int64_t, dist::pieces<>>();
     both<int, dist::dense<>>();
     both<std::uint64_t, dist::dense<0, 5000>>();
     huge_ranges();
