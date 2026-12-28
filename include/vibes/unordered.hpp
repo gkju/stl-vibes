@@ -727,6 +727,9 @@ private:
         return index_.find(h, q, [&](place_of e) { return equal_(types::key_of(e->value), q); });
     }
     template<class It>
+#if defined(_MSC_VER) && !defined(__clang__)
+    __forceinline
+#endif
     It find_key(const Key& k) const {
         if constexpr (keeps_keys) {
             auto* p = index_.template lookup_key<true>(hash_with(hash_, k), k);
