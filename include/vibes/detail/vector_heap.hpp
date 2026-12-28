@@ -18,7 +18,7 @@ namespace vibes::detail::sorting {
 
 // Two sorted vectors become one sorted sequence, a before b.
 template<class O>
-void merge_sorted(__m512i& a, __m512i& b) {
+VIBES_SORT_INLINE void merge_sorted(__m512i& a, __m512i& b) {
     constexpr auto w = O::lanes;
     auto high = swap_lanes<typename O::key, w - 1>(b);
     O::exchange(a, high);
