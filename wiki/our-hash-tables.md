@@ -1,11 +1,11 @@
 # Our hash tables
 
-**In short:** Three versions of `unordered_set` and `unordered_map`. One keeps the standard's promises, and two trade some of them for speed. This is a first version, and the design is still open.
+**In short:** Three versions of `unordered_set` and `unordered_map`. One keeps the standard's promises, and two trade some of them for speed. Those two have a table of our own design, which grows piece by piece.
 
 | | `unordered_*` | `fast_unordered_*` | `fastfast_unordered_*` |
 |---|---|---|---|
 | Follows the standard | Yes, C++11, with the exceptions below | No | No |
-| Where elements are | In separate blocks. They never move | In the table. They move when it grows | In the table. They move when it grows |
+| Where elements are | In separate blocks. They never move | Small ones in the table, others in blocks | Small ones in the table, others in blocks |
 | Pointers to elements | Good until the element is erased | Good until the next change | Good until the next change |
 | Iterators | The usual ones. They even survive growth | Lazy ones that return copies | None. `for_each` instead |
 | Header, in `vibes/` | `unordered.hpp` | `fast_unordered.hpp` | `fast_unordered.hpp` |
@@ -24,7 +24,7 @@ How the usual ones work is on the [hash tables](unordered.md) page.
 ```cpp
 vibes::fastfast_unordered_map<std::string, int> count;
 ++count["apple"];
-if (int* n = count.get("apple")) *n += 10;         // null if it isn't there
+if (auto n = count.get("apple")) *n += 10;         // empty if it isn't there
 count.for_each([](const std::string& word, int& n) { n *= 2; });
 erase_if(count, [](const std::string& word, int n) { return n < 5; });
 
@@ -35,7 +35,7 @@ int ten = it->second;                              // still fine, it finds 1 aga
 auto& e = *it;                                     // does not compile, *it is a copy
 ```
 
-`insert` and `emplace` return a plain `bool` in `fastfast`, and the usual pair of iterator and `bool` in the other two. In `fastfast`, `find` is another name for `get`. A function for `for_each` can return `false` to stop early.
+`insert` and `emplace` return a plain `bool` in `fastfast`, and the usual pair of iterator and `bool` in the other two. In `fastfast`, `find` is another name for `get`. What `get` returns works like a pointer, but there is no `++`, because the next element in memory is not the next one in any order. A function for `for_each` can return `false` to stop early.
 
 </details>
 
@@ -43,9 +43,21 @@ auto& e = *it;                                     // does not compile, *it is a
 
 ![A table of pointers to elements in blocks, and a table that holds the elements](diagrams/hash-layouts.svg)
 
-- **All three share one table.** It is one array, cut into small groups of cells.
-- **`unordered` keeps pointers in it.** The elements live in blocks of up to 64, and stay there until they are erased.
-- **`fast` and `fastfast` keep the elements in it**, so there is one step through memory less.
+- **`unordered` keeps pointers in one table.** The elements live in blocks of up to 64, and stay there until they are erased.
+- **`fast` and `fastfast` keep small elements in the table itself**, so there is one step through memory less.
+- **They keep large elements outside.** With a key or value of more than 64 bytes, the table holds only 32 bits of the hash and the element's number. Growing then never touches the elements, and the table has no big empty cells.
+
+## How a fast table grows
+
+**In short:** It is made of segments of up to 1 MB. A full one splits in two, and the others stay as they are.
+
+![A directory of segments, where only the full one splits](diagrams/hash-segments.svg)
+
+- **No long pauses.** A table that is one big array has to move everything at once when it is full. Ours moves at most one segment.
+- **No doubled memory.** The old and the new array don't exist side by side.
+- **Small tables are a single segment** and skip the directory.
+
+This is [extendible hashing](https://doi.org/10.1145/320083.320092) from 1979, with small hash tables in place of its buckets.
 
 ## How a search works
 
@@ -53,16 +65,26 @@ auto& e = *it;                                     // does not compile, *it is a
 
 ![Comparing a group of keys at once, and moving on to the next group](diagrams/hash-probe.svg)
 
-- **Integer keys of 4 or 8 bytes** fill one cache line and are compared directly.
-- **Other keys** get a one-byte tag made from their hash. Fifteen tags are compared at once, and only a key whose tag matches is looked at.
-- **A full group remembers** which kinds of keys had to go elsewhere. That is why most searches end in the first group.
+| | `unordered` | `fast` and `fastfast` |
+|---|---|---|
+| Integer keys of 8 bytes | 7 keys compared directly | The same |
+| Integer keys of 4 bytes | 15 keys compared directly | 14 keys compared directly |
+| Other small elements | 15 one-byte tags | 28 two-byte tags |
+| Large elements | The same | 7 pieces of 4 bytes of the hash |
+| How a full group remembers who went past | One bit for each kind of key | A small counter for each kind of key |
+
+- **A tag is a piece of the hash.** Only a key whose tag matches is looked at. With two bytes, almost no key matches by accident.
+- **Most searches end in the first group**, because a full group remembers which kinds of keys had to go elsewhere.
+- **Counting makes erasing exact.** Erasing a key takes it out of the counters again. A bit can't be taken back, because another key may need it. A table with bits has to be rebuilt after many erasures, and ours used to double its memory then.
 - **The hash is mixed once more** by a multiplication, because `std::hash` of an integer is often the integer itself.
 
-The groups of tags and the way full groups are remembered follow [Boost's `unordered_flat_map`](https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html). Comparing whole integer keys and keeping the elements in separate blocks are additions.
+In `unordered`, the groups of tags and the bits follow [Boost's `unordered_flat_map`](https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html). Counting the keys that went past a full group is also how [F14](https://engineering.fb.com/2019/04/25/developer-tools/f14/) does it, with one counter for each group.
 
 ## How fast the hash tables are
 
 **In short:** Compared with `std` and [EASTL](https://github.com/electronicarts/EASTL), all three are faster on average. But `unordered` finds and reads more slowly than EASTL, it counts more slowly than both, and each of the three loses somewhere.
+
+The numbers for `fast` and `fastfast` in the first two tables come from the first version of their table. [The next section](#the-new-table-against-the-first-one-and-boost) compares the current one with it.
 
 Each number says how many times as fast we are, averaged over six kinds of keys, six sizes from 16 to 1.6 million, and both GCC and Clang. Below 1 we are slower. For memory, below 1 means we need more.
 
@@ -123,6 +145,49 @@ Of the individual timings, this many are more than 5% slower:
 
 These were measured on one Ryzen 9 9950X3D under WSL. The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordered/README.md) have the method, some timings in nanoseconds and the raw data.
 
+## The new table against the first one and Boost
+
+**In short:** It fills maps 1.8 times as fast, and no insertion waits long. The price is slower finds: about the same as in the first version when the key is there, 6% slower when it isn't, and 10% slower when each waits for the last. Finds take 20 to 30% longer than in Boost.
+
+These are times of `fastfast_unordered_map`, relative to its first version and to `boost::unordered_flat_map` 1.86. As above, more than 1 means that the new table is faster, or needs less memory. Each number averages three bands of sizes, around 1,000, 30,000 and 300,000 elements. Only GCC was used.
+
+| Against the first version | 8-byte values | 64-byte values | 256-byte values | 16-byte struct keys | 256-byte struct keys | 12-character strings | All nine kinds |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| Fill an empty map | 1.25× | 1.71× | 4.97× | 1.18× | 3.73× | 1.38× | 1.81× |
+| Find a key that is there | 1.22× | 1.03× | 0.77× | 1.33× | 0.69× | 0.99× | 1.04× |
+| Find a key that isn't | 0.82× | 0.74× | 1.09× | 1.01× | 0.97× | 1.04× | 0.94× |
+| Find, each waiting for the last | 1.01× | 1.02× | 0.81× | 0.84× | 0.80× | 0.87× | 0.91× |
+| Put erased keys back | 1.43× | 1.36× | 0.99× | 1.15× | 1.25× | 1.08× | 1.19× |
+| Erase one, insert one | 1.47× | 1.42× | 0.66× | 1.15× | 0.86× | 1.03× | 1.08× |
+| Find after replacing everything | 1.01× | 0.97× | 0.75× | 1.47× | 0.67× | 1.13× | 0.99× |
+| Find a missing key, after that | 0.77× | 0.70× | 0.92× | 0.99× | 0.94× | 1.07× | 0.89× |
+| Iterate | 0.80× | 0.98× | 1.88× | 1.49× | 1.88× | 1.32× | 1.29× |
+| Copy | 2.32× | 0.74× | 1.98× | 0.91× | 0.96× | 1.21× | 1.19× |
+| Memory | 0.86× | 0.86× | 1.01× | 0.91× | 1.06× | 0.94× | 0.94× |
+| Memory after replacing everything | 1.08× | 1.08× | 1.27× | 1.14× | 1.33× | 1.18× | 1.17× |
+
+| Against Boost | 8-byte values | 64-byte values | 256-byte values | 16-byte struct keys | 256-byte struct keys | 12-character strings | All nine kinds |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| Fill an empty map | 1.21× | 1.59× | 3.94× | 1.08× | 2.94× | 1.15× | 1.60× |
+| Find a key that is there | 0.91× | 0.76× | 0.59× | 0.91× | 0.67× | 0.91× | 0.84× |
+| Find a key that isn't | 0.74× | 0.58× | 0.85× | 0.75× | 0.81× | 0.84× | 0.78× |
+| Find, each waiting for the last | 0.83× | 0.72× | 0.62× | 0.82× | 0.80× | 0.90× | 0.81× |
+| Put erased keys back | 1.22× | 1.51× | 1.18× | 0.94× | 1.16× | 0.83× | 1.11× |
+| Erase one, insert one | 1.21× | 1.43× | 0.79× | 1.08× | 1.13× | 0.90× | 1.10× |
+| Find after replacing everything | 0.85× | 0.77× | 0.59× | 1.01× | 0.69× | 0.97× | 0.85× |
+| Find a missing key, after that | 1.04× | 0.80× | 0.86× | 0.99× | 0.81× | 0.96× | 0.93× |
+| Iterate | 0.88× | 0.94× | 1.71× | 1.69× | 1.66× | 1.36× | 1.33× |
+| Copy | 2.08× | 0.86× | 0.95× | 0.92× | 0.84× | 0.75× | 1.04× |
+| Memory | 0.79× | 0.85× | 1.00× | 0.91× | 1.05× | 0.94× | 0.94× |
+| Memory after replacing everything | 0.79× | 0.85× | 1.00× | 0.91× | 1.05× | 0.94× | 0.94× |
+
+- **The longest single insertion** while filling a map with 300,000 elements took 0.27 ms with 8-byte values, 0.34 ms with short strings and 0.54 ms with 256-byte values. The first version took 3.1, 7.8 and 46 ms, and Boost 3.3, 7.1 and 43 ms. The worst of all nine kinds took 0.9 ms.
+- **Large elements lose the most.** They are outside the table now, so a find has to go to memory once more. With 256-byte keys and 300,000 elements, finds take twice as long as in the first version. In return, filling takes a third of the time.
+- **Missing integer keys** take up to 1.7 times as long at 300,000 elements. One reason is probably that a line of 8-byte keys has 16 counters, where the first version had 32 bits. So more searches go on to a second group for nothing.
+- **Finds that wait for each other** are slower with structs and strings. The larger tags take twice the cache.
+
+Millions of elements have not been measured yet with the final version. The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordered/README.md#elements-of-different-sizes) have each band on its own.
+
 ## Where `unordered` differs from the standard
 
 - **There is no `extract`, `merge` or node handle.** C++17 added those. We follow C++11 here, plus later additions that don't need them, such as `contains` and `try_emplace`.
@@ -136,8 +201,7 @@ These were measured on one Ryzen 9 9950X3D under WSL. The [benchmark notes](http
 <details>
 <summary>What <code>fast</code> and <code>fastfast</code> give up as well</summary>
 
-- Elements move when the table grows. What `get`, `at` and `operator[]` give you is good until the next insertion, erasure or `reserve`.
-- If your hash function or an element's move constructor throws while the table grows, all elements are lost. The table is empty afterwards, but usable. `unordered` is left as it was.
+- Small elements move when the table grows, and it is up to the types which ones those are. What `get`, `at` and `operator[]` give you is good until the next insertion, erasure or `reserve`.
 - `*it` copies the element, and `it->second` copies the value. Use `get` for large values.
 - Each `fast` iterator holds a copy of its key. With long strings, every `find`, `insert` and `++` may allocate.
 - `begin()` skips over empty cells, so repeatedly erasing the first element of a big table is slow. `unordered` doesn't have this problem.
@@ -164,17 +228,19 @@ The container counts its erasures and its moves. An iterator remembers the count
 
 | File | What is in it |
 |---|---|
-| `include/vibes/detail/hash_table.hpp` | The shared table: hashing, the two kinds of group, searching, growing |
+| `include/vibes/detail/hash_table.hpp` | Hashing, and the table of `unordered`: the two kinds of group, searching, growing |
+| `include/vibes/detail/segments.hpp` | The table of the fast ones: `segments`, its three kinds of line, and `element_store` for large elements |
 | `include/vibes/unordered.hpp` | The blocks (`arena`), the iterators and `stable_table` |
 | `include/vibes/fast_unordered.hpp` | `flat_table`, which both fast ones share, then `fastfast_table`, `lazy_iterator` and `fast_table` |
 | `tests/unordered/unordered.cpp` | Random operations replayed against `std`, plus exceptions, allocators and the rules below |
 | `bench/unordered/bench.cpp`, `bench/unordered/run.py` | One timing, and the script that runs all of them |
+| `bench/unordered/sizes.cpp`, `bench/unordered/sizes.py` | The same for elements of different sizes, compared with Boost and with an older version of ours |
 
 ```sh
 cmake -S tests/unordered -B build -G Ninja && cmake --build build && ctest --test-dir build -j8
 ```
 
-Run them with `-DVIBES_SANITIZE=ON` too. Each test is also built with `VIBES_DISABLE_SIMD`, so that the plain C++ paths stay correct.
+Run them with `-DVIBES_SANITIZE=ON` too. Each test is also built with `VIBES_DISABLE_SIMD`, so that the plain C++ paths stay correct, and with segments of 2 KB, so that they split all the time.
 
 </details>
 
@@ -183,7 +249,7 @@ Run them with `-DVIBES_SANITIZE=ON` too. Each test is also built with `VIBES_DIS
 
 The tests check most of these after random operations, in `inspect` at the top of `tests/unordered/unordered.cpp`.
 
-**The table**
+**The table of `unordered`**
 
 - The number of groups is a power of two. The low bits of the mixed hash pick the first group, and the top bits make the tag and choose the filter bit.
 - The search order is group, +1, +2, +3 and so on, wrapping around. That visits every group once.
@@ -202,6 +268,16 @@ The tests check most of these after random operations, in `inspect` at the top o
 - An element knows its number in its block, and that gives the address of the block. The element itself is all an iterator needs to start from.
 - Erasing through an iterator must not throw. So the hash is stored with the element, unless the key is a plain number and hashing it can't throw.
 
+**The table of `fast` and `fastfast`**
+
+- The hash is 64 bits after mixing. In its lower 32 bits, the top ones pick the segment and the bottom ones the home group, and bits 14 to 21 pick the counter. The top 16 bits of all 64 are the tag.
+- All segments have the same number of groups, a power of two. Only a table with a single segment changes that number, by doubling.
+- Each full group that a key went past has counted it, in the counter of its kind. A counter has 3 bits. Once it reaches 7 it stays there, which costs some searches a step and nothing else.
+- A segment is at most 7/8 full, or 3/4 with 8-byte integer keys, whose groups are the smallest. A single group may fill up completely.
+- If many hashes are equal, splitting doesn't separate them. A segment that has split five times more often than its share makes the whole table use fewer and larger segments instead.
+- An element is in the table if its key and value have at most 64 bytes each, moving it can't throw, and the allocator doesn't want to see each construction. Hashes that may throw are computed before anything changes. So growing either works or leaves the table as it was.
+- The other elements are in chunks that double in size, and never move. An erased one's place goes to the next new element.
+
 **`fast`**
 
 - `changes_` only ever goes up. The low 32 bits count erasures and the high bits count moves of the whole table. Everything that moves elements must call `moved()`.
@@ -213,13 +289,15 @@ The tests check most of these after random operations, in `inspect` at the top o
 <details>
 <summary>What is left to do</summary>
 
-- **Settle the design.** This table is being compared with a tree that orders its elements by hash.
+- A comparison with a tree that orders its elements by hash.
 - `unordered_multiset` and `unordered_multimap`, and node handles for `unordered`.
 - Looking up many keys in one call, so that the CPU can fetch several groups at once. This should help large tables most.
-- Huge pages for large tables. A fast table is one big allocation, so much of the time for filling a large one may go to page faults. This has not been measured.
+- Huge pages for large tables. In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.
+- `unordered` still has the older table. It could get the new one too.
+- Faster finds in the new table, above all for missing integers and for large elements. The table above has what they cost now.
 - Integer keys of 1 and 2 bytes, and small structs, use tags. They could be compared directly as well.
 - AVX2 has no special version for integer keys. The compiler gets a plain loop instead.
 - Nothing was run on Windows or with MSVC, although the code has branches for it.
-- No comparison with other open-addressing tables yet, such as those in Boost and Abseil. They would be a harder test than `std` and EASTL.
+- No comparison with Abseil and F14 yet.
 
 </details>

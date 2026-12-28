@@ -369,12 +369,38 @@ def hash_layouts():
     d.note(370, 82, "A search needs just the keys.")
     d.note(370, 166, "Blocks of up to 64 elements, with a bit for")
     d.note(370, 184, "each one. Iterating reads only the blocks.")
-    d.title(0, 246, "fast and fastfast: the elements are in the table")
+    d.title(0, 246, "fast and fastfast: small elements are in the table")
     d.row(0, 260, 50, 32, keys)
     d.row(0, 294, 50, 32, [("data", "a"), ("data", "b"), ("free", ""), ("data", "c"), ("free", "")])
     d.note(370, 280, "One step through memory less.")
-    d.note(370, 314, "Growing moves every element.")
+    d.note(370, 314, "Growing moves elements.")
     d.note(0, 362, "Both are drawn with integer keys. In the second drawing, the lower row is a map's values.")
+    return d
+
+
+def hash_segments():
+    d = Drawing(720, 300, "A directory points to segments. When one segment is full, it splits, and the others stay as they are.")
+    d.title(0, 14, "The first bits of the hash pick a segment")
+    d.row(0, 28, 60, 32, [("ptr", "00"), ("ptr", "01"), ("ptr", "10"), ("ptr", "11")])
+    d.note(270, 48, "the directory")
+    d.box(0, 100, 110, 40, "data", "segment A", "half full")
+    d.box(130, 100, 110, 40, "hot", "segment B", "full")
+    d.arrow([(30, 60), (30, 96)])
+    d.arrow([(90, 60), (90, 80), (50, 80), (50, 96)])
+    d.arrow([(150, 60), (150, 96)])
+    d.arrow([(210, 60), (210, 96)])
+    d.note(270, 124, "Two entries may share a segment.")
+    d.title(0, 180, "B is full, so half of its elements move to a new segment")
+    d.row(0, 194, 60, 32, [("ptr", "00"), ("ptr", "01"), ("ptr", "10"), ("ptr", "11")])
+    d.box(0, 254, 110, 40, "data", "segment A", "not touched")
+    d.box(130, 254, 110, 40, "data", "segment B", "half full")
+    d.box(260, 254, 110, 40, "data", "segment C", "new")
+    d.arrow([(30, 226), (30, 250)])
+    d.arrow([(90, 226), (90, 238), (50, 238), (50, 250)])
+    d.arrow([(150, 226), (150, 250)])
+    d.arrow([(210, 226), (210, 238), (315, 238), (315, 250)])
+    d.note(400, 270, "A segment is at most 1 MB, so one")
+    d.note(400, 288, "insertion never waits for more.")
     return d
 
 
@@ -536,7 +562,7 @@ ALL = {
     "bm-pinned": bm_pinned,
     "one-int": one_int, "string": string, "vector": vector, "bits": bits, "deque": deque, "lists": lists,
     "hive": hive, "heap": heap, "tree": tree, "wide": wide, "flat": flat, "hashing": hashing,
-    "hash-layouts": hash_layouts, "hash-probe": hash_probe, "sorting": sorting,
+    "hash-layouts": hash_layouts, "hash-segments": hash_segments, "hash-probe": hash_probe, "sorting": sorting,
     "simd": simd, "vq-split": vq_split, "vq-partition": vq_partition, "vq-small": vq_small, "vq-pivot": vq_pivot,
     "shared": shared,
 }
