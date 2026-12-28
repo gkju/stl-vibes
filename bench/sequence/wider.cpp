@@ -2,6 +2,8 @@
 // and against plain loops, which the compiler vectorises where it can. Build with
 // strict floating point. Usage: wider [--ops a,b] [--types f32,i32] [--sizes 1,16]
 // [--ms per-sample] [--rounds n] > out.csv
+// Define BENCH_EASTL, add EASTL and EABase to the include path, and compile
+// EASTL's source/allocator_eastl.cpp along, to time EASTL too.
 #include <vibes/algorithm.hpp>
 #include <vibes/numeric.hpp>
 
@@ -15,6 +17,17 @@
 #include <string>
 #include <utility>
 #include <vector>
+
+#ifdef BENCH_EASTL
+#include <EASTL/algorithm.h>
+#include <EASTL/numeric.h>
+#include <EASTL/sort.h>
+// EASTL leaves its allocation functions to the program.
+void* operator new[](std::size_t n, const char*, int, unsigned, const char*, int) { return ::operator new[](n); }
+void* operator new[](std::size_t n, std::size_t align, std::size_t, const char*, int, unsigned, const char*, int) {
+    return ::operator new[](n, std::align_val_t(align));
+}
+#endif
 
 namespace {
 
@@ -90,15 +103,13 @@ void report(const char* type, const char* op, std::size_t n, pool<T>& p,
     std::size_t k = 0;
     keep(p.a[0]), keep(p.b[0]), keep(p.out[0]);
     for (const auto& [name, run] : all) {
-        for (;;) { // enough calls for one sample
+        // Enough calls for one sample. A single slow run may be an interruption.
+        for (int slow = 0; slow < 2;) {
             const auto start = clock_type::now();
             run(p, calls[k]);
             const std::chrono::duration<double, std::milli> took = clock_type::now() - start;
-            if (took.count() >= opt.ms / 2) {
-                calls[k] = std::max<std::size_t>(1, static_cast<std::size_t>(calls[k] * opt.ms / took.count()));
-                break;
-            }
-            calls[k] *= 2;
+            if (took.count() >= opt.ms / 2) ++slow;
+            else calls[k] *= 2, slow = 0;
         }
         ++k;
     }
@@ -137,43 +148,52 @@ void run(const char* type) {
         static bool table[100];
         for (int i = 0; i < 100; ++i) table[i] = i * 7919 % 13 < 6;
         const auto opaque = [](T x) { return table[static_cast<unsigned>(x)]; };
+#define INPUTS [[maybe_unused]] auto a, [[maybe_unused]] auto e, [[maybe_unused]] auto b, [[maybe_unused]] auto... o
+#define WITH(library, wrap, ...) wrap<T>([=](INPUTS) { namespace lib = library; __VA_ARGS__ })
 #define OP(name, wrap, loop_body, ...) \
-        if (listed(opt.ops, name)) { \
-            report<T>(type, name, n, p, { \
-                {"std", wrap<T>([=]([[maybe_unused]] auto a, [[maybe_unused]] auto e, [[maybe_unused]] auto b, [[maybe_unused]] auto... o) { \
-                    using namespace std; namespace lib = std; __VA_ARGS__ })}, \
-                {"loop", wrap<T>([=]([[maybe_unused]] auto a, [[maybe_unused]] auto e, [[maybe_unused]] auto b, [[maybe_unused]] auto... o) loop_body)}, \
-                {"vibes", wrap<T>([=]([[maybe_unused]] auto a, [[maybe_unused]] auto e, [[maybe_unused]] auto b, [[maybe_unused]] auto... o) { \
-                    namespace lib = vibes; __VA_ARGS__ })}}); \
-        }
+        if (listed(opt.ops, name)) \
+            report<T>(type, name, n, p, {{"std", WITH(std, wrap, __VA_ARGS__)}, \
+                                         {"loop", wrap<T>([=](INPUTS) loop_body)}, \
+                                         {"vibes", WITH(vibes, wrap, __VA_ARGS__)}});
+#ifdef BENCH_EASTL
+// For the names that EASTL has.
+#define SHARED_OP(name, wrap, loop_body, ...) \
+        if (listed(opt.ops, name)) \
+            report<T>(type, name, n, p, {{"std", WITH(std, wrap, __VA_ARGS__)}, \
+                                         {"loop", wrap<T>([=](INPUTS) loop_body)}, \
+                                         {"eastl", WITH(eastl, wrap, __VA_ARGS__)}, \
+                                         {"vibes", WITH(vibes, wrap, __VA_ARGS__)}});
+#else
+#define SHARED_OP OP
+#endif
 #define FILTER(suffix, pred) \
-        OP("copy_if_" suffix, each, { auto to = (o, ...); for (; a != e; ++a) if (pred(*a)) *to++ = *a; keep(to); }, \
+        SHARED_OP("copy_if_" suffix, each, { auto to = (o, ...); for (; a != e; ++a) if (pred(*a)) *to++ = *a; keep(to); }, \
            keep(lib::copy_if(a, e, (o, ...), pred));) \
-        OP("remove_if_" suffix, changing, { auto to = a; for (; a != e; ++a) if (!pred(*a)) *to++ = *a; keep(to); }, \
+        SHARED_OP("remove_if_" suffix, changing, { auto to = a; for (; a != e; ++a) if (!pred(*a)) *to++ = *a; keep(to); }, \
            keep(lib::remove_if(a, e, pred));) \
-        OP("count_if_" suffix, each, { std::ptrdiff_t c = 0; for (; a != e; ++a) if (pred(*a)) ++c; keep(c); }, \
+        SHARED_OP("count_if_" suffix, each, { std::ptrdiff_t c = 0; for (; a != e; ++a) if (pred(*a)) ++c; keep(c); }, \
            keep(lib::count_if(a, e, pred));)
         OP("copy", changing, { keep(a); }, keep(a);)
         FILTER("half", half)
         FILTER("rare", rare)
         FILTER("opaque", opaque)
-        OP("partition", changing, { while (a != e) { if (half(*a)) ++a; else std::swap(*a, *--e); } keep(a); },
+        SHARED_OP("partition", changing, { while (a != e) { if (half(*a)) ++a; else std::swap(*a, *--e); } keep(a); },
            keep(lib::partition(a, e, half));)
-        OP("stable_partition", changing, { keep(std::stable_partition(a, e, half)); }, keep(lib::stable_partition(a, e, half));)
-        OP("min_element", each, {
+        SHARED_OP("stable_partition", changing, { keep(std::stable_partition(a, e, half)); }, keep(lib::stable_partition(a, e, half));)
+        SHARED_OP("min_element", each, {
                T lo = *a; for (auto i = a; i != e; ++i) lo = *i < lo ? *i : lo;
                auto i = a; while (*i != lo) ++i; keep(i); },
            keep(lib::min_element(a, e));)
-        OP("minmax_element", each, {
+        SHARED_OP("minmax_element", each, {
                T lo = *a; T hi = *a; for (auto i = a; i != e; ++i) { lo = *i < lo ? *i : lo; hi = hi < *i ? *i : hi; }
                auto i = a; while (*i != lo) ++i; auto j = e; while (*--j != hi) {} keep(i); keep(j); },
            auto r = lib::minmax_element(a, e); keep(r.first); keep(r.second);)
-        OP("find_int_miss", each, { while (a != e && *a != 101) ++a; keep(a); }, keep(lib::find(a, e, 101));)
+        SHARED_OP("find_int_miss", each, { while (a != e && *a != 101) ++a; keep(a); }, keep(lib::find(a, e, 101));)
         OP("find_reverse_miss", each, { while (a != e && e[-1] != 101) --e; keep(e); },
            keep(lib::find(std::reverse_iterator(e), std::reverse_iterator(a), 101).base());)
         OP("max_value", each, { T hi = *a; for (; a != e; ++a) hi = hi < *a ? *a : hi; keep(hi); },
            keep(lib::ranges::max(std::ranges::subrange(a, e)));)
-        OP("count_int", each, { std::ptrdiff_t c = 0; for (; a != e; ++a) c += *a == 7; keep(c); }, keep(lib::count(a, e, 7));)
+        SHARED_OP("count_int", each, { std::ptrdiff_t c = 0; for (; a != e; ++a) c += *a == 7; keep(c); }, keep(lib::count(a, e, 7));)
         OP("inclusive_scan", each, { T s = 0; auto to = (o, ...); for (; a != e; ++a) *to++ = s = static_cast<T>(s + *a); keep(to); },
            keep(lib::inclusive_scan(a, e, (o, ...)));)
         OP("exclusive_scan", each, { T s = 0; auto to = (o, ...); for (; a != e; ++a) { const T x = *a; *to++ = s; s = static_cast<T>(s + x); } keep(to); },
@@ -181,7 +201,7 @@ void run(const char* type) {
         OP("adjacent_difference", each, { auto to = (o, ...); *to = *a; for (std::ptrdiff_t i = 1; i < e - a; ++i) to[i] = static_cast<T>(a[i] - a[i - 1]); keep(to); },
            keep(lib::adjacent_difference(a, e, (o, ...)));)
         const auto other = std::exchange(p.b, p.a);
-        OP("lexicographical_equal", each, { for (; a != e && *a == *b; ++b) ++a; keep(a); },
+        SHARED_OP("lexicographical_equal", each, { for (; a != e && *a == *b; ++b) ++a; keep(a); },
            keep(lib::lexicographical_compare(a, e, b, b + (e - a)));)
         p.b = other;
         if constexpr (std::floating_point<T>) {
@@ -196,7 +216,7 @@ void run(const char* type) {
                keep(lib::reduce(a, e, *a, larger));)
         }
         if constexpr (sizeof(T) == 1) {
-            OP("find_first_of_8", each, { for (; a != e; ++a) for (int k = 0; k < 8; ++k) if (*a == static_cast<T>(k + 101)) goto done; done: keep(a); },
+            SHARED_OP("find_first_of_8", each, { for (; a != e; ++a) for (int k = 0; k < 8; ++k) if (*a == static_cast<T>(k + 101)) goto done; done: keep(a); },
                static constexpr T keys[] = {101, 102, 103, 104, 105, 106, 107, 108};
                keep(lib::find_first_of(a, e, keys, keys + 8));)
         }
@@ -210,7 +230,7 @@ void run(const char* type) {
             }
         }
         if constexpr (sizeof(T) >= 4) {
-#define SORTED(name) OP(#name, each, { keep(std::name(a, e, b, b + (e - a), (o, ...))); }, keep(lib::name(a, e, b, b + (e - a), (o, ...)));)
+#define SORTED(name) SHARED_OP(#name, each, { keep(std::name(a, e, b, b + (e - a), (o, ...))); }, keep(lib::name(a, e, b, b + (e - a), (o, ...)));)
             SORTED(merge)
             SORTED(set_union)
             SORTED(set_intersection)
@@ -222,7 +242,7 @@ void run(const char* type) {
         const T* const wanted = keys.data();
         std::size_t turn = 0;
         std::size_t* const next = &turn;
-        OP("lower_bound", each, {
+        SHARED_OP("lower_bound", each, {
                const T key = wanted[++*next & 0xffff]; auto lo = a; auto len = e - a;
                while (len > 1) { const auto h = len / 2; lo += lo[h - 1] < key ? h : 0; len -= h; }
                lo += *lo < key; keep(lo); },

@@ -64,7 +64,7 @@ One run of 1 to 100,000 elements with GCC 15.2 and Clang 21.1.8 on a Ryzen 9 995
 
 ## Lambdas, floating point and short inputs
 
-[wider.cpp](wider.cpp) compares those paths with `std` and with plain loops that the same compiler may vectorise. It compiles with strict floating point, unlike the runner below. Each call reads another input from a pool, so that a branch predictor cannot learn short inputs by heart. The filters run with a predicate that keeps half of the elements, one that keeps 1%, and one that the compiler cannot vectorise. The timings on both L3 groups are still to come.
+[wider.cpp](wider.cpp) compares those paths with `std` and with plain loops that the same compiler may vectorise. It compiles with strict floating point, unlike the runner below. Each call reads another input from a pool, so that a branch predictor cannot learn short inputs by heart. The filters run with a predicate that keeps half of the elements, one that keeps 1%, and one that the compiler cannot vectorise. With `BENCH_EASTL` it also times EASTL. The timings on both L3 groups are still to come.
 
 ```sh
 g++ -std=c++20 -O3 -march=native -mprefer-vector-width=512 -Iinclude -o wider bench/sequence/wider.cpp
