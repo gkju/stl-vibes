@@ -231,6 +231,8 @@ class stable_table : public stable_types<Key, Mapped> {
     // Erasing by iterator has to find the pointer again and must not throw.
     static constexpr bool keeps_keys = plain_key<Key, Hash, Equal>;
     static constexpr std::size_t most_few = VIBES_MOST_WITHOUT_HASH;
+    // Up to so many elements need no table either, only their block. index_ then has no memory and just counts them.
+    static constexpr std::size_t most_unplaced = keeps_keys ? 0 : most_few;
     static constexpr bool saves_hash = !std::is_nothrow_invocable_v<const Hash&, const Key&> || !(keeps_keys || std::is_scalar_v<Key>);
 
     using element = hashing::element<value, saves_hash>;
@@ -346,15 +348,15 @@ public:
     const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
     bool contains(const Key& k) const {
         if constexpr (keeps_keys) return index_.template lookup_key<false>(hash_with(hash_, k), k);
-        else return search(k) != npos;
+        else return look_up(k).get();
     }
     size_type count(const Key& k) const { return contains(k); }
     std::pair<iterator, iterator> equal_range(const Key& k) { return just(find(k)); }
     std::pair<const_iterator, const_iterator> equal_range(const Key& k) const { return just(find(k)); }
 
-    template<class Q> requires other_key<Q> iterator find(const Q& q) { return to(search(q)); }
-    template<class Q> requires other_key<Q> const_iterator find(const Q& q) const { return to(search(q)); }
-    template<class Q> requires other_key<Q> bool contains(const Q& q) const { return search(q) != npos; }
+    template<class Q> requires other_key<Q> iterator find(const Q& q) { return to(look_up(q)); }
+    template<class Q> requires other_key<Q> const_iterator find(const Q& q) const { return to(look_up(q)); }
+    template<class Q> requires other_key<Q> bool contains(const Q& q) const { return look_up(q).get(); }
     template<class Q> requires other_key<Q> size_type count(const Q& q) const { return contains(q); }
     template<class Q> requires other_key<Q> std::pair<iterator, iterator> equal_range(const Q& q) { return just(find(q)); }
     template<class Q> requires other_key<Q> std::pair<const_iterator, const_iterator> equal_range(const Q& q) const { return just(find(q)); }
@@ -392,8 +394,10 @@ public:
             // The key is known only once the element exists.
             pending made(*this, std::forward<Args>(args)...);
             const Key& k = types::key_of(made.at->value);
+            const bool look = few();
+            if (look) if (const place_of e = look_through(k); e.get()) return {iterator(e), false};
             const std::uint64_t h = hash_with(hash_, k);
-            if (const std::size_t pos = search(k, h); pos != npos) return {to(pos), false};
+            if (!look) if (const place_of e = look_up(k, h); e.get()) return {iterator(e), false};
             return {link(made, h), true};
         }
     }
@@ -426,9 +430,7 @@ public:
     iterator erase(const_iterator pos) noexcept {
         const_iterator after = pos;
         ++after;
-        const place_of e = pos.get();
-        const std::uint64_t h = hash_of(e.get());
-        unlink(index_.find(h, types::key_of(e->value), [e](place_of c) { return c == e; }), e);
+        remove(pos.get());
         return writable(after);
     }
     iterator erase(iterator pos) noexcept requires is_map { return erase(const_iterator(pos)); }
@@ -441,8 +443,12 @@ public:
             auto* cell = index_.remove_key(hash_with(std::as_const(hash_), k), k);
             if (!cell) return 0;
             destroy_element(*cell);
+        } else if (few()) {
+            const place_of e = look_through(k);
+            if (!e.get()) return 0;
+            remove(e);
         } else {
-            const std::size_t pos = search(k);
+            const std::size_t pos = search(k, hash_with(hash_, k));
             if (pos == npos) return 0;
             unlink(pos, *index_.cell(pos));
         }
@@ -502,7 +508,7 @@ private:
         }
     };
     shape shape_now() const noexcept {
-        return index_.allocated() ? shape{index_.groups(), index::limit_of(index_.cells())} : shape();
+        return index_.allocated() ? shape{index_.groups(), index::limit_of(index_.cells())} : shape{1, std::max<size_type>(most_unplaced, 1)};
     }
     // f(element) for the elements of a bucket, as numbered when the table had
     // the shape s. It may have grown since: the elements of one group are then
@@ -511,6 +517,7 @@ private:
     template<class F>
     void each_in_bucket(const shape& s, size_type bucket, F f) const {
         if (empty()) return;
+        if (most_unplaced && !index_.allocated()) return for_each([&](place_of e) { if (s.bucket(hash_of(e.get())) == bucket) f(e.get()); });
         for (size_type home = s.group(bucket); home < index_.groups(); home += s.groups) {
             for (size_type g = home, step = 0;;) {
                 for (unsigned m = index_.used_in(g); m; m &= m - 1) {
@@ -597,12 +604,14 @@ public:
 
     void rehash(size_type buckets) {
         if (buckets > max_size()) throw std::length_error("vibes: too many buckets");
+        if (!index_.allocated() && buckets <= most_unplaced) return;
         const size_type cells = index::cells_for(std::max(size(), buckets));
         if (cells > index_.cells() || (buckets == 0 && cells < index_.cells())) rebuild(cells);
     }
     // Erasures may have lowered the limit of a table that is large enough.
     void reserve(size_type n) {
         if (n > max_size()) throw std::length_error("vibes: too many elements");
+        if (!index_.allocated() && n <= most_unplaced) return;
         if (n > index_.limit()) rebuild(std::max(index::cells_for(n), index_.cells()));
     }
 
@@ -633,24 +642,39 @@ private:
         else return hash_with(hash_, types::key_of(e->value));
     }
 
+    // The element with this key, or a place without one.
     template<class Q>
-    std::size_t search(const Q& q) const {
+    place_of look_up(const Q& q) const {
         if (few()) return look_through(q);
-        return search(q, hash_with(hash_, q));
+        return look_up(q, hash_with(hash_, q));
     }
-    // Comparing with every key takes less time than hashing one, if the keys are strings or the like and there
-    // are only a few.
+    template<class Q>
+    place_of look_up(const Q& q, std::uint64_t h) const {
+        const std::size_t pos = search(q, h);
+        return pos == npos ? place_of() : *index_.cell(pos);
+    }
+    // Comparing with every key takes less time than hashing one, if there are only a few and the table
+    // doesn't have them side by side.
     bool few() const noexcept {
-        if constexpr (std::is_scalar_v<Key>) return false;
+        if constexpr (keeps_keys) return false;
         else return index_.size() <= most_few && index_.groups() == 1;
     }
     template<class Q>
-    std::size_t look_through(const Q& q) const {
-        for (unsigned m = index_.used_in(0); m; m &= m - 1) {
-            const auto i = static_cast<std::size_t>(std::countr_zero(m));
-            if (equal_(types::key_of((*index_.cell(i))->value), q)) return i;
-        }
-        return npos;
+    place_of look_through(const Q& q) const {
+        for (block* b = arena_.first(); b; b = b->next)
+            for (std::uint64_t m = b->live; m; m &= m - 1) {
+                const auto i = static_cast<std::size_t>(std::countr_zero(m));
+                if (equal_(types::key_of(b->at(i)->value), q)) return {b->at(i), i};
+            }
+        return {};
+    }
+    template<class F>
+    void for_each(F f) const {
+        for (block* b = arena_.first(); b; b = b->next)
+            for (std::uint64_t m = b->live; m; m &= m - 1) {
+                const auto i = static_cast<std::size_t>(std::countr_zero(m));
+                f(place_of(b->at(i), i));
+            }
     }
     template<class Q>
     std::size_t search(const Q& q, std::uint64_t h) const {
@@ -662,16 +686,15 @@ private:
             auto* p = index_.template lookup_key<true>(hash_with(hash_, k), k);
             return p ? It(*p) : It();
         } else {
-            const auto pos = search(k);
-            return pos == npos ? It() : It(*index_.cell(pos));
+            const place_of e = look_up(k);
+            return e.get() ? It(e) : It();
         }
     }
-    iterator to(std::size_t pos) noexcept { return pos == npos ? iterator() : iterator(*index_.cell(pos)); }
-    const_iterator to(std::size_t pos) const noexcept { return pos == npos ? const_iterator() : const_iterator(*index_.cell(pos)); }
+    static iterator to(place_of e) noexcept { return e.get() ? iterator(e) : iterator(); }
     place_of existing(const Key& k) const {
-        const std::size_t pos = search(k);
-        if (pos == npos) throw std::out_of_range("vibes::unordered_map::at");
-        return *index_.cell(pos);
+        const place_of e = find_key<const_iterator>(k).get();
+        if (!e.get()) throw std::out_of_range("vibes::unordered_map::at");
+        return e;
     }
     static iterator writable(const_iterator it) noexcept {
         iterator same;
@@ -699,26 +722,35 @@ private:
             h = hash_with(hash_, k);
             if (auto* const p = index_.template lookup_key<true>(h, k)) return {iterator(*p), false};
         } else if (few()) {
-            if (const std::size_t pos = look_through(k); pos != npos) return {to(pos), false};
+            if (const place_of e = look_through(k); e.get()) return {iterator(e), false};
             h = hash_with(hash_, k);
         } else {
             h = hash_with(hash_, k);
-            if (const std::size_t pos = search(k, h); pos != npos) return {to(pos), false};
+            if (const place_of e = look_up(k, h); e.get()) return {iterator(e), false};
         }
         pending made(*this, std::forward<Args>(args)...);
         return {link(made, h), true};
     }
     // Nothing can fail once the table has room.
     iterator link(pending& made, std::uint64_t h) {
-        if (index_.size() >= index_.limit()) [[unlikely]] rebuild(index_.cells_for_one_more());
+        const bool unplaced = most_unplaced && !index_.allocated() && index_.size() < most_unplaced;
+        if (!unplaced && index_.size() >= index_.limit()) [[unlikely]] rebuild(index_.cells_for_one_more());
         const place_of e = std::exchange(made.at, {});
         if constexpr (saves_hash) e->hash = h;
         arena_.commit(e);
-        place(index_, e, h, types::key_of(e->value));
+        if (unplaced) index_.count_one();
+        else place(index_, e, h, types::key_of(e->value));
         return iterator(e);
     }
     static void place(index& in, place_of e, std::uint64_t h, const Key& k) noexcept {
         in.place(h, k, e);
+    }
+    void remove(place_of e) noexcept {
+        if (most_unplaced && !index_.allocated()) {
+            index_.uncount_one();
+            return destroy_element(e);
+        }
+        unlink(index_.find(hash_of(e.get()), types::key_of(e->value), [e](place_of c) { return c == e; }), e);
     }
     void unlink(std::size_t pos, place_of e) noexcept {
         index_.remove(pos);

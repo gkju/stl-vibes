@@ -49,7 +49,9 @@ struct inspect {
     }
     template<class T>
     static void check(const T& t) requires requires { t.arena_; t.index_; } {
-        check_index(t.index_, [&](std::size_t pos) {
+        if (!t.index_.allocated()) {
+            CHECK(t.size() <= T::most_unplaced);
+        } else check_index(t.index_, [&](std::size_t pos) {
             const auto at = *t.index_.cell(pos);
             const auto* e = at.get();
             CHECK(T::block::of(at)->live >> at.place() & 1 && T::block::of(at)->at(at.place()) == e);
@@ -962,7 +964,7 @@ void local_iterators(std::size_t largest = 3000) {
     CHECK(rebuilt > 0 && grown_early > 0); // Otherwise this tested too little.
 
     set s;
-    CHECK(s.bucket_count() == 1 && s.load_factor() == 0 && s.begin(0) == s.end(0) && s.bucket_size(0) == 0);
+    CHECK(s.bucket_count() >= 1 && s.load_factor() == 0 && s.begin(0) == s.end(0) && s.bucket_size(0) == 0);
     s.reserve(1000);
     const std::size_t count = s.bucket_count();
     while (s.size() < 1000) s.insert(fresh(s));

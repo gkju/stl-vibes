@@ -392,11 +392,15 @@ public:
         *this = table();
     }
     void forget_all() noexcept { // Every cell is free again. The memory stays.
+        size_ = 0;
         if (!allocated()) return;
         this->empty_groups(groups());
-        size_ = 0;
         limit_ = limit_of(cells_);
     }
+    // A container may keep its first few elements out of the table. While the
+    // table has no memory, it only counts them.
+    void count_one() noexcept { ++size_; }
+    void uncount_one() noexcept { --size_; }
     // Byte for byte, from a table with as many cells. For trivially copyable cells.
     void copy_bytes(const table& o) noexcept {
         std::memcpy(this->base(), o.base(), Groups::bytes(groups(), cells_));
