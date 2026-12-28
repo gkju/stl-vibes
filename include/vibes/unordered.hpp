@@ -394,10 +394,9 @@ public:
             // The key is known only once the element exists.
             pending made(*this, std::forward<Args>(args)...);
             const Key& k = types::key_of(made.at->value);
-            const bool look = few();
-            if (look) if (const place_of e = look_through(k); e.get()) return {iterator(e), false};
-            const std::uint64_t h = hash_with(hash_, k);
-            if (!look) if (const place_of e = look_up(k, h); e.get()) return {iterator(e), false};
+            std::uint64_t h = 0;
+            const place_of e = few() ? look_before_adding(k, h) : look_up(k, h = hash_with(hash_, k));
+            if (e.get()) return {iterator(e), false};
             return {link(made, h), true};
         }
     }
@@ -444,7 +443,7 @@ public:
             if (!cell) return 0;
             destroy_element(*cell);
         } else if (few()) {
-            const place_of e = look_through(k);
+            const place_of e = look_for(k);
             if (!e.get()) return 0;
             remove(e);
         } else {
@@ -645,7 +644,7 @@ private:
     // The element with this key, or a place without one.
     template<class Q>
     place_of look_up(const Q& q) const {
-        if (few()) return look_through(q);
+        if (few()) return look_for(q);
         return look_up(q, hash_with(hash_, q));
     }
     template<class Q>
@@ -659,14 +658,30 @@ private:
         if constexpr (keeps_keys) return false;
         else return index_.size() <= most_few && index_.groups() == 1;
     }
-    template<class Q>
-    place_of look_through(const Q& q) const {
+    template<class Same>
+    place_of look_through(Same same) const {
         for (block* b = arena_.first(); b; b = b->next)
             for (std::uint64_t m = b->live; m; m &= m - 1) {
                 const auto i = static_cast<std::size_t>(std::countr_zero(m));
-                if (equal_(types::key_of(b->at(i)->value), q)) return {b->at(i), i};
+                if (same(*b->at(i))) return {b->at(i), i};
             }
         return {};
+    }
+    template<class Q>
+    place_of look_for(const Q& q) const {
+        return look_through([&](const element& x) { return static_cast<bool>(equal_(types::key_of(x.value), q)); });
+    }
+    // Looks for a key that is to be added, and sets h if link() will need it. If elements save their hashes, comparing
+    // those first is quicker.
+    place_of look_before_adding(const Key& k, std::uint64_t& h) const {
+        if constexpr (saves_hash) {
+            h = hash_with(hash_, k);
+            return look_through([&](const element& x) { return x.hash == h && equal_(types::key_of(x.value), k); });
+        } else {
+            const place_of e = look_for(k);
+            if (!e.get() && (!most_unplaced || index_.allocated())) h = hash_with(hash_, k);
+            return e;
+        }
     }
     template<class F>
     void for_each(F f) const {
@@ -717,13 +732,12 @@ private:
 
     template<class... Args>
     std::pair<iterator, bool> insert_with(const Key& k, Args&&... args) {
-        std::uint64_t h;
+        std::uint64_t h = 0;
         if constexpr (keeps_keys) {
             h = hash_with(hash_, k);
             if (auto* const p = index_.template lookup_key<true>(h, k)) return {iterator(*p), false};
         } else if (few()) {
-            if (const place_of e = look_through(k); e.get()) return {iterator(e), false};
-            h = hash_with(hash_, k);
+            if (const place_of e = look_before_adding(k, h); e.get()) return {iterator(e), false};
         } else {
             h = hash_with(hash_, k);
             if (const place_of e = look_up(k, h); e.get()) return {iterator(e), false};
@@ -733,13 +747,18 @@ private:
     }
     // Nothing can fail once the table has room.
     iterator link(pending& made, std::uint64_t h) {
-        const bool unplaced = most_unplaced && !index_.allocated() && index_.size() < most_unplaced;
-        if (!unplaced && index_.size() >= index_.limit()) [[unlikely]] rebuild(index_.cells_for_one_more());
+        const bool no_table = most_unplaced && !index_.allocated(), unplaced = no_table && size() < most_unplaced, first_table = no_table && !unplaced;
+        if (first_table) index_.allocate(alloc_, std::max(index::cells_for(size() + 1), index::width));
+        else if (!unplaced && index_.size() >= index_.limit()) [[unlikely]] rebuild(index_.cells_for_one_more());
         const place_of e = std::exchange(made.at, {});
         if constexpr (saves_hash) e->hash = h;
         arena_.commit(e);
         if (unplaced) index_.count_one();
-        else place(index_, e, h, types::key_of(e->value));
+        else if (!first_table) place(index_, e, h, types::key_of(e->value));
+        else if constexpr (most_unplaced != 0) {
+            if (index_.groups() == 1) index_.fill([&](auto put) { for_each([&](place_of x) { put(hash_of(x.get()), x); }); });
+            else for_each([&](place_of x) { place(index_, x, hash_of(x.get()), types::key_of(x->value)); });
+        }
         return iterator(e);
     }
     static void place(index& in, place_of e, std::uint64_t h, const Key& k) noexcept {
