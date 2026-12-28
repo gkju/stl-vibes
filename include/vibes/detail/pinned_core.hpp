@@ -225,8 +225,7 @@ private:
 #endif
     void relocate() noexcept {
         if (few::tagged(item_->home)) {
-            cell_ = few::list_at(item_->home);
-            while (*cell_ != item_) ++cell_;
+            cell_ = few::find(item_->home, item_);
         } else {
             auto* l = static_cast<leaf*>(item_->home);
             cell_ = l->items.at + find_cell<link*>(l->items.at, l->keys.count, item_);

@@ -809,10 +809,34 @@ struct few_layout {
     static std::uintptr_t before(void* b) noexcept { return *static_cast<std::uintptr_t*>(b); }
     static void* block_before(void* b) noexcept { return reinterpret_cast<void*>(before(b) & ~std::uintptr_t{7}); }
     static int room_before(void* b) noexcept { return before(b) ? rooms[before(b) & 7] : 0; }
-    // What elements remember as their home, and how to read it.
-    static void* tag(void* b) noexcept { return bytes(b) + 2; }
+    // What elements remember as their home: the block, and in the low bits that it is
+    // one, with the length of its list as far as a search needs it.
+    static void* tag(void* b, int room) noexcept { return bytes(b) + 2 + (room < 8 ? 0 : room == 8 ? 1 : room == 16 ? 4 : 5); }
     static bool tagged(void* home) noexcept { return reinterpret_cast<std::uintptr_t>(home) & 2; }
-    static link** list_at(void* home) noexcept { return list(bytes(home) - 2); }
+    // Where a block lists x, which is there. Its home is given.
+    static link** find(void* home, const link* x) noexcept {
+        const auto low = reinterpret_cast<std::uintptr_t>(home) & 7;
+        link** l = list(bytes(home) - low);
+#if VIBES_BMINUS_AVX512
+        if (low != 2) {
+            if (low == 3) return l + std::countr_zero(eight_cells(l, x));
+            const unsigned two = eight_cells(l, x) | eight_cells(l + 8, x) << 8;
+            if (low == 6 || two) return l + std::countr_zero(two);
+            l += 16; // The list has 32 or 48 cells.
+            while (true) {
+                if (const unsigned m = eight_cells(l, x) | eight_cells(l + 8, x) << 8) return l + std::countr_zero(m);
+                l += 16;
+            }
+        }
+#endif
+        while (*l != x) ++l;
+        return l;
+    }
+#if VIBES_BMINUS_AVX512
+    static unsigned eight_cells(link* const* l, const link* x) noexcept {
+        return _mm512_cmpeq_epi64_mask(_mm512_loadu_si512(l), _mm512_set1_epi64(reinterpret_cast<long long>(x)));
+    }
+#endif
 
     static memory block(void* b, int room, int places) noexcept {
         return {static_cast<typename memory::unit*>(b), round(places_at(room) + sizeof(element) * static_cast<std::size_t>(places), align) / align};
