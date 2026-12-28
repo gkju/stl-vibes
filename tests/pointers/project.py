@@ -18,6 +18,7 @@ p = argparse.ArgumentParser()
 p.add_argument("tool", type=Path)
 p.add_argument("--compiler", default="c++")
 o = p.parse_args()
+by_name = Path(o.compiler).name # Builds without CMake are only seen if they call the compiler like this.
 
 CMAKE = """cmake_minimum_required(VERSION 3.16)
 project(small CXX)
@@ -214,7 +215,7 @@ def compiled_files(tmp):
     # The Makefile does not know that main.o needs names.hpp.
     make = "CXX = c++\nall: small\nsmall: main.o other.o\n\t$(CXX) $^ -o $@\n%.o: %.cpp\n\t$(CXX) -std=c++14 -c $< -o $@\nclean:\n\trm -f small *.o\n"
     s = small(tmp, "compiled_files", **{"Makefile": make, ".gitignore": "small\n*.o\n"})
-    how = ("--build", f"make CXX={o.compiler}", "--test", "./small")
+    how = ("--build", f"make CXX={by_name}", "--test", "./small")
     s.expect("fails", s.run(*how, "--clean", "make clean", cmake=False) == 0 and (s.folder / "main.o").exists())
     s.undo() # Without the command, which it has to remember.
     s.expect("leaves compiled files", not (s.folder / "main.o").exists())
@@ -225,7 +226,7 @@ def compiled_files(tmp):
 
 def without_cmake(tmp):
     s = small(tmp, "without_cmake", **{".gitignore": "small\n"})
-    build = f"{o.compiler} -std=c++14 -c main.cpp -o ../a.o && {o.compiler} -std=c++14 -c other.cpp -o ../b.o && {o.compiler} ../a.o ../b.o -o ../small"
+    build = f"{by_name} -std=c++14 -c main.cpp -o ../a.o && {by_name} -std=c++14 -c other.cpp -o ../b.o && {by_name} ../a.o ../b.o -o ../small"
     s.expect("fails", s.run("--build", build, "--test", "../small", cmake=False) == 0)
     s.expect("does not switch both files", "vibes::fastmap<" in s.text("names.hpp") and "vibes::fastset<" in s.text("other.cpp"))
     s.undo()
