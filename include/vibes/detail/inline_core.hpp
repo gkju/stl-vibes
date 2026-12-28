@@ -161,7 +161,7 @@ public:
     size_type size() const noexcept { return tree_.size(); }
 
     std::size_t count_present(std::span<const Key> keys) const { return tree_.count_present(keys, comp_); }
-    [[gnu::always_inline]] bool contains(const Key& k) const { int p; return tree_.lookup(k, comp_, p) != nowhere; }
+    [[gnu::always_inline]] bool contains(const Key& k) const { int p; return lookup(k, p) != nowhere; }
     template<class Q> requires transparent<Compare>
     bool contains(const Q& q) const {
         const kept<Q> copy = q;
@@ -224,6 +224,11 @@ public:
     }
 
 protected:
+    [[gnu::always_inline]] index lookup(const Key& k, int& p) const {
+        if constexpr (tree::quick) return tree_.lookup(k, comp_, p);
+        else return called_lookup(k, p);
+    }
+    index called_lookup(const Key& k, int& p) const { return tree_.lookup(k, comp_, p); }
     // lookup() for find(). In a leaf that a set gets from it, the key is always k. Comparing
     // them once more tells the compiler, so that code reading the key through the result
     // uses k and does not wait for the leaf. With a return in place of the trap, GCC
@@ -232,10 +237,10 @@ protected:
     [[gnu::always_inline]] index locate(const Key& k, int& p) const {
         if constexpr (!is_map && tree::exact && !tree::lazy) {
             const Key wanted = k;
-            const index l = tree_.lookup(wanted, comp_, p);
+            const index l = lookup(wanted, p);
             if (l != nowhere && tree_.keys(l)[p] != wanted) __builtin_trap();
             return l;
-        } else return tree_.lookup(k, comp_, p);
+        } else return lookup(k, p);
     }
 
     static cursor past_end() noexcept {
@@ -252,11 +257,16 @@ protected:
         tree_.settle(c);
     }
 
-    // The search of a small container is a few instructions, so it is always inlined.
-    // Whether the one of a tree is, the compiler decides.
+    // Whether the search in a tree is inlined, the compiler decides.
     template<bool Inclusive, class Q>
     [[gnu::always_inline]] cursor bound(const Q& q) const {
-        if (!tree_.small()) return bound_in_tree<Inclusive>(q);
+        if constexpr (tree::quick) return tree_.small() ? bound_in_few<Inclusive>(q) : bound_in_tree<Inclusive>(q);
+        else return called_bound<Inclusive>(q);
+    }
+    template<bool Inclusive, class Q>
+    cursor called_bound(const Q& q) const { return tree_.small() ? bound_in_few<Inclusive>(q) : bound_in_tree<Inclusive>(q); }
+    template<bool Inclusive, class Q>
+    [[gnu::always_inline]] cursor bound_in_few(const Q& q) const {
         cursor c = past_end();
         const int p = tree_.template rank_few<Inclusive>(q, comp_);
         if (p < static_cast<int>(size())) {

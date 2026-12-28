@@ -190,7 +190,7 @@ private:
     template<class V>
     [[gnu::always_inline]] found<V> value_for(const Key& k) const {
         int p;
-        const auto l = this->tree_.lookup(k, this->comp_, p);
+        const auto l = this->lookup(k, p);
         if (l == detail::bminus::nowhere) return {};
         return found<V>(*this->value_at(l, p));
     }

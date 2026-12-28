@@ -145,6 +145,10 @@ public:
 #else
     static constexpr bool exact = false;
 #endif
+    // Whether a search takes so few instructions that a call would cost more. Containers
+    // inline it by force then. Other keys, such as text, need a lot of code for it.
+    static constexpr bool quick = Layout::leaf_guide == guide::number;
+
     // lookup() for them. The tree is not empty. Inlined by force too, or GCC calls it once
     // the part for few elements is inlined.
     [[gnu::always_inline]] handle lookup_exact(const Key& k, int& pos) const requires(exact && !lazy) {

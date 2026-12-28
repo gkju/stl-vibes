@@ -349,9 +349,8 @@ public:
     [[gnu::always_inline]] const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
     std::size_t count_present(std::span<const Key> keys) const { return tree_.count_present(keys, comp_); }
     [[gnu::always_inline]] bool contains(const Key& k) const {
-        int p;
-        if (tree_.small()) return tree_.lookup_few(p, k, comp_);
-        return tree_.lookup(k, comp_, p) != nullptr;
+        if constexpr (tree::quick) return has(k);
+        else return called_has(k);
     }
     size_type count(const Key& k) const {
         if constexpr (multi) return count_like(k);
@@ -572,8 +571,22 @@ protected:
     }
     template<class It>
     It few_at(int p) const noexcept { return p < static_cast<int>(size()) ? It(tree_.list() + p) : It(tree_.end_link()); }
+    // The called_ ones leave it to the compiler whether to inline them.
+    [[gnu::always_inline]] bool has(const Key& k) const {
+        int p;
+        if (tree_.small()) return tree_.lookup_few(p, k, comp_);
+        return tree_.lookup(k, comp_, p) != nullptr;
+    }
+    bool called_has(const Key& k) const { return has(k); }
     template<class It>
     [[gnu::always_inline]] It find_key(const Key& k) const {
+        if constexpr (tree::quick) return look_up<It>(k);
+        else return called_look_up<It>(k);
+    }
+    template<class It>
+    It called_look_up(const Key& k) const { return look_up<It>(k); }
+    template<class It>
+    [[gnu::always_inline]] It look_up(const Key& k) const {
         int p;
         if (tree_.small()) return tree_.lookup_few(p, k, comp_) ? It(tree_.list() + p) : It(tree_.end_link());
         void* l = tree_.lookup(k, comp_, p);
@@ -581,6 +594,13 @@ protected:
     }
     template<class It, bool Inclusive, class Q>
     [[gnu::always_inline]] It bound(const Q& q) const {
+        if constexpr (tree::quick) return bound_here<It, Inclusive>(q);
+        else return called_bound<It, Inclusive>(q);
+    }
+    template<class It, bool Inclusive, class Q>
+    It called_bound(const Q& q) const { return bound_here<It, Inclusive>(q); }
+    template<class It, bool Inclusive, class Q>
+    [[gnu::always_inline]] It bound_here(const Q& q) const {
         if (tree_.small()) return few_at<It>(tree_.template rank_few<Inclusive>(q, comp_));
         return bound_in_tree<It, Inclusive>(q);
     }
