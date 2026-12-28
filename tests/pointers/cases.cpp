@@ -4687,3 +4687,15 @@ int main() {
     s.insert(reinterpret_cast<std::intptr_t>(&a)), s.insert(reinterpret_cast<std::intptr_t>(&b));
     printf("%zu\n", s.size());
 }
+
+//# insert_lists: fast, fast, fast, fast
+int main() {
+    std::set<std::string> s;
+    std::map<std::string, std::string> m;
+    std::unordered_set<std::string> u;
+    std::unordered_map<std::string, std::string> v;
+    s.insert({"a", "b"}), s.insert({"c"}), s = {"d", "e"}, s.insert({"f", "g"});
+    m.insert({{"a", "b"}, {"c", "d"}}), m.insert({"e", "f"});
+    u.insert({"a", "b"}), v.insert({{"a", "b"}, {"c", "d"}});
+    printf("%zu %zu %zu %zu\n", s.size(), m.size(), u.size(), v.size());
+}

@@ -34,6 +34,7 @@ public:
     iterator insert(const_iterator, Key&& k) { return emplace(std::move(k)).first; }
     template<detail::bminus::input_iterator I>
     void insert(I first, I last) { for (; first != last; ++first) emplace(*first); }
+    void insert(std::initializer_list<Key> keys) { insert(keys.begin(), keys.end()); } // Without it, {"a", "b"} would be one string.
 
     template<class... Args>
     std::pair<iterator, bool> emplace(Args&&... args) {
@@ -73,6 +74,7 @@ public:
     bool insert(Key&& k) { cursor c; return this->add(c, std::move(k)); }
     template<detail::bminus::input_iterator I>
     void insert(I first, I last) { for (; first != last; ++first) insert(*first); }
+    void insert(std::initializer_list<Key> keys) { insert(keys.begin(), keys.end()); }
     // Whether k was there.
     bool erase(const Key& k) { return this->remove(k) != 0; }
 
