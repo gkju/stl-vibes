@@ -306,6 +306,37 @@ bool includes_blocks(const T* a, const T* ae, const T* b, const T* be) {
     return all;
 }
 
+// Merge from both ends at once, without a branch on which input is next. The two
+// ends do not wait for each other. For inputs too short or too narrow for the vectors.
+template<bool Down, class T>
+void merge_ends(const T* a, const T* ae, const T* b, const T* be, T* out) {
+    using order = sorting::order<T, Down>;
+    const auto choose = [](const T* x, const T* y, bool second) {
+        const auto from = reinterpret_cast<std::uintptr_t>(x), other = reinterpret_cast<std::uintptr_t>(y);
+        return *reinterpret_cast<const T*>(from ^ ((from ^ other) & (std::uintptr_t{0} - second)));
+    };
+    T* end = out + (ae - a) + (be - b);
+    // Even if all of them come from one input, it has this many for both ends.
+    while (auto steps = std::min(ae - a, be - b) / 2) {
+        do {
+            const bool front = order::before(*b, *a), back = order::before(be[-1], ae[-1]);
+            *out++ = choose(a, b, front);
+            *--end = choose(be - 1, ae - 1, back);
+            b += front;
+            a += !front;
+            ae -= back;
+            be -= !back;
+        } while (--steps);
+    }
+    std::merge(a, ae, b, be, out, order::before);
+}
+
+// The number of keys from which vectors merge faster than merge_ends. Floats have
+// to be split around their zeros first.
+template<class T>
+inline constexpr std::ptrdiff_t merge_vectors_from = sizeof(T) == 8 ? (std::integral<T> ? 64 : 128)
+                                                                    : (std::integral<T> ? 16 : 32);
+
 template<bool Down, class T>
 void merge_all(const T* a, const T* ae, const T* b, const T* be, T* out) {
     const auto host = [&](const T* x, const T* xe, const T* y, const T* ye) {
@@ -326,12 +357,19 @@ namespace vibes {
 template<class I, class J, class O, class C = std::less<>>
 constexpr O merge(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
-    if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
-        if (detail::use_lanes(a, ae) && detail::use_lanes(b, be)) {
-            using T = std::iter_value_t<I>;
-            detail::merge_all<detail::sorting::sorts_down<C, T>>(
-                std::to_address(a), std::to_address(ae), std::to_address(b), std::to_address(be), std::to_address(out));
-            return out + (ae - a) + (be - b);
+    if constexpr (detail::same_lanes<I, J> && detail::ordered_lanes<I, C> && detail::word_output<I, O>) {
+        using T = std::iter_value_t<I>;
+        constexpr bool down = detail::sorting::sorts_down<C, T>;
+        const auto n = ae - a, m = be - b;
+        if (!std::is_constant_evaluated() && std::min(n, m) >= 2) {
+            const auto merge_with = [&](auto kernel) {
+                kernel(std::to_address(a), std::to_address(ae), std::to_address(b), std::to_address(be), std::to_address(out));
+                return out + n + m;
+            };
+            if constexpr (sizeof(T) >= 4)
+                if (n + m >= detail::merge_vectors_from<T> && std::min(n, m) >= 8) return merge_with(detail::merge_all<down, T>);
+            // Between very different lengths a branch is easy to predict.
+            if (n / 4 <= m && m / 4 <= n) return merge_with(detail::merge_ends<down, T>);
         }
     }
 #endif

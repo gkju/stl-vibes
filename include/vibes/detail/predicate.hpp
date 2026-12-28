@@ -60,9 +60,14 @@ bits chunk_mask(I first, P& pred) {
     };
     alignas(32) flag<T> flags[N]{};
 #if defined(__GNUC__) && !defined(__clang__)
+    if constexpr (std::floating_point<T>) {
 #pragma GCC unroll 1
-    for (std::size_t j = 0; j < N; ++j)
-        if (test(j)) flags[j] = static_cast<flag<T>>(-1);
+        for (std::size_t j = 0; j < N; ++j)
+            if (test(j)) flags[j] = static_cast<flag<T>>(-1);
+    } else {
+#pragma GCC unroll 1
+        for (std::size_t j = 0; j < N; ++j) flags[j] = static_cast<flag<T>>(0 - test(j));
+    }
 #else
     for (std::size_t j = 0; j < N; ++j) flags[j] = static_cast<flag<T>>(0 - test(j));
 #endif

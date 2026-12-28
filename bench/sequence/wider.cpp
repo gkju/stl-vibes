@@ -358,7 +358,8 @@ void run(const char* type) {
         }
         if constexpr (sizeof(T) == 1) {
             SHARED_OP("find_first_of_8", each, { for (; a != e; ++a) for (int k = 0; k < 8; ++k) if (*a == static_cast<T>(k + 101)) goto done; done: keep(a); },
-               static constexpr T keys[] = {101, 102, 103, 104, 105, 106, 107, 108};
+               T keys[] = {101, 102, 103, 104, 105, 106, 107, 108};
+               keep(keys[0]); // not constants to the compiler
                keep(lib::find_first_of(a, e, keys, keys + 8));)
         }
         // Sorted inputs. Even and odd positions differ, so few keys repeat.
