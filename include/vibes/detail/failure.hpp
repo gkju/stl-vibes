@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdexcept>
+#include <type_traits>
 
 // Exceptions, for programs built with or without them. With -fno-exceptions, a
 // block after VIBES_TRY just runs, and what would throw prints its message and
@@ -21,8 +22,14 @@ namespace vibes::detail {
 
 template<class Error>
 [[noreturn, gnu::cold, gnu::noinline]] void fail(const char* what) {
+    static_assert(std::is_same_v<Error, std::out_of_range> || std::is_same_v<Error, std::length_error>);
 #if defined(__cpp_exceptions)
     throw Error(what);
+#elif defined(__GLIBCXX__)
+    // Throws from inside libstdc++. If only some files of a program are built without exceptions, the linker may keep
+    // this version for all of them, and the others can still catch the error.
+    if constexpr (std::is_same_v<Error, std::out_of_range>) std::__throw_out_of_range(what);
+    else std::__throw_length_error(what);
 #else
     std::fputs(what, stderr);
     std::fputc('\n', stderr);
