@@ -118,7 +118,7 @@ class project:
             return self.o.tool.resolve()
         built = ROOT / "build" / "pointers"
         tool = built / "element-pointers"
-        if not tool.exists():
+        if not tool.exists() or tool.stat().st_mtime < max(f.stat().st_mtime for f in (ROOT / "tools" / "pointers").iterdir()):
             say("Building the switching tool")
             found = [(int(m[1]), p) for p in Path("/usr/lib").glob("llvm-*") if (m := re.fullmatch(r"llvm-(\d+)", p.name)) and (p / "lib/cmake/clang").exists()]
             where = [f"-DCMAKE_PREFIX_PATH={max(found)[1]}"] if found else []
