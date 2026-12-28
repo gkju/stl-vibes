@@ -252,6 +252,12 @@ concept ordered_words = same_lanes<I, J> && ordered_lanes<I, C> && sizeof(std::i
 template<class I, class J>
 concept word_output = same_lanes<I, J>;
 
+// One vector of eight elements on each side is slower than a scalar merge.
+template<class I>
+constexpr bool use_set_blocks(I first, I last) {
+    return use_blocks(first, last) && last - first >= 16;
+}
+
 template<set_op Op, class I, class J, class O, class C>
 O set_output(I a, I ae, J b, J be, O out, C) {
     using T = std::iter_value_t<I>;
@@ -347,7 +353,7 @@ template<class I, class J, class O, class C = std::less<>>
 constexpr O set_intersection(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
     if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
-        if (detail::use_blocks(a, ae) && detail::use_blocks(b, be))
+        if (detail::use_set_blocks(a, ae) && detail::use_set_blocks(b, be))
             return detail::set_output<detail::set_op::intersection>(a, ae, b, be, out, comp);
     }
 #endif
@@ -358,7 +364,7 @@ template<class I, class J, class O, class C = std::less<>>
 constexpr O set_union(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
     if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
-        if (detail::use_blocks(a, ae) && detail::use_blocks(b, be))
+        if (detail::use_set_blocks(a, ae) && detail::use_set_blocks(b, be))
             return detail::set_output<detail::set_op::unite>(a, ae, b, be, out, comp);
     }
 #endif
@@ -369,7 +375,7 @@ template<class I, class J, class O, class C = std::less<>>
 constexpr O set_difference(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
     if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
-        if (detail::use_blocks(a, ae) && detail::use_blocks(b, be))
+        if (detail::use_set_blocks(a, ae) && detail::use_set_blocks(b, be))
             return detail::set_output<detail::set_op::difference>(a, ae, b, be, out, comp);
     }
 #endif
@@ -380,7 +386,7 @@ template<class I, class J, class O, class C = std::less<>>
 constexpr O set_symmetric_difference(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
     if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
-        if (detail::use_blocks(a, ae) && detail::use_blocks(b, be))
+        if (detail::use_set_blocks(a, ae) && detail::use_set_blocks(b, be))
             return detail::set_output<detail::set_op::symmetric>(a, ae, b, be, out, comp);
     }
 #endif

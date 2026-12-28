@@ -50,13 +50,14 @@ bool listed(const std::string& list, const std::string& name) {
 // A pool of inputs. Each call reads the next one, so that a branch predictor
 // cannot learn a short input by heart. They lie apart like separate allocations,
 // at multiples of 16 bytes and with no two in one vector.
+// Enough elements that a branch predictor cannot learn them.
 template<class T>
 struct pool {
     std::size_t n, stride, count;
     std::vector<T> a, b, out, work;
     explicit pool(std::size_t size)
         : n(size), stride(((n * sizeof(T) + 15) / 16 * 16 + 80) / sizeof(T)),
-          count(std::max<std::size_t>(1, (256 << 10) / sizeof(T) / stride)),
+          count(std::max<std::size_t>(1, (1 << 17) / stride)),
           a(stride * count), b(stride * count), out(2 * n + 64), work(stride * count) {}
 };
 
@@ -135,7 +136,7 @@ void report(const char* type, const char* op, std::size_t n, pool<T>& p,
 template<class T>
 void run(const char* type) {
     if (!listed(opt.types, type)) return;
-    for (std::size_t n : {1, 2, 4, 7, 8, 15, 16, 17, 24, 32, 63, 64, 100, 256, 1000, 4096, 32768, 1 << 20, 1 << 25}) {
+    for (std::size_t n : {1, 2, 4, 7, 8, 15, 16, 17, 24, 32, 63, 64, 100, 256, 1000, 4096, 32768, 1 << 20, 1 << 22, 1 << 25}) {
         if (!listed(opt.sizes, std::to_string(n))) continue;
         if (opt.sizes.empty() && n > 32768) continue;
         std::mt19937 rng(11);

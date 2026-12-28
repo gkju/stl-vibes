@@ -206,6 +206,13 @@ std::size_t compare_ranges(const T* a, const T* b, std::size_t n) {
 
 template<class T, class P>
 std::size_t count_matches(const T* p, std::size_t n, P pred) {
+#ifdef __clang__
+    if constexpr (sizeof(T) == 8) { // Clang's own loop is faster
+        std::size_t matched = 0;
+        for (std::size_t i = 0; i != n; ++i) matched += pred(p[i]);
+        return matched;
+    }
+#endif
     const auto compare = compare_to<T>(pred);
     std::size_t total = 0, i = 0;
 #if defined(__GNUC__) || defined(__clang__)

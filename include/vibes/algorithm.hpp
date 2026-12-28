@@ -196,8 +196,13 @@ constexpr std::pair<I, J> mismatch(I a, I b, J c, J d, P pred) {
 template<class I, class J>
 constexpr bool equal(I first, I last, J second) {
 #if VIBES_AVX512
-    // The library compares integers with memcmp, which is as fast or faster.
-    if constexpr (detail::same_lanes<I, J> && std::floating_point<std::iter_value_t<I>>) {
+    // Libraries compare integers with memcmp. In glibc that is as fast or faster.
+#ifdef __GLIBC__
+    constexpr bool library = std::integral<std::iter_value_t<I>>;
+#else
+    constexpr bool library = false;
+#endif
+    if constexpr (detail::same_lanes<I, J> && !library) {
         if (detail::use_lanes(first, last))
             return vibes::mismatch(first, last, second).first == last;
     }

@@ -104,10 +104,15 @@ constexpr auto extremes(I a, I b) {
 #if VIBES_AVX512
     if constexpr (std::integral<T>) {
         if (detail::use_blocks(a, b)) {
-            const auto [lo, hi] = detail::extreme_values<false>(std::to_address(a), static_cast<std::size_t>(b - a));
-            if constexpr (Part == 0) return lo;
-            else if constexpr (Part == 1) return hi;
-            else return std::ranges::minmax_result<T>{lo, hi};
+            const auto* p = std::to_address(a);
+            const auto n = static_cast<std::size_t>(b - a);
+            if constexpr (Part == 2) {
+                const auto [lo, hi] = detail::extreme_values<false>(p, n);
+                return std::ranges::minmax_result<T>{lo, hi};
+            } else {
+                const auto best = detail::extreme_lanes<Part == 1, T>(p, n, detail::broadcast(*p));
+                return detail::first_lane<T>(detail::spread_extreme<Part == 1, T>(best));
+            }
         }
     }
 #endif

@@ -53,27 +53,45 @@ The table describes ordinary calls without an execution policy. The inputs must 
 - General iterators, most user operations, very small sizes and constant evaluation take scalar or standard-library paths. Kernels that can end on a masked vector start at eight elements, and binary search at one. Bulk copies, sampling, shuffling, heap mutation and permutations use the host. Floating-point `accumulate` and `inner_product` keep the ordered recurrence. Use strict floating-point compilation when testing those semantics.
 - C++26 parallel ranges algorithms remain future work.
 
-## Where the standard library is faster
-
-These cases come from one run of an earlier version. Since then integer `equal` and `inner_product`, and `replace` on 32/64-bit elements, have gone back to the library or a plain loop, and short inputs have changed in most kernels. The list will be replaced by new timings.
-
-That run of 1 to 100,000 elements with GCC 15.2 and Clang 21.1.8 on a Ryzen 9 9950X3D found these cases. From 17 elements on, filtering, scans, extrema, sortedness and adjacent differences were nearly always faster than both the standard algorithm and a plain loop.
-
-- **Up to 15 elements** many operations are slower, usually by less than 1 ns. The worst was `minmax_element` on one element with Clang, at 5 times.
-- **`find` when the first element matches**: up to 50% slower for 32-bit integers, and about 20% for short ranges of 8-bit integers with GCC.
-- **17 to 100 elements of 32 bits with GCC**: `equal` 26% to 56%, `mismatch` 23% to 89% and `inner_product` 30% to 57% slower.
-- **17 to 100 elements of 32 bits with Clang**: `accumulate` up to 43%, `replace` up to 24%, and `transform` and `reverse_copy` 26% slower at some lengths.
-- **8-bit integers with GCC**: `equal` 12% to 25% slower from 4 to 100 elements, and `mismatch` 53% slower at 64.
-- **Longer ranges**: with GCC `reverse_copy` 19% slower at 100,000 elements, `replace` 12% at 100,000 and `replace_copy_if` 17% at 1,000. With Clang `replace` 21% and `iota` 18% slower at 1,000.
-
 ## Lambdas, floating point and short inputs
 
-[wider.cpp](wider.cpp) compares those paths with `std` and with plain loops that the same compiler may vectorise. It compiles with strict floating point, unlike the runner below. Each call reads another input from a pool, so that a branch predictor cannot learn short inputs by heart. The filters run with a predicate that keeps half of the elements, one that keeps 1%, and one that the compiler cannot vectorise. With `BENCH_EASTL` it also times EASTL. The timings on both L3 groups are still to come.
+[wider.cpp](wider.cpp) compares those paths with `std` and with plain loops that the same compiler may vectorise. It compiles with strict floating point, unlike the runner below. Each call reads another input from a pool, so that a branch predictor cannot learn short inputs by heart. The filters run with a predicate that keeps half of the elements, one that keeps 1%, and one that the compiler cannot vectorise. With `BENCH_EASTL` it also times EASTL.
 
 ```sh
 g++ -std=c++20 -O3 -march=native -mprefer-vector-width=512 -Iinclude -o wider bench/sequence/wider.cpp
 flock /tmp/stl-vibes-bench.lock ./wider --ops copy_if_half,lower_bound --sizes 7,16,1000 > wider.csv
 ```
+
+### Results
+
+Speedup over the fastest of `std`, the plain loop and EASTL 3.27.01 on a Ryzen 9 9950X3D, as geometric means over 8-bit, 32-bit and 64-bit integers, `float` and `double` (8-bit integers, `int` and `float` in the last column). Each cell shows Clang 21.1.8 / GCC 13.2 as native Windows programs pinned to a core with the 96 MiB L3. The 32 MiB group gave nearly the same ratios. On Linux, where the core group is not known, GCC 15.2 came within 15% of the GCC 13.2 ratios or did better, in the three columns measured there. One run, medians of 9 samples (5 for the last column).
+
+| Operation | 8 to 24 | 63 to 100 | 1,000 to 32,768 | 1 to 4 million |
+| --- | --- | --- | --- | --- |
+| `copy_if` keeping half | 6.7 / 6.3 | 21 / 13 | 43 / 21 | 57 / 31 |
+| `copy_if` keeping 1% | 0.98 / 1.3 | 2.1 / 3.6 | 4.9 / 6.2 | 4.1 / 4.6 |
+| `partition` | 4.8 / 3.2 | 11 / 7.7 | 16 / 9.2 | 13 / 10 |
+| `count_if` keeping half | 0.95 / 0.98 | 0.99 / 1.2 | 1.2 / 1.4 | 1.2 / 1.7 |
+| `minmax_element` | 1.5 / 1.1 | 4.0 / 3.6 | 3.8 / 3.6 | 2.3 / 2.3 |
+| `mismatch` | 1.6 / 1.4 | 2.9 / 2.9 | 4.9 / 5.1 | 5.8 / 6.0 |
+| `lower_bound`, random keys | 7.8 / 7.4 | 6.9 / 6.8 | 4.8 / 4.9 | 2.1 / 2.2 |
+| `inclusive_scan` | 1.4 / 1.3 | 2.7 / 3.0 | 4.1 / 4.0 | 4.6 / 3.9 |
+| `merge`, 32/64 bits | 2.1 / 2.2 | 2.6 / 2.1 | 6.0 / 6.0 | 7.7 / 8.0 |
+| `set_union`, 32/64 bits | 1.4 / 1.4 | 4.7 / 5.7 | 6.8 / 8.8 | 9.2 / 12 |
+| `reduce` with a lambda maximum, floating point | 1.0 / 1.0 | 0.92 / 0.62 | 1.8 / 2.6 | 2.4 / 3.3 |
+
+The large factors for filters and `lower_bound` come from branches that a predictor cannot learn. Where it can, as in the row that keeps 1%, the gain is smaller. `transform`, `replace`, `reverse_copy`, `iota` and `inner_product` match the compilers' own loops on long ranges.
+
+### Where the alternatives are faster
+
+- **Up to 7 elements** many operations are slower, usually by less than 1 ns.
+- **8 elements of 8 bits**: filters, `partition` and `minmax_element` take up to 2.3 times as long. With Clang so do `max` and `min_element` at 8 to 24 elements of some types, at up to 3.5 times.
+- **`find` when the first element matches** takes 0.3 to 1.8 ns longer.
+- **`count_if` on 8-bit elements with a predicate that does not vectorise**: up to 53% slower from 100 elements on.
+- **`reduce` with a lambda on 63 to 100 floating-point elements**: up to twice as long with GCC.
+- **`find_first_of` with 8 needles in 8 or 16 bytes**: up to 2.5 times as long.
+- **Filters on floating point with a predicate that does not vectorise** are no faster than `std` with GCC 15.2.
+- **`set_difference`** takes the standard path when compiled for Zen 4, so the GCC 13.2 build gains nothing.
 
 ## Reproduce
 

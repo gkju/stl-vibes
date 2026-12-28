@@ -71,7 +71,21 @@ std::pair<T, T> extreme_values(const T* p, std::size_t n) {
     // The last vector first, so a partial one needs no padding value.
     const auto last = _mm512_loadu_si512(p + n - w);
     auto x = improve<Max, T>(start, last), y = improve<!Max, T>(start, last);
-    for (std::size_t i = 0; i + w < n; i += w) {
+    std::size_t i = 0;
+    if (n >= 4 * w) {
+        auto x2 = x, y2 = y;
+        for (; n - i >= 4 * w; i += 4 * w) {
+            const auto a = _mm512_loadu_si512(p + i), b = _mm512_loadu_si512(p + i + w),
+                       c = _mm512_loadu_si512(p + i + 2 * w), d = _mm512_loadu_si512(p + i + 3 * w);
+            x = improve<Max, T>(improve<Max, T>(x, a), b);
+            y = improve<!Max, T>(improve<!Max, T>(y, a), b);
+            x2 = improve<Max, T>(improve<Max, T>(x2, c), d);
+            y2 = improve<!Max, T>(improve<!Max, T>(y2, c), d);
+        }
+        x = improve<Max, T>(x, x2);
+        y = improve<!Max, T>(y, y2);
+    }
+    for (; i + w < n; i += w) {
         const auto v = _mm512_loadu_si512(p + i);
         x = improve<Max, T>(x, v);
         y = improve<!Max, T>(y, v);
