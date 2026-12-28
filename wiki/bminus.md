@@ -2,7 +2,7 @@
 
 **In short:** One B-tree with wide nodes, in three versions. The first keeps every promise `std::set` made in C++11. The other two give up promises that few programs use, and get faster for it. A variant of the last one is made for sets that mostly change.
 
-The tree follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/) ("B minus tree"), from his book on fast algorithms. It is the default layout for now. Other layouts and cache tuning come later.
+The tree builds on Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/) ("B minus tree"), from his book on fast algorithms. It is the default layout for now. Other layouts and cache tuning come later.
 
 | Types | Header | Where keys live | What stays valid when the container changes |
 |---|---|---|---|
@@ -10,6 +10,7 @@ The tree follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/dat
 | `vibes::fastset`, `vibes::fastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Iterators, but only for small plain keys, and they search again if the key moved far |
 | `vibes::fastfastset`, `vibes::fastfastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Nothing. There are no iterators |
 | `vibes::fastwriteset`, `vibes::fastwritemap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree, in any order within a leaf | Nothing, and walking in order moves keys too |
+| `vibes::fastbufferset`, `vibes::fastbuffermap` | `fastbuffer.hpp` | The same, and up to 16 changes wait outside the tree | The same |
 
 ## The tree
 
@@ -20,6 +21,7 @@ The tree follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/dat
 - **All keys are in the leaves.** The nodes above only hold copies that show the way, called separators. Separator number `i` is the largest key below child `i`. In the fast versions it can also be a larger key that was removed since.
 - **Searching a node has no branches.** AVX-512 compares all its keys with yours, and the number of smaller ones is the position. Unused cells hold the largest possible number, so they never count.
 - **Children are 32-bit numbers, not pointers.** All nodes of one kind sit in one array, and a child is a place in it.
+- **Making room for a key moves all larger ones in the leaf along by one.** For plain keys, prefixes, pointers and values of 4 or 8 bytes, the same few vector instructions do this for any position. `memmove` picks its code by the number of bytes. That number is random here, so the CPU often guesses wrong and loses more time than the move takes. The fast versions close the gap of a removed key in the same way. `set` and `map` keep `memmove` there, because it is faster when a loop removes many keys in order.
 - **Adding to a full leaf splits it in two**, and the parent gets one more child. If the parent is full it splits too, and so on up.
 - **Removing** borrows from a neighbour or merges with it when a node falls below 15.
 
@@ -139,22 +141,42 @@ Two rules differ from `fastfastset`:
 
 It needs AVX-512 and numbers or pointers of 4 or 8 bytes with `std::less` or `std::greater`. With other keys, such as strings, it is the same as `fastfastset`.
 
-A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there:
+A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there. Other work ran on the machine, so these are the fastest of four runs:
 
 | | `std::set` | `fastfastset` | `fastwriteset` |
 |---|---|---|---|
-| Add in random order | 313 | 44 | 29 |
-| Add or remove one | 455 | 49 | 26 |
-| The same, with 10% short walks | 574 | 51 | 31 |
-| Half changes, half short walks | 910 | 58 | 54 |
-| 90% short walks | 1,585 | 62 | 62 |
-| Is it there, many separate lookups | 633 | 19 | 19 |
-| `lower_bound` | 637 | 18 | 23 |
-| Walk through all, for the first time | 105 | 1.2 | 1.0 |
-| Walk through all again | 106 | 1.1 | 0.4 |
-| Walk through all after many random changes | 107 | 1.0 | 1.6 |
+| Add in random order | 424 | 30 | 29 |
+| Add or remove one | 499 | 31 | 27 |
+| The same, with 10% short walks | 586 | 32 | 32 |
+| Half changes, half short walks | 956 | 42 | 56 |
+| 90% short walks | 1,662 | 61 | 59 |
+| Is it there, many separate lookups | 755 | 20 | 20 |
+| `lower_bound` | 736 | 24 | 26 |
+| Walk through all, for the first time | 117 | 0.8 | 1.0 |
+| Walk through all again | 120 | 1.2 | 0.4 |
+| Walk through all after many random changes | 117 | 1.1 | 2.0 |
 
-With 1,024 keys the changes gain more: 5.8 ns against 22.
+**It pays off only when nearly all calls are changes.** `fastfastset` now moves its keys with a few vector instructions, so most of the difference is gone. The clearest gain is in small sets: with 1,024 keys, adding or removing one takes 6.2 ns against 8.9. With 10% short walks the two are equal, and with 65,536 keys they are equal even without walks.
+
+<details>
+<summary>With 16 million keys, too many for the L3 cache</summary>
+
+Each call mostly waits for the memory, and unsorted leaves don't make that shorter. GCC, 32-bit keys, nanoseconds each, mean of two runs:
+
+| | `fastfastset` | `fastwriteset` |
+|---|---|---|
+| Add in random order | 118 | 109 |
+| Add or remove one | 156 | 184 |
+| The same, with 10% short walks | 151 | 162 |
+| Half changes, half short walks | 174 | 232 |
+| Is it there, many separate lookups | 129 | 125 |
+| `lower_bound` | 131 | 261 |
+| Walk through all again | 2.6 | 1.7 |
+| Walk through all after many random changes | 2.6 | 4.6 |
+
+In the other benchmark, below, changing one took 151 and 140. So there is no clear winner for changes.
+
+</details>
 
 <details>
 <summary>Where it loses to <code>fastfastset</code></summary>
@@ -163,13 +185,12 @@ GCC, nanoseconds each, `fastfastset` → `fastwriteset`:
 
 | Case | Result |
 |---|---|
-| Taking out the first key and adding one, 16 keys | 22 → 36, because each `first` sorts the leaf again. With 65,536 keys 44 → 49 |
-| `lower_bound` | Up to 6.3 against 4.0 with 16 keys, and 23 against 18 with a million |
+| Taking out the first key and adding one, 16 keys | 20 → 35, because each `first` sorts the leaf again. With 65,536 keys 33 → 46 |
+| `lower_bound` | 3.7 → 7.1 with 16 keys, 17 → 22 with a million, and 131 → 261 with 16 million |
 | First walk with 16 or 1,024 keys, for each key | 0.3 → 0.6 and 0.8 → 1.2 |
 | 32-bit keys with 64-bit values, walking after many changes, a million keys | 1.5 → 5.3 |
-| The same map, half changes and half short walks | 37 → 47 with 65,536 keys, 89 → 105 with a million |
+| Half changes, half short walks | 17 → 25 with 1,024 keys, 22 → 36 with 65,536, and 18 → 30 in a map with 1,024 |
 | 64-bit keys, lookups | 5.4 → 8.5 with 16 keys, 13 → 16 with 65,536 |
-| 64-bit keys, half short walks, 65,536 keys | 38 → 43 |
 | Adding 16 keys in ascending order, for each | 11 → 13, and 15 → 23 in the map |
 | Memory with 16 keys, for each | 26 → 34 bytes, and 42 → 66 in the map. From 1,024 keys on it needs about 15% less |
 
@@ -179,7 +200,117 @@ GCC, nanoseconds each, `fastfastset` → `fastwriteset`:
 <summary>What else was tried</summary>
 
 - **Sorting a copy on every walk** keeps reads free of writes. In a prototype it was as fast while at most 10% of the calls were short walks, and up to twice as slow when most were.
-- **A small buffer of waiting changes in front of the tree** paid off in a prototype once the set no longer fit in the cache. It is not part of these types.
+- **A small buffer of waiting changes in front of the tree** pays off in large sets, and has types of its own: `fastbufferset` and `fastbuffermap`, below.
+
+</details>
+
+## `fastbufferset` and `fastbuffermap`
+
+**In short:** `fastwriteset` with a buffer for 16 changes, for sets too large for the inner caches. Changing such a set mostly means waiting for the memory. Here 16 changes wait for it at the same time.
+
+```cpp
+vibes::fastbufferset<int> s;
+s.only_insert(3);      // no answer, so it can wait
+s.only_erase(4);
+s.contains(3);         // true, also while the change waits
+s.size();              // makes all waiting changes first
+```
+
+`only_insert` and `only_erase` don't say whether they changed anything. That is why they can wait. The buffer works like a conveyor belt:
+
+1. A new change searches down to the parent of its leaf and asks the memory for that node.
+2. Eight changes later it picks the leaf and asks for that.
+3. Another eight changes later it is made, and the leaf is already in the cache.
+
+So each call does the work of one change, and none has to do 16 at once. By then the tree may look different, so the leaf is checked first. It is the right one if it holds the key, or keys on both sides of it. Otherwise the change searches again from the top.
+
+| Function | With changes waiting |
+|---|---|
+| `contains` | Looks at the buffer first, then in the tree. Doesn't disturb what waits |
+| `insert`, `erase`, `find`, `try_emplace`, `insert_or_assign`, `at`, `[]` | Make all waiting changes only if one of them is to the same key |
+| `size`, `empty`, walks, bounds, `first`, `last`, `==`, copying, `erase_if`, `sort_leaves` | Make all waiting changes first |
+| `settle` | Does only that |
+
+`size()` is exact. It can't be counted earlier, because nobody knows yet whether a waiting key is already there. Right after a change it takes about 100 ns, and otherwise it is as cheap as before.
+
+The two rules of `fastwriteset` hold here too, and one more: **everything but `contains` may write to a `const` set.** After `sort_leaves()` nothing waits, and any number of threads can read until the next change. With keys that `fastwriteset` can't speed up, such as strings, nothing waits and each change is made at once.
+
+The buffer is part of the type. `fastwriteset` has no check for it, and compiles to the same machine code as before.
+
+Random 32-bit keys, GCC, nanoseconds for each call:
+
+| | Keys | `std::set` | `fastfastset` | `fastwriteset` | `fastbufferset` |
+|---|---|---|---|---|---|
+| Only changes | 1,024 | 41 | 9.4 | 6.1 | 8.9 |
+| | 16,384 | 73 | 13 | 8.8 | 9.5 |
+| | 65,536 | 118 | 13 | 12 | 11 |
+| | 262,144 | 208 | 16 | 15 | 12 |
+| | a million | 512 | 29 | 23 | 17 |
+| | 4 million | | 83 | 77 | 27 |
+| | 16 million | | 151 | 140 | 40 |
+| Half changes, half `contains` | 65,536 | 130 | 13 | 15 | 12 |
+| | a million | 583 | 27 | 26 | 19 |
+| | 16 million | | 139 | 124 | 63 |
+| 10% changes, 90% `contains` | a million | 660 | 20 | 25 | 17 |
+| | 4 million | | 60 | 61 | 70 |
+| | 16 million | | 114 | 112 | 83 |
+| 10% short walks | 65,536 | 150 | 15 | 18 | 18 |
+| | a million | 616 | 32 | 31 | 25 |
+| | 16 million | | 163 | 162 | 59 |
+| Half short walks | a million | 1,071 | 41 | 55 | 56 |
+| | 16 million | | 194 | 283 | 169 |
+| `contains` with a full buffer | a million | 752 | 13 | 13 | 14 |
+
+A million other keys, only changes:
+
+| | `std` | `fastfastset` | `fastwriteset` | `fastbufferset` |
+|---|---|---|---|---|
+| 64-bit keys | 477 | 66 | 53 | 24 |
+| Map with 32-bit keys and 64-bit values | 500 | 46 | 37 | 32 |
+| 32-bit keys, Clang | 464 | 29 | 25 | 15 |
+
+**From which size is each worth it?**
+
+- **`fastbufferset`: from about 65,000 keys**, when most calls are changes. There it takes 17 to 36% less time than `fastfastset`, and the lead grows with the size: about 40% less with a million 32-bit keys, and 3.8 times as fast with 16 million. With 64-bit keys and in the map it is ahead from about 16,000 keys. When a tenth of the calls are short walks, it needs a million keys.
+- **`fastwriteset`: with about 1,000 to 16,000 keys, when nearly all calls are changes.** It then saves up to a third. With a million keys it is about 20%, and beyond that there is little or nothing left. Once a tenth of the calls are short walks, `fastfastset` is about as fast or faster with 32-bit keys.
+
+One call at a time, with a million keys. These include the wait for the memory, which calls in a row partly hide:
+
+| | `std::set` | `fastfastset` | `fastwriteset` | `fastbufferset` |
+|---|---|---|---|---|
+| Change, median | 500 | 50 | 40 | 30 |
+| Change, 99% are faster than | 840 | 100 | 60 | 50 |
+| Change, slowest of a million | 1,450 | 26,300 | 530 | 1,140 |
+| Slowest `insert` while the set grows | 1,220 | 208,000 | 135,000 | 141,000 |
+| `size()` soon after a change, median | 10 | 10 | 10 | 100 |
+| `size()` soon after a change, 99% are faster than | 10 | 10 | 10 | 210 |
+
+The slowest inserts are the ones that move the whole tree to a larger block of memory. The buffer doesn't change that.
+
+<details>
+<summary>Where it loses to <code>fastwriteset</code></summary>
+
+GCC, nanoseconds each, `fastwriteset` → `fastbufferset`:
+
+| Case | Result |
+|---|---|
+| Small sets, which are in the cache anyway | Changes 7.6 → 8.8 with 16 keys and 6.1 → 8.9 with 1,024 |
+| Adding keys in ascending order | 1.5 to 2.1 times as slow: 9.5 → 19 with 65,536 keys, 12 → 25 with a million. A key after all others is never between two in its leaf, so it always searches again |
+| Short walks between changes, up to 1,024 keys | 11 → 15 when 10% of the calls are walks, 25 → 32 when half are |
+| `contains`, also with an empty buffer | 0.2 to 0.5 more up to 65,536 keys. With 64-bit keys, 12 → 14 with 65,536 |
+| Map with 64-bit values, `contains`, a million | 16 → 17 |
+| 90% `contains`, 4 million keys | 61 → 70 |
+| `size()` after every tenth change, 1,024 keys | 6.0 → 11 |
+
+`insert` and `erase` with an answer don't use the buffer, so they gain nothing.
+
+</details>
+
+<details>
+<summary>What else was tried</summary>
+
+- **32 waiting changes instead of 16** were no faster.
+- **A buffer of 64 keys that empties all at once** was 1.4 times as fast as the conveyor belt in a prototype with 16 million keys. But one call in 64 then took over a microsecond, even with a million keys.
 
 </details>
 
@@ -198,6 +329,8 @@ A million random 32-bit keys in a set, GCC, nanoseconds each:
 | Search and walk 100 keys | 10,180 | 10,040 | 1,231 | 495 | 285 |
 | Remove one, add one (each) | 524 | 612 | 127 | 72 | 65 |
 | Bytes for each key | 48 | 48 | 35 | 8 | 8 |
+
+These numbers are from before the leaves moved their keys with vector instructions. Since then, adding in random order takes about 15% less in `vibes::set` and 35% less in the fast versions, and removing one and adding one about 25% less in all three.
 
 The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why the second row gains so much more than the third.
 
@@ -269,7 +402,7 @@ A million random strings of 12 letters, GCC, nanoseconds each. They are short en
 - **Maps** from 32-bit keys to 64-bit values behave like sets. With a million entries, adding takes 371 ns in `std::map`, 73 in `vibes::map` and 67 in `fastmap`. Dependent lookups take 595, 282 and 119.
 - **Clang 21** gives similar numbers for our types. The big difference is that its `std::set` answers separate lookups in 233 ns instead of 601, so the gain there is 10 to 12 times, not about 30.
 - **An arena alone doesn't explain it.** `std::set` with a simple arena allocator adds random keys in 219 ns instead of 288, and looks them up only slightly faster.
-- **Measured** on one core of a Ryzen 9 9950X3D under WSL with 96 MB of L3 cache, on 27 December 2026. Each number is the median of three separate runs, taken while the rest of the machine was nearly idle. Some of the fast lookup times at a million keys vary by more than 30% between runs.
+- **Measured** on one core of a Ryzen 9 9950X3D under WSL with 96 MB of L3 cache, on 27 December 2026. Each number is the median of three separate runs, taken while the rest of the machine was nearly idle. Those with 16 million keys are the mean of two runs. Some of the fast lookup times at a million keys vary by more than 30% between runs.
 - **All results**, with more sizes and key types, are in [`bench/ordered/results`](https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results).
 - Both are compared as they come: `std::set` from libstdc++ 15.2 with the normal `malloc`, and EASTL 3.27.01.
 
@@ -286,6 +419,7 @@ A million random strings of 12 letters, GCC, nanoseconds each. They are short en
 | `detail/pinned_core.hpp` | Leaves that point to elements, and everything `set` and `map` share |
 | `detail/inline_core.hpp` | Leaves that hold keys, everything the fast types share, and lazy iterators |
 | `detail/lazy_leaves.hpp` | Leaves that are sorted only when needed, and the sorting network |
+| `fastbuffer.hpp` | The buffer of waiting changes, and the types that have one |
 | `detail/found.hpp` | What searches return when there are no iterators |
 | `set.hpp`, `map.hpp`, `fastset.hpp`, `fastmap.hpp` | The public types, thin on purpose |
 

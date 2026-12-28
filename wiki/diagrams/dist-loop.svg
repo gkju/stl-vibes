@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 182" role="img" aria-label="Build with a recorder, run, let the tool read the trace, and build again with the header it writes" width="752" height="182">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="182" rx="10" fill="#fff"/>
+<rect x="0" y="30" width="128" height="60" rx="4" class="data"/>
+<text x="64.0" y="57.0" class="on-data" text-anchor="middle">Your program</text>
+<text x="64.0" y="74.0" class="on-data note" text-anchor="middle">with a flag</text>
+<rect x="148" y="30" width="128" height="60" rx="4" class="meta"/>
+<text x="212.0" y="57.0" class="on-meta" text-anchor="middle">app.trace</text>
+<text x="212.0" y="74.0" class="on-meta note" text-anchor="middle">calls and keys</text>
+<path d="M130 60 L145 60" class="line"/>
+<polygon points="145.0,60.0 136.0,65.0 136.0,55.0" class="head-line"/>
+<rect x="296" y="30" width="128" height="60" rx="4" class="ptr"/>
+<text x="360.0" y="57.0" class="on-ptr" text-anchor="middle">profile</text>
+<text x="360.0" y="74.0" class="on-ptr note" text-anchor="middle">tries every type</text>
+<path d="M278 60 L293 60" class="line"/>
+<polygon points="293.0,60.0 284.0,65.0 284.0,55.0" class="head-line"/>
+<rect x="444" y="30" width="128" height="60" rx="4" class="meta"/>
+<text x="508.0" y="57.0" class="on-meta" text-anchor="middle">choices.hpp</text>
+<text x="508.0" y="74.0" class="on-meta note" text-anchor="middle">one line per set</text>
+<path d="M426 60 L441 60" class="line"/>
+<polygon points="441.0,60.0 432.0,65.0 432.0,55.0" class="head-line"/>
+<rect x="592" y="30" width="128" height="60" rx="4" class="data"/>
+<text x="656.0" y="57.0" class="on-data" text-anchor="middle">Your program</text>
+<text x="656.0" y="74.0" class="on-data note" text-anchor="middle">with the header</text>
+<path d="M574 60 L589 60" class="line"/>
+<polygon points="589.0,60.0 580.0,65.0 580.0,55.0" class="head-line"/>
+<text x="64" y="116" class="note" text-anchor="middle">Slower, for one run</text>
+<text x="360" y="116" class="note" text-anchor="middle">No guessing: it replays and times them</text>
+<text x="656" y="116" class="note" text-anchor="middle">Same source</text>
+</svg>
