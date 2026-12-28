@@ -470,6 +470,8 @@ template<int Most = 64, class K>
             else if constexpr (sizeof(K) == 4) return _mm512_mask_cmpeq_epi32_mask(static_cast<__mmask16>(m), _mm512_maskz_loadu_epi32(static_cast<__mmask16>(m), a + i), _mm512_set1_epi32(static_cast<int>(q)));
             else return _mm512_mask_cmpeq_epi64_mask(static_cast<__mmask8>(m), _mm512_maskz_loadu_epi64(static_cast<__mmask8>(m), a + i), _mm512_set1_epi64(std::bit_cast<long long>(q)));
         };
+        // One narrow key is compared alone. The CPU can guess that result, so nothing waits for a vector.
+        if constexpr (sizeof(K) < 4) if (n == 1) return a[0] == q ? 0 : 64;
         const std::uint64_t live = (std::uint64_t{1} << n) - 1;
         std::uint64_t mask = equal(0, live);
 #pragma GCC unroll 8
