@@ -141,7 +141,7 @@ public:
     [[nodiscard]] bool empty() const noexcept { return index_.size() == 0; }
     size_type size() const noexcept { return index_.size(); }
     size_type max_size() const noexcept {
-        const auto most = static_cast<size_type>(std::numeric_limits<std::ptrdiff_t>::max()) / (2 * sizeof(element));
+        const auto most = std::min<size_type>(static_cast<size_type>(std::numeric_limits<std::ptrdiff_t>::max()) / (2 * sizeof(element)), index::most_cells);
         return inside ? most : std::min<size_type>(most, std::numeric_limits<std::uint32_t>::max() / 2);
     }
     // About how many elements fit before the table grows.
@@ -395,8 +395,14 @@ private:
     spot fill_grown(std::uint64_t h, K&& k, Args&&... args) {
         // The arguments may refer to elements that are about to move.
         element made(std::forward<K>(k), std::forward<Args>(args)...);
-        index_.make_room(alloc_, h, hash_of());
-        changes_.moved();
+        {
+            // Making room may take several steps, and elements have moved even if only a later one throws.
+            struct tell {
+                change_count& changes;
+                ~tell() { changes.moved(); }
+            } always{changes_};
+            index_.make_room(alloc_, h, hash_of());
+        }
         if constexpr (is_map) return fill(h, std::move(made.key), std::move(made.value));
         else return fill(h, std::move(made.key));
     }
@@ -434,6 +440,7 @@ private:
     }
 
     void rebuild(size_type n) {
+        if (n > max_size()) throw std::length_error("vibes: too many elements");
         index_.rebuild_for(alloc_, n, hash_of());
         if constexpr (inside) changes_.moved();
     }

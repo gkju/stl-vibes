@@ -552,11 +552,15 @@ public:
     void max_load_factor(float) noexcept {}
 
     void rehash(size_type buckets) {
+        if (buckets > max_size()) throw std::length_error("vibes: too many buckets");
         const size_type cells = index::cells_for(std::max(size(), buckets));
         if (cells > index_.cells() || (buckets == 0 && cells < index_.cells())) rebuild(cells);
     }
     // Erasures may have lowered the limit of a table that is large enough.
-    void reserve(size_type n) { if (n > index_.limit()) rebuild(std::max(index::cells_for(n), index_.cells())); }
+    void reserve(size_type n) {
+        if (n > max_size()) throw std::length_error("vibes: too many elements");
+        if (n > index_.limit()) rebuild(std::max(index::cells_for(n), index_.cells()));
+    }
 
 private:
 

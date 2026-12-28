@@ -185,6 +185,7 @@ These are times of `fastfast_unordered_map`, relative to its first version and t
 
 - **The longest single insertion** while filling a map with 300,000 elements took 0.56 ms with 8-byte values, 0.32 ms with short strings and 0.37 ms with 256-byte values. The first version took 2.9, 7.7 and 44 ms, and Boost 3.2, 7.1 and 41 ms. The worst of all nine kinds took 0.87 ms.
 - **Missing integer keys** take up to a third longer than in the first version, at around 300,000 elements. The keys are compared in the same way, but the search has to pick a segment first, and to read a counter instead of a bit.
+- **After replacing every element**, finds of integers lose more. Missing keys take up to 59% longer than in the first version with GCC and up to 64% with Clang, and keys that are there up to 21% longer with GCC and 62% with Clang. The first version often doubles its memory during such changes, and is then half empty.
 - **Finds that wait for each other** take up to 31% longer with structs and strings, also at around 300,000 elements. Probably because the larger tags take twice the cache.
 - **With Clang** the gains are smaller. Up to 33,000 elements, finds of present keys take about as long as in the first version, and missing integers 10 to 24% longer.
 - **At 2 and 2.8 million elements**, finds of present keys take 9% less time than in the first version, missing keys 14% more, and finds that wait for each other 18% more. Boost needs less than half our time for missing keys there. The likely reason is that its tags are together in one array that mostly fits in the cache, while each of our groups starts with a line of its own.
@@ -299,6 +300,7 @@ The tests check most of these after random operations, in `inspect` at the top o
 - Huge pages for large tables. In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.
 - `unordered` still has the older table. It could get the new one too.
 - Faster finds of missing keys in large tables of integers. Boost needs less than half the time there.
+- Emptying a `fast_unordered` container with `erase(begin())` takes quadratic time, because `begin()` looks for the first element from the start again: about a second for 160,000 elements.
 - Integer keys of 1 and 2 bytes, and small structs, use tags. They could be compared directly as well.
 - AVX2 has no special version for integer keys. The compiler gets a plain loop instead.
 - Nothing was run on Windows or with MSVC, although the code has branches for it.

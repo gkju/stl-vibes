@@ -2,6 +2,7 @@
 
 #include "hash_table.hpp"
 
+#include <limits>
 #include <stdexcept>
 
 // The hash table under the fast unordered containers.
@@ -547,6 +548,9 @@ public:
         fresh.size_ = o.size_;
         std::swap(*this, fresh);
     }
+
+    // The directory can have 2^31 slots, as only 32 bits of a hash are for it. Nobody may ask for more than half of that.
+    static constexpr std::size_t most_cells = static_cast<std::size_t>(std::min<std::uint64_t>(std::uint64_t{limit_of(most_groups) - limit_of(most_groups) / 16} << 30, std::numeric_limits<std::size_t>::max() / 2));
 
     // Room for n cells. With several segments, that is only very likely: chance
     // may put more than its share into one of them.

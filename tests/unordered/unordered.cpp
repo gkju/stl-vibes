@@ -784,6 +784,69 @@ void failed_allocations() {
     }
 }
 
+// All keys go to the last of many segments, so that making room takes several splits, and each moves them all.
+struct crowded_hash {
+    using is_avalanching = void;
+    std::size_t operator()(int k) const noexcept {
+        const std::uint64_t h = static_cast<std::uint64_t>(k) * 0x9e3779b97f4a7c15ull;
+        return h >> 40 | std::uint64_t{0xff000000} | h << 32;
+    }
+};
+// Has no construct and destroy, so that the elements sit in the table.
+template<class T>
+struct limited {
+    using value_type = T;
+    ledger* book;
+    explicit limited(ledger& b) : book(&b) {}
+    template<class U> limited(const limited<U>& o) : book(o.book) {}
+    T* allocate(std::size_t n) {
+        if (book->fuse >= 0 && book->fuse-- == 0) throw std::bad_alloc();
+        return std::allocator<T>().allocate(n);
+    }
+    void deallocate(T* p, std::size_t n) { std::allocator<T>().deallocate(p, n); }
+    template<class U> friend bool operator==(const limited& a, const limited<U>& b) { return a.book == b.book; }
+};
+// An iterator must still work if the table has grown a little when the memory runs out.
+void failed_splits() {
+    using A = limited<std::pair<const int, int>>;
+    int failures = 0;
+    for (long at = 0; at < 12; ++at) for (int n = 50; n < 700; n += 13) {
+        ledger book;
+        vibes::fast_unordered_map<int, int, crowded_hash, std::equal_to<int>, A> t(A{book});
+        for (int i = 0; i < n; ++i) t[i] = i;
+        std::vector<decltype(t.begin())> all;
+        for (int i = 0; i < n; ++i) all.push_back(t.find(i));
+        book.fuse = at;
+        try { for (int i = n; i < n + 20; ++i) t[i] = i; } catch (const std::bad_alloc&) { ++failures; }
+        book.fuse = -1;
+        inspect::check(t);
+        for (int i = 0; i < n; ++i) t[i] = -i;
+        for (int i = 0; i < n; ++i) CHECK((*all[static_cast<std::size_t>(i)]).first == i && (*all[static_cast<std::size_t>(i)]).second == -i);
+    }
+    CHECK(failures > 0);
+}
+
+// Sizes that no memory can hold, up to those that would overflow.
+template<class T>
+void impossible_sizes() {
+    const auto throws = [](auto f) {
+        try { f(); } catch (const std::length_error&) { return true; }
+        return false;
+    };
+    T t;
+    for (const int x : {1, 2, 3}) {
+        if constexpr (has_mapped<T>) t.try_emplace(static_cast<typename T::key_type>(x));
+        else t.insert(x);
+    }
+    for (const std::size_t n : {std::numeric_limits<std::size_t>::max(), std::numeric_limits<std::size_t>::max() / 2, t.max_size() + 1}) {
+        CHECK(throws([&] { t.reserve(n); }));
+        CHECK(throws([&] { t.rehash(n); }));
+        CHECK(throws([&] { T other(n); }));
+    }
+    CHECK(t.size() == 3 && t.contains(2));
+    inspect::check(t);
+}
+
 // The standard keeps local iterators valid as long as an insertion leaves
 // size() <= max_load_factor() * bucket_count(). Ours survive even longer, also
 // when erasures force a rebuild or make the table grow below that size.
@@ -903,6 +966,13 @@ void local_iterators(std::size_t largest = 3000) {
     exceptions<vibes::fast_unordered_map<tracked, tracked, tracked_hash>>();
     exceptions<vibes::fastfast_unordered_map<std::uint64_t, tracked, tracked_hash>>();
     failed_allocations();
+    failed_splits();
+    impossible_sizes<vibes::unordered_set<int>>();
+    impossible_sizes<vibes::unordered_map<short, std::string>>();
+    impossible_sizes<vibes::fast_unordered_set<int>>();
+    impossible_sizes<vibes::fast_unordered_map<long, long>>();
+    impossible_sizes<vibes::fastfast_unordered_map<short, std::string>>();
+    impossible_sizes<vibes::fastfast_unordered_map<int, std::array<char, 300>>>();
 }
 
 // Many keys with one hash among keys with all kinds. The table must make room
