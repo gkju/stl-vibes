@@ -256,11 +256,11 @@ int rank_compare(int lo, int hi, const Q& q, const Compare& comp, At at) {
     return lo;
 }
 
-// Where x is among the first n of 32 readable cells, or -1. Old values can
-// remain past the first n.
-template<class T>
-int find_cell(const T* a, int n, T x) noexcept {
 #if VIBES_BMINUS_AVX512
+// One bit for each of the first n of 32 readable cells that equals x. The cells
+// after them can hold old values, padding that is also a real key, or a count.
+template<class T>
+std::uint32_t matching_cells(const T* a, int n, T x) noexcept {
     std::uint32_t mask = 0;
     if constexpr (sizeof(T) == 4) {
         const __m512i v = _mm512_set1_epi32(std::bit_cast<int>(x));
@@ -269,7 +269,15 @@ int find_cell(const T* a, int n, T x) noexcept {
         const __m512i v = _mm512_set1_epi64(std::bit_cast<long long>(x));
         for (int i = 0; i < slots; i += 8) mask |= static_cast<std::uint32_t>(_mm512_cmpeq_epi64_mask(_mm512_loadu_si512(a + i), v)) << i;
     }
-    mask &= (std::uint32_t{1} << n) - 1;
+    return mask & ((std::uint32_t{1} << n) - 1);
+}
+#endif
+
+// Where x is among the first n of 32 readable cells, or -1.
+template<class T>
+int find_cell(const T* a, int n, T x) noexcept {
+#if VIBES_BMINUS_AVX512
+    const std::uint32_t mask = matching_cells(a, n, x);
     return mask ? std::countr_zero(mask) : -1;
 #else
     for (int i = 0; i < n; ++i) if (a[i] == x) return i;

@@ -3,6 +3,7 @@
 #include "bminus_nodes.hpp"
 
 #include <cassert>
+#include <span>
 
 // The tree itself, for any Layout of leaves. It knows nothing about iterators,
 // allocation of elements or std::set. Invariants, which tests/ordered checks:
@@ -97,6 +98,56 @@ public:
 
     // --------------------------------------------------------- searching
 
+#if VIBES_BMINUS_AVX512
+    // Keys for which "equal" needs no rank in the leaf. Not floats, as -0.0 == 0.0.
+    static constexpr bool exact = inner_guide == guide::number && Layout::leaf_guide == guide::number
+        && std::is_integral_v<Key> && (sizeof(Key) == 4 || sizeof(Key) == 8);
+#else
+    static constexpr bool exact = false;
+#endif
+    // lookup() for them. The tree is not empty.
+    handle lookup_exact(const Key& k, int& pos) const requires(exact && !lazy) {
+        handle n = root_;
+        for (int h = height_; h-- > 0;) n = inners_[n].children[rank_number<false>(inners_[n].keys, k)];
+        const auto& keys = leaves_[n].keys;
+        const std::uint32_t mask = matching_cells(keys.at, keys.count, k);
+        pos = std::countr_zero(mask);
+        return mask ? n : null;
+    }
+    // How many of these keys are in the tree. 16 searches go down side by side, so
+    // that they wait for the memory at the same time.
+    template<class Compare>
+    std::size_t count_present(std::span<const Key> keys, const Compare& comp) const {
+        if (root_ == null) return 0;
+        std::size_t total = 0;
+        if constexpr (exact) {
+            constexpr int batch = 16;
+            handle nodes[batch];
+            for (; keys.size() >= batch && height_ > 0; keys = keys.subspan(batch)) {
+                std::fill_n(nodes, batch, root_);
+                for (int h = height_; h-- > 0;) {
+                    for (int i = 0; i < batch; ++i) {
+                        const inner& in = inners_[nodes[i]];
+                        nodes[i] = in.children[rank_number<false>(in.keys, keys[i])];
+                        const Key* next = h ? inners_[nodes[i]].keys.at : leaves_[nodes[i]].keys.at;
+                        const int cells = h ? slots : leaf_capacity + 1;
+                        for (int j = 0; j < cells; j += 64 / static_cast<int>(sizeof(Key))) __builtin_prefetch(next + j);
+                    }
+                }
+                for (int i = 0; i < batch; ++i) {
+                    const leaf& l = leaves_[nodes[i]];
+                    if constexpr (lazy) total += Layout::find(l, keys[i]) >= 0;
+                    else total += matching_cells(l.keys.at, l.keys.count, keys[i]) != 0;
+                }
+            }
+        }
+        for (const Key& k : keys) {
+            int pos;
+            total += lookup(k, comp, pos) != null;
+        }
+        return total;
+    }
+
     // To the first position not before q, or with Inclusive the first after it.
     // The position can be one past the end of a leaf. The tree is not empty.
     template<bool Inclusive, class Q, class Compare>
@@ -142,6 +193,7 @@ public:
     template<class Compare>
     handle lookup(const Key& k, const Compare& comp, int& pos) const {
         if (root_ == null) return null;
+        if constexpr (exact && !lazy) return lookup_exact(k, pos);
         const auto code = code_of(k);
         handle n = root_;
         for (int h = height_; h-- > 0;) {

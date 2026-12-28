@@ -153,6 +153,7 @@ public:
     [[nodiscard]] bool empty() const noexcept { return tree_.empty(); }
     size_type size() const noexcept { return tree_.size(); }
 
+    std::size_t count_present(std::span<const Key> keys) const { return tree_.count_present(keys, comp_); }
     bool contains(const Key& k) const { int p; return tree_.lookup(k, comp_, p) != nowhere; }
     template<class Q> requires transparent<Compare>
     bool contains(const Q& q) const {
