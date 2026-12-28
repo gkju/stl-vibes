@@ -1,0 +1,31 @@
+#pragma once
+#pragma GCC system_header
+
+#include <bits/c++config.h>
+
+#if __cplusplus < 202002L
+#error "stl-vibes: the drop-in headers need C++20 in every file of the program"
+#endif
+
+// libstdc++'s debug mode has containers of its own. They stay.
+#ifdef _GLIBCXX_DEBUG
+#define VIBES_KEEP_MAP
+#define VIBES_KEEP_SET
+#define VIBES_KEEP_UNORDERED
+#else
+
+// Becomes part of the linker name of every function and variable whose type has one
+// of our containers in it. Without it, a function that only returns a std::map would
+// have the same name in a library that was built with the original.
+#define VIBES_DROP_IN_TAG __attribute__((__abi_tag__("vibes")))
+
+// Tells the link check in compiler.py how this object file was built. Our containers
+// may lay out their memory differently with AVX-512, so there are two marks.
+#if defined(__AVX512F__) && defined(__AVX512BW__)
+#define VIBES_DROP_IN_MARK "__vibes_drop_in_avx512"
+#else
+#define VIBES_DROP_IN_MARK "__vibes_drop_in_plain"
+#endif
+__asm__(".weak " VIBES_DROP_IN_MARK "\n.set " VIBES_DROP_IN_MARK ", 1");
+
+#endif

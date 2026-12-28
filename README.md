@@ -60,6 +60,17 @@ These are the ideas we started from. Our versions differ from them already, and 
 
 Thank you to all of them.
 
+## Without editing code
+
+An experimental command makes `std::map`, `std::set`, `std::sort` and others ours for one build of an existing project:
+
+```sh
+python3 stl-vibes/tools/drop-in/drop_in.py cmake -S project -B build-vibes
+cmake --build build-vibes
+```
+
+It works with CMake, Ninja and Make, and refuses to link a program if it finds a library that was built with the original containers and may exchange them. See [how it works and what it can't do](tools/drop-in/README.md).
+
 ## Sequences
 
 The [sequence guide](bench/sequence/README.md) lists the classic and ranges algorithms, numeric and raw-storage operations, SIMD paths, fallbacks and benchmark commands. The [lookup study](bench/uarch/README.md) covers the ordered and unordered containers, including the non-standard `count_present` operation on ordered containers.
