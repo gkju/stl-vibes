@@ -279,7 +279,7 @@ std::string describe(const site& s, const profile& p) {
     return all;
 }
 
-fit fit_of(const profile& p) {
+fit fit_of(const site& s, const profile& p) {
     fit f;
     if (p.inserted.empty()) return f;
     f.lo = p.inserted.front();
@@ -287,6 +287,17 @@ fit fit_of(const profile& p) {
     for (int i = 0; i <= 32; ++i) f.knots[i] = quantile(p.inserted, i / 32.0);
     f.expected = p.typical;
     f.dense = static_cast<double>(f.hi - f.lo) < 128 * static_cast<double>(p.typical);
+    // The largest dense range, if it is worth a piece of its own. It gets some room to grow,
+    // but not past the next keys.
+    if (!p.filled.empty() && p.filled[0].keys >= 0.1 && p.filled[0].keys < 0.999) {
+        const auto [lo, hi, keys, lookups] = p.filled[0];
+        const u64 room = (hi - lo) / 8, top = s.key_bytes >= 8 ? ~u64{0} : (u64{1} << 8 * s.key_bytes) - 1;
+        const auto after = std::upper_bound(p.live.begin(), p.live.end(), hi);
+        const auto before = std::lower_bound(p.live.begin(), p.live.end(), lo);
+        f.from = lo - std::min(room, before == p.live.begin() ? lo : lo - *(before - 1) - 1);
+        f.to = hi + std::min(room, (after == p.live.end() ? top : *after) - hi - 1) + 1;
+        f.split = f.from > 0 && hi < top;
+    }
     return f;
 }
 
@@ -301,9 +312,9 @@ std::vector<timing> replay_all(const recording& r, const site& s, const fit& f, 
 std::vector<timing> replay(const recording& r, const site& s, const fit& f, int rounds) {
     auto t = replay_all(r, s, f, rounds);
     // Addresses are different in every run, so fixed ranges and tables are worth nothing.
-    if (s.kind == "ptr") for (const int id : {uniform_fit, quantiles_fit, dense_fit}) t[static_cast<std::size_t>(id)].ns = 0;
+    if (s.kind == "ptr") for (const int id : {uniform_fit, quantiles_fit, dense_fit, split_fit}) t[static_cast<std::size_t>(id)].ns = 0;
     // Pairs of other types are replayed as one whole number, but are not dense as such.
-    if (s.kind.find(',') != s.kind.npos) for (const int id : {dense_, dense_fit}) t[static_cast<std::size_t>(id)].ns = 0;
+    if (s.kind.find(',') != s.kind.npos) for (const int id : {dense_, dense_fit, split_fit}) t[static_cast<std::size_t>(id)].ns = 0;
     return t;
 }
 
@@ -315,8 +326,8 @@ int tree_of(const std::vector<timing>& t) { return t[vibes_].ns < t[fast_].ns ? 
 int choose(const std::vector<timing>& t) {
     int best = fast_;
     double limit = 0.9 * t[static_cast<std::size_t>(tree_of(t))].ns;
-    for (const int id : {uniform_, dense_, quantiles_, uniform_fit, dense_fit, quantiles_fit}) {
-        const bool fixed = id == uniform_fit || id == dense_fit || id == quantiles_fit;
+    for (const int id : {uniform_, dense_, quantiles_, uniform_fit, dense_fit, quantiles_fit, split_fit}) {
+        const bool fixed = id == uniform_fit || id == dense_fit || id == quantiles_fit || id == split_fit;
         if (t[static_cast<std::size_t>(id)].ns == 0 || t[static_cast<std::size_t>(id)].ns >= limit * (fixed && best != fast_ ? 0.95 : 1)) continue;
         best = id;
         limit = t[static_cast<std::size_t>(id)].ns;
@@ -355,6 +366,11 @@ std::pair<std::string, std::string> source(const site& s, const fit& f, int id) 
     if (id == dense_ || (id == dense_fit && point)) return {"vibes::dist::dense<>", ""};
     if (id == uniform_fit) return {"vibes::dist::uniform<" + range + ", " + std::to_string(f.expected) + ">", ""};
     if (id == dense_fit) return {"vibes::dist::dense<" + range + ">", ""};
+    if (id == split_fit) { // Codes go the other way with std::greater.
+        const bool down = s.order == trace::order::greater;
+        const std::string from = show(s, down ? f.to - 1 : f.from, true), to = show(s, down ? f.from - 1 : f.to, true);
+        return {"vibes::dist::split<vibes::dist::uniform<>, vibes::dist::from<" + from + ", vibes::dist::dense<>>, vibes::dist::from<" + to + ", vibes::dist::uniform<>>>", ""};
+    }
     if (id != quantiles_fit) return {"void", ""};
     const std::string name = identifier(s.name);
     std::string table = "struct " + name + " {\n    static constexpr std::size_t expected = " + std::to_string(f.expected) + ";\n    static constexpr " + key_type(s.kind) + " knots[33] = {";
@@ -438,7 +454,7 @@ int main(int argc, char** argv) try {
         if (p.hot > 0.1) std::printf("  %.0f%% of the lookups go to the 1%% most wanted keys\n", 100 * p.hot);
         if (r.sample > 1 || other.sample > 1) continue;
 
-        const fit f = fit_of(p);
+        const fit f = fit_of(*s, p);
         auto t = replay(r, *s, f, rounds);
         const int best = choose(t);
         const auto print = [&](const char* what) {

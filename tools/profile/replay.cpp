@@ -155,6 +155,7 @@ std::vector<timing> time_all(const recording& r, const site& s, const fit& f, in
         if constexpr (std::is_integral_v<K>) {
             one(std::type_identity<typename t::template fitted<dist::dense<>>>(), dense_);
             if (f.dense) one(std::type_identity<typename t::template fitted<measured_dense>>(), dense_fit);
+            if (f.split) one(std::type_identity<typename t::template fitted<measured_split<K>>>(), split_fit);
         }
     }
     return all;

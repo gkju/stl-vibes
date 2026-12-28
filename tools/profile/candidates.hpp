@@ -13,6 +13,8 @@ struct fit {
     u64 knots[33] = {};      // Quantiles of the inserted keys.
     std::size_t expected = 0; // Usual size.
     bool dense = false;       // Whether a bitmap over the whole range is reasonable.
+    bool split = false;       // Whether a part of the range is dense and the rest is not.
+    u64 from = 0, to = 0;     // The first code of that part, and the first one after it.
 };
 
 struct timing {
@@ -21,8 +23,8 @@ struct timing {
     double outside = 0;     // Share of keys in the tree, at the end of the largest container.
 };
 
-inline constexpr const char* types[] = {"std", "eastl", "vibes", "fast", "uniform<>", "uniform<fit>", "quantiles<>", "quantiles<fit>", "dense<>", "dense<fit>"};
-enum type_id { std_, eastl_, vibes_, fast_, uniform_, uniform_fit, quantiles_, quantiles_fit, dense_, dense_fit, type_count };
+inline constexpr const char* types[] = {"std", "eastl", "vibes", "fast", "uniform<>", "uniform<fit>", "quantiles<>", "quantiles<fit>", "dense<>", "dense<fit>", "split<fit>"};
+enum type_id { std_, eastl_, vibes_, fast_, uniform_, uniform_fit, quantiles_, quantiles_fit, dense_, dense_fit, split_fit, type_count };
 
 // Replays every container of a site on each type, and throws if two types disagree. K is
 // int, unsigned, long, unsigned long, float, double, int_pair or float_pair.
