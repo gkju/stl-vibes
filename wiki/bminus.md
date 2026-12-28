@@ -72,18 +72,18 @@ Sets of a few `int` keys, GCC:
 
 | | Elements | `std::set` | `vibes::set` | `fastset` |
 |---|---|---|---|---|
-| Fill one, nanoseconds | 1 | 8.1 | 12.8 | 9.8 |
+| Fill one, nanoseconds | 1 | 8.2 | 13.0 | 10.3 |
 | Fill one, nanoseconds | 4 | 54 | 54 | 40 |
-| Fill one, nanoseconds | 16 | 370 | 268 | 221 |
-| Fill one, nanoseconds | 32 | 947 | 561 | 501 |
-| Copy one | 1 | 7.7 | 10.5 | 9.3 |
-| Copy one | 4 | 32 | 17.2 | 9.1 |
-| Copy one | 16 | 264 | 88 | 9.4 |
-| Copy one | 32 | 611 | 251 | 24 |
-| Look up one key | 1 | 0.9 | 1.7 | 1.4 |
-| Look up one key | 4 | 10.2 | 1.8 | 1.5 |
-| Look up one key | 16 | 18.7 | 1.9 | 1.6 |
-| Look up one key | 32 | 25 | 2.4 | 3.6 |
+| Fill one, nanoseconds | 16 | 376 | 268 | 224 |
+| Fill one, nanoseconds | 32 | 955 | 555 | 506 |
+| Copy one | 1 | 7.5 | 10.1 | 9.2 |
+| Copy one | 4 | 32 | 14.8 | 8.9 |
+| Copy one | 16 | 261 | 77 | 9.1 |
+| Copy one | 32 | 599 | 218 | 24 |
+| Look up one key | 1 | 0.9 | 1.8 | 1.4 |
+| Look up one key | 4 | 10.0 | 1.9 | 1.5 |
+| Look up one key | 16 | 18.7 | 2.0 | 1.6 |
+| Look up one key | 32 | 24 | 2.4 | 3.3 |
 | Memory of one, bytes | 1 | 96 | 120 | 80 |
 | Memory of one, bytes | 4 | 240 | 232 | 80 |
 | Memory of one, bytes | 16 | 816 | 776 | 176 |
@@ -150,36 +150,37 @@ Multisets of 32-bit keys, where each key occurs 4 times. Nanoseconds each, GCC, 
 | Copy | 27 / 26 | 27 / 26 | 18 / 18 |
 | Bytes for each element | 48 / 48 | 48 / 48 | 51 / 36 |
 
-**It loses in tiny containers.** Even the smallest multiset starts with a whole node, so with 4 elements most operations are slower than in `std::multiset`:
+**In tiny containers the gain is small, and some operations lose.** They have the short block described [above](#few-elements) instead of a tree. With 4 elements, all of them are equal here, so `std::multiset` finds the key at its root:
 
-| 4 elements | `std::multiset` | `eastl::multiset` | `vibes::multiset` |
+| 4 and 16 elements | `std::multiset` | `eastl::multiset` | `vibes::multiset` |
 |---|---|---|---|
-| Add in random order | 21 | 20 | 59 |
-| Find, each lookup needs the last result | 19 | 18 | 59 |
-| Find, many separate lookups | 4.8 | 4.8 | 9.3 |
-| Look up a key that isn't there | 9.2 | 8.9 | 8.8 |
-| Copy | 25 | 24 | 82 |
-| Walk through all | 1.4 | 1.4 | 1.1 |
-| Walk through and erase every third | 3 | 3 | 9.1 |
-| Bytes for each element | 60 | 60 | 202 |
+| Add in random order | 21 / 32 | 21 / 32 | 25 / 33 |
+| Find, each lookup needs the last result | 18 / 29 | 19 / 30 | 29 / 28 |
+| Find, many separate lookups | 4.7 / 22 | 5.2 / 21 | 9.5 / 7.5 |
+| Look up a key that isn't there | 8.9 / 21 | 9.2 / 21 | 4.9 / 3.4 |
+| Count the elements with a key | 14 / 36 | 14 / 40 | 7.9 / 5.6 |
+| Copy | 24 / 22 | 24 / 22 | 18 / 12 |
+| Walk through all | 1.4 / 2.2 | 1.3 / 2.1 | 0.5 / 0.5 |
+| Walk through and erase every third | 3.2 / 5.4 | 3.0 / 4.7 | 1.3 / 1.6 |
+| Bytes for each element | 60 / 51 | 60 / 51 | 58 / 49 |
 
 <details>
 <summary>More losses, long runs, and how this was measured</summary>
 
-- **With 16 elements** lookups and walks are ahead. Adding in random order is about even, or up to 12% slower. Copying is 6 to 20% slower, replacing elements through their iterators up to 25%, and adding in ascending order takes about 1.5 times as long. Each element takes 71 bytes instead of 51.
-- **With 4 elements** the dependent lookup varied: 59 ns in the group above, 27 to 32 in the other two.
+- **With 4 elements**, replacing elements through their iterators takes 1.2 to 1.6 times as long for small keys, `equal_range` up to 2.5 times when all keys are equal, and adding with a hint after `lower_bound` 1.3 to 2.2 times.
+- **With 16 elements**, `++` on an iterator saved before many changes takes 1.2 to 1.7 times as long, unless all keys differ. With 16 equal keys, `find` takes up to 1.6 times as long and adding with a hint up to 2.2 times.
+- **Adding in ascending order to 4 or 16 elements** takes about 1.5 times as long with Clang. With GCC it is faster than in `std::multiset`.
 - **Adding in ascending order** is about even with GCC from 1,024 elements on. With Clang it is about 25% slower than in `std::multiset` at 65,536.
 - **Long runs gain most.** Counting 64 equal keys among 65,536 elements takes 32 ns instead of 703, and counting 1,024 equal keys 57 ns instead of 2,169.
 - **Walking through equal keys and erasing every third** is only about as fast as in `std::multiset` when all 1,024 keys are equal.
-- **Multimaps with small keys** behave like multisets. From 32-bit keys to `double`, with 65,536 elements and GCC, adding takes 58 ns instead of 131 and counting 19 instead of 123. With 4 elements they lose in the same way.
+- **Multimaps with small keys** behave like multisets. From 32-bit keys to `double`, with 65,536 elements and GCC, adding takes 58 ns instead of 131 and counting 19 instead of 123. With 4 elements they lose in the same places.
 - **Multimaps with strings as keys** (each 4 times) gain less, because a search has to visit elements. With 65,536 elements, adding takes 91 ns instead of 190 and counting 103 instead of 211. They lose in more places:
   - Adding in ascending order at 65,536 elements is 25% slower with GCC and 41% with Clang.
-  - With 16 elements, `count` and `equal_range` are 15 to 23% slower, copying 18 to 32%, and walking while erasing about 1.4 to 1.6 times as long. Each element takes 115 bytes instead of 83.
   - With 1,024 elements, each takes 108 bytes instead of 80.
-  - With 4 elements, `equal_range` took about 10 times as long, and `find` 5 times. That was on a busy machine and needs to be repeated.
-- **Measured** on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs. For multisets at most two other cores were busy, for multimaps up to 3.5.
-- **Don't rely on six groups.** Most of the numbers differ by more than half between runs for only equal keys in a multiset of 16, and for different keys in a multimap of 1,024. Many do for different keys in a multimap of 4, strings in a multimap of 4 or 1,024, and 64 equal keys in a multiset of 16. The columns ending in `_spread` show the largest result divided by the smallest, for every number.
-- **Not measured yet:** a million elements, and for multisets all keys equal at 65,536 and all keys different at 4.
+  - With 4 elements, a chained `find` takes up to 1.4 times as long and adding up to 13% longer. Each element takes 98 bytes instead of 92, and with 16 it takes 89 instead of 83.
+- **Measured** on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs. For multisets at most two other cores were busy, for multimaps up to 3.5. The numbers for 4 and 16 elements are from a later run with the short blocks, on a busier machine.
+- **Don't rely on the multimaps of 1,024 elements** with different keys or strings. With GCC, most of those numbers differ by more than half between runs. So does about a third of them for strings in a multimap of 4 and for a few multisets of 4 and 16. The columns ending in `_spread` show the largest result divided by the smallest, for every number.
+- **Not measured yet:** a million elements, and for multisets all keys equal at 65,536. From 1,024 elements on, nothing was timed again after the short blocks were added.
 - **All results** are in [`multi.csv`](https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results/multi.csv).
 
 </details>
@@ -468,13 +469,14 @@ The CPU can work on several separate lookups at once if it doesn't have to guess
 | Iterators used after changes, in small and medium sets | See the next box |
 | Many small sets of intervals, each asked for its neighbours | In one test program `fastset` ran at about 0.8 times the speed of `std::set` with GCC, and 0.7 with Clang |
 | Exactly one element | Filling `vibes::set` takes 1.3 to 1.8 times as long as `std::set`, and it uses 1.2 to 1.6 times as much memory |
-| 49 to about 128 elements in `set` and `map` | They take 1.2 to 1.8 times the memory of `std::set`, because the first blocks stay when the tree is made |
+| 49 to about 128 elements in `set` and `map` | They take 1.2 to 1.9 times the memory of `std::set`, because the first blocks stay when the tree is made |
 | Adding 16 numbers in ascending order, for each | `std::set` 9 ns, `fastset` 6, `vibes::set` 16 |
-| Copying thousands of sets of 16 numbers at once, for each number | `std::set` 9 ns, `vibes::set` 12, `fastset` 16. If a few hundred sets are copied into memory that was just freed, `vibes::set` is 3 times and `fastset` 29 times as fast as `std::set` |
+| Copying thousands of sets of 16 numbers at once, for each number | `std::set` 9 ns, `vibes::set` 12, `fastset` 16 to 18. If a few hundred sets are copied into memory that was just freed, `vibes::set` is 3 times and `fastset` 29 times as fast as `std::set` |
 | 32-byte keys with their own comparison | With 65,536 keys, adding is 14 to 29% slower than `std::set`. With 16 or 1,024, lookups are about the same |
 | Strings that all start with the same 8 letters, such as `chromosome_7` | The tree has to compare whole strings. With one key it is as fast as `std::set`. With 4 keys a lookup takes 9 ns, `std::set` 7. With 16 it is 27 against 11, and with 100 about 50 against 22 (GCC) |
-| Exactly one number in a set | A lookup takes 1.4 to 1.7 ns, `std::set` 0.9 to 1.4. From two numbers on `std::set` is slower |
+| Exactly one number in a set | A lookup takes 1.4 to 1.8 ns, `std::set` 0.9 to 1.4. From two numbers on `std::set` is slower |
 | Strings, taking out the first key over and over | `fastset` takes up to 2.5 times as long as the standard one, because the rest of the leaf moves each time |
+| `++` on a `fastmap` iterator after a change | 1.2 to 1.6 times as long as before the short blocks, at every size from 16 to 65,536: 12 to 17 ns instead of 8 to 13 |
 | Small sorted arrays (`eastl::vector_set`) | With 16 numbers they add about as fast as `fastset` and use 8 bytes for each |
 | Walking a sorted array | More than 4 times faster than `fastfastset`. But adding gets slow: 371 ns with 65,536 keys, where `std::set` needs 90 |
 

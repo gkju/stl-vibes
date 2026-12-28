@@ -790,9 +790,9 @@ Key">Anything else</td>
 
 ">Fill one, nanoseconds</td>
 <td data-l="Elements">1</td>
-<td data-l="std::set">8.1</td>
-<td data-l="vibes::set">12.8</td>
-<td data-l="fastset">9.8</td>
+<td data-l="std::set">8.2</td>
+<td data-l="vibes::set">13.0</td>
+<td data-l="fastset">10.3</td>
 </tr>
 <tr>
 <td data-l="
@@ -808,27 +808,27 @@ Key">Anything else</td>
 
 ">Fill one, nanoseconds</td>
 <td data-l="Elements">16</td>
-<td data-l="std::set">370</td>
+<td data-l="std::set">376</td>
 <td data-l="vibes::set">268</td>
-<td data-l="fastset">221</td>
+<td data-l="fastset">224</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Fill one, nanoseconds</td>
 <td data-l="Elements">32</td>
-<td data-l="std::set">947</td>
-<td data-l="vibes::set">561</td>
-<td data-l="fastset">501</td>
+<td data-l="std::set">955</td>
+<td data-l="vibes::set">555</td>
+<td data-l="fastset">506</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Copy one</td>
 <td data-l="Elements">1</td>
-<td data-l="std::set">7.7</td>
-<td data-l="vibes::set">10.5</td>
-<td data-l="fastset">9.3</td>
+<td data-l="std::set">7.5</td>
+<td data-l="vibes::set">10.1</td>
+<td data-l="fastset">9.2</td>
 </tr>
 <tr>
 <td data-l="
@@ -836,25 +836,25 @@ Key">Anything else</td>
 ">Copy one</td>
 <td data-l="Elements">4</td>
 <td data-l="std::set">32</td>
-<td data-l="vibes::set">17.2</td>
-<td data-l="fastset">9.1</td>
+<td data-l="vibes::set">14.8</td>
+<td data-l="fastset">8.9</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Copy one</td>
 <td data-l="Elements">16</td>
-<td data-l="std::set">264</td>
-<td data-l="vibes::set">88</td>
-<td data-l="fastset">9.4</td>
+<td data-l="std::set">261</td>
+<td data-l="vibes::set">77</td>
+<td data-l="fastset">9.1</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Copy one</td>
 <td data-l="Elements">32</td>
-<td data-l="std::set">611</td>
-<td data-l="vibes::set">251</td>
+<td data-l="std::set">599</td>
+<td data-l="vibes::set">218</td>
 <td data-l="fastset">24</td>
 </tr>
 <tr>
@@ -863,7 +863,7 @@ Key">Anything else</td>
 ">Look up one key</td>
 <td data-l="Elements">1</td>
 <td data-l="std::set">0.9</td>
-<td data-l="vibes::set">1.7</td>
+<td data-l="vibes::set">1.8</td>
 <td data-l="fastset">1.4</td>
 </tr>
 <tr>
@@ -871,8 +871,8 @@ Key">Anything else</td>
 
 ">Look up one key</td>
 <td data-l="Elements">4</td>
-<td data-l="std::set">10.2</td>
-<td data-l="vibes::set">1.8</td>
+<td data-l="std::set">10.0</td>
+<td data-l="vibes::set">1.9</td>
 <td data-l="fastset">1.5</td>
 </tr>
 <tr>
@@ -881,7 +881,7 @@ Key">Anything else</td>
 ">Look up one key</td>
 <td data-l="Elements">16</td>
 <td data-l="std::set">18.7</td>
-<td data-l="vibes::set">1.9</td>
+<td data-l="vibes::set">2.0</td>
 <td data-l="fastset">1.6</td>
 </tr>
 <tr>
@@ -889,9 +889,9 @@ Key">Anything else</td>
 
 ">Look up one key</td>
 <td data-l="Elements">32</td>
-<td data-l="std::set">25</td>
+<td data-l="std::set">24</td>
 <td data-l="vibes::set">2.4</td>
-<td data-l="fastset">3.6</td>
+<td data-l="fastset">3.3</td>
 </tr>
 <tr>
 <td data-l="
@@ -1047,11 +1047,11 @@ Key">Anything else</td>
 </tr>
 </tbody>
 </table></div>
-<p><strong>It loses in tiny containers.</strong> Even the smallest multiset starts with a whole node, so with 4 elements most operations are slower than in <code>std::multiset</code>:</p>
+<p><strong>In tiny containers the gain is small, and some operations lose.</strong> They have the short block described <a href="#few-elements">above</a> instead of a tree. With 4 elements, all of them are equal here, so <code>std::multiset</code> finds the key at its root:</p>
 <div class="scroll"><table>
 <thead>
 <tr>
-<th>4 elements</th>
+<th>4 and 16 elements</th>
 <th><code>std::multiset</code></th>
 <th><code>eastl::multiset</code></th>
 <th><code>vibes::multiset</code></th>
@@ -1061,89 +1061,97 @@ Key">Anything else</td>
 <tr>
 <td data-l="
 
-4 elements">Add in random order</td>
-<td data-l="std::multiset">21</td>
-<td data-l="eastl::multiset">20</td>
-<td data-l="vibes::multiset">59</td>
+4 and 16 elements">Add in random order</td>
+<td data-l="std::multiset">21 / 32</td>
+<td data-l="eastl::multiset">21 / 32</td>
+<td data-l="vibes::multiset">25 / 33</td>
 </tr>
 <tr>
 <td data-l="
 
-4 elements">Find, each lookup needs the last result</td>
-<td data-l="std::multiset">19</td>
-<td data-l="eastl::multiset">18</td>
-<td data-l="vibes::multiset">59</td>
+4 and 16 elements">Find, each lookup needs the last result</td>
+<td data-l="std::multiset">18 / 29</td>
+<td data-l="eastl::multiset">19 / 30</td>
+<td data-l="vibes::multiset">29 / 28</td>
 </tr>
 <tr>
 <td data-l="
 
-4 elements">Find, many separate lookups</td>
-<td data-l="std::multiset">4.8</td>
-<td data-l="eastl::multiset">4.8</td>
-<td data-l="vibes::multiset">9.3</td>
+4 and 16 elements">Find, many separate lookups</td>
+<td data-l="std::multiset">4.7 / 22</td>
+<td data-l="eastl::multiset">5.2 / 21</td>
+<td data-l="vibes::multiset">9.5 / 7.5</td>
 </tr>
 <tr>
 <td data-l="
 
-4 elements">Look up a key that isn't there</td>
-<td data-l="std::multiset">9.2</td>
-<td data-l="eastl::multiset">8.9</td>
-<td data-l="vibes::multiset">8.8</td>
+4 and 16 elements">Look up a key that isn't there</td>
+<td data-l="std::multiset">8.9 / 21</td>
+<td data-l="eastl::multiset">9.2 / 21</td>
+<td data-l="vibes::multiset">4.9 / 3.4</td>
 </tr>
 <tr>
 <td data-l="
 
-4 elements">Copy</td>
-<td data-l="std::multiset">25</td>
-<td data-l="eastl::multiset">24</td>
-<td data-l="vibes::multiset">82</td>
+4 and 16 elements">Count the elements with a key</td>
+<td data-l="std::multiset">14 / 36</td>
+<td data-l="eastl::multiset">14 / 40</td>
+<td data-l="vibes::multiset">7.9 / 5.6</td>
 </tr>
 <tr>
 <td data-l="
 
-4 elements">Walk through all</td>
-<td data-l="std::multiset">1.4</td>
-<td data-l="eastl::multiset">1.4</td>
-<td data-l="vibes::multiset">1.1</td>
+4 and 16 elements">Copy</td>
+<td data-l="std::multiset">24 / 22</td>
+<td data-l="eastl::multiset">24 / 22</td>
+<td data-l="vibes::multiset">18 / 12</td>
 </tr>
 <tr>
 <td data-l="
 
-4 elements">Walk through and erase every third</td>
-<td data-l="std::multiset">3</td>
-<td data-l="eastl::multiset">3</td>
-<td data-l="vibes::multiset">9.1</td>
+4 and 16 elements">Walk through all</td>
+<td data-l="std::multiset">1.4 / 2.2</td>
+<td data-l="eastl::multiset">1.3 / 2.1</td>
+<td data-l="vibes::multiset">0.5 / 0.5</td>
 </tr>
 <tr>
 <td data-l="
 
-4 elements">Bytes for each element</td>
-<td data-l="std::multiset">60</td>
-<td data-l="eastl::multiset">60</td>
-<td data-l="vibes::multiset">202</td>
+4 and 16 elements">Walk through and erase every third</td>
+<td data-l="std::multiset">3.2 / 5.4</td>
+<td data-l="eastl::multiset">3.0 / 4.7</td>
+<td data-l="vibes::multiset">1.3 / 1.6</td>
+</tr>
+<tr>
+<td data-l="
+
+4 and 16 elements">Bytes for each element</td>
+<td data-l="std::multiset">60 / 51</td>
+<td data-l="eastl::multiset">60 / 51</td>
+<td data-l="vibes::multiset">58 / 49</td>
 </tr>
 </tbody>
 </table></div>
 <details>
 <summary>More losses, long runs, and how this was measured</summary>
 <ul>
-<li><strong>With 16 elements</strong> lookups and walks are ahead. Adding in random order is about even, or up to 12% slower. Copying is 6 to 20% slower, replacing elements through their iterators up to 25%, and adding in ascending order takes about 1.5 times as long. Each element takes 71 bytes instead of 51.</li>
-<li><strong>With 4 elements</strong> the dependent lookup varied: 59 ns in the group above, 27 to 32 in the other two.</li>
+<li><strong>With 4 elements</strong>, replacing elements through their iterators takes 1.2 to 1.6 times as long for small keys, <code>equal_range</code> up to 2.5 times when all keys are equal, and adding with a hint after <code>lower_bound</code> 1.3 to 2.2 times.</li>
+<li><strong>With 16 elements</strong>, <code>++</code> on an iterator saved before many changes takes 1.2 to 1.7 times as long, unless all keys differ. With 16 equal keys, <code>find</code> takes up to 1.6 times as long and adding with a hint up to 2.2 times.</li>
+<li><strong>Adding in ascending order to 4 or 16 elements</strong> takes about 1.5 times as long with Clang. With GCC it is faster than in <code>std::multiset</code>.</li>
 <li><strong>Adding in ascending order</strong> is about even with GCC from 1,024 elements on. With Clang it is about 25% slower than in <code>std::multiset</code> at 65,536.</li>
 <li><strong>Long runs gain most.</strong> Counting 64 equal keys among 65,536 elements takes 32 ns instead of 703, and counting 1,024 equal keys 57 ns instead of 2,169.</li>
 <li><strong>Walking through equal keys and erasing every third</strong> is only about as fast as in <code>std::multiset</code> when all 1,024 keys are equal.</li>
-<li><strong>Multimaps with small keys</strong> behave like multisets. From 32-bit keys to <code>double</code>, with 65,536 elements and GCC, adding takes 58 ns instead of 131 and counting 19 instead of 123. With 4 elements they lose in the same way.</li>
+<li><strong>Multimaps with small keys</strong> behave like multisets. From 32-bit keys to <code>double</code>, with 65,536 elements and GCC, adding takes 58 ns instead of 131 and counting 19 instead of 123. With 4 elements they lose in the same places.</li>
 <li><strong>Multimaps with strings as keys</strong> (each 4 times) gain less, because a search has to visit elements. With 65,536 elements, adding takes 91 ns instead of 190 and counting 103 instead of 211. They lose in more places:
 <ul>
 <li>Adding in ascending order at 65,536 elements is 25% slower with GCC and 41% with Clang.</li>
-<li>With 16 elements, <code>count</code> and <code>equal_range</code> are 15 to 23% slower, copying 18 to 32%, and walking while erasing about 1.4 to 1.6 times as long. Each element takes 115 bytes instead of 83.</li>
 <li>With 1,024 elements, each takes 108 bytes instead of 80.</li>
-<li>With 4 elements, <code>equal_range</code> took about 10 times as long, and <code>find</code> 5 times. That was on a busy machine and needs to be repeated.</li>
+<li>With 4 elements, a chained <code>find</code> takes up to 1.4 times as long and adding up to 13% longer. Each element takes 98 bytes instead of 92, and with 16 it takes 89 instead of 83.</li>
 </ul>
 </li>
-<li><strong>Measured</strong> on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs. For multisets at most two other cores were busy, for multimaps up to 3.5.</li>
-<li><strong>Don't rely on six groups.</strong> Most of the numbers differ by more than half between runs for only equal keys in a multiset of 16, and for different keys in a multimap of 1,024. Many do for different keys in a multimap of 4, strings in a multimap of 4 or 1,024, and 64 equal keys in a multiset of 16. The columns ending in <code>_spread</code> show the largest result divided by the smallest, for every number.</li>
-<li><strong>Not measured yet:</strong> a million elements, and for multisets all keys equal at 65,536 and all keys different at 4.</li>
+<li><strong>Measured</strong> on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs. For multisets at most two other cores were busy, for multimaps up to 3.5. The numbers for 4 and 16 elements are from a later run with the short blocks, on a busier machine.</li>
+<li><strong>Don't rely on the multimaps of 1,024 elements</strong> with different keys or strings. With GCC, most of those numbers differ by more than half between runs. So does about a third of them for strings in a multimap of 4 and for a few multisets of 4 and 16. The columns ending in <code>_spread</code> show the largest result divided by the smallest, for every number.</li>
+<li><strong>Not measured yet:</strong> a million elements, and for multisets all keys equal at 65,536. From 1,024 elements on, nothing was timed again after the short blocks were added.</li>
 <li><strong>All results</strong> are in <a href="https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results/multi.csv"><code>multi.csv</code></a>.</li>
 </ul>
 </details>
@@ -2083,7 +2091,7 @@ Case">Exactly one element</td>
 <td data-l="
 
 Case">49 to about 128 elements in <code>set</code> and <code>map</code></td>
-<td data-l="Result">They take 1.2 to 1.8 times the memory of <code>std::set</code>, because the first blocks stay when the tree is made</td>
+<td data-l="Result">They take 1.2 to 1.9 times the memory of <code>std::set</code>, because the first blocks stay when the tree is made</td>
 </tr>
 <tr>
 <td data-l="
@@ -2095,7 +2103,7 @@ Case">Adding 16 numbers in ascending order, for each</td>
 <td data-l="
 
 Case">Copying thousands of sets of 16 numbers at once, for each number</td>
-<td data-l="Result"><code>std::set</code> 9 ns, <code>vibes::set</code> 12, <code>fastset</code> 16. If a few hundred sets are copied into memory that was just freed, <code>vibes::set</code> is 3 times and <code>fastset</code> 29 times as fast as <code>std::set</code></td>
+<td data-l="Result"><code>std::set</code> 9 ns, <code>vibes::set</code> 12, <code>fastset</code> 16 to 18. If a few hundred sets are copied into memory that was just freed, <code>vibes::set</code> is 3 times and <code>fastset</code> 29 times as fast as <code>std::set</code></td>
 </tr>
 <tr>
 <td data-l="
@@ -2113,13 +2121,19 @@ Case">Strings that all start with the same 8 letters, such as <code>chromosome_7
 <td data-l="
 
 Case">Exactly one number in a set</td>
-<td data-l="Result">A lookup takes 1.4 to 1.7 ns, <code>std::set</code> 0.9 to 1.4. From two numbers on <code>std::set</code> is slower</td>
+<td data-l="Result">A lookup takes 1.4 to 1.8 ns, <code>std::set</code> 0.9 to 1.4. From two numbers on <code>std::set</code> is slower</td>
 </tr>
 <tr>
 <td data-l="
 
 Case">Strings, taking out the first key over and over</td>
 <td data-l="Result"><code>fastset</code> takes up to 2.5 times as long as the standard one, because the rest of the leaf moves each time</td>
+</tr>
+<tr>
+<td data-l="
+
+Case"><code>++</code> on a <code>fastmap</code> iterator after a change</td>
+<td data-l="Result">1.2 to 1.6 times as long as before the short blocks, at every size from 16 to 65,536: 12 to 17 ns instead of 8 to 13</td>
 </tr>
 <tr>
 <td data-l="
