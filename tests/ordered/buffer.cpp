@@ -2,7 +2,7 @@
 // changes waiting, and lookups must see them.
 #include <vibes/fastbuffer.hpp>
 
-#include "keys.hpp"
+#include "arguments.hpp"
 
 #include <functional>
 #include <map>
@@ -307,6 +307,10 @@ int main() {
         maps<std::string, std::string>(15, 5000, 60000);
         out_of_memory();
         small_things();
+        found_keys_as_arguments<vibes::fastbufferset<std::uint32_t>>(1);
+        found_keys_as_arguments<vibes::fastbufferset<std::int64_t>>(2);
+        found_keys_as_arguments<vibes::fastbufferset<double, std::greater<>>>(3);
+        found_values_as_arguments<vibes::fastbuffermap>();
         threads();
     }
 }

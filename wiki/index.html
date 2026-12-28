@@ -875,14 +875,14 @@ s.for_each([](int k) { ... });               // sorts each leaf on the way, once
 
 Watch out for"><strong>Two threads that only read can clash</strong></td>
 <td data-l="Why"><code>for_each</code>, <code>lower_bound</code>, <code>upper_bound</code>, <code>first</code>, <code>last</code> and <code>==</code> may sort leaves, even in a <code>const</code> set. So can copying a map whose values are not plain data</td>
-<td data-l="What to do">Call <code>sort_leaves()</code> once after the last change. Then any number of threads can read. <code>contains</code> and <code>find</code> never sort</td>
+<td data-l="What to do">Call <code>sort_leaves()</code> once after the last change. Then any number of threads can read. <code>contains</code> and <code>find</code> never sort, except <code>contains</code> with a key of another type</td>
 </tr>
 <tr>
 <td data-l="
 
 Watch out for"><strong>Reading can move keys</strong></td>
 <td data-l="Why">The same functions change where keys lie in a leaf</td>
-<td data-l="What to do">Don't keep what <code>find</code> or <code>lower_bound</code> returned across them</td>
+<td data-l="What to do">Don't keep what <code>find</code> or <code>lower_bound</code> returned across them. Passing it straight on is fine, as in <code>s.upper_bound(*s.find(k))</code></td>
 </tr>
 </tbody>
 </table></div>
@@ -1172,7 +1172,7 @@ Function"><code>settle</code></td>
 </tbody>
 </table></div>
 <p><code>size()</code> is exact. It can't be counted earlier, because nobody knows yet whether a waiting key is already there. Right after a change it takes about 100 ns, and otherwise it is as cheap as before.</p>
-<p>The two rules of <code>fastwriteset</code> hold here too, and one more: <strong>everything but <code>contains</code> may write to a <code>const</code> set.</strong> After <code>sort_leaves()</code> nothing waits, and any number of threads can read until the next change. With keys that <code>fastwriteset</code> can't speed up, such as strings, nothing waits and each change is made at once.</p>
+<p>The two rules of <code>fastwriteset</code> hold here too, and one more: <strong>everything but <code>contains</code> may write to a <code>const</code> set.</strong> So <code>find</code> can end an earlier result as well: before <code>s.for_each(*s.find(a), *s.find(b), f)</code>, call <code>s.settle()</code>. After <code>sort_leaves()</code> nothing waits, and any number of threads can read until the next change. With keys that <code>fastwriteset</code> can't speed up, such as strings, nothing waits and each change is made at once.</p>
 <p>The buffer is part of the type. <code>fastwriteset</code> has no check for it, and compiles to the same machine code as before.</p>
 <p>Random 32-bit keys, GCC, nanoseconds for each call:</p>
 <div class="scroll"><table>

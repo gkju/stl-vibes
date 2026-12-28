@@ -136,8 +136,8 @@ Two rules differ from `fastfastset`:
 
 | Watch out for | Why | What to do |
 |---|---|---|
-| **Two threads that only read can clash** | `for_each`, `lower_bound`, `upper_bound`, `first`, `last` and `==` may sort leaves, even in a `const` set. So can copying a map whose values are not plain data | Call `sort_leaves()` once after the last change. Then any number of threads can read. `contains` and `find` never sort |
-| **Reading can move keys** | The same functions change where keys lie in a leaf | Don't keep what `find` or `lower_bound` returned across them |
+| **Two threads that only read can clash** | `for_each`, `lower_bound`, `upper_bound`, `first`, `last` and `==` may sort leaves, even in a `const` set. So can copying a map whose values are not plain data | Call `sort_leaves()` once after the last change. Then any number of threads can read. `contains` and `find` never sort, except `contains` with a key of another type |
+| **Reading can move keys** | The same functions change where keys lie in a leaf | Don't keep what `find` or `lower_bound` returned across them. Passing it straight on is fine, as in `s.upper_bound(*s.find(k))` |
 
 It needs AVX-512 and numbers or pointers of 4 or 8 bytes with `std::less` or `std::greater`. With other keys, such as strings, it is the same as `fastfastset`.
 
@@ -233,7 +233,7 @@ So each call does the work of one change, and none has to do 16 at once. By then
 
 `size()` is exact. It can't be counted earlier, because nobody knows yet whether a waiting key is already there. Right after a change it takes about 100 ns, and otherwise it is as cheap as before.
 
-The two rules of `fastwriteset` hold here too, and one more: **everything but `contains` may write to a `const` set.** After `sort_leaves()` nothing waits, and any number of threads can read until the next change. With keys that `fastwriteset` can't speed up, such as strings, nothing waits and each change is made at once.
+The two rules of `fastwriteset` hold here too, and one more: **everything but `contains` may write to a `const` set.** So `find` can end an earlier result as well: before `s.for_each(*s.find(a), *s.find(b), f)`, call `s.settle()`. After `sort_leaves()` nothing waits, and any number of threads can read until the next change. With keys that `fastwriteset` can't speed up, such as strings, nothing waits and each change is made at once.
 
 The buffer is part of the type. `fastwriteset` has no check for it, and compiles to the same machine code as before.
 
