@@ -220,7 +220,10 @@ protected:
     bool overflowed(std::size_t g) const noexcept { return tags_[g].overflow; }
     void set_overflow(std::size_t g, const probe& p) noexcept { tags_[g].overflow |= p.bit; }
     template<class Key>
-    void mark(std::size_t pos, const probe& p, const Key&) noexcept { tags_[pos >> shift].tag[pos & width] = p.tag; }
+    void place_in(std::size_t g, std::size_t i, const probe& p, const Key&, Cell value) noexcept {
+        cells_[g * width + i] = value;
+        tags_[g].tag[i] = p.tag;
+    }
     void unmark(std::size_t pos) noexcept { tags_[pos >> shift].tag[pos & width] = 0; }
 };
 
@@ -292,7 +295,9 @@ protected:
         m = 0;
         for (unsigned i = 0; i < width; ++i) m |= static_cast<unsigned>(at.key[i] == k) << i;
 #endif
-        return m & used(g);
+        // The spare bit after the keys stays clear. The filter starts above
+        // all comparison bits, including the lane containing the marks.
+        return m & static_cast<unsigned>(at.marks);
     }
     template<class Same>
     int find_in(std::size_t g, const probe&, const Key& k, Same&) const noexcept {
@@ -305,11 +310,16 @@ protected:
     bool overflowed(std::size_t g, const probe& p) const noexcept { return groups_[g].marks & p.bit; }
     bool overflowed(std::size_t g) const noexcept { return groups_[g].marks >> half; }
     void set_overflow(std::size_t g, const probe& p) noexcept { groups_[g].marks |= p.bit; }
-    void mark(std::size_t pos, const probe&, const Key& k) noexcept {
-        group& at = groups_[pos >> shift];
-        ::new (static_cast<void*>(at.key + (pos & width))) Key(k);
-        at.marks |= word{1} << (pos & width);
+    template<class C>
+    void place_in(std::size_t g, std::size_t i, const probe&, const Key& k, C value) noexcept {
+        group& at = groups_[g];
+        // The first free bit is in the key field, so the carry stops before the filter.
+        const word marks = at.marks;
+        *cell_in(g, i) = value;
+        ::new (static_cast<void*>(at.key + i)) Key(k);
+        at.marks = marks | (marks + 1);
     }
+    void unmark_match(std::size_t g, unsigned m) noexcept { groups_[g].marks ^= m; }
     void unmark(std::size_t pos) noexcept { groups_[pos >> shift].marks &= ~(word{1} << (pos & width)); }
 };
 
@@ -354,6 +364,8 @@ public:
     // filter keeps its bits. If that is why we ran out, the same size will do.
     std::size_t cells_for_one_more() const noexcept {
         const std::size_t most = limit_of(cells());
+        // Automatic growth buys a whole group of pointers. Avoid rehashing at 4 and 8.
+        if (most < width) return width;
         return size_ < most - most / 4 ? cells_ : cells_for(most + 1);
     }
 
@@ -432,21 +444,40 @@ public:
     // Start loading the group that a key will probably go to.
     void prefetch_home(std::uint64_t h) const noexcept { this->fetch(home(h)); }
 
-    // A free cell for a new key. Needs size() < limit(). Nothing is taken until
-    // commit(), so constructing the cell in between may throw.
-    std::size_t prepare(std::uint64_t h) noexcept {
+    // The element is already constructed. Keep group and slot separate
+    // so that writing the cell needs no second group address calculation.
+    template<class Key, class Cell>
+    void place(std::uint64_t h, const Key& k, Cell value) noexcept {
         const probe p(h);
         std::size_t g = home(h);
         for (std::size_t step = 0;;) {
-            if (const unsigned m = this->free(g)) [[likely]] return g << shift | static_cast<std::size_t>(std::countr_zero(m));
+            if (const unsigned m = this->free(g)) [[likely]] {
+                this->place_in(g, static_cast<std::size_t>(std::countr_zero(m)), p, k, value);
+                ++size_;
+                return;
+            }
             this->set_overflow(g, p);
             g = (g + ++step) & mask_;
         }
     }
+    // Whole keys have a single matching bit. Use it directly and keep the
+    // group address for the cell, without packing and unpacking a position.
     template<class Key>
-    void commit(std::size_t pos, std::uint64_t h, const Key& k) noexcept {
-        this->mark(pos, probe(h), k);
-        ++size_;
+    auto remove_key(std::uint64_t h, const Key& k) noexcept {
+        const probe p(h);
+        std::size_t g = home(h);
+        for (std::size_t step = 0;;) {
+            if (const unsigned m = this->matches(g, k)) [[likely]] {
+                auto* cell = this->cell_in(g, static_cast<std::size_t>(std::countr_zero(m)));
+                --size_;
+                this->unmark_match(g, m);
+                limit_ -= this->overflowed(g);
+                return cell;
+            }
+            if (!this->overflowed(g, p) || ++step > mask_) break;
+            g = (g + step) & mask_;
+        }
+        return static_cast<decltype(this->cell_in(g, 0))>(nullptr);
     }
     void remove(std::size_t pos) noexcept {
         this->unmark(pos);

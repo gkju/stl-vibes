@@ -63,9 +63,9 @@ public:
 
     // A free place. It is not taken until commit(). hint is the number of
     // elements the container expects to hold.
-    template<class A>
-    Element* reserve(const A& alloc, std::size_t hint) {
-        if (!open_) [[unlikely]] add_block(alloc, hint);
+    template<class A, class Hint>
+    Element* reserve(const A& alloc, Hint hint) {
+        if (!open_) [[unlikely]] add_block(alloc, hint());
         const int i = std::countr_zero(~open_->live);
         Element* e = open_->at(static_cast<std::size_t>(i));
         ::new (static_cast<void*>(e)) Element;
@@ -147,7 +147,8 @@ public:
     pointer operator->() const noexcept { return std::addressof(**this); }
 
     stable_iterator& operator++() noexcept {
-        if (const std::uint64_t m = block_->live >> place_ >> 1) [[likely]] place_ += 1 + static_cast<std::size_t>(std::countr_zero(m));
+        // Keep the remaining bits at their absolute positions, even at slot 63.
+        if (const std::uint64_t m = block_->live & (~std::uint64_t{1} << place_)) [[likely]] place_ = static_cast<std::size_t>(std::countr_zero(m));
         else *this = stable_iterator(block_->next);
         return *this;
     }
@@ -402,9 +403,15 @@ public:
         return writable(first);
     }
     size_type erase(const Key& k) {
-        const std::size_t pos = search(k);
-        if (pos == npos) return 0;
-        unlink(pos, *index_.cell(pos));
+        if constexpr (keeps_keys) {
+            auto* cell = index_.remove_key(hash_with(std::as_const(hash_), k), k);
+            if (!cell) return 0;
+            destroy_element(*cell);
+        } else {
+            const std::size_t pos = search(k);
+            if (pos == npos) return 0;
+            unlink(pos, *index_.cell(pos));
+        }
         return 1;
     }
 
@@ -567,13 +574,22 @@ public:
 
 private:
 
+    // Keep the second arena block small when the first four values fill
+    // their block. The pointer index now has space for a whole tag group.
+    std::size_t block_hint() const noexcept {
+        const auto limit = index_.limit();
+        if constexpr (!keeps_keys)
+            if (limit == index::width && index_.size() == 4) return 7;
+        return limit;
+    }
+
     // A constructed element that is not in the set yet.
     struct pending {
         stable_table& table;
         element* at;
 
         template<class... Args>
-        pending(stable_table& t, Args&&... args) : table(t), at(t.arena_.reserve(t.alloc_, t.index_.limit())) {
+        pending(stable_table& t, Args&&... args) : table(t), at(t.arena_.reserve(t.alloc_, [&] { return t.block_hint(); })) {
             alloc_traits::construct(t.alloc_, std::addressof(at->value), std::forward<Args>(args)...);
         }
         ~pending() { if (at) alloc_traits::destroy(table.alloc_, std::addressof(at->value)); }
@@ -641,12 +657,13 @@ private:
         return iterator(e);
     }
     static void place(index& in, element* e, std::uint64_t h, const Key& k) noexcept {
-        const std::size_t pos = in.prepare(h);
-        *in.cell(pos) = e;
-        in.commit(pos, h, k);
+        in.place(h, k, e);
     }
     void unlink(std::size_t pos, element* e) noexcept {
         index_.remove(pos);
+        destroy_element(e);
+    }
+    void destroy_element(element* e) noexcept {
         alloc_traits::destroy(alloc_, std::addressof(e->value));
         arena_.remove(alloc_, e);
     }
