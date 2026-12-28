@@ -3,7 +3,8 @@
 #include <cstddef>
 
 // With VIBES_CHECK_POINTERS, the fast types move their elements to new memory at
-// every change, not only when they happen to run out of room. AddressSanitizer
+// every change, not only when they happen to run out of room (hash tables: at every
+// insertion, since an erasure moves nothing there). AddressSanitizer
 // then reports a pointer that was kept over a change the first time it is used.
 // Define it for the whole program or not at all. It is slow, and only for tests.
 namespace vibes::detail {

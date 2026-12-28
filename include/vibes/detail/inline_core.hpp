@@ -46,11 +46,11 @@ struct inline_layout {
         }
         void set_free_link(index i) noexcept { std::memcpy(static_cast<void*>(this), &i, sizeof i); }
         void take_all(leaf& o) noexcept {
-            set_free_link(o.free_link());
             keys.count = 0;
             if (o.keys.count) move(*this, 0, o, 0, o.keys.count, 0);
             keys.count = o.keys.count;
             keys.pad(keys.count);
+            if (!keys.count) set_free_link(o.free_link()); // Padding wrote over it.
         }
     };
 
