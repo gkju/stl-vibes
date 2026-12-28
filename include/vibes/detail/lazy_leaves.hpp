@@ -153,7 +153,9 @@ struct lazy_layout {
     static constexpr int leaf_least = leaf_slots / 4; // Fewer merges than with half.
 
     using key_type = Key;
+    using mapped_type = Mapped;
     using end_type = none;
+    using storage = absent<3>;
     using inner_slot = Key;
     using inner_item = none;
     using leaf_slot = Key;
@@ -293,10 +295,8 @@ private:
 // Only keys that vectors can compare gain from this. All others use the leaves of
 // fastfastset and fastfastmap, and so does a build without AVX-512.
 template<class Key, class Mapped, class Compare>
-using write_layout = typename decltype([] {
-    if constexpr (pick_guide<Key, Compare>(0) == guide::number && (sizeof(Key) == 4 || sizeof(Key) == 8)) return std::type_identity<lazy_layout<Key, Mapped, Compare>>();
-    else return std::type_identity<inline_layout<Key, Mapped, Compare>>();
-}())::type;
+using write_layout = std::conditional_t<pick_guide<Key, Compare>(0) == guide::number && (sizeof(Key) == 4 || sizeof(Key) == 8),
+                                        lazy_layout<Key, Mapped, Compare>, inline_layout<Key, Mapped, Compare>>;
 
 #else
 

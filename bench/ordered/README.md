@@ -36,3 +36,29 @@ g++ -std=c++20 -O3 -march=native -mprefer-vector-width=512 -Iinclude bench/order
 ```
 
 `insert_present` adds a key that is already there. `insert_fresh` does the same with a key that was copied just before, as when a program reads its keys from a file.
+
+## Sets and maps with equal keys
+
+`multi.cpp` does what `bench.cpp` does, for `multiset` and `multimap`. It is built like `bench.cpp` and run by the same script. The part after the slash says how often each key occurs, and `all` means that there is only one key:
+
+```sh
+python3 bench/ordered/run.py gcc=./build-multi --impls std,eastl,vibes \
+  --types u32/1,u32/4,u32/64,u32/all,map_f64/1,map_f64/64,map_text/4 --sizes 4,16,1024,65536,1048576 --out multi.csv
+```
+
+`walk_equal` is the time for each element found, search included. `visit_empty` erases and searches in containers that have never held anything, for each container. In `find_dependent` and `next_from_old`, the elements are asked for in random order. The results are in [`results/multi.csv`](results/multi.csv).
+
+## Tiny containers
+
+`tiny.cpp` times 512 sets or maps that hold only a few elements each. It needs no EASTL.
+
+```sh
+g++ -std=c++20 -O3 -march=native -mprefer-vector-width=512 -Iinclude bench/ordered/tiny.cpp -o build-tiny
+taskset -c 2 ./build-tiny std 0 1 2 4 8 16 32 > tiny.csv
+```
+
+With `std` as the first argument it times `std::set` and `std::map` too. The numbers after it are the elements in each container. Times are nanoseconds per container, except that a lookup counts one search. `bytes` is all memory of one container that was filled one by one, and `bytes_copy` that of its copy.
+
+`results/tiny.csv` has the medians of three rounds. `results/tiny-to-large.csv` compares `set`, `map`, `fastset` and `fastmap` before and after they got their form for few elements, with 16 to 65,536 numbers. In that file `find_dependent` is not a real chain for `fastset`: the compiler knows that the key it finds is the one it searched for, and does not wait for it.
+
+Every round has new keys and searches for them in a new order. With the same ones each time, the processor learns the outcome of thousands of branches, and `std::set` looks several times faster than it is with keys it has not seen.

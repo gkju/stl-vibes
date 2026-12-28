@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-16 -16 752 254" role="img" aria-label="Five elements with key 41 in three leaves, between separators that are also 41" width="752" height="254">
+<style>
+text{font:600 13px system-ui,-apple-system,"Segoe UI",sans-serif;fill:#111}
+.note{font-weight:400;fill:#444}.title{font-size:15px;font-weight:700}
+.data{fill:#ffb400}.ptr{fill:#0a5cff}.meta{fill:#dfe3e8}.hot{fill:#e6261f}.ink{fill:#111}
+.free{fill:none;stroke:#8a919b;stroke-dasharray:4 3}
+.on-ptr,.on-hot,.on-ink{fill:#fff}
+.line{fill:none;stroke:#111;stroke-width:2}.link{fill:none;stroke:#0a5cff;stroke-width:2}
+.warn{fill:none;stroke:#e6261f;stroke-width:2}
+.head-line{fill:#111}.head-link{fill:#0a5cff}.head-warn{fill:#e6261f}
+</style>
+<rect x="-16" y="-16" width="752" height="254" rx="10" fill="#fff"/>
+<text x="0" y="14" class="title" text-anchor="start">Separators may be equal, so a run of equal keys can cover many leaves</text>
+<rect x="246" y="30" width="50" height="34" rx="4" class="data"/>
+<text x="271.0" y="52.0" class="on-data" text-anchor="middle">20</text>
+<rect x="298" y="30" width="50" height="34" rx="4" class="hot"/>
+<text x="323.0" y="52.0" class="on-hot" text-anchor="middle">41</text>
+<rect x="350" y="30" width="50" height="34" rx="4" class="hot"/>
+<text x="375.0" y="52.0" class="on-hot" text-anchor="middle">41</text>
+<rect x="20" y="122" width="60" height="34" rx="4" class="data"/>
+<text x="50.0" y="144.0" class="on-data" text-anchor="middle">12</text>
+<rect x="82" y="122" width="60" height="34" rx="4" class="data"/>
+<text x="112.0" y="144.0" class="on-data" text-anchor="middle">20</text>
+<path d="M246 66 L246 82 L81 82 L81 118" class="link"/>
+<polygon points="81.0,118.0 76.0,109.0 86.0,109.0" class="head-link"/>
+<rect x="200" y="122" width="60" height="34" rx="4" class="data"/>
+<text x="230.0" y="144.0" class="on-data" text-anchor="middle">23</text>
+<rect x="262" y="122" width="60" height="34" rx="4" class="hot"/>
+<text x="292.0" y="144.0" class="on-hot" text-anchor="middle">41</text>
+<path d="M297 66 L297 100 L261 100 L261 118" class="link"/>
+<polygon points="261.0,118.0 256.0,109.0 266.0,109.0" class="head-link"/>
+<rect x="380" y="122" width="60" height="34" rx="4" class="hot"/>
+<text x="410.0" y="144.0" class="on-hot" text-anchor="middle">41</text>
+<rect x="442" y="122" width="60" height="34" rx="4" class="hot"/>
+<text x="472.0" y="144.0" class="on-hot" text-anchor="middle">41</text>
+<path d="M348 66 L348 100 L441 100 L441 118" class="link"/>
+<polygon points="441.0,118.0 436.0,109.0 446.0,109.0" class="head-link"/>
+<rect x="560" y="122" width="60" height="34" rx="4" class="hot"/>
+<text x="590.0" y="144.0" class="on-hot" text-anchor="middle">41</text>
+<rect x="622" y="122" width="60" height="34" rx="4" class="data"/>
+<text x="652.0" y="144.0" class="on-data" text-anchor="middle">50</text>
+<path d="M399 66 L399 82 L621 82 L621 118" class="link"/>
+<polygon points="621.0,118.0 616.0,109.0 626.0,109.0" class="head-link"/>
+<path d="M291 198 L291 160" class="warn"/>
+<polygon points="291.0,160.0 296.0,169.0 286.0,169.0" class="head-warn"/>
+<path d="M591 198 L591 160" class="warn"/>
+<polygon points="591.0,160.0 596.0,169.0 586.0,169.0" class="head-warn"/>
+<text x="291" y="216" class="note" text-anchor="middle">first 41: left of every equal separator</text>
+<text x="591" y="216" class="note" text-anchor="middle">last 41: right of all of them</text>
+</svg>

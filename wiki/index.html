@@ -76,7 +76,7 @@ td:first-child{display:block;font-weight:700}td:first-child::before{content:none
 <a class="top" href="#vector">Vectors</a><ul><li><a href="#stdvector">vector</a></li><li><a href="#stdvectorbool">vector&lt;bool&gt;</a></li><li><a href="#stdinplace_vector">inplace_vector</a></li></ul>
 <a class="top" href="#sequences">Lists, queues and blocks</a><ul><li><a href="#stddeque">deque</a></li><li><a href="#stdlist-and-stdforward_list">list and forward_list</a></li><li><a href="#stdhive">hive</a></li><li><a href="#stdstack-and-stdqueue">stack and queue</a></li><li><a href="#stdpriority_queue">priority_queue</a></li></ul>
 <a class="top" href="#ordered">Sorted containers</a><ul><li><a href="#stdmap-and-stdset">map and set</a></li><li><a href="#stdflat_map-and-stdflat_set">flat_map and flat_set</a></li></ul>
-<a class="top" href="#bminus">Our sets and maps</a><ul><li><a href="#the-tree">The tree</a></li><li><a href="#set-and-map">set and map</a></li><li><a href="#fastset-and-fastmap">fastset and fastmap</a></li><li><a href="#fastfastset-and-fastfastmap">fastfastset and fastfastmap</a></li><li><a href="#fastwriteset-and-fastwritemap">fastwriteset and fastwritemap</a></li><li><a href="#fastbufferset-and-fastbuffermap">fastbufferset and fastbuffermap</a></li><li><a href="#how-fast-they-are">How fast they are</a></li><li><a href="#working-on-it">Working on it</a></li></ul>
+<a class="top" href="#bminus">Our sets and maps</a><ul><li><a href="#the-tree">The tree</a></li><li><a href="#few-elements">Few elements</a></li><li><a href="#set-and-map">set and map</a></li><li><a href="#multiset-and-multimap">multiset and multimap</a></li><li><a href="#fastset-and-fastmap">fastset and fastmap</a></li><li><a href="#fastfastset-and-fastfastmap">fastfastset and fastfastmap</a></li><li><a href="#fastwriteset-and-fastwritemap">fastwriteset and fastwritemap</a></li><li><a href="#fastbufferset-and-fastbuffermap">fastbufferset and fastbuffermap</a></li><li><a href="#how-fast-they-are">How fast they are</a></li><li><a href="#working-on-it">Working on it</a></li></ul>
 <a class="top" href="#profiled-sets">Sets that know your data</a><ul><li><a href="#the-idea">The idea</a></li><li><a href="#when-keys-dont-follow-the-pattern">When keys don't follow the pattern</a></li><li><a href="#how-to-use-it">How to use it</a></li><li><a href="#how-fast-the-fitted-sets-are">How fast the fitted sets are</a></li><li><a href="#where-the-idea-comes-from">Where the idea comes from</a></li><li><a href="#working-on-the-fitted-sets">Working on the fitted sets</a></li></ul>
 <a class="top" href="#unordered">Hash tables</a><ul><li><a href="#stdunordered_map-and-stdunordered_set">unordered_map and unordered_set</a></li></ul>
 <a class="top" href="#our-hash-tables">Our hash tables</a><ul><li><a href="#which-one-to-use">Which one to use</a></li><li><a href="#how-they-are-laid-out">How they are laid out</a></li><li><a href="#how-a-search-works">How a search works</a></li><li><a href="#how-fast-the-hash-tables-are">How fast the hash tables are</a></li><li><a href="#where-unordered-differs-from-the-standard">Where unordered differs from the standard</a></li><li><a href="#working-on-the-code">Working on the code</a></li></ul>
@@ -546,7 +546,7 @@ Queue">Adaptive window</td>
 <tr>
 <td data-l="
 
-Type"><code>vibes::set</code>, <code>vibes::map</code></td>
+Type"><code>vibes::set</code>, <code>vibes::map</code>, <code>vibes::multiset</code>, <code>vibes::multimap</code></td>
 <td data-l="Iterators">The usual ones</td>
 <td data-l="Follows the standard">Yes, with the rules of C++11</td>
 </tr>
@@ -613,7 +613,7 @@ Type"><code>fastbufferset</code>, <code>fastbuffermap</code></td>
 <tr>
 <td data-l="
 
-Types"><code>vibes::set</code>, <code>vibes::map</code></td>
+Types"><code>vibes::set</code>, <code>vibes::map</code>, <code>vibes::multiset</code>, <code>vibes::multimap</code></td>
 <td data-l="Header"><code>set.hpp</code>, <code>map.hpp</code></td>
 <td data-l="Where keys live">Each in its own place, which never moves</td>
 <td data-l="What stays valid when the container changes">Pointers, references and iterators, as the standard asks</td>
@@ -773,17 +773,191 @@ Key">Anything else</td>
 </table></div>
 <p>&quot;Small&quot; means up to 16 bytes in <code>set</code> and <code>map</code>, and up to 32 in the inner nodes of the fast versions.</p>
 </details>
+<h2 id="few-elements">Few elements</h2>
+<p class="short"> A container with few elements has no tree. All of it is in one short block, which is searched like a leaf.</p>
+<ul>
+<li><strong><code>set</code> and <code>map</code> do this for up to 48 elements.</strong> A block has a sorted list of pointers, copies of small keys, and places for the elements themselves. When it is full, a second block has a longer list and more places. The first block stays, because elements may not move.</li>
+<li><strong>The other types do it for up to 31.</strong> Their block has only keys and values, and grows like a <code>std::vector</code>.</li>
+<li><strong>One element more, and the list becomes the first leaves of a tree.</strong> When the last element is erased, the container has no tree again.</li>
+<li><strong>An empty container uses no memory of its own.</strong> It takes 40 bytes in <code>set</code> and <code>map</code> and 48 in the others. <code>std::set</code> takes 48.</li>
+</ul>
+<p>Sets of a few <code>int</code> keys, GCC:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>Elements</th>
+<th><code>std::set</code></th>
+<th><code>vibes::set</code></th>
+<th><code>fastset</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+">Fill one, nanoseconds</td>
+<td data-l="Elements">1</td>
+<td data-l="std::set">8.2</td>
+<td data-l="vibes::set">13.0</td>
+<td data-l="fastset">10.3</td>
+</tr>
+<tr>
+<td data-l="
+
+">Fill one, nanoseconds</td>
+<td data-l="Elements">4</td>
+<td data-l="std::set">54</td>
+<td data-l="vibes::set">54</td>
+<td data-l="fastset">40</td>
+</tr>
+<tr>
+<td data-l="
+
+">Fill one, nanoseconds</td>
+<td data-l="Elements">16</td>
+<td data-l="std::set">376</td>
+<td data-l="vibes::set">268</td>
+<td data-l="fastset">224</td>
+</tr>
+<tr>
+<td data-l="
+
+">Fill one, nanoseconds</td>
+<td data-l="Elements">32</td>
+<td data-l="std::set">955</td>
+<td data-l="vibes::set">555</td>
+<td data-l="fastset">506</td>
+</tr>
+<tr>
+<td data-l="
+
+">Copy one</td>
+<td data-l="Elements">1</td>
+<td data-l="std::set">7.5</td>
+<td data-l="vibes::set">10.1</td>
+<td data-l="fastset">9.2</td>
+</tr>
+<tr>
+<td data-l="
+
+">Copy one</td>
+<td data-l="Elements">4</td>
+<td data-l="std::set">32</td>
+<td data-l="vibes::set">14.8</td>
+<td data-l="fastset">8.9</td>
+</tr>
+<tr>
+<td data-l="
+
+">Copy one</td>
+<td data-l="Elements">16</td>
+<td data-l="std::set">261</td>
+<td data-l="vibes::set">77</td>
+<td data-l="fastset">9.1</td>
+</tr>
+<tr>
+<td data-l="
+
+">Copy one</td>
+<td data-l="Elements">32</td>
+<td data-l="std::set">599</td>
+<td data-l="vibes::set">218</td>
+<td data-l="fastset">24</td>
+</tr>
+<tr>
+<td data-l="
+
+">Look up one key</td>
+<td data-l="Elements">1</td>
+<td data-l="std::set">0.9</td>
+<td data-l="vibes::set">1.8</td>
+<td data-l="fastset">1.4</td>
+</tr>
+<tr>
+<td data-l="
+
+">Look up one key</td>
+<td data-l="Elements">4</td>
+<td data-l="std::set">10.0</td>
+<td data-l="vibes::set">1.9</td>
+<td data-l="fastset">1.5</td>
+</tr>
+<tr>
+<td data-l="
+
+">Look up one key</td>
+<td data-l="Elements">16</td>
+<td data-l="std::set">18.7</td>
+<td data-l="vibes::set">2.0</td>
+<td data-l="fastset">1.6</td>
+</tr>
+<tr>
+<td data-l="
+
+">Look up one key</td>
+<td data-l="Elements">32</td>
+<td data-l="std::set">24</td>
+<td data-l="vibes::set">2.4</td>
+<td data-l="fastset">3.3</td>
+</tr>
+<tr>
+<td data-l="
+
+">Memory of one, bytes</td>
+<td data-l="Elements">1</td>
+<td data-l="std::set">96</td>
+<td data-l="vibes::set">120</td>
+<td data-l="fastset">80</td>
+</tr>
+<tr>
+<td data-l="
+
+">Memory of one, bytes</td>
+<td data-l="Elements">4</td>
+<td data-l="std::set">240</td>
+<td data-l="vibes::set">232</td>
+<td data-l="fastset">80</td>
+</tr>
+<tr>
+<td data-l="
+
+">Memory of one, bytes</td>
+<td data-l="Elements">16</td>
+<td data-l="std::set">816</td>
+<td data-l="vibes::set">776</td>
+<td data-l="fastset">176</td>
+</tr>
+<tr>
+<td data-l="
+
+">Memory of one, bytes</td>
+<td data-l="Elements">32</td>
+<td data-l="std::set">1584</td>
+<td data-l="vibes::set">1448</td>
+<td data-l="fastset">800</td>
+</tr>
+</tbody>
+</table></div>
+<details>
+<summary>What the small form does differently</summary>
+<ul>
+<li>With up to 8 keys, adding compares them one by one. A vector would have to wait for the key that was written just before.</li>
+<li>With your own comparison, each step of the binary search is free of branches. In a large tree it guesses instead, because that starts to load the next key from memory early.</li>
+<li>Types that need more than 16-byte alignment always use a tree.</li>
+</ul>
+</details>
 <h2 id="set-and-map"><code>set</code> and <code>map</code></h2>
 <p class="short"> Elements stay where they were first put, and the tree sorts pointers to them.</p>
 <figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 250" role="img" aria-label="The tree orders pointers to elements, and each element knows its leaf"><text x="0" y="14" class="title" text-anchor="start">vibes::set: the leaf moves things around, the elements stay put</text><text x="0" y="52" class="note" text-anchor="start">leaf</text><rect x="60" y="32" width="70" height="32" rx="4" class="data"/><text x="95.0" y="53.0" class="on-data" text-anchor="middle">23</text><rect x="132" y="32" width="70" height="32" rx="4" class="data"/><text x="167.0" y="53.0" class="on-data" text-anchor="middle">28</text><rect x="204" y="32" width="70" height="32" rx="4" class="data"/><text x="239.0" y="53.0" class="on-data" text-anchor="middle">35</text><rect x="276" y="32" width="70" height="32" rx="4" class="free"/><text x="364" y="53" class="note" text-anchor="start">copies of small keys, for searching</text><rect x="60" y="68" width="70" height="32" rx="4" class="ptr"/><rect x="132" y="68" width="70" height="32" rx="4" class="ptr"/><rect x="204" y="68" width="70" height="32" rx="4" class="ptr"/><rect x="276" y="68" width="70" height="32" rx="4" class="free"/><text x="364" y="89" class="note" text-anchor="start">pointers to the elements</text><text x="0" y="186" class="note" text-anchor="start">elements</text><path d="M95 100 L95 118 L325 118 L325 162" class="link"/><polygon points="325.0,162.0 320.0,153.0 330.0,153.0" class="head-link"/><rect x="230" y="166" width="58" height="34" rx="4" class="ptr"/><text x="259.0" y="188.0" class="on-ptr" text-anchor="middle">leaf</text><rect x="290" y="166" width="70" height="34" rx="4" class="data"/><text x="325.0" y="188.0" class="on-data" text-anchor="middle">23</text><path d="M167 100 L167 130 L495 130 L495 162" class="link"/><polygon points="495.0,162.0 490.0,153.0 500.0,153.0" class="head-link"/><rect x="400" y="166" width="58" height="34" rx="4" class="ptr"/><text x="429.0" y="188.0" class="on-ptr" text-anchor="middle">leaf</text><rect x="460" y="166" width="70" height="34" rx="4" class="data"/><text x="495.0" y="188.0" class="on-data" text-anchor="middle">28</text><path d="M239 100 L239 142 L155 142 L155 162" class="link"/><polygon points="155.0,162.0 150.0,153.0 160.0,153.0" class="head-link"/><rect x="60" y="166" width="58" height="34" rx="4" class="ptr"/><text x="89.0" y="188.0" class="on-ptr" text-anchor="middle">leaf</text><rect x="120" y="166" width="70" height="34" rx="4" class="data"/><text x="155.0" y="188.0" class="on-data" text-anchor="middle">35</text><text x="60" y="232" class="note" text-anchor="start">In the order they were added. Your pointers aim here, and nothing here ever moves.</text></svg></figure>
 <ul>
 <li><strong>Small keys are copied into the tree</strong>, so a search rarely has to visit an element.</li>
 <li><strong>An iterator remembers its element and its place in the tree.</strong> If the place has changed, the element says which leaf it is in now. This is why each element stores its leaf.</li>
-<li><strong>It takes more memory than the fast versions</strong>, and in very small sets more than <code>std::set</code>.</li>
+<li><strong>It takes more memory than the fast versions.</strong> With few elements it takes about as much as <code>std::set</code>, and up to 1.8 times as much just after the tree is made.</li>
 </ul>
 <details>
 <summary>What is missing compared with today's standard</summary>
-<p>The rules are those of C++11, and the code needs a C++20 compiler.</p>
+<p>The rules are those of C++11, and the code needs a C++20 compiler. GCC 13 is new enough.</p>
 <ul>
 <li><strong>No <code>extract</code>, <code>merge</code> or node handles</strong> (C++17). Elements live in blocks owned by one container, so a single one can't be handed over.</li>
 <li>No <code>insert_range</code> or <code>from_range</code> (C++23), no <code>erase</code> by a transparent key (C++23), and it isn't <code>constexpr</code> (C++26).</li>
@@ -792,6 +966,243 @@ Key">Anything else</td>
 <li>Memory of erased elements is used again by the same container, but goes back to the allocator only with <code>clear()</code> or the destructor.</li>
 </ul>
 <p>It does have the later <code>contains</code>, <code>try_emplace</code>, <code>insert_or_assign</code>, <code>erase_if</code> and transparent lookup.</p>
+</details>
+<h2 id="multiset-and-multimap"><code>multiset</code> and <code>multimap</code></h2>
+<p class="short"> The same tree. Equal keys simply lie next to each other, across as many nodes as they need.</p>
+<figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 222" role="img" aria-label="Five elements with key 41 in three leaves, between separators that are also 41"><text x="0" y="14" class="title" text-anchor="start">Separators may be equal, so a run of equal keys can cover many leaves</text><rect x="246" y="30" width="50" height="34" rx="4" class="data"/><text x="271.0" y="52.0" class="on-data" text-anchor="middle">20</text><rect x="298" y="30" width="50" height="34" rx="4" class="hot"/><text x="323.0" y="52.0" class="on-hot" text-anchor="middle">41</text><rect x="350" y="30" width="50" height="34" rx="4" class="hot"/><text x="375.0" y="52.0" class="on-hot" text-anchor="middle">41</text><rect x="20" y="122" width="60" height="34" rx="4" class="data"/><text x="50.0" y="144.0" class="on-data" text-anchor="middle">12</text><rect x="82" y="122" width="60" height="34" rx="4" class="data"/><text x="112.0" y="144.0" class="on-data" text-anchor="middle">20</text><path d="M246 66 L246 82 L81 82 L81 118" class="link"/><polygon points="81.0,118.0 76.0,109.0 86.0,109.0" class="head-link"/><rect x="200" y="122" width="60" height="34" rx="4" class="data"/><text x="230.0" y="144.0" class="on-data" text-anchor="middle">23</text><rect x="262" y="122" width="60" height="34" rx="4" class="hot"/><text x="292.0" y="144.0" class="on-hot" text-anchor="middle">41</text><path d="M297 66 L297 100 L261 100 L261 118" class="link"/><polygon points="261.0,118.0 256.0,109.0 266.0,109.0" class="head-link"/><rect x="380" y="122" width="60" height="34" rx="4" class="hot"/><text x="410.0" y="144.0" class="on-hot" text-anchor="middle">41</text><rect x="442" y="122" width="60" height="34" rx="4" class="hot"/><text x="472.0" y="144.0" class="on-hot" text-anchor="middle">41</text><path d="M348 66 L348 100 L441 100 L441 118" class="link"/><polygon points="441.0,118.0 436.0,109.0 446.0,109.0" class="head-link"/><rect x="560" y="122" width="60" height="34" rx="4" class="hot"/><text x="590.0" y="144.0" class="on-hot" text-anchor="middle">41</text><rect x="622" y="122" width="60" height="34" rx="4" class="data"/><text x="652.0" y="144.0" class="on-data" text-anchor="middle">50</text><path d="M399 66 L399 82 L621 82 L621 118" class="link"/><polygon points="621.0,118.0 616.0,109.0 626.0,109.0" class="head-link"/><path d="M291 198 L291 160" class="warn"/><polygon points="291.0,160.0 296.0,169.0 286.0,169.0" class="head-warn"/><path d="M591 198 L591 160" class="warn"/><polygon points="591.0,160.0 596.0,169.0 586.0,169.0" class="head-warn"/><text x="291" y="216" class="note" text-anchor="middle">first 41: left of every equal separator</text><text x="591" y="216" class="note" text-anchor="middle">last 41: right of all of them</text></svg></figure>
+<ul>
+<li><strong>Equal keys keep the order in which they came.</strong> A new one goes after the others. With a hint, it goes as close as possible before the hint.</li>
+<li><strong>Separators may be equal too.</strong> The search for the first equal key goes left of every separator with that key, and the search for the end of the run goes right of them. Each ends in the right leaf without trying its neighbours.</li>
+<li><strong>An iterator finds its place by address</strong>, not by key, so it never confuses equal elements. Erasing one through its iterator compares no keys, however many equal ones there are.</li>
+<li><strong><code>count</code> adds up whole leaves</strong> and never visits the elements. In <code>std::multiset</code> it walks from one element to the next.</li>
+<li><strong><code>find</code> returns the first equal key.</strong> The standard allows any of them, but programs may have come to rely on the first, which is what GCC's library returns.</li>
+</ul>
+<h3>How fast they are</h3>
+<p>Multisets of 32-bit keys, where each key occurs 4 times. Nanoseconds each, GCC, with 1,024 and 65,536 elements:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th><code>std::multiset</code></th>
+<th><code>eastl::multiset</code></th>
+<th><code>vibes::multiset</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+">Add in random order</td>
+<td data-l="std::multiset">48 / 84</td>
+<td data-l="eastl::multiset">48 / 87</td>
+<td data-l="vibes::multiset">40 / 51</td>
+</tr>
+<tr>
+<td data-l="
+
+">Find, many separate lookups</td>
+<td data-l="std::multiset">67 / 99</td>
+<td data-l="eastl::multiset">69 / 98</td>
+<td data-l="vibes::multiset">8.8 / 9.6</td>
+</tr>
+<tr>
+<td data-l="
+
+">Find, each lookup needs the last result</td>
+<td data-l="std::multiset">64 / 90</td>
+<td data-l="eastl::multiset">62 / 89</td>
+<td data-l="vibes::multiset">40 / 41</td>
+</tr>
+<tr>
+<td data-l="
+
+">Count the elements with a key</td>
+<td data-l="std::multiset">88 / 120</td>
+<td data-l="eastl::multiset">130 / 190</td>
+<td data-l="vibes::multiset">14 / 16</td>
+</tr>
+<tr>
+<td data-l="
+
+">Walk through all</td>
+<td data-l="std::multiset">6.7 / 12</td>
+<td data-l="eastl::multiset">6.4 / 11</td>
+<td data-l="vibes::multiset">1.1 / 1.5</td>
+</tr>
+<tr>
+<td data-l="
+
+">Remove all elements with a key, for each element</td>
+<td data-l="std::multiset">45 / 69</td>
+<td data-l="eastl::multiset">44 / 67</td>
+<td data-l="vibes::multiset">16 / 20</td>
+</tr>
+<tr>
+<td data-l="
+
+">Copy</td>
+<td data-l="std::multiset">27 / 26</td>
+<td data-l="eastl::multiset">27 / 26</td>
+<td data-l="vibes::multiset">18 / 18</td>
+</tr>
+<tr>
+<td data-l="
+
+">Bytes for each element</td>
+<td data-l="std::multiset">48 / 48</td>
+<td data-l="eastl::multiset">48 / 48</td>
+<td data-l="vibes::multiset">51 / 36</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>In tiny containers the gain is small, and some operations lose.</strong> They have the short block described <a href="#few-elements">above</a> instead of a tree. With 4 elements, all of them are equal here, so <code>std::multiset</code> finds the key at its root:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>4 and 16 elements</th>
+<th><code>std::multiset</code></th>
+<th><code>eastl::multiset</code></th>
+<th><code>vibes::multiset</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+4 and 16 elements">Add in random order</td>
+<td data-l="std::multiset">21 / 32</td>
+<td data-l="eastl::multiset">21 / 32</td>
+<td data-l="vibes::multiset">25 / 33</td>
+</tr>
+<tr>
+<td data-l="
+
+4 and 16 elements">Find, each lookup needs the last result</td>
+<td data-l="std::multiset">18 / 29</td>
+<td data-l="eastl::multiset">19 / 30</td>
+<td data-l="vibes::multiset">29 / 28</td>
+</tr>
+<tr>
+<td data-l="
+
+4 and 16 elements">Find, many separate lookups</td>
+<td data-l="std::multiset">4.7 / 22</td>
+<td data-l="eastl::multiset">5.2 / 21</td>
+<td data-l="vibes::multiset">9.5 / 7.5</td>
+</tr>
+<tr>
+<td data-l="
+
+4 and 16 elements">Look up a key that isn't there</td>
+<td data-l="std::multiset">8.9 / 21</td>
+<td data-l="eastl::multiset">9.2 / 21</td>
+<td data-l="vibes::multiset">4.9 / 3.4</td>
+</tr>
+<tr>
+<td data-l="
+
+4 and 16 elements">Count the elements with a key</td>
+<td data-l="std::multiset">14 / 36</td>
+<td data-l="eastl::multiset">14 / 40</td>
+<td data-l="vibes::multiset">7.9 / 5.6</td>
+</tr>
+<tr>
+<td data-l="
+
+4 and 16 elements">Copy</td>
+<td data-l="std::multiset">24 / 22</td>
+<td data-l="eastl::multiset">24 / 22</td>
+<td data-l="vibes::multiset">18 / 12</td>
+</tr>
+<tr>
+<td data-l="
+
+4 and 16 elements">Walk through all</td>
+<td data-l="std::multiset">1.4 / 2.2</td>
+<td data-l="eastl::multiset">1.3 / 2.1</td>
+<td data-l="vibes::multiset">0.5 / 0.5</td>
+</tr>
+<tr>
+<td data-l="
+
+4 and 16 elements">Walk through and erase every third</td>
+<td data-l="std::multiset">3.2 / 5.4</td>
+<td data-l="eastl::multiset">3.0 / 4.7</td>
+<td data-l="vibes::multiset">1.3 / 1.6</td>
+</tr>
+<tr>
+<td data-l="
+
+4 and 16 elements">Bytes for each element</td>
+<td data-l="std::multiset">60 / 51</td>
+<td data-l="eastl::multiset">60 / 51</td>
+<td data-l="vibes::multiset">58 / 49</td>
+</tr>
+</tbody>
+</table></div>
+<details>
+<summary>More losses, long runs, and how this was measured</summary>
+<ul>
+<li><strong>With 4 elements</strong>, replacing elements through their iterators takes 1.2 to 1.6 times as long for small keys, <code>equal_range</code> up to 2.5 times when all keys are equal, and adding with a hint after <code>lower_bound</code> 1.3 to 2.2 times.</li>
+<li><strong>With 16 elements</strong>, <code>++</code> on an iterator saved before many changes takes 1.2 to 1.7 times as long, unless all keys differ. With 16 equal keys, <code>find</code> takes up to 1.6 times as long and adding with a hint up to 2.2 times.</li>
+<li><strong>Adding in ascending order to 4 or 16 elements</strong> takes about 1.5 times as long with Clang. With GCC it is faster than in <code>std::multiset</code>.</li>
+<li><strong>Adding in ascending order</strong> is about even with GCC from 1,024 elements on. With Clang it is about 25% slower than in <code>std::multiset</code> at 65,536.</li>
+<li><strong>Long runs gain most.</strong> Counting 64 equal keys among 65,536 elements takes 32 ns instead of 703, and counting 1,024 equal keys 57 ns instead of 2,169.</li>
+<li><strong>Walking through equal keys and erasing every third</strong> is only about as fast as in <code>std::multiset</code> when all 1,024 keys are equal.</li>
+<li><strong>Multimaps with small keys</strong> behave like multisets. From 32-bit keys to <code>double</code>, with 65,536 elements and GCC, adding takes 58 ns instead of 131 and counting 19 instead of 123. With 4 elements they lose in the same places.</li>
+<li><strong>Multimaps with strings as keys</strong> (each 4 times) gain less, because a search has to visit elements. With 65,536 elements, adding takes 91 ns instead of 190 and counting 103 instead of 211. They lose in more places:
+<ul>
+<li>Adding in ascending order at 65,536 elements is 25% slower with GCC and 41% with Clang.</li>
+<li>With 1,024 elements, each takes 108 bytes instead of 80.</li>
+<li>With 4 elements, a chained <code>find</code> takes up to 1.4 times as long and adding up to 13% longer. Each element takes 98 bytes instead of 92, and with 16 it takes 89 instead of 83.</li>
+</ul>
+</li>
+<li><strong>Measured</strong> on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs. For multisets at most two other cores were busy, for multimaps up to 3.5. The numbers for 4 and 16 elements are from a later run with the short blocks, on a busier machine.</li>
+<li><strong>Don't rely on the multimaps of 1,024 elements</strong> with different keys or strings. With GCC, most of those numbers differ by more than half between runs. So does about a third of them for strings in a multimap of 4 and for a few multisets of 4 and 16. The columns ending in <code>_spread</code> show the largest result divided by the smallest, for every number.</li>
+<li><strong>Not measured yet:</strong> a million elements, and for multisets all keys equal at 65,536. From 1,024 elements on, nothing was timed again after the short blocks were added.</li>
+<li><strong>All results</strong> are in <a href="https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results/multi.csv"><code>multi.csv</code></a>.</li>
+</ul>
+</details>
+<details>
+<summary>The other ways we could have done it</summary>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Idea</th>
+<th>Why not</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+Idea">One tree entry for each different key, with a list of its elements</td>
+<td data-l="Why not">Every element pays for the list, even when most keys occur once. Iterators have to know two structures</td>
+</tr>
+<tr>
+<td data-l="
+
+Idea">Number the elements, and sort by key and number</td>
+<td data-l="Why not">More bytes in every node. A hint can ask for a place between two numbers that has none left</td>
+</tr>
+<tr>
+<td data-l="
+
+Idea">Keep equal keys in one leaf, with overflow leaves behind it</td>
+<td data-l="Why not">Long runs turn into linked lists, and finding the middle of one gets slow</td>
+</tr>
+</tbody>
+</table></div>
+<p>What we do costs nothing when all keys are different: the searches are those of <code>set</code>, and so are splitting and merging.</p>
+<p>The price is paid by a long run that grows while there are larger keys. Its leaves stay about half full, because new elements always arrive at the end of the run, next to the larger keys. A run of the largest key fills its leaves completely.</p>
+</details>
+<details>
+<summary>Why there is no fast version yet</summary>
+<p><code>fastset</code> and its relatives have no addresses to go by: when something changes, they look for a key again. Among equal keys that doesn't say which one was meant.</p>
+<ul>
+<li><strong><code>fastfastset</code></strong> needs little. Adding, counting and <code>for_each</code> need no second search. <code>erase_if</code> does, when it empties a leaf in the middle of a run, so it would have to find its way back without the key.</li>
+<li><strong><code>fastset</code></strong> also needs a new promise for its iterators. They could count how many equal keys come before theirs, which goes wrong when one of those is erased, or give up after every change, as they do for strings.</li>
+</ul>
 </details>
 <h2 id="fastset-and-fastmap"><code>fastset</code> and <code>fastmap</code></h2>
 <p class="short"> Keys lie side by side in the leaves. Iterators are lazy: they do nothing until used, and look for their key again only if it has moved far enough.</p>
@@ -804,6 +1215,7 @@ Key">Anything else</td>
 <li><strong>This works for plain keys of up to 16 bytes</strong>, because the iterator carries a copy. With other keys, such as strings, a change ends every iterator. Debug builds check for that.</li>
 <li><strong><code>*it</code> is a value, not a reference.</strong> <code>&amp;*it</code> doesn't compile, because the key may move at any time.</li>
 <li><strong><code>fastmap</code> gives <code>pair&lt;const Key&amp;, T&amp;&gt;</code></strong>, so <code>it-&gt;second = 5</code> works. Both references last until the next change.</li>
+<li><strong>Hints are accepted but not used</strong>, for instance in <code>emplace_hint</code>. They are there so that code written for <code>std::set</code> and <code>std::map</code> compiles.</li>
 <li><strong>Keys and values must be movable without exceptions</strong>, since the tree moves them around.</li>
 </ul>
 <h2 id="fastfastset-and-fastfastmap"><code>fastfastset</code> and <code>fastfastmap</code></h2>
@@ -883,14 +1295,14 @@ s.for_each([](int k) { ... });               // sorts each leaf on the way, once
 
 Watch out for"><strong>Two threads that only read can clash</strong></td>
 <td data-l="Why"><code>for_each</code>, <code>lower_bound</code>, <code>upper_bound</code>, <code>first</code>, <code>last</code> and <code>==</code> may sort leaves, even in a <code>const</code> set. So can copying a map whose values are not plain data</td>
-<td data-l="What to do">Call <code>sort_leaves()</code> once after the last change. Then any number of threads can read. <code>contains</code> and <code>find</code> never sort</td>
+<td data-l="What to do">Call <code>sort_leaves()</code> once after the last change. Then any number of threads can read. <code>contains</code> and <code>find</code> never sort, except <code>contains</code> with a key of another type</td>
 </tr>
 <tr>
 <td data-l="
 
 Watch out for"><strong>Reading can move keys</strong></td>
 <td data-l="Why">The same functions change where keys lie in a leaf</td>
-<td data-l="What to do">Don't keep what <code>find</code> or <code>lower_bound</code> returned across them</td>
+<td data-l="What to do">Don't keep what <code>find</code> or <code>lower_bound</code> returned across them. Passing it straight on is fine, as in <code>s.upper_bound(*s.find(k))</code></td>
 </tr>
 </tbody>
 </table></div>
@@ -1180,7 +1592,7 @@ Function"><code>settle</code></td>
 </tbody>
 </table></div>
 <p><code>size()</code> is exact. It can't be counted earlier, because nobody knows yet whether a waiting key is already there. Right after a change it takes about 100 ns, and otherwise it is as cheap as before.</p>
-<p>The two rules of <code>fastwriteset</code> hold here too, and one more: <strong>everything but <code>contains</code> may write to a <code>const</code> set.</strong> After <code>sort_leaves()</code> nothing waits, and any number of threads can read until the next change. With keys that <code>fastwriteset</code> can't speed up, such as strings, nothing waits and each change is made at once.</p>
+<p>The two rules of <code>fastwriteset</code> hold here too, and one more: <strong>everything but <code>contains</code> may write to a <code>const</code> set.</strong> So <code>find</code> can end an earlier result as well: before <code>s.for_each(*s.find(a), *s.find(b), f)</code>, call <code>s.settle()</code>. After <code>sort_leaves()</code> nothing waits, and any number of threads can read until the next change. With keys that <code>fastwriteset</code> can't speed up, such as strings, nothing waits and each change is made at once.</p>
 <p>The buffer is part of the type. <code>fastwriteset</code> has no check for it, and compiles to the same machine code as before.</p>
 <p>Random 32-bit keys, GCC, nanoseconds for each call:</p>
 <div class="scroll"><table>
@@ -1567,7 +1979,7 @@ Case"><code>size()</code> after every tenth change, 1,024 keys</td>
 </ul>
 </details>
 <h2 id="how-fast-they-are">How fast they are</h2>
-<p class="short"> For a million numbers, the fast versions look things up 7 to 9 times faster than <code>std::set</code> when each lookup waits for the last, and about 30 times faster when they don't. <code>vibes::set</code> gains 2 times and 27 times. Sets of about 16 elements gain less, and some operations on them get slower.</p>
+<p class="short"> For a million numbers, the fast versions look things up 7 to 9 times faster than <code>std::set</code> when each lookup waits for the last, and about 30 times faster when they don't. <code>vibes::set</code> gains 2 times and 27 times. Small sets gain less, and a few operations on them are slower than with <code>std::set</code>.</p>
 <p>A million random 32-bit keys in a set, GCC, nanoseconds each:</p>
 <div class="scroll"><table>
 <thead>
@@ -1680,20 +2092,26 @@ Case">Many small sets of intervals, each asked for its neighbours</td>
 <tr>
 <td data-l="
 
-Case">Copying small sets, for each of 16 numbers</td>
-<td data-l="Result"><code>std::set</code> 8 ns, <code>fastset</code> 14, <code>vibes::set</code> 24. With 32-byte keys <code>fastset</code> takes 7 times as long as <code>std::set</code></td>
+Case">Exactly one element</td>
+<td data-l="Result">Filling <code>vibes::set</code> takes 1.3 to 1.8 times as long as <code>std::set</code>, and it uses 1.2 to 1.6 times as much memory</td>
+</tr>
+<tr>
+<td data-l="
+
+Case">49 to about 128 elements in <code>set</code> and <code>map</code></td>
+<td data-l="Result">They take 1.2 to 1.9 times the memory of <code>std::set</code>, because the first blocks stay when the tree is made</td>
 </tr>
 <tr>
 <td data-l="
 
 Case">Adding 16 numbers in ascending order, for each</td>
-<td data-l="Result"><code>std::set</code> 9 ns, <code>fastset</code> 10, <code>vibes::set</code> 24</td>
+<td data-l="Result"><code>std::set</code> 9 ns, <code>fastset</code> 6, <code>vibes::set</code> 16</td>
 </tr>
 <tr>
 <td data-l="
 
-Case">Memory with 16 numbers, for each</td>
-<td data-l="Result"><code>std::set</code> 54 bytes, <code>vibes::set</code> 83, <code>fastset</code> 26</td>
+Case">Copying thousands of sets of 16 numbers at once, for each number</td>
+<td data-l="Result"><code>std::set</code> 9 ns, <code>vibes::set</code> 12, <code>fastset</code> 16 to 18. If a few hundred sets are copied into memory that was just freed, <code>vibes::set</code> is 3 times and <code>fastset</code> 29 times as fast as <code>std::set</code></td>
 </tr>
 <tr>
 <td data-l="
@@ -1705,19 +2123,25 @@ Case">32-byte keys with their own comparison</td>
 <td data-l="
 
 Case">Strings that all start with the same 8 letters, such as <code>chromosome_7</code></td>
-<td data-l="Result">The tree has to compare whole strings. With one key it is as fast as <code>std::set</code>. With 4 keys a lookup takes 9 ns, <code>std::set</code> 8. With 16 it is 27 against 11, and with 100 about 50 against 22 (GCC)</td>
+<td data-l="Result">The tree has to compare whole strings. With one key it is as fast as <code>std::set</code>. With 4 keys a lookup takes 9 ns, <code>std::set</code> 7. With 16 it is 27 against 11, and with 100 about 50 against 22 (GCC)</td>
 </tr>
 <tr>
 <td data-l="
 
-Case">One or two numbers in a set</td>
-<td data-l="Result">A lookup takes 0.7 to 1.2 ns, <code>std::set</code> often 0.4 to 0.8. From four keys on they are about equal, and with 16 <code>std::set</code> is slower</td>
+Case">Exactly one number in a set</td>
+<td data-l="Result">A lookup takes 1.4 to 1.8 ns, <code>std::set</code> 0.9 to 1.4. From two numbers on <code>std::set</code> is slower</td>
 </tr>
 <tr>
 <td data-l="
 
 Case">Strings, taking out the first key over and over</td>
 <td data-l="Result"><code>fastset</code> takes up to 2.5 times as long as the standard one, because the rest of the leaf moves each time</td>
+</tr>
+<tr>
+<td data-l="
+
+Case"><code>++</code> on a <code>fastmap</code> iterator after a change</td>
+<td data-l="Result">1.2 to 1.6 times as long as before the short blocks, at every size from 16 to 65,536: 12 to 17 ns instead of 8 to 13</td>
 </tr>
 <tr>
 <td data-l="
@@ -1756,8 +2180,8 @@ Case">Walking a sorted array</td>
 <td data-l="Keys">16</td>
 <td data-l="std::set">15 / 15</td>
 <td data-l="eastl::set">16 / 16</td>
-<td data-l="vibes::set">11 / 11</td>
-<td data-l="fastset">12 / 32</td>
+<td data-l="vibes::set">24 / 24</td>
+<td data-l="fastset">13 / 25</td>
 </tr>
 <tr>
 <td data-l="
@@ -1794,10 +2218,10 @@ Case">Walking a sorted array</td>
 
 "><code>++</code> on an iterator saved before many changes</td>
 <td data-l="Keys">16</td>
-<td data-l="std::set">17 / 17</td>
-<td data-l="eastl::set">17 / 18</td>
-<td data-l="vibes::set">16 / 18</td>
-<td data-l="fastset">23 / 47</td>
+<td data-l="std::set">17 / 18</td>
+<td data-l="eastl::set">19 / 19</td>
+<td data-l="vibes::set">32 / 35</td>
+<td data-l="fastset">24 / 47</td>
 </tr>
 <tr>
 <td data-l="
@@ -1834,10 +2258,10 @@ Case">Walking a sorted array</td>
 
 ">Walk through and erase every third</td>
 <td data-l="Keys">16</td>
-<td data-l="std::set">7.0 / 7.0</td>
-<td data-l="eastl::set">6.8 / 6.8</td>
-<td data-l="vibes::set">2.8 / 2.9</td>
-<td data-l="fastset">7.9 / 7.8</td>
+<td data-l="std::set">7.1 / 7.0</td>
+<td data-l="eastl::set">6.9 / 7.0</td>
+<td data-l="vibes::set">1.6 / 2.1</td>
+<td data-l="fastset">7.7 / 15</td>
 </tr>
 <tr>
 <td data-l="
@@ -1995,7 +2419,7 @@ File in include/vibes/"><code>detail/bminus_tree.hpp</code></td>
 <td data-l="
 
 File in include/vibes/"><code>detail/pinned_core.hpp</code></td>
-<td data-l="What it does">Leaves that point to elements, and everything <code>set</code> and <code>map</code> share</td>
+<td data-l="What it does">Leaves that point to elements, and everything <code>set</code>, <code>map</code>, <code>multiset</code> and <code>multimap</code> share</td>
 </tr>
 <tr>
 <td data-l="
@@ -2048,7 +2472,7 @@ File in include/vibes/"><code>set.hpp</code>, <code>map.hpp</code>, <code>fastse
 <summary>Building the tests and the benchmark</summary>
 <pre><code class="language-sh">cmake -S tests/ordered -B build -G Ninja &amp;&amp; cmake --build build &amp;&amp; ctest --test-dir build
 </code></pre>
-<p>Add <code>-DVIBES_SANITIZE=ON</code> for the sanitizers. The tests replay random operations next to <code>std::set</code> and <code>std::map</code>, and check every rule of the tree along the way with <code>tests/ordered/inspect.hpp</code>.</p>
+<p>Add <code>-DVIBES_SANITIZE=ON</code> for the sanitizers. The tests replay random operations next to the <code>std::</code> containers, and check every rule of the tree along the way with <code>tests/ordered/inspect.hpp</code>.</p>
 <p><code>bench/ordered/README.md</code> explains the benchmark.</p>
 </details>
 <details>
@@ -2059,7 +2483,7 @@ File in include/vibes/"><code>set.hpp</code>, <code>map.hpp</code>, <code>fastse
 <li><strong>Keys added in descending order</strong> leave half-full leaves.</li>
 <li><strong>String keys in lazy iterators.</strong> They could keep working if the iterator copied the string, at a price.</li>
 <li><strong>Only AVX-512 has a vector search.</strong> AVX2 and NEON use the binary search.</li>
-<li><strong><code>multiset</code> and <code>multimap</code></strong> are not started.</li>
+<li><strong>Fast versions of <code>multiset</code> and <code>multimap</code>.</strong> The section on those two says what they need.</li>
 <li><strong>Not compared yet</strong> with other B-trees, such as the one in Abseil.</li>
 </ul>
 </details>

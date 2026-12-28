@@ -23,7 +23,9 @@ struct inline_layout {
     static constexpr bool all_plain = plain<Key> && plain<Mapped>;
 
     using key_type = Key;
+    using mapped_type = Mapped;
     using end_type = none;
+    using storage = absent<3>;
     using inner_slot = typename guide_slot<inner_guide, Key>::type;
     using inner_item = std::conditional_t<items_are_leaves, index, none>; // The leaf that ends with the separator.
     using leaf_slot = typename guide_slot<leaf_guide, Key>::type;
@@ -110,6 +112,11 @@ protected:
 
     template<class> friend struct inspect; // Defined by the tests.
 
+    // An argument may lie in this very container. Searching can sort lazy leaves, which
+    // moves it, so they keep a copy.
+    template<class T>
+    using kept = std::conditional_t<tree::lazy && std::copy_constructible<T>, T, const T&>;
+
 public:
     using core_type = inline_core; // For the tests.
     using key_type = Key;
@@ -153,11 +160,13 @@ public:
     [[nodiscard]] bool empty() const noexcept { return tree_.empty(); }
     size_type size() const noexcept { return tree_.size(); }
 
+    std::size_t count_present(std::span<const Key> keys) const { return tree_.count_present(keys, comp_); }
     bool contains(const Key& k) const { int p; return tree_.lookup(k, comp_, p) != nowhere; }
     template<class Q> requires transparent<Compare>
     bool contains(const Q& q) const {
-        const cursor c = bound<false>(q);
-        return c.leaf != nowhere && !comp_(q, tree_.key(c));
+        const kept<Q> copy = q;
+        const cursor c = bound<false>(copy);
+        return c.leaf != nowhere && !comp_(copy, tree_.key(c));
     }
 
     // Call f(key), or f(key, value), in order. f may return false to stop. f must
@@ -191,8 +200,7 @@ public:
         if constexpr (!std::is_trivially_destructible_v<Key> || !std::is_trivially_destructible_v<Mapped>) {
             cursor c;
             for (bool more = tree_.first(c); more; more = tree_.next_leaf(c)) {
-                leaf& l = tree_.at(c.leaf);
-                for (int i = 0; i < l.keys.count; ++i) layout::destroy(l, i);
+                for (int i = 0, n = tree_.count(c.leaf); i < n; ++i) destroy(c.leaf, i);
             }
         }
         tree_.release(alloc_);
@@ -220,15 +228,29 @@ public:
     }
 
 protected:
+    // lookup() for find(). In a leaf that a set gets from it, the key is always k. Comparing
+    // them once more tells the compiler, so that code reading the key through the result
+    // uses k and does not wait for the leaf. With a return in place of the trap, GCC
+    // turns the comparison into a conditional move, which waits.
+    // k is read before the search, as Clang goes on with whichever key it read first.
+    index locate(const Key& k, int& p) const {
+        if constexpr (!is_map && tree::exact && !tree::lazy) {
+            const Key wanted = k;
+            const index l = tree_.lookup(wanted, comp_, p);
+            if (l != nowhere && tree_.keys(l)[p] != wanted) __builtin_trap();
+            return l;
+        } else return tree_.lookup(k, comp_, p);
+    }
+
     static cursor past_end() noexcept {
         cursor c;
         c.leaf = nowhere;
         c.pos = 0;
         return c;
     }
-    const Mapped& value(const cursor& c) const noexcept { return tree_.at(c.leaf).mapped[c.pos]; }
+    const Mapped& value(const cursor& c) const noexcept requires is_map { return tree_.mapped(c.leaf)[c.pos]; }
     // Constness of the container is checked by the public functions.
-    Mapped* value_at(index l, int p) const noexcept requires is_map { return const_cast<Mapped*>(std::addressof(tree_.at(l).mapped[p])); }
+    Mapped* value_at(index l, int p) const noexcept requires is_map { return tree_.mapped(l) + p; }
     void step(cursor& c) const noexcept {
         ++c.pos;
         tree_.settle(c);
@@ -252,25 +274,36 @@ protected:
         return tree_.template seek_nearby<Inclusive>(c, k, comp_) ? c : bound<Inclusive>(k);
     }
 
+    static Mapped* values_of([[maybe_unused]] const tree& t, [[maybe_unused]] index l) noexcept {
+        if constexpr (is_map) return t.mapped(l);
+        else return nullptr;
+    }
+    // Call f. Only returning false stops the iteration.
+    template<class F, class... Args>
+    static bool go_on(F& f, Args&&... args) {
+        if constexpr (std::is_same_v<std::invoke_result_t<F&, Args...>, bool>) return f(std::forward<Args>(args)...);
+        else {
+            f(std::forward<Args>(args)...);
+            return true;
+        }
+    }
     template<class F>
     void run(const cursor& from, const cursor& to, F& f) const {
         tree_.each_leaf(from, to, [&](index i, int p, int last) {
-            const leaf& l = tree_.at(i);
+            const Key* keys = tree_.keys(i);
+            Mapped* values = values_of(tree_, i);
             for (; p < last; ++p) {
-                const auto call = [&]() -> decltype(auto) {
-                    if constexpr (!is_map) return f(layout::key(l, p));
-                    else if constexpr (std::is_invocable_v<F&, const Key&, Mapped&>) return f(layout::key(l, p), *value_at(i, p));
-                    else return f(layout::key(l, p), l.mapped[p]);
-                };
-                if constexpr (std::is_same_v<decltype(call()), bool>) {
-                    if (!call()) return false;
-                } else call();
+                if constexpr (!is_map) {
+                    if (!go_on(f, keys[p])) return false;
+                } else if constexpr (std::is_invocable_v<F&, const Key&, Mapped&>) {
+                    if (!go_on(f, keys[p], values[p])) return false;
+                } else if (!go_on(f, keys[p], std::as_const(values[p]))) return false;
             }
             return true;
         });
     }
     template<class F>
-    void run_between(const Key& lo, const Key& hi, F& f) const {
+    void run_between(kept<Key> lo, kept<Key> hi, F& f) const {
         if (!comp_(lo, hi)) return;
         run(bound<false>(lo), bound<false>(hi), f);
     }
@@ -280,22 +313,60 @@ protected:
     // Insert k unless it is there. Everything that can throw comes first.
     template<class K, class... Args>
     bool add(cursor& c, K&& k, Args&&... args) {
+        if (tree_.small()) return add_few(c, std::forward<K>(k), std::forward<Args>(args)...);
         if (tree_.locate(c, k, comp_)) return false;
         Key key(std::forward<K>(k));
         Mapped mapped(std::forward<Args>(args)...);
-        tree_.prepare(alloc_, c);
+        tree_.prepare(alloc_, c, key, comp_);
         place(c, std::move(key), std::move(mapped));
+        ++version_;
+        return true;
+    }
+    // The same without a tree. Not inlined, because it would make the way through
+    // a tree slower.
+    template<class K, class... Args>
+#if defined(__GNUC__)
+    [[gnu::noinline]]
+#endif
+    bool add_few(cursor& c, K&& k, Args&&... args) {
+        c.leaf = 0;
+        if (tree_.find_few(c.pos, k, comp_)) return false;
+        Key key(std::forward<K>(k));
+        Mapped mapped(std::forward<Args>(args)...);
+        if (tree_.prepare_few(alloc_)) {
+            tree_.prepare(alloc_, c);
+            place(c, std::move(key), std::move(mapped));
+        } else tree_.insert_few(c.pos, std::move(key), std::move(mapped));
         ++version_;
         return true;
     }
     bool place(cursor& c, Key&& k, Mapped&& m) noexcept {
         return tree_.insert(c, [&](leaf& l, int p, index) { layout::put(l, p, std::move(k), std::move(m)); });
     }
+    void destroy(index l, int p) noexcept {
+        std::destroy_at(const_cast<Key*>(tree_.keys(l) + p));
+        if constexpr (is_map) std::destroy_at(tree_.mapped(l) + p);
+    }
+    // A tree without elements goes back to the small form.
+    void after_erase() noexcept { if (empty() && !tree_.small()) tree_.release(alloc_); }
     size_type remove(const Key& k) {
         cursor c;
+        if (tree_.small()) return remove_few(k);
         if (!tree_.locate(c, k, comp_)) return 0;
-        layout::destroy(tree_.at(c.leaf), c.pos);
+        destroy(c.leaf, c.pos);
         tree_.erase(c, 1);
+        after_erase();
+        ++version_;
+        return 1;
+    }
+#if defined(__GNUC__)
+    [[gnu::noinline]]
+#endif
+    size_type remove_few(const Key& k) {
+        int p;
+        if (!tree_.find_few(p, k, comp_)) return 0;
+        destroy(0, p);
+        tree_.erase_few(p, 1);
         ++version_;
         return 1;
     }
@@ -304,20 +375,21 @@ protected:
     void remove_run(cursor& c, size_type n, bool& complete) {
         ++version_;
         while (n) {
-            leaf& l = tree_.at(c.leaf);
-            const int k = static_cast<int>(std::min<size_type>(n, static_cast<size_type>(l.keys.count - c.pos)));
+            const int k = static_cast<int>(std::min<size_type>(n, static_cast<size_type>(tree_.count(c.leaf) - c.pos)));
             if (!complete && !tree_.stays_local(c, k)) {
                 tree_.repair(c, comp_);
                 complete = true;
             }
-            for (int i = c.pos; i < c.pos + k; ++i) layout::destroy(l, i);
-            if (!tree_.erase(c, k)) complete = false;
+            for (int i = c.pos; i < c.pos + k; ++i) destroy(c.leaf, i);
+            if (tree_.small()) tree_.erase_few(c.pos, k);
+            else if (!tree_.erase(c, k)) complete = false;
             n -= static_cast<size_type>(k);
             settle(c, complete);
         }
+        after_erase();
     }
     void settle(cursor& c, bool& complete) const {
-        if (c.leaf == nowhere || c.pos < tree_.at(c.leaf).keys.count) return;
+        if (c.leaf == nowhere || c.pos < tree_.count(c.leaf)) return;
         if (!complete) tree_.repair(c, comp_);
         complete = true;
         tree_.settle(c);
@@ -349,7 +421,12 @@ private:
         ++version_;
         ++o.version_;
     }
+    struct guard { // Copying can stop with a tree that has nothing in it.
+        inline_core* owner;
+        ~guard() { owner->after_erase(); }
+    };
     void copy(const inline_core& o) {
+        const guard undo{this};
         if constexpr (layout::all_plain) tree_.copy(alloc_, o.tree_);
         else append_all(o, [](const auto& x) -> const auto& { return x; });
         ++version_;
@@ -358,16 +435,27 @@ private:
     void append_all(Other& o, Pass pass) {
         cursor from, to = past_end();
         bool known = false;
+        if (o.empty()) return;
+        const guard undo{this};
+        if (!tree::few::fits || o.size() > capacity) tree_.plant(alloc_);
+        else tree_.grow_few(alloc_, tree::few::room_for(static_cast<int>(o.size())));
+        const bool small = tree_.small();
         for (bool more = o.tree_.first(from); more; more = o.tree_.next_leaf(from)) {
-            auto& l = o.tree_.at(from.leaf);
-            for (int i = 0; i < l.keys.count; ++i) {
-                if (!known) tree_.last(to);
-                to.pos += !empty();
-                Key key(pass(const_cast<std::conditional_t<std::is_const_v<Other>, const Key, Key>&>(layout::key(l, i))));
+            using K = std::conditional_t<std::is_const_v<Other>, const Key, Key>;
+            auto* keys = const_cast<K*>(o.tree_.keys(from.leaf));
+            Mapped* values = values_of(o.tree_, from.leaf);
+            for (int i = 0, n = o.tree_.count(from.leaf); i < n; ++i) {
+                Key key(pass(keys[i]));
                 Mapped mapped([&]() -> decltype(auto) {
-                    if constexpr (is_map) return pass(*o.value_at(from.leaf, i));
+                    if constexpr (is_map) return pass(values[i]);
                     else return none{};
                 }());
+                if (small) {
+                    tree_.insert_few(static_cast<int>(size()), std::move(key), std::move(mapped));
+                    continue;
+                }
+                if (!known) tree_.last(to);
+                to.pos += !empty();
                 tree_.prepare(alloc_, to);
                 known = place(to, std::move(key), std::move(mapped));
             }
@@ -417,15 +505,16 @@ public:
     reference operator*() const {
         if constexpr (remembers && !is_map) if (version_ == core_->version_) [[likely]] return key_;
         const auto [l, p] = place();
-        const auto& in = core_->tree_.at(l);
-        if constexpr (is_map) return reference(Core::layout::key(in, p), *core_->value_at(l, p));
-        else return static_cast<reference>(Core::layout::key(in, p));
+        const Key& key = core_->tree_.keys(l)[p];
+        if constexpr (is_map) return reference(key, *core_->value_at(l, p));
+        else return static_cast<reference>(key);
     }
     pointer operator->() const { return pointer{**this}; }
 
     lazy_iterator& operator++() {
         if (version_ == core_->version_) [[likely]] {
-            if (pos_ + 1 < core_->tree_.at(leaf_).keys.count) [[likely]] return set(leaf_, pos_ + 1);
+            if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] return set(leaf_, pos_ + 1);
+            if (core_->tree_.small()) return set(nowhere, 0);
             return set(core_->template bound<true>(here()));
         }
         const auto [l, p] = look<true>(core_, leaf_, pos_, remembered());
@@ -435,7 +524,7 @@ public:
         const auto [l, p] = place();
         if (l != nowhere && p > 0) return set(l, p - 1);
         auto c = Core::past_end();
-        if (l != nowhere) c = core_->template bound<false>(Core::layout::key(core_->tree_.at(l), p));
+        if (l != nowhere) c = core_->template bound<false>(core_->tree_.keys(l)[p]);
         core_->tree_.retreat(c);
         return set(c);
     }
@@ -457,7 +546,7 @@ private:
     template<class Cursor>
     lazy_iterator(const Core* core, const Cursor& c) : core_(core) { set(c.leaf, c.pos); }
 
-    const Key& here() const noexcept { return Core::layout::key(core_->tree_.at(leaf_), pos_); }
+    const Key& here() const noexcept { return core_->tree_.keys(leaf_)[pos_]; }
     const Key& remembered() const noexcept {
         if constexpr (remembers) return key_;
         else {
@@ -473,7 +562,19 @@ private:
     // Not inlined, and the key is passed by value: otherwise every comparison of
     // iterators carries a search, and loops that change nothing get slower.
     template<bool Inclusive>
-    [[gnu::noinline]] static spot look(const Core* core, index l, int p, std::conditional_t<remembers, Key, const Key&> k) {
+    static spot look(const Core* core, index l, int p, std::conditional_t<remembers, Key, const Key&> k) {
+        if constexpr (Core::layout::leaf_guide == guide::number) return look_at_numbers<Inclusive>(core, l, p, k);
+        else return look_with_comp<Inclusive>(core, l, p, k);
+    }
+    // Pure, as no comparison of the user's is called. GCC does not see that, because
+    // to it a masked load may write. Loops would then check the version at each step.
+    template<bool Inclusive>
+    [[gnu::noinline, gnu::pure]] static spot look_at_numbers(const Core* core, index l, int p, Key k) noexcept {
+        const auto c = core->template bound_near<Inclusive>(l, p, k);
+        return {c.leaf, c.pos};
+    }
+    template<bool Inclusive>
+    [[gnu::noinline]] static spot look_with_comp(const Core* core, index l, int p, std::conditional_t<remembers, Key, const Key&> k) {
         const auto c = core->template bound_near<Inclusive>(l, p, k);
         return {c.leaf, c.pos};
     }
@@ -508,6 +609,7 @@ public:
     using const_iterator = lazy_iterator<lazy_core, true>;
     using iterator = std::conditional_t<core::is_map, lazy_iterator<lazy_core, false>, const_iterator>;
     using reverse_iterator = std::reverse_iterator<iterator>;
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
     using value_type = typename iterator::value_type;
     using reference = typename iterator::reference;
     using const_reference = typename const_iterator::reference;
@@ -522,6 +624,12 @@ public:
     iterator end() noexcept { return iterator(this, nowhere, 0); }
     const_iterator end() const noexcept { return const_iterator(this, nowhere, 0); }
     const_iterator cend() const noexcept { return end(); }
+    reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
+    const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator(end()); }
+    const_reverse_iterator crbegin() const noexcept { return rbegin(); }
+    reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
+    const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
+    const_reverse_iterator crend() const noexcept { return rend(); }
 
     iterator find(const Key& k) { return find_key<iterator>(k); }
     const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
@@ -551,8 +659,8 @@ public:
         const auto [l, p] = from.place();
         const auto [m, q] = to.place();
         cursor a = core::past_end(), b = core::past_end();
-        if (l != nowhere) a = this->template bound<false>(core::layout::key(this->tree_.at(l), p));
-        if (m != nowhere) b = this->template bound<false>(core::layout::key(this->tree_.at(m), q));
+        if (l != nowhere) a = this->template bound<false>(this->tree_.keys(l)[p]);
+        if (m != nowhere) b = this->template bound<false>(this->tree_.keys(m)[q]);
         size_type n = 0;
         this->tree_.each_leaf(a, b, [&](index, int first, int last) {
             n += static_cast<size_type>(last - first);
@@ -571,7 +679,7 @@ private:
     template<class It>
     It find_key(const Key& k) const {
         int p = 0;
-        const index l = this->tree_.lookup(k, this->comp_, p);
+        const index l = this->locate(k, p);
         return It(this, l, p);
     }
     template<class It, class Q>

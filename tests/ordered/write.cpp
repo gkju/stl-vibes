@@ -3,7 +3,7 @@
 #include <vibes/fastmap.hpp>
 #include <vibes/fastset.hpp>
 
-#include "keys.hpp"
+#include "arguments.hpp"
 
 #include <functional>
 #include <map>
@@ -159,6 +159,11 @@ int main() {
         sets<float>(5);
         sets<double, std::greater<>>(6);
 #endif
+        found_keys_as_arguments<vibes::fastwriteset<std::uint32_t>>(1);
+        found_keys_as_arguments<vibes::fastwriteset<double, std::greater<>>>(2);
+        found_keys_as_arguments<vibes::fastfastset<std::int64_t>>(3);
+        found_values_as_arguments<vibes::fastwritemap>();
+        found_values_as_arguments<vibes::fastfastmap<std::uint32_t, std::uint32_t>>(1, [](std::uint64_t r) { return static_cast<std::uint32_t>(r); });
         threads();
     }
 }

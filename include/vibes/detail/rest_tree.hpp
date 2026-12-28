@@ -22,7 +22,7 @@ public:
 
     using core::core;
 
-    Bits key(place p) const noexcept { return this->tree_.at(p.leaf).keys[p.pos]; }
+    Bits key(place p) const noexcept { return this->tree_.keys(p.leaf)[p.pos]; }
     Mapped* value(place p) const noexcept requires(core::is_map) { return this->value_at(p.leaf, p.pos); }
 
     place find(Bits k) const {
@@ -41,7 +41,7 @@ public:
     place first() const { cursor c; this->tree_.first(c); return of(c); }
     place last() const { cursor c; this->tree_.last(c); return of(c); }
     place next(place p) const {
-        if (p.pos + 1 < this->tree_.at(p.leaf).keys.count) return {p.leaf, p.pos + 1};
+        if (p.pos + 1 < this->tree_.count(p.leaf)) return {p.leaf, p.pos + 1};
         return bound<true>(key(p));
     }
 
@@ -65,12 +65,22 @@ public:
     // Insert k, which is not there. If memory runs out, m keeps its value.
     void insert_moved(Bits k, Mapped& m) {
         cursor c;
+        if (this->tree_.small()) {
+            this->tree_.find_few(c.pos, k, this->comp_);
+            place_few(c, std::move(k), std::move(m));
+            return;
+        }
         this->tree_.locate(c, k, this->comp_);
         this->tree_.prepare(this->alloc_, c);
         place_at(c, std::move(k), std::move(m));
     }
     // k comes after every other key.
     void append(cursor& c, bool& known, Bits k, Mapped&& m) {
+        if (this->tree_.small()) {
+            c.pos = static_cast<int>(this->size());
+            known = place_few(c, std::move(k), std::move(m));
+            return;
+        }
         if (!known) this->tree_.last(c);
         c.pos += !this->empty();
         this->tree_.prepare(this->alloc_, c);
@@ -80,6 +90,16 @@ public:
 
 private:
     static place of(const cursor& c) noexcept { return {c.leaf, c.leaf == nowhere ? 0 : c.pos}; }
+    // The same without a tree, or when this element makes it one.
+    bool place_few(cursor& c, Bits&& k, Mapped&& m) {
+        c.leaf = 0;
+        if (this->tree_.prepare_few(this->alloc_)) {
+            this->tree_.prepare(this->alloc_, c);
+            return place_at(c, std::move(k), std::move(m));
+        }
+        this->tree_.insert_few(c.pos, std::move(k), std::move(m));
+        return false;
+    }
     bool place_at(cursor& c, Bits&& k, Mapped&& m) noexcept { return core::place(c, std::move(k), std::move(m)); }
 };
 
