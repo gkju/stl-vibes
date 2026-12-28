@@ -1,6 +1,8 @@
 A microarchitecture-tuned, vectorised reimplementation of selected C++ STL algorithms and data structures. With pogo++, which picks data structures from a recorded profile of your program.
 
-**stl-vibes is a convenient, plug-and-play package for speeding up general-purpose software, a drop-in improvement for the STL.** It packages known techniques from published work and adds some improvements of its own, so that an existing C++ program gets them by changing a type or a function name. It is not an improvement over state-of-the-art specialised algorithms. Those may be as fast or faster, and so may code rewritten around the right data structure.
+**stl-vibes is a deterministic and general way to speed up a lot of C++ software.** The goal is that programs adopt it automatically, without an LLM, and that the same input always gives the same result. The effort goes into the library and its tools once, not into rewriting each program. For now you replace a standard type or function with ours by changing its name.
+
+It is a convenient, plug-and-play package, meant as a drop-in improvement for the STL. It brings together known techniques from published work and adds some improvements of its own. It is not an improvement over state-of-the-art specialised algorithms. Those may be as fast or faster, and so may code rewritten around the right data structure.
 
 **Experimental.** The library is young, its interfaces may still change, and it may have bugs. Test your program with it before you rely on it. So far it has been tested and timed on one kind of processor, an AMD Zen 5 with AVX-512, under Linux with GCC 15 and Clang 21. We have hardly any timings without AVX-512.
 
