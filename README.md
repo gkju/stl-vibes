@@ -48,6 +48,15 @@ They need C++20, and use AVX-512 or SSE2 if there is any. See the [design](wiki/
 cmake -S tests/unordered -B build -G Ninja && cmake --build build && ctest --test-dir build -j8
 ```
 
+## Can my program use the fast types?
+
+The `fast` containers move their elements. [element-pointers](tools/pointers/README.md) reads a program and lists each `std::set`, `std::map` and unordered container, with the places where a pointer, reference or iterator to an element is used after the container may have changed. It is built on Clang.
+
+```sh
+cmake -S tools/pointers -B build/pointers -G Ninja && cmake --build build/pointers
+build/pointers/element-pointers -p <folder with compile_commands.json>
+```
+
 ## Licence
 
 Copyright 2026 the stl-vibes authors. Licensed under the [Apache License 2.0](LICENSE). A few benchmark programs contain code from elsewhere under its own terms, listed in [bench/classic/LICENSES.md](bench/classic/LICENSES.md).

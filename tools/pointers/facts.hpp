@@ -1,0 +1,110 @@
+// What the first pass (collect.cpp) writes down about each function, and the
+// second pass (link.cpp) puts together for the whole program.
+#pragma once
+
+#include <map>
+#include <string>
+#include <tuple>
+#include <unordered_map>
+#include <vector>
+
+// Strings are stored once and passed around as numbers.
+using sym = int;
+class symbols {
+    std::unordered_map<std::string, sym> ids_;
+    std::vector<const std::string*> text_;
+
+public:
+    symbols() { (*this)(""); }
+    sym operator()(const std::string& s) {
+        const auto [it, added] = ids_.try_emplace(s, static_cast<sym>(text_.size()));
+        if (added) text_.push_back(&it->first);
+        return it->second;
+    }
+    const std::string& operator[](sym s) const { return *text_[static_cast<std::size_t>(s)]; }
+    std::size_t size() const { return text_.size(); }
+};
+
+// A container, or a name for one. The first letter of the key says which:
+//   v  a local variable         g  a global or static variable
+//   f  a member, of any object  p  what parameter i of a function refers to
+//   r  what a function returns  t  some container of this type, not known which
+// "[]" at the end stands for the containers inside another object.
+// object says whose member it is: P<i> for parameter i (0 is `this`) or L<name>
+// for a local variable, then the path from there. Empty if that is not known.
+struct place {
+    sym key = 0, object = 0;
+    auto operator<=>(const place&) const = default;
+};
+
+enum class family { ordered_set, ordered_map, unordered_set, unordered_map };
+struct place_info {
+    sym name = 0, type = 0, loc = 0;
+    family kind = family::ordered_set;
+    bool remembers = false; // An ordered fast iterator finds its key again after a change.
+    bool declared = false;  // By value, in the program's own code: something one could replace.
+};
+
+// A pointer, reference or iterator that may point to an element.
+struct loan {
+    enum source { element, parameter, call, captured } from = element;
+    place of;         // element: of this container
+    int index = 0;    // parameter: its number. call: the number of the call_site
+    sym variable = 0; // captured: the variable that a lambda shares
+    bool iterator = false, end = false, through_iterator = false;
+    bool followed = false; // Not the thing itself but what it points to.
+    // For names of objects, two things matter: where the object is, and what the
+    // pointers stored in it point to. The second kind is marked `within`.
+    bool within = false;
+    bool stored = false; // parameter: not the object it refers to, but what is stored there.
+    sym how = 0, loc = 0;
+    auto operator<=>(const loan&) const = default;
+};
+using loans = std::vector<int>; // Sorted numbers of loans in function::table.
+
+struct live_loan {
+    int which = 0;
+    sym holder = 0, use = 0;
+};
+struct argument {
+    loans held;
+    std::vector<place> containers;
+    sym object = 0;
+};
+struct call_site {
+    sym callee = 0, loc = 0;
+    std::vector<argument> args; // args[0] is `this`.
+    std::vector<live_loan> live; // Still needed when the call returns.
+    bool listed = false; // Has its arguments filled in.
+};
+struct change {
+    place of;
+    sym how = 0, loc = 0;
+    std::vector<live_loan> live;
+};
+struct escape {
+    loans held;
+    sym where = 0, loc = 0;
+};
+
+struct function {
+    sym name = 0;
+    std::vector<loan> table;
+    std::vector<call_site> calls;
+    std::vector<change> changes;
+    std::vector<escape> escapes;
+    std::vector<escape> copies; // References bound to what an unordered map's iterator returned.
+    loans returned;
+};
+
+struct facts {
+    symbols text;
+    std::map<sym, place_info> places;
+    std::map<sym, function> functions;
+    std::vector<std::pair<sym, place>> names;                 // The first is another name for the second.
+    std::vector<std::pair<sym, sym>> overriders;              // Virtual function, what overrides it.
+    std::map<sym, std::vector<std::pair<sym, loans>>> stored; // Captured variable: function, loans it put there.
+    std::vector<sym> unread;                                  // Functions that Clang could not make a flow graph for.
+    std::vector<std::tuple<place, sym, sym>> handed_out;      // Container, unseen function that may change it, where.
+    std::vector<std::tuple<place, sym, sym>> std_only;        // Container, member the replacements lack, where.
+};
