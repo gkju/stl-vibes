@@ -181,5 +181,5 @@ std::string order::other_than_keys(const CXXRecordDecl* container) {
     pointing_ = f_.carries(key) || has_unique_ptr(key);
     seen_.clear();
     auto why = comparison(record(by), key, 0);
-    return why.empty() ? why : "is in an order that may depend on more than the keys: the comparison " + why;
+    return why.empty() ? why : "is in an order that may depend on more than the keys, and elements are erased: the comparison " + why;
 }

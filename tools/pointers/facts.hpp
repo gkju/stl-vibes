@@ -158,6 +158,7 @@ struct facts {
     std::map<sym, std::vector<std::pair<sym, loans>>> stored; // Captured variable: function, loans it put there.
     std::vector<sym> unread;                                  // Functions that the tool cannot follow.
     std::vector<std::tuple<sym, sym, sym>> doubts;            // Container, why nothing can be proved about it, where.
+    std::vector<std::tuple<sym, sym, sym>> orders;            // The same, if elements are erased. See order.hpp.
     std::map<sym, sym> called;                                // Functions of the program without a body here: name.
     std::map<sym, std::set<sym>> reach;                       // For those, containers that their arguments lead to.
     std::set<std::pair<sym, sym>> makes;                      // Container, constructor of something in its elements.
