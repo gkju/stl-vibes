@@ -1600,6 +1600,7 @@ g++ -include choices.hpp app.cpp -o app
 </code></pre>
 <p>Without the flag, nothing is recorded and nothing is slower.</p>
 <p><code>profile app.trace --json choices.json</code> writes the same findings for other tools: for each container its place in the source, what was called, the time of every type and the pick.</p>
+<p>If nothing in the recording depends on the order of the keys, the tool also times our hash containers and says when one is faster. One run can't prove that the order never matters, so check the program before you switch.</p>
 <details>
 <summary>What the tool prints</summary>
 <pre><code>queue: set of i32,i32

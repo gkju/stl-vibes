@@ -54,6 +54,8 @@ Without the flag, nothing is recorded and nothing is slower.
 
 `profile app.trace --json choices.json` writes the same findings for other tools: for each container its place in the source, what was called, the time of every type and the pick.
 
+If nothing in the recording depends on the order of the keys, the tool also times our hash containers and says when one is faster. One run can't prove that the order never matters, so check the program before you switch.
+
 <details>
 <summary>What the tool prints</summary>
 

@@ -2,10 +2,12 @@
 #include "candidates.hpp"
 #include "measured.hpp"
 
+#include <vibes/fast_unordered.hpp>
 #include <vibes/fastmap.hpp>
 #include <vibes/fastset.hpp>
 #include <vibes/map.hpp>
 #include <vibes/set.hpp>
+#include <vibes/unordered.hpp>
 #ifdef WITH_EASTL
 #include <EASTL/map.h>
 #include <EASTL/set.h>
@@ -60,7 +62,7 @@ result run(const recording& r, const site& s, const std::vector<std::vector<K>>&
                 hits += at != set.end();
                 break;
             case call::bound:
-                at = set.lower_bound(*k++);
+                if constexpr (requires { set.lower_bound(*k); }) at = set.lower_bound(*k++);
                 hits += at != set.end();
                 break;
             case call::begin: at = set.begin(); break;
@@ -81,7 +83,7 @@ result run(const recording& r, const site& s, const std::vector<std::vector<K>>&
             case call::back:
                 for (u64 i = 0; i < e.key && !set.empty(); ++i) {
                     if (at == set.begin()) break;
-                    --at;
+                    if constexpr (requires { --at; }) --at;
                 }
                 break;
             }
@@ -98,6 +100,8 @@ struct types_for {
     using std_t = std::map<K, T>;
     using vibes_t = vibes::map<K, T>;
     using fast_t = vibes::fastmap<K, T>;
+    using hash_t = vibes::unordered_map<K, T>;
+    using fast_hash_t = vibes::fast_unordered_map<K, T>;
 #ifdef WITH_EASTL
     using eastl_t = eastl::map<K, T>;
 #endif
@@ -108,6 +112,8 @@ struct types_for<K, void> {
     using std_t = std::set<K>;
     using vibes_t = vibes::set<K>;
     using fast_t = vibes::fastset<K>;
+    using hash_t = vibes::unordered_set<K>;
+    using fast_hash_t = vibes::fast_unordered_set<K>;
 #ifdef WITH_EASTL
     using eastl_t = eastl::set<K>;
 #endif
@@ -123,9 +129,13 @@ std::vector<timing> time_all(const recording& r, const site& s, const fit& f, in
 
     std::vector<std::vector<K>> keys;
     std::size_t count = 0;
+    [[maybe_unused]] bool ordered = false; // Whether a hash container can't answer some call.
     for (const auto c : s.containers) {
         auto& to = keys.emplace_back();
-        for (const entry& e : r.containers[c].calls) if (trace::has_key(e.what)) to.push_back(code::from(static_cast<bits>(e.key)));
+        for (const entry& e : r.containers[c].calls) {
+            if (trace::has_key(e.what)) to.push_back(code::from(static_cast<bits>(e.key)));
+            ordered |= uses_order(e.what);
+        }
         count += r.containers[c].calls.size();
     }
     std::vector<timing> all;
@@ -155,6 +165,10 @@ std::vector<timing> time_all(const recording& r, const site& s, const fit& f, in
         if constexpr (std::is_integral_v<K>) {
             one(std::type_identity<typename t::template fitted<dist::dense<>>>(), dense_);
             if (f.dense) one(std::type_identity<typename t::template fitted<measured_dense>>(), dense_fit);
+        }
+        if constexpr (std::is_arithmetic_v<K>) if (!ordered) { // Pairs have no std::hash.
+            one(std::type_identity<typename t::hash_t>(), hash_);
+            one(std::type_identity<typename t::fast_hash_t>(), fast_hash_);
         }
     }
     return all;

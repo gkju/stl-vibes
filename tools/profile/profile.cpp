@@ -325,6 +325,14 @@ int choose(const std::vector<timing>& t) {
     return best;
 }
 
+// The faster hash container, if it is clearly faster than the choice above. -1 if there is none.
+int unordered(const std::vector<timing>& t, int best) {
+    const int id = t[hash_].ns < t[fast_hash_].ns ? hash_ : fast_hash_;
+    const double other = std::min(t[static_cast<std::size_t>(best)].ns, t[static_cast<std::size_t>(tree_of(t))].ns);
+    return t[static_cast<std::size_t>(id)].ns > 0 && t[static_cast<std::size_t>(id)].ns < 0.9 * other ? id : -1;
+}
+std::string unordered_name(int id, bool map) { return std::string(id == fast_hash_ ? "fast_" : "") + "unordered_" + (map ? "map" : "set"); }
+
 std::string identifier(const std::string& name) {
     std::string s = "keys_of_";
     for (const char c : name) s += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
@@ -390,7 +398,9 @@ std::string as_json(const site& s, const profile& p, const std::vector<timing>& 
     field("typical", p.typical);
     o << ",\n     \"operations\": {\"insert\": " << calls(call::insert) + calls(call::load) << ", \"erase\": " << calls(call::erase) << ", \"find\": " << calls(call::find)
       << ", \"bound\": " << calls(call::bound) << ", \"begin\": " << calls(call::begin) << ", \"steps\": " << p.steps << "}";
-    field("order_used", yes(calls(call::bound) || calls(call::begin) || calls(call::last) || p.steps));
+    bool ordered = p.steps != 0;
+    for (const call c : {call::bound, call::begin, call::last}) ordered |= calls(c) != 0;
+    field("order_used", yes(ordered));
     field("hot_share", p.hot);
     if (fits(s) && !p.inserted.empty()) {
         field("keys", quoted(describe(s, p)));
@@ -414,6 +424,9 @@ std::string as_json(const site& s, const profile& p, const std::vector<timing>& 
     field("definitions", quoted(plain ? "" : table));
     field("speed_over_std", t[std_].ns / t[static_cast<std::size_t>(plain ? tree : best)].ns);
     field("speed_over_tree", t[static_cast<std::size_t>(tree)].ns / t[static_cast<std::size_t>(plain ? tree : best)].ns);
+    if (const int id = unordered(t, best); id >= 0) // Only right if the program never needs the order, which one run can't prove.
+        o << ",\n     \"if_order_is_never_needed\": {\"pick\": " << quoted("vibes::" + unordered_name(id, map)) << ", \"header\": " << (id == hash_ ? "\"vibes/unordered.hpp\"" : "\"vibes/fast_unordered.hpp\"")
+          << ", \"speed_over_std\": " << t[std_].ns / t[static_cast<std::size_t>(id)].ns << "}";
     return o.str() + "}";
 }
 
@@ -508,6 +521,7 @@ int main(int argc, char** argv) try {
         const auto [d, table] = source(*s, f, best);
         if (d == "void") std::printf("  -> keep the tree, %s is the faster one with %.2f times the speed of std\n", tree_of(t) == vibes_ ? "vibes" : "fast", t[std_].ns / t[static_cast<std::size_t>(tree_of(t))].ns);
         else std::printf("  -> %s, %.2f times the speed of the faster tree and %.2f of std\n", d.c_str(), t[static_cast<std::size_t>(tree_of(t))].ns / t[static_cast<std::size_t>(best)].ns, t[std_].ns / t[static_cast<std::size_t>(best)].ns);
+        if (const int id = unordered(t, best); id >= 0) std::printf("  -> vibes::%s if the program never needs the order of the keys, %.2f times the speed of std\n", unordered_name(id, s->mapped_bytes != 0).c_str(), t[std_].ns / t[static_cast<std::size_t>(id)].ns);
         if (!test.empty()) for (const site& o : other.sites) if (o.name == s->name && o.kind == s->kind && o.mapped_bytes == s->mapped_bytes) {
             t = replay(other, o, f, rounds);
             print("other run");
