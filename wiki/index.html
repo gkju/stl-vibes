@@ -757,6 +757,164 @@ Key">Anything else</td>
 <li><strong>One element more, and the list becomes the first leaves of a tree.</strong> When the last element is erased, the container has no tree again.</li>
 <li><strong>An empty container uses no memory of its own.</strong> It takes 40 bytes in <code>set</code> and <code>map</code> and 48 in the others. <code>std::set</code> takes 48.</li>
 </ul>
+<p>Sets of a few <code>int</code> keys, GCC:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>Elements</th>
+<th><code>std::set</code></th>
+<th><code>vibes::set</code></th>
+<th><code>fastset</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+">Fill one, nanoseconds</td>
+<td data-l="Elements">1</td>
+<td data-l="std::set">8.4</td>
+<td data-l="vibes::set">13.4</td>
+<td data-l="fastset">10.2</td>
+</tr>
+<tr>
+<td data-l="
+
+">Fill one, nanoseconds</td>
+<td data-l="Elements">4</td>
+<td data-l="std::set">55</td>
+<td data-l="vibes::set">56</td>
+<td data-l="fastset">40</td>
+</tr>
+<tr>
+<td data-l="
+
+">Fill one, nanoseconds</td>
+<td data-l="Elements">16</td>
+<td data-l="std::set">375</td>
+<td data-l="vibes::set">270</td>
+<td data-l="fastset">220</td>
+</tr>
+<tr>
+<td data-l="
+
+">Fill one, nanoseconds</td>
+<td data-l="Elements">32</td>
+<td data-l="std::set">975</td>
+<td data-l="vibes::set">554</td>
+<td data-l="fastset">510</td>
+</tr>
+<tr>
+<td data-l="
+
+">Copy one</td>
+<td data-l="Elements">1</td>
+<td data-l="std::set">7.8</td>
+<td data-l="vibes::set">10.8</td>
+<td data-l="fastset">9.9</td>
+</tr>
+<tr>
+<td data-l="
+
+">Copy one</td>
+<td data-l="Elements">4</td>
+<td data-l="std::set">32</td>
+<td data-l="vibes::set">17.5</td>
+<td data-l="fastset">9.3</td>
+</tr>
+<tr>
+<td data-l="
+
+">Copy one</td>
+<td data-l="Elements">16</td>
+<td data-l="std::set">268</td>
+<td data-l="vibes::set">91</td>
+<td data-l="fastset">9.2</td>
+</tr>
+<tr>
+<td data-l="
+
+">Copy one</td>
+<td data-l="Elements">32</td>
+<td data-l="std::set">629</td>
+<td data-l="vibes::set">251</td>
+<td data-l="fastset">24</td>
+</tr>
+<tr>
+<td data-l="
+
+">Look up one key</td>
+<td data-l="Elements">1</td>
+<td data-l="std::set">0.9</td>
+<td data-l="vibes::set">2.0</td>
+<td data-l="fastset">1.4</td>
+</tr>
+<tr>
+<td data-l="
+
+">Look up one key</td>
+<td data-l="Elements">4</td>
+<td data-l="std::set">10.2</td>
+<td data-l="vibes::set">2.1</td>
+<td data-l="fastset">1.5</td>
+</tr>
+<tr>
+<td data-l="
+
+">Look up one key</td>
+<td data-l="Elements">16</td>
+<td data-l="std::set">18.9</td>
+<td data-l="vibes::set">2.0</td>
+<td data-l="fastset">1.7</td>
+</tr>
+<tr>
+<td data-l="
+
+">Look up one key</td>
+<td data-l="Elements">32</td>
+<td data-l="std::set">25</td>
+<td data-l="vibes::set">2.4</td>
+<td data-l="fastset">3.6</td>
+</tr>
+<tr>
+<td data-l="
+
+">Memory of one, bytes</td>
+<td data-l="Elements">1</td>
+<td data-l="std::set">96</td>
+<td data-l="vibes::set">120</td>
+<td data-l="fastset">80</td>
+</tr>
+<tr>
+<td data-l="
+
+">Memory of one, bytes</td>
+<td data-l="Elements">4</td>
+<td data-l="std::set">240</td>
+<td data-l="vibes::set">232</td>
+<td data-l="fastset">80</td>
+</tr>
+<tr>
+<td data-l="
+
+">Memory of one, bytes</td>
+<td data-l="Elements">16</td>
+<td data-l="std::set">816</td>
+<td data-l="vibes::set">776</td>
+<td data-l="fastset">176</td>
+</tr>
+<tr>
+<td data-l="
+
+">Memory of one, bytes</td>
+<td data-l="Elements">32</td>
+<td data-l="std::set">1584</td>
+<td data-l="vibes::set">1448</td>
+<td data-l="fastset">800</td>
+</tr>
+</tbody>
+</table></div>
 <details>
 <summary>What the small form does differently</summary>
 <ul>
@@ -771,7 +929,7 @@ Key">Anything else</td>
 <ul>
 <li><strong>Small keys are copied into the tree</strong>, so a search rarely has to visit an element.</li>
 <li><strong>An iterator remembers its element and its place in the tree.</strong> If the place has changed, the element says which leaf it is in now. This is why each element stores its leaf.</li>
-<li><strong>It takes more memory than the fast versions.</strong> With few elements it takes about as much as <code>std::set</code>, and up to 1.7 times as much just after it has grown.</li>
+<li><strong>It takes more memory than the fast versions.</strong> With few elements it takes about as much as <code>std::set</code>, and up to 1.8 times as much just after the tree is made.</li>
 </ul>
 <details>
 <summary>What is missing compared with today's standard</summary>
@@ -1169,20 +1327,20 @@ Case">Many small sets of intervals, each asked for its neighbours</td>
 <tr>
 <td data-l="
 
-Case">Copying small sets, for each of 16 numbers</td>
-<td data-l="Result"><code>std::set</code> 8 ns, <code>fastset</code> 14, <code>vibes::set</code> 24. With 32-byte keys <code>fastset</code> takes 7 times as long as <code>std::set</code></td>
+Case">Exactly one element</td>
+<td data-l="Result">Filling <code>vibes::set</code> takes 1.3 to 1.6 times as long as <code>std::set</code>, and it uses 1.25 to 1.45 times as much memory. Walking a <code>fastset</code> with iterators takes 2 to 8 times as long</td>
+</tr>
+<tr>
+<td data-l="
+
+Case">49 to about 128 elements in <code>set</code> and <code>map</code></td>
+<td data-l="Result">They take 1.2 to 1.8 times the memory of <code>std::set</code>, because the first blocks stay when the tree is made</td>
 </tr>
 <tr>
 <td data-l="
 
 Case">Adding 16 numbers in ascending order, for each</td>
 <td data-l="Result"><code>std::set</code> 9 ns, <code>fastset</code> 10, <code>vibes::set</code> 24</td>
-</tr>
-<tr>
-<td data-l="
-
-Case">Memory with 16 numbers, for each</td>
-<td data-l="Result"><code>std::set</code> 54 bytes, <code>vibes::set</code> 83, <code>fastset</code> 26</td>
 </tr>
 <tr>
 <td data-l="
