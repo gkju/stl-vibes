@@ -2,11 +2,11 @@
 
 **In short:** One B-tree with wide nodes, in three versions. The first keeps every promise `std::set` made in C++11. The other two give up promises that few programs use, and get faster for it. A variant of the last one is made for sets that mostly change.
 
-The tree follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/) ("B minus tree"), from his book on fast algorithms. It is the default layout for now. Other layouts and cache tuning come later.
+The tree builds on Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/) ("B minus tree"), from his book on fast algorithms. It is the default layout for now. Other layouts and cache tuning come later.
 
 | Types | Header | Where keys live | What stays valid when the container changes |
 |---|---|---|---|
-| `vibes::set`, `vibes::map` | `set.hpp`, `map.hpp` | Each in its own place, which never moves | Pointers, references and iterators, as the standard asks |
+| `vibes::set`, `vibes::map`, `vibes::multiset`, `vibes::multimap` | `set.hpp`, `map.hpp` | Each in its own place, which never moves | Pointers, references and iterators, as the standard asks |
 | `vibes::fastset`, `vibes::fastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Iterators, but only for small plain keys, and they search again if the key moved far |
 | `vibes::fastfastset`, `vibes::fastfastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Nothing. There are no iterators |
 | `vibes::fastwriteset`, `vibes::fastwritemap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree, in any order within a leaf | Nothing, and walking in order moves keys too |
@@ -59,6 +59,45 @@ He also uses huge memory pages. We don't ask for them.
 
 </details>
 
+## Few elements
+
+**In short:** A container with few elements has no tree. All of it is in one short block, which is searched like a leaf.
+
+- **`set` and `map` do this for up to 48 elements.** A block has a sorted list of pointers, copies of small keys, and places for the elements themselves. When it is full, a second block has a longer list and more places. The first block stays, because elements may not move.
+- **The other types do it for up to 31.** Their block has only keys and values, and grows like a `std::vector`.
+- **One element more, and the list becomes the first leaves of a tree.** When the last element is erased, the container has no tree again.
+- **An empty container uses no memory of its own.** It takes 40 bytes in `set` and `map` and 48 in the others. `std::set` takes 48.
+
+Sets of a few `int` keys, GCC:
+
+| | Elements | `std::set` | `vibes::set` | `fastset` |
+|---|---|---|---|---|
+| Fill one, nanoseconds | 1 | 8.2 | 13.0 | 10.3 |
+| Fill one, nanoseconds | 4 | 54 | 54 | 40 |
+| Fill one, nanoseconds | 16 | 376 | 268 | 224 |
+| Fill one, nanoseconds | 32 | 955 | 555 | 506 |
+| Copy one | 1 | 7.5 | 10.1 | 9.2 |
+| Copy one | 4 | 32 | 14.8 | 8.9 |
+| Copy one | 16 | 261 | 77 | 9.1 |
+| Copy one | 32 | 599 | 218 | 24 |
+| Look up one key | 1 | 0.9 | 1.8 | 1.4 |
+| Look up one key | 4 | 10.0 | 1.9 | 1.5 |
+| Look up one key | 16 | 18.7 | 2.0 | 1.6 |
+| Look up one key | 32 | 24 | 2.4 | 3.3 |
+| Memory of one, bytes | 1 | 96 | 120 | 80 |
+| Memory of one, bytes | 4 | 240 | 232 | 80 |
+| Memory of one, bytes | 16 | 816 | 776 | 176 |
+| Memory of one, bytes | 32 | 1584 | 1448 | 800 |
+
+<details>
+<summary>What the small form does differently</summary>
+
+- With up to 8 keys, adding compares them one by one. A vector would have to wait for the key that was written just before.
+- With your own comparison, each step of the binary search is free of branches. In a large tree it guesses instead, because that starts to load the next key from memory early.
+- Types that need more than 16-byte alignment always use a tree.
+
+</details>
+
 ## `set` and `map`
 
 **In short:** Elements stay where they were first put, and the tree sorts pointers to them.
@@ -67,12 +106,12 @@ He also uses huge memory pages. We don't ask for them.
 
 - **Small keys are copied into the tree**, so a search rarely has to visit an element.
 - **An iterator remembers its element and its place in the tree.** If the place has changed, the element says which leaf it is in now. This is why each element stores its leaf.
-- **It takes more memory than the fast versions**, and in very small sets more than `std::set`.
+- **It takes more memory than the fast versions.** With few elements it takes about as much as `std::set`, and up to 1.8 times as much just after the tree is made.
 
 <details>
 <summary>What is missing compared with today's standard</summary>
 
-The rules are those of C++11, and the code needs a C++20 compiler.
+The rules are those of C++11, and the code needs a C++20 compiler. GCC 13 is new enough.
 
 - **No `extract`, `merge` or node handles** (C++17). Elements live in blocks owned by one container, so a single one can't be handed over.
 - No `insert_range` or `from_range` (C++23), no `erase` by a transparent key (C++23), and it isn't `constexpr` (C++26).
@@ -81,6 +120,93 @@ The rules are those of C++11, and the code needs a C++20 compiler.
 - Memory of erased elements is used again by the same container, but goes back to the allocator only with `clear()` or the destructor.
 
 It does have the later `contains`, `try_emplace`, `insert_or_assign`, `erase_if` and transparent lookup.
+
+</details>
+
+## `multiset` and `multimap`
+
+**In short:** The same tree. Equal keys simply lie next to each other, across as many nodes as they need.
+
+![A run of equal keys in three leaves, and where the two searches end](diagrams/bm-equal.svg)
+
+- **Equal keys keep the order in which they came.** A new one goes after the others. With a hint, it goes as close as possible before the hint.
+- **Separators may be equal too.** The search for the first equal key goes left of every separator with that key, and the search for the end of the run goes right of them. Each ends in the right leaf without trying its neighbours.
+- **An iterator finds its place by address**, not by key, so it never confuses equal elements. Erasing one through its iterator compares no keys, however many equal ones there are.
+- **`count` adds up whole leaves** and never visits the elements. In `std::multiset` it walks from one element to the next.
+- **`find` returns the first equal key.** The standard allows any of them, but programs may have come to rely on the first, which is what GCC's library returns.
+
+### How fast they are
+
+Multisets of 32-bit keys, where each key occurs 4 times. Nanoseconds each, GCC, with 1,024 and 65,536 elements:
+
+| | `std::multiset` | `eastl::multiset` | `vibes::multiset` |
+|---|---|---|---|
+| Add in random order | 48 / 84 | 48 / 87 | 40 / 51 |
+| Find, many separate lookups | 67 / 99 | 69 / 98 | 8.8 / 9.6 |
+| Find, each lookup needs the last result | 64 / 90 | 62 / 89 | 40 / 41 |
+| Count the elements with a key | 88 / 120 | 130 / 190 | 14 / 16 |
+| Walk through all | 6.7 / 12 | 6.4 / 11 | 1.1 / 1.5 |
+| Remove all elements with a key, for each element | 45 / 69 | 44 / 67 | 16 / 20 |
+| Copy | 27 / 26 | 27 / 26 | 18 / 18 |
+| Bytes for each element | 48 / 48 | 48 / 48 | 51 / 36 |
+
+**In tiny containers the gain is small, and some operations lose.** They have the short block described [above](#few-elements) instead of a tree. With 4 elements, all of them are equal here, so `std::multiset` finds the key at its root:
+
+| 4 and 16 elements | `std::multiset` | `eastl::multiset` | `vibes::multiset` |
+|---|---|---|---|
+| Add in random order | 21 / 32 | 21 / 32 | 25 / 33 |
+| Find, each lookup needs the last result | 18 / 29 | 19 / 30 | 29 / 28 |
+| Find, many separate lookups | 4.7 / 22 | 5.2 / 21 | 9.5 / 7.5 |
+| Look up a key that isn't there | 8.9 / 21 | 9.2 / 21 | 4.9 / 3.4 |
+| Count the elements with a key | 14 / 36 | 14 / 40 | 7.9 / 5.6 |
+| Copy | 24 / 22 | 24 / 22 | 18 / 12 |
+| Walk through all | 1.4 / 2.2 | 1.3 / 2.1 | 0.5 / 0.5 |
+| Walk through and erase every third | 3.2 / 5.4 | 3.0 / 4.7 | 1.3 / 1.6 |
+| Bytes for each element | 60 / 51 | 60 / 51 | 58 / 49 |
+
+<details>
+<summary>More losses, long runs, and how this was measured</summary>
+
+- **With 4 elements**, replacing elements through their iterators takes 1.2 to 1.6 times as long for small keys, `equal_range` up to 2.5 times when all keys are equal, and adding with a hint after `lower_bound` 1.3 to 2.2 times.
+- **With 16 elements**, `++` on an iterator saved before many changes takes 1.2 to 1.7 times as long, unless all keys differ. With 16 equal keys, `find` takes up to 1.6 times as long and adding with a hint up to 2.2 times.
+- **Adding in ascending order to 4 or 16 elements** takes about 1.5 times as long with Clang. With GCC it is faster than in `std::multiset`.
+- **Adding in ascending order** is about even with GCC from 1,024 elements on. With Clang it is about 25% slower than in `std::multiset` at 65,536.
+- **Long runs gain most.** Counting 64 equal keys among 65,536 elements takes 32 ns instead of 703, and counting 1,024 equal keys 57 ns instead of 2,169.
+- **Walking through equal keys and erasing every third** is only about as fast as in `std::multiset` when all 1,024 keys are equal.
+- **Multimaps with small keys** behave like multisets. From 32-bit keys to `double`, with 65,536 elements and GCC, adding takes 58 ns instead of 131 and counting 19 instead of 123. With 4 elements they lose in the same places.
+- **Multimaps with strings as keys** (each 4 times) gain less, because a search has to visit elements. With 65,536 elements, adding takes 91 ns instead of 190 and counting 103 instead of 211. They lose in more places:
+  - Adding in ascending order at 65,536 elements is 25% slower with GCC and 41% with Clang.
+  - With 1,024 elements, each takes 108 bytes instead of 80.
+  - With 4 elements, a chained `find` takes up to 1.4 times as long and adding up to 13% longer. Each element takes 98 bytes instead of 92, and with 16 it takes 89 instead of 83.
+- **Measured** on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs. For multisets at most two other cores were busy, for multimaps up to 3.5. The numbers for 4 and 16 elements are from a later run with the short blocks, on a busier machine.
+- **Don't rely on the multimaps of 1,024 elements** with different keys or strings. With GCC, most of those numbers differ by more than half between runs. So does about a third of them for strings in a multimap of 4 and for a few multisets of 4 and 16. The columns ending in `_spread` show the largest result divided by the smallest, for every number.
+- **Not measured yet:** a million elements, and for multisets all keys equal at 65,536. From 1,024 elements on, nothing was timed again after the short blocks were added.
+- **All results** are in [`multi.csv`](https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results/multi.csv).
+
+</details>
+
+<details>
+<summary>The other ways we could have done it</summary>
+
+| Idea | Why not |
+|---|---|
+| One tree entry for each different key, with a list of its elements | Every element pays for the list, even when most keys occur once. Iterators have to know two structures |
+| Number the elements, and sort by key and number | More bytes in every node. A hint can ask for a place between two numbers that has none left |
+| Keep equal keys in one leaf, with overflow leaves behind it | Long runs turn into linked lists, and finding the middle of one gets slow |
+
+What we do costs nothing when all keys are different: the searches are those of `set`, and so are splitting and merging.
+
+The price is paid by a long run that grows while there are larger keys. Its leaves stay about half full, because new elements always arrive at the end of the run, next to the larger keys. A run of the largest key fills its leaves completely.
+
+</details>
+
+<details>
+<summary>Why there is no fast version yet</summary>
+
+`fastset` and its relatives have no addresses to go by: when something changes, they look for a key again. Among equal keys that doesn't say which one was meant.
+
+- **`fastfastset`** needs little. Adding, counting and `for_each` need no second search. `erase_if` does, when it empties a leaf in the middle of a run, so it would have to find its way back without the key.
+- **`fastset`** also needs a new promise for its iterators. They could count how many equal keys come before theirs, which goes wrong when one of those is erased, or give up after every change, as they do for strings.
 
 </details>
 
@@ -98,6 +224,7 @@ for (auto it = s.begin(); it != s.end(); ++it)
 - **This works for plain keys of up to 16 bytes**, because the iterator carries a copy. With other keys, such as strings, a change ends every iterator. Debug builds check for that.
 - **`*it` is a value, not a reference.** `&*it` doesn't compile, because the key may move at any time.
 - **`fastmap` gives `pair<const Key&, T&>`**, so `it->second = 5` works. Both references last until the next change.
+- **Hints are accepted but not used**, for instance in `emplace_hint`. They are there so that code written for `std::set` and `std::map` compiles.
 - **Keys and values must be movable without exceptions**, since the tree moves them around.
 
 ## `fastfastset` and `fastfastmap`
@@ -136,8 +263,8 @@ Two rules differ from `fastfastset`:
 
 | Watch out for | Why | What to do |
 |---|---|---|
-| **Two threads that only read can clash** | `for_each`, `lower_bound`, `upper_bound`, `first`, `last` and `==` may sort leaves, even in a `const` set. So can copying a map whose values are not plain data | Call `sort_leaves()` once after the last change. Then any number of threads can read. `contains` and `find` never sort |
-| **Reading can move keys** | The same functions change where keys lie in a leaf | Don't keep what `find` or `lower_bound` returned across them |
+| **Two threads that only read can clash** | `for_each`, `lower_bound`, `upper_bound`, `first`, `last` and `==` may sort leaves, even in a `const` set. So can copying a map whose values are not plain data | Call `sort_leaves()` once after the last change. Then any number of threads can read. `contains` and `find` never sort, except `contains` with a key of another type |
+| **Reading can move keys** | The same functions change where keys lie in a leaf | Don't keep what `find` or `lower_bound` returned across them. Passing it straight on is fine, as in `s.upper_bound(*s.find(k))` |
 
 It needs AVX-512 and numbers or pointers of 4 or 8 bytes with `std::less` or `std::greater`. With other keys, such as strings, it is the same as `fastfastset`.
 
@@ -233,7 +360,7 @@ So each call does the work of one change, and none has to do 16 at once. By then
 
 `size()` is exact. It can't be counted earlier, because nobody knows yet whether a waiting key is already there. Right after a change it takes about 100 ns, and otherwise it is as cheap as before.
 
-The two rules of `fastwriteset` hold here too, and one more: **everything but `contains` may write to a `const` set.** After `sort_leaves()` nothing waits, and any number of threads can read until the next change. With keys that `fastwriteset` can't speed up, such as strings, nothing waits and each change is made at once.
+The two rules of `fastwriteset` hold here too, and one more: **everything but `contains` may write to a `const` set.** So `find` can end an earlier result as well: before `s.for_each(*s.find(a), *s.find(b), f)`, call `s.settle()`. After `sort_leaves()` nothing waits, and any number of threads can read until the next change. With keys that `fastwriteset` can't speed up, such as strings, nothing waits and each change is made at once.
 
 The buffer is part of the type. `fastwriteset` has no check for it, and compiles to the same machine code as before.
 
@@ -316,7 +443,7 @@ GCC, nanoseconds each, `fastwriteset` → `fastbufferset`:
 
 ## How fast they are
 
-**In short:** For a million numbers, the fast versions look things up 7 to 9 times faster than `std::set` when each lookup waits for the last, and about 30 times faster when they don't. `vibes::set` gains 2 times and 27 times. Sets of about 16 elements gain less, and some operations on them get slower.
+**In short:** For a million numbers, the fast versions look things up 7 to 9 times faster than `std::set` when each lookup waits for the last, and about 30 times faster when they don't. `vibes::set` gains 2 times and 27 times. Small sets gain less, and a few operations on them are slower than with `std::set`.
 
 A million random 32-bit keys in a set, GCC, nanoseconds each:
 
@@ -341,11 +468,15 @@ The CPU can work on several separate lookups at once if it doesn't have to guess
 |---|---|
 | Iterators used after changes, in small and medium sets | See the next box |
 | Many small sets of intervals, each asked for its neighbours | In one test program `fastset` ran at about 0.8 times the speed of `std::set` with GCC, and 0.7 with Clang |
-| Copying small sets, for each of 16 numbers | `std::set` 8 ns, `fastset` 14, `vibes::set` 24. With 32-byte keys `fastset` takes 7 times as long as `std::set` |
-| Adding 16 numbers in ascending order, for each | `std::set` 9 ns, `fastset` 10, `vibes::set` 24 |
-| Memory with 16 numbers, for each | `std::set` 54 bytes, `vibes::set` 83, `fastset` 26 |
+| Exactly one element | Filling `vibes::set` takes 1.3 to 1.8 times as long as `std::set`, and it uses 1.2 to 1.6 times as much memory |
+| 49 to about 128 elements in `set` and `map` | They take 1.2 to 1.9 times the memory of `std::set`, because the first blocks stay when the tree is made |
+| Adding 16 numbers in ascending order, for each | `std::set` 9 ns, `fastset` 6, `vibes::set` 16 |
+| Copying thousands of sets of 16 numbers at once, for each number | `std::set` 9 ns, `vibes::set` 12, `fastset` 16 to 18. If a few hundred sets are copied into memory that was just freed, `vibes::set` is 3 times and `fastset` 29 times as fast as `std::set` |
 | 32-byte keys with their own comparison | With 65,536 keys, adding is 14 to 29% slower than `std::set`. With 16 or 1,024, lookups are about the same |
+| Strings that all start with the same 8 letters, such as `chromosome_7` | The tree has to compare whole strings. With one key it is as fast as `std::set`. With 4 keys a lookup takes 9 ns, `std::set` 7. With 16 it is 27 against 11, and with 100 about 50 against 22 (GCC) |
+| Exactly one number in a set | A lookup takes 1.4 to 1.8 ns, `std::set` 0.9 to 1.4. From two numbers on `std::set` is slower |
 | Strings, taking out the first key over and over | `fastset` takes up to 2.5 times as long as the standard one, because the rest of the leaf moves each time |
+| `++` on a `fastmap` iterator after a change | 1.2 to 1.6 times as long as before the short blocks, at every size from 16 to 65,536: 12 to 17 ns instead of 8 to 13 |
 | Small sorted arrays (`eastl::vector_set`) | With 16 numbers they add about as fast as `fastset` and use 8 bytes for each |
 | Walking a sorted array | More than 4 times faster than `fastfastset`. But adding gets slow: 371 ns with 65,536 keys, where `std::set` needs 90 |
 
@@ -358,15 +489,15 @@ Nanoseconds each, GCC. The first number is for 32-bit keys, the second for keys 
 
 | | Keys | `std::set` | `eastl::set` | `vibes::set` | `fastset` |
 |---|---|---|---|---|---|
-| `++` after one other key was added | 16 | 15 / 15 | 16 / 16 | 11 / 11 | 12 / 32 |
+| `++` after one other key was added | 16 | 15 / 15 | 16 / 16 | 24 / 24 | 13 / 25 |
 | | 1,024 | 18 / 18 | 19 / 19 | 4.4 / 5.0 | 9.1 / 9.9 |
 | | 65,536 | 19 / 18 | 20 / 20 | 4.3 / 4.5 | 8.3 / 11 |
 | | 1,048,576 | 55 / 55 | 62 / 64 | 35 / 34 | 41 / 55 |
-| `++` on an iterator saved before many changes | 16 | 17 / 17 | 17 / 18 | 16 / 18 | 23 / 47 |
+| `++` on an iterator saved before many changes | 16 | 17 / 18 | 19 / 19 | 32 / 35 | 24 / 47 |
 | | 1,024 | 19 / 20 | 21 / 21 | 14 / 15 | 19 / 52 |
 | | 65,536 | 19 / 18 | 21 / 19 | 13 / 14 | 20 / 62 |
 | | 1,048,576 | 61 / 61 | 69 / 71 | 111 / 109 | 91 / 239 |
-| Walk through and erase every third | 16 | 7.0 / 7.0 | 6.8 / 6.8 | 2.8 / 2.9 | 7.9 / 7.8 |
+| Walk through and erase every third | 16 | 7.1 / 7.0 | 6.9 / 7.0 | 1.6 / 2.1 | 7.7 / 15 |
 | | 1,024 | 11 / 12 | 11 / 11 | 8.7 / 7.7 | 17 / 28 |
 | | 65,536 | 16 / 16 | 16 / 15 | 6.8 / 5.3 | 20 / 34 |
 | | 1,048,576 | 101 / 100 | 104 / 101 | 26 / 23 | 24 / 40 |
@@ -394,6 +525,8 @@ A million random strings of 12 letters, GCC, nanoseconds each. They are short en
 
 `vibes::set` changes faster than `fastset` here, because it moves pointers and the fast versions move whole strings.
 
+Very small sets of short strings are common too, such as the names of the chromosomes in a file. If there is only one name, `chr1`, a lookup takes about 2 ns in `std::set` and in all three of ours. With 16 names it is 12 ns in `std::set` and 3 in ours. The first 8 letters are read with one or two plain loads. Copying a short string to a buffer and reading it back as one number took 13 ns longer, because the CPU can't pass several small writes on to one larger read.
+
 </details>
 
 <details>
@@ -416,7 +549,7 @@ A million random strings of 12 letters, GCC, nanoseconds each. They are short en
 |---|---|
 | `detail/bminus_nodes.hpp` | Search in one node, arrays inside nodes, memory for nodes and elements |
 | `detail/bminus_tree.hpp` | Search, insert, split, erase and merge, for any kind of leaf |
-| `detail/pinned_core.hpp` | Leaves that point to elements, and everything `set` and `map` share |
+| `detail/pinned_core.hpp` | Leaves that point to elements, and everything `set`, `map`, `multiset` and `multimap` share |
 | `detail/inline_core.hpp` | Leaves that hold keys, everything the fast types share, and lazy iterators |
 | `detail/lazy_leaves.hpp` | Leaves that are sorted only when needed, and the sorting network |
 | `fastbuffer.hpp` | The buffer of waiting changes, and the types that have one |
@@ -451,7 +584,7 @@ If the leaf is now used for other keys, that is safe too. Leaves never overlap, 
 cmake -S tests/ordered -B build -G Ninja && cmake --build build && ctest --test-dir build
 ```
 
-Add `-DVIBES_SANITIZE=ON` for the sanitizers. The tests replay random operations next to `std::set` and `std::map`, and check every rule of the tree along the way with `tests/ordered/inspect.hpp`.
+Add `-DVIBES_SANITIZE=ON` for the sanitizers. The tests replay random operations next to the `std::` containers, and check every rule of the tree along the way with `tests/ordered/inspect.hpp`.
 
 `bench/ordered/README.md` explains the benchmark.
 
@@ -465,7 +598,7 @@ Add `-DVIBES_SANITIZE=ON` for the sanitizers. The tests replay random operations
 - **Keys added in descending order** leave half-full leaves.
 - **String keys in lazy iterators.** They could keep working if the iterator copied the string, at a price.
 - **Only AVX-512 has a vector search.** AVX2 and NEON use the binary search.
-- **`multiset` and `multimap`** are not started.
+- **Fast versions of `multiset` and `multimap`.** The section on those two says what they need.
 - **Not compared yet** with other B-trees, such as the one in Abseil.
 
 </details>

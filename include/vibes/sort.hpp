@@ -12,7 +12,7 @@ namespace vibes {
 // under std::less or std::greater. Everything else goes to std::sort. As there,
 // equal keys keep no particular order and NaN breaks the ordering precondition.
 template<class I, class Compare>
-constexpr void sort(I first, I last, Compare comp) {
+VIBES_SORT_INLINE constexpr void sort(I first, I last, Compare comp) {
 #if VIBES_SORT_AVX512
     if constexpr (detail::sorting::vector_sortable<I, Compare>) {
         if (!std::is_constant_evaluated()) {
@@ -28,6 +28,6 @@ constexpr void sort(I first, I last, Compare comp) {
 }
 
 template<class I>
-constexpr void sort(I first, I last) { vibes::sort(first, last, std::less<>{}); }
+VIBES_SORT_INLINE constexpr void sort(I first, I last) { vibes::sort(first, last, std::less<>{}); }
 
 } // namespace vibes

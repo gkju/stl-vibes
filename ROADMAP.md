@@ -37,7 +37,7 @@ These are candidates, each decided when work on the container starts:
 
 `std::set` and `std::map` promise that iterators and pointers to elements survive inserts and erases of other elements. Few programs rely on that, and it rules out packing elements together inside B-tree nodes. So the default types drop the promise, and a separate version keeps it.
 
-All versions use one B-tree that follows Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/). They are in `include/vibes`, and the [wiki](wiki/bminus.md) explains how they work.
+All versions use one B-tree that builds on Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/). They are in `include/vibes`, and the [wiki](wiki/bminus.md) explains how they work.
 
 | Types | Elements | Iterators | Role |
 |---|---|---|---|
@@ -45,7 +45,7 @@ All versions use one B-tree that follows Sergey Slotin's [B− tree](https://en.
 | `fastfastset`, `fastfastmap` | Inside the tree, so they move | None | When the caller needs no iterators |
 | `fastwriteset`, `fastwritemap` | Inside the tree, and also moved by walks | None | When changes are far more common than walks in order |
 | `fastbufferset`, `fastbuffermap` | The same, and 16 changes wait outside the tree | None | The same for large sets, when nobody needs to know if a change did anything |
-| `set`, `map` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
+| `set`, `map`, `multiset`, `multimap` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
 
 `fastset`, `fastfastset` and their map versions are not drop-in replacements and must not be documented as if they were. Pointers and references to their elements may break on any insert or erase, and they have no node handles (`extract`, or `merge` by node).
 
@@ -90,8 +90,8 @@ The baseline is the compiler's own auto-vectorised code. An algorithm is `tuned`
 | Phase | Scope | Why here | Finished when |
 |---|---|---|---|
 | 0. Foundations | Namespace and header layout, name checks generated from `api.csv`, tests against the host library, benchmark harness with the baseline above | Every later phase reports through it | CI runs the checks on GCC and Clang |
-| 1. Core | `<vector>` and `<algorithm>`, in progress. A [vectorised `sort`](bench/sort/README.md) is in the repository | Most used, and contiguous data suits SIMD | C++20 names are `done`, hot ones `tuned` |
-| 2. Numeric | `<numeric>`, `<bitset>`, `uninitialized_*` from `<memory>` | Small and regular; `reduce` and the scans allow reordering | C++20 names are `done` |
+| 1. Core | `<vector>` and `<algorithm>`, in progress. [Sequence kernels](bench/sequence/README.md) and [vectorised sort](bench/sort/README.md) are available | Most used, and contiguous data suits SIMD | C++20 names are `done`, hot ones `tuned` |
+| 2. Numeric | `<numeric>` in progress (integer scans, differences and reductions), `<bitset>`, `uninitialized_*` from `<memory>` | Small and regular; `reduce` and the scans allow reordering | C++20 names are `done` |
 | 3. Text | `<string>`, `<charconv>` | Search and number parsing are hard for compilers to vectorise | C++20 names are `done` |
 | 4. Lookup | Ordered and unordered sets and maps, each in a conforming, a fast and a `fastfast` version. The ordered ones and a first version of the unordered ones are in the repository. Then `<flat_map>` and `<flat_set>` | Best fit for the profile-guided and distribution-aware work | The fast types beat their `std::` counterparts, and the C++23 names in these headers are `done` |
 | 5. Other containers | `<deque>`, `<list>`, `<forward_list>`, `<queue>`, `<stack>` | Mostly conformance work with little to gain from SIMD | C++20 names are `done` |

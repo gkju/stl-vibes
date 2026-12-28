@@ -78,7 +78,7 @@ This is [extendible hashing](https://doi.org/10.1145/320083.320092) from 1979, w
 - **Counting makes erasing exact.** Erasing a key takes it out of the counters again. A bit can't be taken back, because another key may need it. A table with bits has to be rebuilt after many erasures, and ours used to double its memory then.
 - **The hash is mixed once more** by a multiplication, because `std::hash` of an integer is often the integer itself.
 
-In `unordered`, the groups of tags and the bits follow [Boost's `unordered_flat_map`](https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html). Counting the keys that went past a full group is also how [F14](https://engineering.fb.com/2019/04/25/developer-tools/f14/) does it, with one counter for each group.
+In `unordered`, the groups of tags and the bits started from [Boost's `unordered_flat_map`](https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html). Comparing whole integer keys and keeping the elements in separate blocks are additions. Counting the keys that went past a full group is also how [F14](https://engineering.fb.com/2019/04/25/developer-tools/f14/) does it, with one counter for each group.
 
 ## How fast the hash tables are
 

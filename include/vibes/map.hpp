@@ -95,14 +95,53 @@ template<class K, class T, class C = std::less<K>, class A = std::allocator<std:
     requires(!requires { typename C::value_type; })
 map(std::initializer_list<std::pair<K, T>>, C = C(), A = A()) -> map<std::remove_const_t<K>, T, C, A>;
 
-template<class K, class T, class C, class A, class P>
-std::size_t erase_if(map<K, T, C, A>& m, P pred) {
-    const auto before = m.size();
-    for (auto it = m.begin(); it != m.end();) {
-        if (pred(*it)) it = m.erase(it);
-        else ++it;
+// std::multimap in the same way. Equal keys lie next to each other, in the order
+// in which they were added, and count(k) reads only the nodes they are in.
+template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
+class multimap : public detail::bminus::pinned_core<Key, T, Compare, Allocator, true> {
+    using core = detail::bminus::pinned_core<Key, T, Compare, Allocator, true>;
+
+public:
+    using mapped_type = T;
+    using typename core::value_type;
+
+    class value_compare {
+        friend class multimap;
+        Compare comp;
+        explicit value_compare(Compare c) : comp(std::move(c)) {}
+    public:
+        bool operator()(const value_type& a, const value_type& b) const { return comp(a.first, b.first); }
+    };
+
+    using core::core;
+    multimap() = default;
+    multimap(const multimap&) = default;
+    multimap(multimap&&) = default;
+    multimap(const multimap& o, const std::type_identity_t<Allocator>& alloc) : core(o, alloc) {}
+    multimap(multimap&& o, const std::type_identity_t<Allocator>& alloc) : core(std::move(o), alloc) {}
+    multimap& operator=(const multimap&) = default;
+    multimap& operator=(multimap&&) = default;
+    multimap& operator=(std::initializer_list<value_type> values) {
+        this->clear();
+        this->insert(values);
+        return *this;
     }
-    return before - m.size();
-}
+
+    value_compare value_comp() const { return value_compare(this->key_comp()); }
+    friend void swap(multimap& a, multimap& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
+};
+
+template<detail::bminus::input_iterator I, class V = typename std::iterator_traits<I>::value_type, class K = std::remove_const_t<typename V::first_type>,
+         class T = typename V::second_type, class C = std::less<K>, class A = std::allocator<std::pair<const K, T>>>
+    requires(!requires { typename C::value_type; })
+multimap(I, I, C = C(), A = A()) -> multimap<K, T, C, A>;
+template<class K, class T, class C = std::less<K>, class A = std::allocator<std::pair<const K, T>>>
+    requires(!requires { typename C::value_type; })
+multimap(std::initializer_list<std::pair<K, T>>, C = C(), A = A()) -> multimap<std::remove_const_t<K>, T, C, A>;
+
+template<class K, class T, class C, class A, class P>
+std::size_t erase_if(map<K, T, C, A>& m, P pred) { return detail::bminus::erase_where(m, pred); }
+template<class K, class T, class C, class A, class P>
+std::size_t erase_if(multimap<K, T, C, A>& m, P pred) { return detail::bminus::erase_where(m, pred); }
 
 } // namespace vibes

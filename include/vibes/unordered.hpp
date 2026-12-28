@@ -307,9 +307,12 @@ public:
 
     // ------------------------------------------------------- lookup
 
-    iterator find(const Key& k) { return to(search(k)); }
-    const_iterator find(const Key& k) const { return to(search(k)); }
-    bool contains(const Key& k) const { return search(k) != npos; }
+    iterator find(const Key& k) { return find_key<iterator>(k); }
+    const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
+    bool contains(const Key& k) const {
+        if constexpr (keeps_keys) return index_.template lookup_key<false>(hash_with(hash_, k), k);
+        else return search(k) != npos;
+    }
     size_type count(const Key& k) const { return contains(k); }
     std::pair<iterator, iterator> equal_range(const Key& k) { return just(find(k)); }
     std::pair<const_iterator, const_iterator> equal_range(const Key& k) const { return just(find(k)); }
@@ -590,6 +593,16 @@ private:
     template<class Q>
     std::size_t search(const Q& q, std::uint64_t h) const {
         return index_.find(h, q, [&](const element* e) { return equal_(types::key_of(e->value), q); });
+    }
+    template<class It>
+    It find_key(const Key& k) const {
+        if constexpr (keeps_keys) {
+            auto* p = index_.template lookup_key<true>(hash_with(hash_, k), k);
+            return p ? It(*p) : It();
+        } else {
+            const auto pos = search(k);
+            return pos == npos ? It() : It(*index_.cell(pos));
+        }
     }
     iterator to(std::size_t pos) noexcept { return pos == npos ? iterator() : iterator(*index_.cell(pos)); }
     const_iterator to(std::size_t pos) const noexcept { return pos == npos ? const_iterator() : const_iterator(*index_.cell(pos)); }

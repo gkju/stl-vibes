@@ -5,7 +5,7 @@ A microarchitecture-tuned, vectorised reimplementation of selected C++ STL algor
 Our data structures and algorithms start from published ideas, [credited below](#acknowledgements), and build on top of them. What this library adds:
 
 - **Ease of use.** The compliant versions target drop-in replacement of `std`. `vibes::sort` takes the same iterators and comparisons as `std::sort`. `vibes::set`, `vibes::map` and their `unordered` counterparts follow the C++11 rules, including stable pointers and iterators. The [conformance tracker](conformance/README.md) shows what is still missing. The `fast` and `fastfast` containers are opt-in, and trade parts of the interface for more speed.
-- **Scope.** The goal is to vectorise everything in the STL that can gain from it, in one library. So far that covers sorting, the ordered sets and maps, and a first version of the hash tables.
+- **Scope.** The goal is to vectorise everything in the STL that can gain from it, in one library. That includes integer scans and reductions, filtering, sorting, ordered sets and maps, and a first version of the hash tables.
 - **Improvements on top.** The [ordered containers](wiki/bminus.md) add erasing, iterators and any key type to the original tree. [Samplesort](bench/sort/README.md#samplesort-and-parallel-sort) finds buckets with vector instructions, where the paper uses a scalar loop.
 
 ## Acknowledgements
@@ -14,20 +14,43 @@ These are the ideas we started from. Our versions differ from them already, and 
 
 - **Sorting:** vqsort, from [Vectorized and performance-portable Quicksort](https://arxiv.org/abs/2205.05982) by Mark Blacher, Joachim Giesen, Peter Sanders and Jan Wassenberg. The authors' own code is part of [Highway](https://github.com/google/highway/tree/master/hwy/contrib/sort).
 - **Ordered sets and maps:** the [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/) by Sergey Slotin, from his book [Algorithms for Modern Hardware](https://en.algorithmica.org/hpc/).
+- **Sets and maps that adapt to how their keys are spread** (in progress): ideas from work on learned indexes.
+  - [The Case for Learned Index Structures](https://arxiv.org/abs/1712.01208) by Tim Kraska, Alex Beutel, Ed H. Chi, Jeffrey Dean and Neoklis Polyzotis.
+  - [ALEX: An Updatable Adaptive Learned Index](https://arxiv.org/abs/1905.08898) by Jialin Ding, Umar Farooq Minhas, Jia Yu, Chi Wang, Jaeyoung Do, Yinan Li, Hantian Zhang, Badrish Chandramouli, Johannes Gehrke, Donald Kossmann, David Lomet and Tim Kraska.
+  - [The PGM-index: a fully-dynamic compressed learned index with provable worst-case bounds](https://doi.org/10.14778/3389133.3389135) by Paolo Ferragina and Giorgio Vinciguerra.
+  - LIPP, from [Updatable Learned Index with Precise Positions](https://arxiv.org/abs/2104.05520) by Jiacheng Wu, Yong Zhang, Shimin Chen, Jin Wang, Yu Chen and Chunxiao Xing.
+  - [RadixSpline: A Single-Pass Learned Index](https://arxiv.org/abs/2004.14541) by Andreas Kipf, Ryan Marcus, Alexander van Renen, Mihail Stoian, Alfons Kemper, Tim Kraska and Thomas Neumann.
+  - PLEX, from [Towards Practical Learned Indexing](https://arxiv.org/abs/2108.05117) by Mihail Stoian, Andreas Kipf, Ryan Marcus and Tim Kraska.
+  - [Hist-Tree: Those Who Ignore It Are Doomed to Learn](https://www.cidrdb.org/cidr2021/papers/cidr2021_paper20.pdf) by Andrew Crotty.
 - **Samplesort and parallel sort:** IPS4o, from [Engineering In-place (Shared-memory) Sorting Algorithms](https://arxiv.org/abs/2009.13569) by Michael Axtmann, Sascha Witt, Daniel Ferizovic and Peter Sanders.
 - **Hash tables:** for `unordered_*`, [Boost's `unordered_flat_map`](https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html) by Joaquín M López Muñoz. For the fast ones, [extendible hashing](https://doi.org/10.1145/320083.320092) by Ronald Fagin, Jurg Nievergelt, Nicholas Pippenger and H. Raymond Strong, and the overflow counts of [F14](https://engineering.fb.com/2019/04/25/developer-tools/f14/) by Nathan Bronson and Xiao Shi.
 
 Thank you to all of them.
+
+## Sequences
+
+The [sequence guide](bench/sequence/README.md) lists the accelerated operations, fallbacks and benchmark commands. The [lookup study](bench/uarch/README.md) covers the ordered and unordered containers, including the non-standard `count_present` operation on ordered containers.
+
+| Header | Contents |
+| --- | --- |
+| [algorithm.hpp](include/vibes/algorithm.hpp) | Classic algorithms including search, filter, replacement, transforms and sort |
+| [numeric.hpp](include/vibes/numeric.hpp) | Integer sums, dot products, scans, differences and iota |
+
+```sh
+cmake -S tests/sequence -B build-seq -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-seq && ctest --test-dir build-seq --output-on-failure
+```
 
 ## Sorting
 
 | Header | Contents |
 | --- | --- |
 | [sort.hpp](include/vibes/sort.hpp) | `vibes::sort`, a vectorised quicksort for 16-, 32- and 64-bit integers, `float` and `double` |
+| [heap_sort.hpp](include/vibes/heap_sort.hpp) | `vibes::heap_sort`, in place and never quadratic. `sort` is faster and falls back to it. |
 | [samplesort.hpp](include/vibes/samplesort.hpp) | `vibes::samplesort`, in place, for 32- and 64-bit keys. On one thread `sort` is faster. |
 | [parallel_sort.hpp](include/vibes/parallel_sort.hpp) | `vibes::parallel_sort`, the same on several threads. Worth it from about a million keys. |
 
-They need C++20 and AVX-512, and take `std::less` or `std::greater`. Everything else goes to `std::sort`. Below about 16 random or 96 ordered keys `std::sort` is faster. See the [measurements](bench/sort/README.md).
+They need C++20 and AVX-512, and take `std::less` or `std::greater`. Everything else goes to `std::sort`. See the [measurements](bench/sort/README.md).
 
 ```sh
 cmake -S tests/sort -B build -G Ninja && cmake --build build && ctest --test-dir build -j8
@@ -46,6 +69,19 @@ They need C++20, and use AVX-512 or SSE2 if there is any. See the [design](wiki/
 cmake -S tests/unordered -B build -G Ninja && cmake --build build && ctest --test-dir build -j8
 ```
 
+## Sets that know your data
+
+| Header | Contents |
+| --- | --- |
+| [distset.hpp](include/vibes/distset.hpp), [distmap.hpp](include/vibes/distmap.hpp) | `vibes::distset` and `distmap`, sorted containers that compute where a key is from how the keys are spread. Keys that don't follow the pattern go to a tree inside |
+| [record.hpp](include/vibes/record.hpp), [tuned.hpp](include/vibes/tuned.hpp) | A recorder for the calls a program makes, and `tuned_set` and `tuned_map`, whose type a [tool](tools/profile/profile.cpp) picks from the recording |
+
+They need C++20, and use AVX-512 if there is any. They are for numbers that follow a pattern, and lose to `fastset` when there is none. See the [design](wiki/profiled-sets.md) and the [measurements](bench/distribution/README.md).
+
+```sh
+cmake -S tests/distribution -B build -G Ninja && cmake --build build && ctest --test-dir build -j8
+```
+
 ## Licence
 
-Copyright 2026 the stl-vibes authors. Licensed under the [Apache License 2.0](LICENSE). A few benchmark programs contain code from elsewhere under its own terms, listed in [bench/classic/LICENSES.md](bench/classic/LICENSES.md).
+Copyright 2026 the stl-vibes authors. Licensed under the [Apache License 2.0](LICENSE). The library itself, in `include/`, needs only the C++ standard library. A few benchmark programs, and one test, contain code or data from elsewhere under its own terms, listed in [bench/classic/LICENSES.md](bench/classic/LICENSES.md).

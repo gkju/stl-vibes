@@ -315,6 +315,22 @@ def bm_pinned():
     return d
 
 
+def bm_equal():
+    d = Drawing(720, 222, "Five elements with key 41 in three leaves, between separators that are also 41")
+    d.title(0, 14, "Separators may be equal, so a run of equal keys can cover many leaves")
+    d.row(246, 30, 50, 34, [("data", "20"), ("hot", "41"), ("hot", "41")])
+    leaves = [[("data", "12"), ("data", "20")], [("data", "23"), ("hot", "41")], [("hot", "41"), ("hot", "41")], [("hot", "41"), ("data", "50")]]
+    for i, cells in enumerate(leaves):
+        x = 20 + 180 * i
+        d.row(x, 122, 60, 34, cells)
+        d.arrow([(246 + 51 * i, 66), (246 + 51 * i, 100 if i in (1, 2) else 82), (x + 61, 100 if i in (1, 2) else 82), (x + 61, 118)])
+    d.arrow([(291, 198), (291, 160)], "warn")
+    d.arrow([(591, 198), (591, 160)], "warn")
+    d.note(291, 216, "first 41: left of every equal separator", "middle")
+    d.note(591, 216, "last 41: right of all of them", "middle")
+    return d
+
+
 def flat():
     d = Drawing(720, 218, "A flat map keeps sorted keys in one array and values in another, and an insert shifts everything after it")
     d.text(0, 27, "keys")
@@ -557,9 +573,59 @@ def shared():
     return d
 
 
+def dist_buckets():
+    d = Drawing(720, 330, "Finding 71 in a tree reads a node per level. With uniform keys one multiplication gives the bucket.")
+    d.title(0, 14, "A tree searches at every level")
+    d.row(110, 28, 44, 32, [("ptr", s) for s in ("20", "45", "68")])
+    d.row(0, 92, 34, 32, [("data", s) for s in ("3", "9", "14")])
+    d.row(112, 92, 34, 32, [("data", s) for s in ("22", "31", "40")])
+    d.row(224, 92, 34, 32, [("data", s) for s in ("71", "80", "96")])
+    d.arrow([(178, 62), (54, 88)])
+    d.arrow([(178, 62), (164, 88)])
+    d.arrow([(178, 62), (276, 88)], "warn")
+    d.title(400, 14, "Uniform keys from 0 to 99, in 5 buckets")
+    d.text(400, 50, "71 × 5 / 100 = 3.55, so bucket 3")
+    buckets = [("0 to 19", "3 9 14"), ("20 to 39", "22 31"), ("40 to 59", "40"), ("60 to 79", "71"), ("80 to 99", "80 96")]
+    for i, (span, keys) in enumerate(buckets):
+        d.box(400 + i * 64, 92, 60, 32, "hot" if i == 3 else "data", keys)
+        d.note(430 + i * 64, 142, span, "middle")
+    d.arrow([(622, 58), (622, 88)], "warn")
+    d.title(0, 192, "Any other shape: 32 straight lines instead of one")
+    counts = [1, 1, 2, 4, 9, 14, 9, 4, 2, 1, 1]
+    for i, c in enumerate(counts):
+        d.box(i * 26, 300 - c * 7, 23, c * 7, "meta")
+    d.note(0, 322, "Many keys in the middle, few at the ends")
+    widths = [92, 34, 17, 17, 34, 92]
+    x = 400
+    for w in widths:
+        d.box(x, 236, w - 2, 32, "data")
+        x += w
+    d.arrow([(300, 252), (392, 252)], "line")
+    d.note(400, 226, "Each part holds as many keys as the next one,")
+    d.note(400, 290, "so narrow parts sit where keys are close together.")
+    d.note(400, 310, "Find the part first, then multiply inside it.")
+    return d
+
+
+def dist_loop():
+    d = Drawing(720, 150, "Build with a recorder, run, let the tool read the trace, and build again with the header it writes")
+    steps = [("data", "Your program", "with a flag"), ("meta", "app.trace", "calls and keys"),
+             ("ptr", "profile", "tries every type"), ("meta", "choices.hpp", "one line per set"), ("data", "Your program", "with the header")]
+    for i, (kind, name, sub) in enumerate(steps):
+        d.box(i * 148, 30, 128, 60, kind, name, sub)
+        if i:
+            d.arrow([(i * 148 - 18, 60), (i * 148 - 3, 60)], "line")
+    d.note(64, 116, "Slower, for one run", "middle")
+    d.note(360, 116, "No guessing: it replays and times them", "middle")
+    d.note(656, 116, "Same source", "middle")
+    return d
+
+
 ALL = {
+    "dist-buckets": dist_buckets, "dist-loop": dist_loop,
     "bm-nodes": bm_nodes,
     "bm-pinned": bm_pinned,
+    "bm-equal": bm_equal,
     "one-int": one_int, "string": string, "vector": vector, "bits": bits, "deque": deque, "lists": lists,
     "hive": hive, "heap": heap, "tree": tree, "wide": wide, "flat": flat, "hashing": hashing,
     "hash-layouts": hash_layouts, "hash-segments": hash_segments, "hash-probe": hash_probe, "sorting": sorting,
