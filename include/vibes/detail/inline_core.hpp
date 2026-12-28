@@ -232,10 +232,14 @@ protected:
     // them once more tells the compiler, so that code reading the key through the result
     // uses k and does not wait for the leaf. With a return in place of the trap, GCC
     // turns the comparison into a conditional move, which waits.
+    // k is read before the search, as Clang goes on with whichever key it read first.
     index locate(const Key& k, int& p) const {
-        const index l = tree_.lookup(k, comp_, p);
-        if constexpr (!is_map && tree::exact && !tree::lazy) if (l != nowhere && tree_.keys(l)[p] != k) __builtin_trap();
-        return l;
+        if constexpr (!is_map && tree::exact && !tree::lazy) {
+            const Key wanted = k;
+            const index l = tree_.lookup(wanted, comp_, p);
+            if (l != nowhere && tree_.keys(l)[p] != wanted) __builtin_trap();
+            return l;
+        } else return tree_.lookup(k, comp_, p);
     }
 
     static cursor past_end() noexcept {

@@ -252,7 +252,18 @@ public:
     // taste, and a call costs about 1 ns.
     template<class Compare>
     [[gnu::always_inline]] handle lookup(const Key& k, const Compare& comp, int& pos) const {
-        if constexpr (!pinned) if (small()) [[unlikely]] return lookup_few(pos, k, comp) ? handle{0} : null;
+        if constexpr (!pinned) if (small()) [[unlikely]] {
+            if constexpr (!exact) return lookup_few(pos, k, comp) ? handle{0} : null;
+            else {
+                // Copies, because this may be a real call. If that saw the address of k,
+                // the caller would have to read k again. See inline_core::locate().
+                const Key copy = k;
+                int p = 0;
+                const bool there = lookup_few(p, copy, comp);
+                pos = p;
+                return there ? handle{0} : null;
+            }
+        }
         if constexpr (!few::fits) if (root_ == null) return null;
         if constexpr (exact && !lazy) return lookup_exact(k, pos);
         const auto code = code_of(k);
@@ -628,7 +639,10 @@ public:
             const auto code = code_of(q);
             const int lo = rank_some<false, dir>(keys, n, code);
             if (lo == n || keys[lo] != code) return lo;
-            return rank_compare_few<Inclusive>(lo, rank_some<true, dir>(keys, n, code), q, comp, stored);
+            const int hi = rank_some<true, dir>(keys, n, code);
+            // Mostly they are all the same key, and then the one at this end is.
+            if (same_text(std::string_view(stored(Inclusive ? hi - 1 : lo)), std::string_view(q))) [[likely]] return Inclusive ? hi : lo;
+            return rank_compare_few<Inclusive>(lo, hi, q, comp, stored);
         }
         else if constexpr (g == guide::number || g == guide::copy) return rank_compare_few<Inclusive>(0, n, q, comp, [&](int i) -> const Key& { return keys[i]; });
         else return rank_compare_few<Inclusive>(0, n, q, comp, stored);
@@ -882,7 +896,10 @@ private:
     // the first of them is mostly q itself and there is no need to come here.
     template<bool Inclusive, class Guides, class Q, class Compare, class At>
     [[gnu::noinline]] static int rank_ties(const Guides& g, int lo, const Q& q, std::uint64_t code, const Compare& comp, At stored) {
-        return rank_compare<Inclusive>(lo, rank_number<true>(g, code), q, comp, stored);
+        const int hi = rank_number<true>(g, code);
+        // Mostly they are all the same key.
+        if constexpr (pinned && Inclusive) if (same_text(std::string_view(stored(hi - 1)), std::string_view(q))) [[likely]] return hi;
+        return rank_compare<Inclusive>(lo, hi, q, comp, stored);
     }
     template<bool Inclusive, class Q, class Code, class Compare>
     void walk_down(cursor& c, const Q& q, const Code& code, const Compare& comp) const {
