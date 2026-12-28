@@ -5,7 +5,7 @@ A microarchitecture-tuned, vectorised reimplementation of selected C++ STL algor
 Our data structures and algorithms start from published ideas, [credited below](#acknowledgements), and build on top of them. What this library adds:
 
 - **Ease of use.** The compliant versions target drop-in replacement of `std`. `vibes::sort` takes the same iterators and comparisons as `std::sort`. `vibes::set`, `vibes::map` and their `unordered` counterparts follow the C++11 rules, including stable pointers and iterators. The [conformance tracker](conformance/README.md) shows what is still missing. The `fast` and `fastfast` containers are opt-in, and trade parts of the interface for more speed.
-- **Scope.** The goal is to vectorise everything in the STL that can gain from it, in one library. So far that covers sorting, the ordered sets and maps, and a first version of the hash tables.
+- **Scope.** The goal is to vectorise everything in the STL that can gain from it, in one library. That includes integer scans and reductions, filtering, sorting, ordered sets and maps, and a first version of the hash tables.
 - **Improvements on top.** The [ordered containers](wiki/bminus.md) add erasing, iterators and any key type to the original tree. [Samplesort](bench/sort/README.md#samplesort-and-parallel-sort) finds buckets with vector instructions, where the paper uses a scalar loop.
 
 ## Acknowledgements
@@ -18,6 +18,20 @@ These are the ideas we started from. Our versions differ from them already, and 
 - **Hash tables:** [Boost's `unordered_flat_map`](https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html) by Joaquín M López Muñoz.
 
 Thank you to all of them.
+
+## Sequences
+
+The [sequence guide](bench/sequence/README.md) lists the accelerated operations, fallbacks and benchmark commands. The [lookup study](bench/uarch/README.md) covers the ordered and unordered containers, including the non-standard `count_present` operation on ordered containers.
+
+| Header | Contents |
+| --- | --- |
+| [algorithm.hpp](include/vibes/algorithm.hpp) | Classic algorithms including search, filter, replacement, transforms and sort |
+| [numeric.hpp](include/vibes/numeric.hpp) | Integer sums, dot products, scans, differences and iota |
+
+```sh
+cmake -S tests/sequence -B build-seq -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-seq && ctest --test-dir build-seq --output-on-failure
+```
 
 ## Sorting
 

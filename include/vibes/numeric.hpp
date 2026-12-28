@@ -1,0 +1,170 @@
+#pragma once
+
+#include "detail/scan.hpp"
+
+#include <functional>
+#include <memory>
+#include <numeric>
+#include <utility>
+
+namespace vibes {
+
+#if VIBES_AVX512
+namespace detail {
+template<class I, class T, class F>
+concept integer_sum = integer_range<I> && std::integral<T> &&
+    std::same_as<T, std::remove_cv_t<T>> && !std::same_as<T, bool> &&
+    sizeof(T) >= sizeof(std::iter_value_t<I>) && sizeof(T) <= 8 &&
+    (std::same_as<F, std::plus<>> || std::same_as<F, std::plus<T>>);
+} // namespace detail
+#endif
+
+template<class I, class T>
+constexpr void iota(I first, I last, T value) {
+#if VIBES_AVX512
+    if constexpr (detail::integer_range<I> && std::same_as<T, std::iter_value_t<I>>) {
+        if (detail::use_blocks(first, last)) {
+            detail::generate_blocks<true>(std::to_address(first), last - first, value);
+            return;
+        }
+    }
+#endif
+    std::iota(first, last, value);
+}
+
+template<class I, class T, class F = std::plus<>>
+constexpr T accumulate(I first, I last, T init, F op = {}) {
+#if VIBES_AVX512
+    if constexpr (detail::integer_sum<I, T, F>) {
+        if (detail::use_blocks(first, last))
+            return detail::accumulate_integer(std::to_address(first), last - first, init);
+    }
+#endif
+    // Preserve the ordered recurrence for floats, user operations and conversions
+    // outside the integer kernel's domain.
+    for (; first != last; ++first) init = op(std::move(init), *first);
+    return init;
+}
+
+template<class I, class J, class T, class Sum = std::plus<>, class Product = std::multiplies<>>
+constexpr T inner_product(I first, I last, J second, T init, Sum add = {}, Product mul = {}) {
+#if VIBES_AVX512
+    if constexpr (detail::same_integers<I, J> && detail::word<T> &&
+                  std::same_as<T, std::iter_value_t<I>> && detail::standard_op<Sum, std::plus, T> &&
+                  detail::standard_op<Product, std::multiplies, T> && detail::lane_operation<T, Product>) {
+        if (detail::use_blocks(first, last))
+            return detail::dot_product(std::to_address(first), std::to_address(second), last - first, init);
+    }
+#endif
+    for (; first != last; ++first, ++second)
+        init = add(std::move(init), mul(*first, *second));
+    return init;
+}
+
+template<class I, class T = std::iter_value_t<I>, class Op = std::plus<>>
+constexpr T reduce(I first, I last, T init = {}, Op op = {}) {
+#if VIBES_AVX512
+    if constexpr (detail::integer_sum<I, T, Op> && std::same_as<T, std::iter_value_t<I>>) {
+        if (detail::use_blocks(first, last))
+            return detail::accumulate_integer(std::to_address(first), last - first, init);
+    }
+#endif
+    return std::reduce(first, last, std::move(init), op);
+}
+
+template<class I, class J, class T, class Sum, class Product>
+constexpr T transform_reduce(I first, I last, J second, T init, Sum add, Product mul) {
+#if VIBES_AVX512
+    if constexpr (detail::same_integers<I, J> && detail::word<T> &&
+                  std::same_as<T, std::iter_value_t<I>> && detail::standard_op<Sum, std::plus, T> &&
+                  detail::standard_op<Product, std::multiplies, T> && detail::lane_operation<T, Product>) {
+        if (detail::use_blocks(first, last))
+            return detail::dot_product(std::to_address(first), std::to_address(second), last - first, init);
+    }
+#endif
+    return std::transform_reduce(first, last, second, std::move(init), add, mul);
+}
+
+template<class I, class J, class T>
+constexpr T transform_reduce(I first, I last, J second, T init) {
+    return vibes::transform_reduce(first, last, second, std::move(init), std::plus<>{}, std::multiplies<>{});
+}
+
+template<class I, class T, class Sum, class Unary>
+constexpr T transform_reduce(I first, I last, T init, Sum add, Unary fn) {
+    return std::transform_reduce(first, last, std::move(init), add, fn);
+}
+
+template<class I, class O, class Op = std::minus<>>
+constexpr O adjacent_difference(I first, I last, O out, Op op = {}) {
+#if VIBES_AVX512
+    using T = std::iter_value_t<I>;
+    if constexpr (detail::same_integers<I, O> && detail::word<T> && detail::standard_op<Op, std::minus, T>) {
+        if (detail::use_blocks(first, last) &&
+            !detail::writes_ahead(std::to_address(first), std::to_address(out), last - first)) {
+            detail::differences(std::to_address(first), std::to_address(out), last - first);
+            return out + (last - first);
+        }
+    }
+#endif
+    return std::adjacent_difference(first, last, out, op);
+}
+
+namespace detail {
+template<bool Exclusive, class I, class O, class Op, class T>
+constexpr bool try_scan(I first, I last, O out, const Op&, const T& init) {
+#if VIBES_AVX512
+    if constexpr (same_integers<I, O> && word<T> && std::same_as<T, std::iter_value_t<I>> &&
+                  standard_op<Op, std::plus, T>) {
+        if (use_blocks(first, last) &&
+            !writes_ahead(std::to_address(first), std::to_address(out), last - first)) {
+            prefix_sum<Exclusive>(std::to_address(first), std::to_address(out), last - first, init);
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+} // namespace detail
+
+template<class I, class O, class Op = std::plus<>>
+constexpr O partial_sum(I first, I last, O out, Op op = {}) {
+    if constexpr (detail::same_integers<I, O>) {
+        if (detail::try_scan<false>(first, last, out, op, std::iter_value_t<I>{}))
+            return out + (last - first);
+    }
+    return std::partial_sum(first, last, out, op);
+}
+
+template<class I, class O, class Op, class T>
+constexpr O inclusive_scan(I first, I last, O out, Op op, T init) {
+    if constexpr (detail::same_integers<I, O>) {
+        if (detail::try_scan<false>(first, last, out, op, init)) return out + (last - first);
+    }
+    return std::inclusive_scan(first, last, out, op, std::move(init));
+}
+
+template<class I, class O, class Op = std::plus<>>
+constexpr O inclusive_scan(I first, I last, O out, Op op = {}) {
+    if constexpr (detail::same_integers<I, O>) {
+        if (detail::try_scan<false>(first, last, out, op, std::iter_value_t<I>{}))
+            return out + (last - first);
+    }
+    return std::inclusive_scan(first, last, out, op);
+}
+
+template<class I, class O, class T, class Op = std::plus<>>
+constexpr O exclusive_scan(I first, I last, O out, T init, Op op = {}) {
+    if constexpr (detail::same_integers<I, O>) {
+        if (detail::try_scan<true>(first, last, out, op, init)) return out + (last - first);
+    }
+    return std::exclusive_scan(first, last, out, std::move(init), op);
+}
+
+using std::transform_exclusive_scan;
+using std::transform_inclusive_scan;
+using std::gcd;
+using std::lcm;
+using std::midpoint;
+
+} // namespace vibes

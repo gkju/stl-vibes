@@ -300,6 +300,7 @@ public:
 
     iterator find(const Key& k) { return find_key<iterator>(k); }
     const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
+    std::size_t count_present(std::span<const Key> keys) const { return tree_.count_present(keys, comp_); }
     bool contains(const Key& k) const { int p; return tree_.lookup(k, comp_, p) != nullptr; }
     size_type count(const Key& k) const { return contains(k); }
     iterator lower_bound(const Key& k) { return bound<iterator, false>(k); }

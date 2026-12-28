@@ -90,8 +90,8 @@ The baseline is the compiler's own auto-vectorised code. An algorithm is `tuned`
 | Phase | Scope | Why here | Finished when |
 |---|---|---|---|
 | 0. Foundations | Namespace and header layout, name checks generated from `api.csv`, tests against the host library, benchmark harness with the baseline above | Every later phase reports through it | CI runs the checks on GCC and Clang |
-| 1. Core | `<vector>` and `<algorithm>`, in progress. A [vectorised `sort`](bench/sort/README.md) is in the repository | Most used, and contiguous data suits SIMD | C++20 names are `done`, hot ones `tuned` |
-| 2. Numeric | `<numeric>`, `<bitset>`, `uninitialized_*` from `<memory>` | Small and regular; `reduce` and the scans allow reordering | C++20 names are `done` |
+| 1. Core | `<vector>` and `<algorithm>`, in progress. [Sequence kernels](bench/sequence/README.md) and [vectorised sort](bench/sort/README.md) are available | Most used, and contiguous data suits SIMD | C++20 names are `done`, hot ones `tuned` |
+| 2. Numeric | `<numeric>` in progress (integer scans, differences and reductions), `<bitset>`, `uninitialized_*` from `<memory>` | Small and regular; `reduce` and the scans allow reordering | C++20 names are `done` |
 | 3. Text | `<string>`, `<charconv>` | Search and number parsing are hard for compilers to vectorise | C++20 names are `done` |
 | 4. Lookup | Ordered and unordered sets and maps, each in a conforming, a fast and a `fastfast` version. The ordered ones and a first version of the unordered ones are in the repository. Then `<flat_map>` and `<flat_set>` | Best fit for the profile-guided and distribution-aware work | The fast types beat their `std::` counterparts, and the C++23 names in these headers are `done` |
 | 5. Other containers | `<deque>`, `<list>`, `<forward_list>`, `<queue>`, `<stack>` | Mostly conformance work with little to gain from SIMD | C++20 names are `done` |
