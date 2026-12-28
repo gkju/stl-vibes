@@ -110,7 +110,7 @@ public:
             if (me) all.push_back({in(me), me->getType()});
             for (const auto* a : args) all.push_back({in(a), a->getType()});
             tie(all);
-            order(d, me, args);
+            order(d, me, args, c->getExprLoc());
             if (d) algorithm(c, d);
             if (const auto* o = dyn_cast<CXXOperatorCallExpr>(c); o && o->getOperator() == OO_Star && me && is_map(me->getType()) && changes(c)) {
                 const auto parent = f_.ast.getParents(*c);
@@ -126,6 +126,7 @@ public:
             if (f_.foreign(d)) all.push_back({in(c->getArg(i)), c->getArg(i)->getType()});
             else if (i < d->getNumParams()) tie({{of(d->getParamDecl(i)), d->getParamDecl(i)->getType()}, {in(c->getArg(i)), c->getArg(i)->getType()}});
         }
+        if (f_.foreign(d) && c->getNumArgs() > 1) order(d, nullptr, {c->getArgs(), c->getArgs() + c->getNumArgs()}, c->getExprLoc());
         if (const auto* t = dyn_cast<CXXTemporaryObjectExpr>(c)) all.push_back({written(t->getTypeSourceInfo()->getTypeLoc()), c->getType()});
         tie(all);
         return true;
@@ -148,7 +149,7 @@ public:
     }
     bool VisitCXXForRangeStmt(CXXForRangeStmt* s) {
         const auto* c = s->getRangeInit();
-        if (c && f_.container(record(c->getType()))) for (const auto& [x, k] : in(c)) if (keys(c->getType()).count(k)) out_.uses_order.insert(x);
+        if (c && f_.container(record(c->getType()))) for (const auto& [x, k] : in(c)) if (keys(c->getType()).count(k)) out_.uses_order.emplace(x, f_.where(s->getForLoc()));
         return true;
     }
     bool VisitDeclRefExpr(DeclRefExpr* d) {
@@ -394,10 +395,10 @@ private:
         for (const auto& [s, key] : in(iterator)) if (k.count(key)) out_.obstacles.insert({s, hashed, f_.text(why), f_.where(l)});
     }
     // Whether a call shows the order of a container.
-    void order(const FunctionDecl* d, const Expr* me, const std::vector<const Expr*>& args) {
+    void order(const FunctionDecl* d, const Expr* me, const std::vector<const Expr*>& args, SourceLocation l) {
         const auto seen = [&](const Expr* e) {
             const auto k = keys(e->getType());
-            for (const auto& [s, key] : in(e)) if (k.count(key)) out_.uses_order.insert(s);
+            for (const auto& [s, key] : in(e)) if (k.count(key)) out_.uses_order.emplace(s, f_.where(l));
         };
         const std::string n = d ? d->getNameAsString() : "";
         if (me && f_.container(record(me->getType()->isPointerType() ? me->getType()->getPointeeType() : me->getType())))
@@ -405,6 +406,11 @@ private:
         const bool passes = ::in(n, {"move", "forward", "swap", "operator=", "size", "empty", "push_back", "emplace_back"});
         if (!passes) for (const auto* a : args) if (f_.container(record(a->getType()))) seen(a);
         if (me && file::iterator_like(record(me->getType())) && ::in(n, {"operator++", "operator--"})) seen(me);
+        // A range, or a step from one element to another: s.erase(s.find(a), s.end()), std::next(i).
+        std::vector<const Expr*> iterators;
+        for (const auto* a : args) if (file::iterator_like(record(a->getType()))) iterators.push_back(a);
+        if (::in(n, {"operator==", "operator!=", "swap"})) return;
+        if (iterators.size() > 1 || ::in(n, {"next", "prev", "advance"})) for (const auto* a : iterators) seen(a);
     }
 
     // ----------------------------------------------------------- algorithms

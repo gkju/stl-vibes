@@ -74,6 +74,8 @@ $tool --apply --measured=choices.json -p <build> --root=<source>
 # Build with -include choices.hpp.
 ```
 
+If the notes say that a hash table was faster in the recording but the order is used somewhere, look at that place. If it only prints or debugs, ask before you give up the order.
+
 The names in both copies match only if both start from the same source. Record several typical inputs, and time the result on an input that you did not record.
 
 ## When something goes wrong

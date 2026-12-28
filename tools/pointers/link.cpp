@@ -63,7 +63,10 @@ void merge(facts& all, const facts& one) {
     for (auto [e, s] : one.references) t(e.file), t(e.to), t(s), all.references.emplace(e, s);
     for (auto e : one.algorithms) t(e.file), t(e.to), all.algorithms.insert(e);
     for (auto o : one.obstacles) t(o.site), t(o.why), t(o.loc), all.obstacles.insert(o);
-    for (sym s : one.uses_order) t(s), all.uses_order.insert(s);
+    for (auto [key, l] : one.uses_order) {
+        sym s = key;
+        t(s), t(l), all.uses_order.emplace(s, l);
+    }
     for (auto [p, a, b] : one.std_only) tp(p), t(a), t(b), all.std_only.emplace_back(p, a, b);
 }
 

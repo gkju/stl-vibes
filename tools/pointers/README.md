@@ -69,6 +69,8 @@ Each container gets the fastest type that the program allows: a `fast` one, else
 
 Whether knowing the keys pays off depends on the data, so `--tuned` and `--measured` leave it to a recording. In the first step, sets and maps become `vibes::tuned_set<"name", ...>`. Do that in a copy, build it with `-DVIBES_RECORD` and run it. `profile` replays the calls on every type. The second step writes the winners into the original source, which is then built with `-include choices.hpp`. This needs `tuned.hpp` and `tools/profile`.
 
+`profile` may also find that a hash table is faster, if the order of the keys is never needed. A recording cannot prove that, so the tool looks for code that uses the order. If there is any, even code that did not run, the container keeps its order and the notes say where.
+
 ### After switching
 
 Build with C++20 or later, with Clang or GCC, and run the program's own tests. Things to know:

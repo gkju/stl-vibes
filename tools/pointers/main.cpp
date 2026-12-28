@@ -141,7 +141,7 @@ struct printer {
 };
 
 // Reads which type was fastest for each named container.
-bool picks(const std::string& file, std::map<std::string, std::string>& to) {
+bool picks(const std::string& file, std::map<std::string, rewrite_options::fastest>& to) {
     const auto text = llvm::MemoryBuffer::getFile(file);
     auto j = llvm::json::parse(text ? (*text)->getBuffer() : "");
     const auto* o = j ? j->getAsObject() : nullptr;
@@ -151,7 +151,14 @@ bool picks(const std::string& file, std::map<std::string, std::string>& to) {
         llvm::errs() << file << " is not what profile --json writes.\n";
         return false;
     }
-    for (const auto& s : *sites) if (const auto* x = s.getAsObject()) if (const auto n = x->getString("site"), p = x->getString("pick"); n && p) to[n->str()] = p->str();
+    for (const auto& s : *sites) {
+        const auto* x = s.getAsObject();
+        const auto name = x ? x->getString("site") : std::nullopt, pick = x ? x->getString("pick") : std::nullopt;
+        if (!name || !pick) continue;
+        const auto* hash = x->getObject("if_order_is_never_needed");
+        const auto other = hash ? hash->getString("pick") : std::nullopt;
+        to[name->str()] = {pick->str(), other && other->starts_with("vibes::") ? other->str() : ""};
+    }
     return true;
 }
 

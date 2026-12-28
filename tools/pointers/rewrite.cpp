@@ -244,7 +244,7 @@ private:
             for (const auto& o : a_.obstacles) if (group_of_.count(o.site) && &groups_[static_cast<std::size_t>(group_of_[o.site])] == &g) obstacle[o.hashed] = t(o.loc) + " " + t(o.why);
             const auto try_type = [&](const std::string& name) { if (!header_of(name).empty()) g.types.push_back("vibes::" + name); };
             const bool basic = all([&](const type_site& s) { return s.written == (map ? 2 : 1); });
-            const bool order_seen = std::any_of(g.sites.begin(), g.sites.end(), [&](sym s) { return a_.uses_order.count(s) != 0; });
+            const auto order_seen = std::find_if(g.sites.begin(), g.sites.end(), [&](sym s) { return a_.uses_order.count(s) != 0; });
             const bool multi = has(was, "multi");
             if (handles) g.why.insert("it uses extract or merge");
             else {
@@ -258,15 +258,26 @@ private:
                     else try_type(plain(was));
                 } else {
                     const bool numbers = basic && all([](const type_site& s) { return s.number && s.default_order; });
-                    std::string best;
+                    rewrite_options::fastest best;
                     if ((o_.tuned || !o_.measured.empty()) && numbers && obstacle[0].empty()) {
                         name(g);
                         if (const auto it = o_.measured.find(g.label); it != o_.measured.end()) best = it->second;
-                        if (o_.tuned || best.starts_with("vibes::dist")) try_type(map ? "tuned_map" : "tuned_set");
                     }
-                    if (o_.pick && basic && !order_seen && !copies && obstacle[1].empty() && all([](const type_site& s) { return s.hashable && s.default_order; }))
-                        try_type(map ? "fast_unordered_map" : "fast_unordered_set");
-                    if (best == "vibes::" + was && !o_.stable_in_std) g.why.insert("it was faster than vibes::" + plain(was) + " in the recording");
+                    // Why this cannot be a hash table, or nothing.
+                    const auto needs_tree = [&](bool fast) -> std::string {
+                        if (order_seen != g.sites.end()) return "its order is used at " + t(a_.uses_order.at(*order_seen));
+                        if (!basic || !all([](const type_site& s) { return s.hashable && s.default_order; })) return "it has its own order or a key without a hash";
+                        if (fast && copies) return "a reference is taken from an iterator, and the fast type's iterators return copies";
+                        return fast ? obstacle[1] : "";
+                    };
+                    if (!best.unordered.empty()) {
+                        const std::string no = needs_tree(best.unordered.starts_with("vibes::fast"));
+                        if (no.empty()) try_type(best.unordered.substr(7));
+                        else g.why.insert(best.unordered + " was faster in the recording, but " + no);
+                    }
+                    if (o_.tuned || best.type.starts_with("vibes::dist")) if (!g.label.empty()) try_type(map ? "tuned_map" : "tuned_set");
+                    if (o_.pick && needs_tree(true).empty()) try_type(map ? "fast_unordered_map" : "fast_unordered_set");
+                    if (best.type == "vibes::" + was && !o_.stable_in_std) g.why.insert(best.type + " was faster than vibes::" + plain(was) + " in the recording");
                     else if (obstacle[0].empty()) try_type(plain(was));
                     else g.why.insert(obstacle[0]);
                 }

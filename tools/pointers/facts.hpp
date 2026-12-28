@@ -143,5 +143,5 @@ struct facts {
     std::set<std::pair<edit, sym>> references; // auto& that must be auto&& if the site gets a fast type.
     std::set<edit> algorithms;                // std:: names, with the name alone as `to`.
     std::set<obstacle> obstacles;
-    std::set<sym> uses_order;                 // Sites of sorted containers whose order the program sees.
+    std::map<sym, sym> uses_order;            // Sites of containers whose order the program sees: where.
 };

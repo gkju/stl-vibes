@@ -44,6 +44,12 @@ int distinct(const std::vector<int>& v) {
     for (int x : v) n += seen.insert(x).second;
     return n;
 }
+int until(const std::vector<int>& v) {
+    std::set<int> s; // becomes: fastset
+    for (int x : v) s.insert(x);
+    s.erase(s.find(5), s.end()); // Uses the order, although nothing calls begin().
+    return static_cast<int>(s.size());
+}
 // Its own order.
 int largest(const std::vector<int>& v) {
     std::set<int, std::greater<int>> s(v.begin(), v.end()); // becomes: fastset
@@ -155,7 +161,7 @@ int main() {
     raise_all(t.of);
     std::vector<int> v{5, 3, 5, 9, 1};
     printf("%d %d %d\n", total(t.of), count_all(t.of), *t.numbers.begin());
-    printf("%d %d %ld\n", distinct(v), largest(v), kept());
+    printf("%d %d %d %ld\n", distinct(v), until(v), largest(v), kept());
     printf("%d %d %d\n", changes_a_copy(), reads_a_copy(), changes_a_key());
     printf("%d %d %d %d %d\n", table_through_iterators(), table(), several(), handles(), not_spelled_out());
     registry r;

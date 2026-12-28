@@ -7,6 +7,7 @@ Without --classic it takes switch.cpp, and compares the types with its comments.
 """
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
@@ -46,8 +47,30 @@ def switch(folder, name, *options):
     return run(args.tool, "--apply", f"--root={folder}", *options, folder / name, "--", *flags).stderr
 
 
+def measured(tmp):
+    """Types from a recording: a hash table only where no code sees the order."""
+    sites = {"seen": "fast_unordered_set", "team::numbers": "fast_unordered_set", "s": "unordered_set"}
+    hashed = lambda name: {"pick": f"vibes::{name}", "header": "", "speed_over_std": 5}
+    known = [{"site": k, "pick": "vibes::fastset", "if_order_is_never_needed": hashed(v)} for k, v in sites.items()]
+    choices = tmp / "choices.json"
+    choices.write_text(json.dumps({"version": 1, "sites": known}), encoding="utf-8")
+    folder = tmp / "measured"
+    folder.mkdir()
+    shutil.copy(here / "switch.cpp", folder)
+    report = switch(folder, "switch.cpp", f"--measured={choices}")
+    text = (folder / "switch.cpp").read_text(encoding="utf-8")
+    for expected in ("vibes::fast_unordered_set<int> seen;", "vibes::fastset<int> numbers;", "vibes::fastset<int> s;"):
+        if expected not in text:
+            wrong.append(f"--measured: no {expected}\n{report}")
+    if report.count("was faster in the recording, but its order is used at switch.cpp:") != 2:
+        wrong.append(f"--measured: the two suggestions are missing\n{report}")
+    return output(folder / "switch.cpp")
+
+
 def small(tmp):
     before = output(Path(shutil.copy(here / "switch.cpp", tmp)))
+    if measured(tmp) != before:
+        wrong.append("--measured: the program prints something else")
     lines = (here / "switch.cpp").read_text(encoding="utf-8").splitlines()
     for number, options in enumerate(([], ["--pick"], ["--stable-only"])):
         folder = tmp / str(number)
