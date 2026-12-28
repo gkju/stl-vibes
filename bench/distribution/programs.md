@@ -1,6 +1,6 @@
 # Fitted containers in existing programs
 
-Does a layout picked from a recording make existing programs faster? These rules, the programs and the inputs were fixed before anything on this page was recorded or timed, except bedtools, which was tried first.
+Does pogo++, which picks a layout from a recording, make existing programs faster? These rules, the programs and the inputs were fixed before anything on this page was recorded or timed, except bedtools, which was tried first.
 
 ## Rules
 
@@ -26,7 +26,13 @@ Left out by rule 2:
 - **Keys that do not fit:** HiGHS spends up to 54% in a `multimap<double, int>`, and there is no fitted `multimap`. Assimp has 28% in maps from three floats and from vertices, QuadriFlow 5% in a map from edges of a graph, GEOS Voronoi 8% in a set of points, and ns-3 orders its events by a struct. SymEngine's other benchmarks and most maps of GEOS compare objects with functions of their own.
 - **Less than 2% in any one container with keys that would fit:** ZPAQ, Draco, fastBPE, CDT, Clipper2, Infomap, OpenFst, Cppcheck, JSON for Modern C++, and the other commands of bedtools.
 
-Programs of the second list are added by the same rule once they are profiled.
+## Training and held-out programs
+
+Fixed on 28 December 2026 at 17:34, before any program of the second list was built, profiled or timed. The names of the second list were sorted without regard to case, and every second one is held out.
+
+- **Training:** all programs named above, and GTSAM, LevelDB, Open Babel, qpdf, SUMO and Verovio. Changes to pogo++ and to the layouts are made with these.
+- **Held out:** LAMMPS, LightGBM, OpenTTD, QuantLib, Verilator and Xapian. They are run once with a frozen version, and every result is published.
+- **Reserve:** Doxygen, Geant4, Ledger, MiniZinc, OMNeT++ and Soufflé. If something changes after that run, the held-out programs become training programs, and these take their place.
 
 ## What the tool picked
 

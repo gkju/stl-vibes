@@ -150,7 +150,7 @@ With 1,048,576 keys, relative to `fastset` again. This is a single round, so dif
 - **Memory.** Uniform buckets need 9.8 bytes a key, `fastset` 7.6 and a hash table 8.0.
 - **Single insertions that make the set grow** take up to 0.3 ms with 65,536 keys, against 0.07 ms in `fastset`.
 
-A hash table of ours finds uniform keys about as fast. Use that if you never need the order. The profile tool says so when a recording shows no use of it.
+A hash table of ours finds uniform keys about as fast. Use that if you never need the order. pogo++ says so when a recording shows no use of it.
 
 ## Whole programs
 
