@@ -36,7 +36,7 @@ struct pinned_value<Key, void> {
 
 template<class Key, class Mapped, class Compare>
 struct pinned_layout {
-    static constexpr bool pinned = true;
+    static constexpr bool pinned = true, tight = true;
     static constexpr bool items_are_leaves = false;
     // Keys up to this size are copied into the tree. Others are read where they live.
     static constexpr std::size_t largest_copy = 16;

@@ -13,6 +13,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -67,6 +68,13 @@ template<> inline constexpr bool is_text<std::string_view> = true;
 template<class K>
 constexpr bool is_number = sizeof(K) <= 8 && !std::is_same_v<K, bool> &&
     (std::is_integral_v<K> || std::is_pointer_v<K> || std::is_same_v<K, float> || std::is_same_v<K, double>);
+
+// Whether std::less and the like read nothing but the keys. Other comparators, and the
+// operator< of other types, may read a table that changes while keys are not in the
+// container. They must not be asked about a key that was erased.
+template<class K> constexpr bool order_is_fixed = std::is_arithmetic_v<K> || std::is_pointer_v<K>;
+template<class A, class B> constexpr bool order_is_fixed<std::pair<A, B>> = order_is_fixed<A> && order_is_fixed<B>;
+template<class... T> constexpr bool order_is_fixed<std::tuple<T...>> = (order_is_fixed<T> && ...);
 
 // Copying needs no destructor and cannot throw.
 template<class K>

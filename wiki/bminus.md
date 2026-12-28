@@ -18,7 +18,7 @@ The tree builds on Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/d
 
 ![An inner node, a leaf, and a search in one](diagrams/bm-nodes.svg)
 
-- **All keys are in the leaves.** The nodes above only hold copies that show the way, called separators. Separator number `i` is the largest key below child `i`. In the fast versions it can also be a larger key that was removed since.
+- **All keys are in the leaves.** The nodes above only hold copies that show the way, called separators. Separator number `i` is the largest key below child `i`. In the fast versions it can also be a larger key that was removed since, but only if the order can't depend on anything but the keys, as with `std::less` for numbers.
 - **Searching a node has no branches.** AVX-512 compares all its keys with yours, and the number of smaller ones is the position. Unused cells hold the largest possible number, so they never count.
 - **Children are 32-bit numbers, not pointers.** All nodes of one kind sit in one array, and a child is a place in it.
 - **Making room for a key moves all larger ones in the leaf along by one.** For plain keys, prefixes, pointers and values of 4 or 8 bytes, the same few vector instructions do this for any position. `memmove` picks its code by the number of bytes. That number is random here, so the CPU often guesses wrong and loses more time than the move takes. The fast versions close the gap of a removed key in the same way. `set` and `map` keep `memmove` there, because it is faster when a loop removes many keys in order.
