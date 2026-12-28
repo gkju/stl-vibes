@@ -1340,7 +1340,7 @@ int main() {
     all = nullptr;
 }
 
-//# comparator_changes: stable, fast
+//# comparator_changes: stable, check
 std::map<int, long> m;
 struct less {
     bool operator()(int a, int b) const {
@@ -3998,7 +3998,7 @@ int main() {
     printf("%ld\n", d);
 }
 
-//# key_address_view: stable, fast
+//# key_address_view: stable, check
 int main() {
     std::map<int, std::string> m;
     m[1] = "abc";

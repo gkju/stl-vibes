@@ -132,7 +132,7 @@ If the answer is "can be", then no pointer, reference or iterator to an element 
 The guarantee is about pointers. These things change with the type, and no answer covers them:
 
 - `sizeof` and layout, so all code that shares a container must be compiled again.
-- The order in hash tables, and which operations throw or allocate.
+- The order in hash tables, in which order a container destroys its elements at its end, and which operations throw or allocate.
 - `fast` types may be slower.
 
 The tool does not run the program. It assumes that every branch can be taken and every `[]` can insert, so it warns about some code that is fine. That is on purpose: a wrong "may" costs some speed, a wrong "can be" is a bug.
