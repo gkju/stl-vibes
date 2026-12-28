@@ -43,6 +43,8 @@ public:
         else added = this->add(c, Key(std::forward<Args>(args)...));
         return {this->template at_cursor<iterator>(c), added};
     }
+    template<class... Args>
+    iterator emplace_hint(const_iterator, Args&&... args) { return emplace(std::forward<Args>(args)...).first; }
 
     template<class P>
     friend std::size_t erase_if(fastset& s, P pred) { return s.remove_if([&](const auto& c) { return pred(s.tree_.key(c)); }); }

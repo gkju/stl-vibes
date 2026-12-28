@@ -114,6 +114,17 @@ concept input_iterator = requires { typename std::iterator_traits<I>::iterator_c
 template<class C>
 concept transparent = requires { typename C::is_transparent; };
 
+// Whether the arguments of an emplace contain the key itself, which can then be looked
+// up first. Not a class member, as GCC 13 has no partial specialisations of those.
+template<class Key, bool IsMap, class...>
+inline constexpr bool has_key = false;
+template<class Key, class A>
+inline constexpr bool has_key<Key, false, A> = std::is_same_v<A, Key>;
+template<class Key, class A, class B>
+inline constexpr bool has_key<Key, true, A, B> = std::is_same_v<A, Key>;
+template<class Key, class A, class B>
+inline constexpr bool has_key<Key, true, std::pair<A, B>> = std::is_same_v<std::remove_const_t<A>, Key>;
+
 // ------------------------------------------------------ arrays inside nodes
 
 // Room for one node's worth of S. The owner tracks which are alive. Moving a

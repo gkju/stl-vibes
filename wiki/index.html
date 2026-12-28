@@ -759,7 +759,7 @@ Key">Anything else</td>
 </ul>
 <details>
 <summary>What is missing compared with today's standard</summary>
-<p>The rules are those of C++11, and the code needs a C++20 compiler.</p>
+<p>The rules are those of C++11, and the code needs a C++20 compiler. GCC 13 is new enough.</p>
 <ul>
 <li><strong>No <code>extract</code>, <code>merge</code> or node handles</strong> (C++17). Elements live in blocks owned by one container, so a single one can't be handed over.</li>
 <li>No <code>insert_range</code> or <code>from_range</code> (C++23), no <code>erase</code> by a transparent key (C++23), and it isn't <code>constexpr</code> (C++26).</li>
@@ -780,6 +780,7 @@ Key">Anything else</td>
 <li><strong>This works for plain keys of up to 16 bytes</strong>, because the iterator carries a copy. With other keys, such as strings, a change ends every iterator. Debug builds check for that.</li>
 <li><strong><code>*it</code> is a value, not a reference.</strong> <code>&amp;*it</code> doesn't compile, because the key may move at any time.</li>
 <li><strong><code>fastmap</code> gives <code>pair&lt;const Key&amp;, T&amp;&gt;</code></strong>, so <code>it-&gt;second = 5</code> works. Both references last until the next change.</li>
+<li><strong>Hints are accepted but not used</strong>, for instance in <code>emplace_hint</code>. They are there so that code written for <code>std::set</code> and <code>std::map</code> compiles.</li>
 <li><strong>Keys and values must be movable without exceptions</strong>, since the tree moves them around.</li>
 </ul>
 <h2 id="fastfastset-and-fastfastmap"><code>fastfastset</code> and <code>fastfastmap</code></h2>

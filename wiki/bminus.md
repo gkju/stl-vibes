@@ -70,7 +70,7 @@ He also uses huge memory pages. We don't ask for them.
 <details>
 <summary>What is missing compared with today's standard</summary>
 
-The rules are those of C++11, and the code needs a C++20 compiler.
+The rules are those of C++11, and the code needs a C++20 compiler. GCC 13 is new enough.
 
 - **No `extract`, `merge` or node handles** (C++17). Elements live in blocks owned by one container, so a single one can't be handed over.
 - No `insert_range` or `from_range` (C++23), no `erase` by a transparent key (C++23), and it isn't `constexpr` (C++26).
@@ -96,6 +96,7 @@ for (auto it = s.begin(); it != s.end(); ++it)
 - **This works for plain keys of up to 16 bytes**, because the iterator carries a copy. With other keys, such as strings, a change ends every iterator. Debug builds check for that.
 - **`*it` is a value, not a reference.** `&*it` doesn't compile, because the key may move at any time.
 - **`fastmap` gives `pair<const Key&, T&>`**, so `it->second = 5` works. Both references last until the next change.
+- **Hints are accepted but not used**, for instance in `emplace_hint`. They are there so that code written for `std::set` and `std::map` compiles.
 - **Keys and values must be movable without exceptions**, since the tree moves them around.
 
 ## `fastfastset` and `fastfastmap`
