@@ -1,6 +1,6 @@
 # Changes without an answer
 
-`writes.cpp` times the same containers, and `fastbuffer` for `vibes::fastbufferset` and `vibes::fastbuffermap`, on changes whose answer nobody needs. Build it like `bench.cpp` in the [README](README.md), with `writes.cpp` in its place, and run it with `python3 bench/ordered/writes.py gcc=./build-writes --out results.csv`. In `results/writes.csv` the rows for GCC and `u32` were measured after `fastfastset` began to move keys with vector instructions, and all others before.
+`writes.cpp` times the same containers, and `fastbuffer` for `vibes::fastbufferset` and `vibes::fastbuffermap`, on changes whose answer nobody needs. Build it like `bench.cpp` in the [README](README.md), with `writes.cpp` in its place, and run it with `python3 bench/ordered/writes.py gcc=./build-writes --out results.csv`. In `results/writes.csv` the rows for maps with Clang were measured before `fastfastset` began to move keys with vector instructions, and all others after. In `results/writes-latency.csv` only the rows for `std`, `fastfast`, `fastwrite` and `fastbuffer` with a million `u32` keys are from after it. In `results/write-heavy.csv`, which comes from `bench.cpp`, that holds for `std`, `fast`, `fastfast` and `fastwrite` with GCC, except `fast` with 16 million keys.
 
 - `only_insert` fills an empty set and asks for its size at the end. `insert` wants an answer each time.
 - `only_change` adds and removes random keys. In rows such as `10%_contains`, that share of the calls are lookups, calls of `size()`, or walks over about 10 keys.

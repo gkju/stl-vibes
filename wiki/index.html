@@ -651,6 +651,7 @@ Types"><code>vibes::fastbufferset</code>, <code>vibes::fastbuffermap</code></td>
 <li><strong>All keys are in the leaves.</strong> The nodes above only hold copies that show the way, called separators. Separator number <code>i</code> is the largest key below child <code>i</code>. In the fast versions it can also be a larger key that was removed since.</li>
 <li><strong>Searching a node has no branches.</strong> AVX-512 compares all its keys with yours, and the number of smaller ones is the position. Unused cells hold the largest possible number, so they never count.</li>
 <li><strong>Children are 32-bit numbers, not pointers.</strong> All nodes of one kind sit in one array, and a child is a place in it.</li>
+<li><strong>Making room for a key moves all larger ones in the leaf along by one.</strong> For plain keys, prefixes, pointers and values of 4 or 8 bytes, the same few vector instructions do this for any position. <code>memmove</code> picks its code by the number of bytes. That number is random here, so the CPU often guesses wrong and loses more time than the move takes. The fast versions close the gap of a removed key in the same way. <code>set</code> and <code>map</code> keep <code>memmove</code> there, because it is faster when a loop removes many keys in order.</li>
 <li><strong>Adding to a full leaf splits it in two</strong>, and the parent gets one more child. If the parent is full it splits too, and so on up.</li>
 <li><strong>Removing</strong> borrows from a neighbour or merges with it when a node falls below 15.</li>
 </ul>
@@ -886,7 +887,7 @@ Watch out for"><strong>Reading can move keys</strong></td>
 </tbody>
 </table></div>
 <p>It needs AVX-512 and numbers or pointers of 4 or 8 bytes with <code>std::less</code> or <code>std::greater</code>. With other keys, such as strings, it is the same as <code>fastfastset</code>.</p>
-<p>A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there:</p>
+<p>A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there. Other work ran on the machine, so these are the fastest of four runs:</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -901,88 +902,88 @@ Watch out for"><strong>Reading can move keys</strong></td>
 <td data-l="
 
 ">Add in random order</td>
-<td data-l="std::set">313</td>
-<td data-l="fastfastset">44</td>
+<td data-l="std::set">424</td>
+<td data-l="fastfastset">30</td>
 <td data-l="fastwriteset">29</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Add or remove one</td>
-<td data-l="std::set">455</td>
-<td data-l="fastfastset">49</td>
-<td data-l="fastwriteset">26</td>
+<td data-l="std::set">499</td>
+<td data-l="fastfastset">31</td>
+<td data-l="fastwriteset">27</td>
 </tr>
 <tr>
 <td data-l="
 
 ">The same, with 10% short walks</td>
-<td data-l="std::set">574</td>
-<td data-l="fastfastset">51</td>
-<td data-l="fastwriteset">31</td>
+<td data-l="std::set">586</td>
+<td data-l="fastfastset">32</td>
+<td data-l="fastwriteset">32</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Half changes, half short walks</td>
-<td data-l="std::set">910</td>
-<td data-l="fastfastset">58</td>
-<td data-l="fastwriteset">54</td>
+<td data-l="std::set">956</td>
+<td data-l="fastfastset">42</td>
+<td data-l="fastwriteset">56</td>
 </tr>
 <tr>
 <td data-l="
 
 ">90% short walks</td>
-<td data-l="std::set">1,585</td>
-<td data-l="fastfastset">62</td>
-<td data-l="fastwriteset">62</td>
+<td data-l="std::set">1,662</td>
+<td data-l="fastfastset">61</td>
+<td data-l="fastwriteset">59</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Is it there, many separate lookups</td>
-<td data-l="std::set">633</td>
-<td data-l="fastfastset">19</td>
-<td data-l="fastwriteset">19</td>
+<td data-l="std::set">755</td>
+<td data-l="fastfastset">20</td>
+<td data-l="fastwriteset">20</td>
 </tr>
 <tr>
 <td data-l="
 
 "><code>lower_bound</code></td>
-<td data-l="std::set">637</td>
-<td data-l="fastfastset">18</td>
-<td data-l="fastwriteset">23</td>
+<td data-l="std::set">736</td>
+<td data-l="fastfastset">24</td>
+<td data-l="fastwriteset">26</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Walk through all, for the first time</td>
-<td data-l="std::set">105</td>
-<td data-l="fastfastset">1.2</td>
+<td data-l="std::set">117</td>
+<td data-l="fastfastset">0.8</td>
 <td data-l="fastwriteset">1.0</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Walk through all again</td>
-<td data-l="std::set">106</td>
-<td data-l="fastfastset">1.1</td>
+<td data-l="std::set">120</td>
+<td data-l="fastfastset">1.2</td>
 <td data-l="fastwriteset">0.4</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Walk through all after many random changes</td>
-<td data-l="std::set">107</td>
-<td data-l="fastfastset">1.0</td>
-<td data-l="fastwriteset">1.6</td>
+<td data-l="std::set">117</td>
+<td data-l="fastfastset">1.1</td>
+<td data-l="fastwriteset">2.0</td>
 </tr>
 </tbody>
 </table></div>
-<p>With 1,024 keys the changes gain more: 5.8 ns against 22.</p>
+<p><strong>It pays off only when nearly all calls are changes.</strong> <code>fastfastset</code> now moves its keys with a few vector instructions, so most of the difference is gone. The clearest gain is in small sets: with 1,024 keys, adding or removing one takes 6.2 ns against 8.9. With 10% short walks the two are equal, and with 65,536 keys they are equal even without walks.</p>
 <details>
 <summary>With 16 million keys, too many for the L3 cache</summary>
-<p>Each call mostly waits for the memory. GCC, 32-bit keys, nanoseconds each, also from before <code>fastfastset</code> moved keys with vector instructions:</p>
+<p>Each call mostly waits for the memory, and unsorted leaves don't make that shorter. GCC, 32-bit keys, nanoseconds each, mean of two runs:</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -996,60 +997,61 @@ Watch out for"><strong>Reading can move keys</strong></td>
 <td data-l="
 
 ">Add in random order</td>
-<td data-l="fastfastset">145</td>
-<td data-l="fastwriteset">113</td>
+<td data-l="fastfastset">118</td>
+<td data-l="fastwriteset">109</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Add or remove one</td>
-<td data-l="fastfastset">180</td>
-<td data-l="fastwriteset">158</td>
+<td data-l="fastfastset">156</td>
+<td data-l="fastwriteset">184</td>
 </tr>
 <tr>
 <td data-l="
 
 ">The same, with 10% short walks</td>
-<td data-l="fastfastset">182</td>
-<td data-l="fastwriteset">135</td>
+<td data-l="fastfastset">151</td>
+<td data-l="fastwriteset">162</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Half changes, half short walks</td>
-<td data-l="fastfastset">186</td>
-<td data-l="fastwriteset">188</td>
+<td data-l="fastfastset">174</td>
+<td data-l="fastwriteset">232</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Is it there, many separate lookups</td>
-<td data-l="fastfastset">137</td>
-<td data-l="fastwriteset">118</td>
+<td data-l="fastfastset">129</td>
+<td data-l="fastwriteset">125</td>
 </tr>
 <tr>
 <td data-l="
 
 "><code>lower_bound</code></td>
-<td data-l="fastfastset">144</td>
-<td data-l="fastwriteset">224</td>
+<td data-l="fastfastset">131</td>
+<td data-l="fastwriteset">261</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Walk through all again</td>
-<td data-l="fastfastset">2.9</td>
-<td data-l="fastwriteset">1.5</td>
+<td data-l="fastfastset">2.6</td>
+<td data-l="fastwriteset">1.7</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Walk through all after many random changes</td>
 <td data-l="fastfastset">2.6</td>
-<td data-l="fastwriteset">4.2</td>
+<td data-l="fastwriteset">4.6</td>
 </tr>
 </tbody>
 </table></div>
+<p>In the other benchmark, below, changing one took 151 and 140. So there is no clear winner for changes.</p>
 </details>
 <details>
 <summary>Where it loses to <code>fastfastset</code></summary>
@@ -1066,13 +1068,13 @@ Watch out for"><strong>Reading can move keys</strong></td>
 <td data-l="
 
 Case">Taking out the first key and adding one, 16 keys</td>
-<td data-l="Result">22 → 36, because each <code>first</code> sorts the leaf again. With 65,536 keys 44 → 49</td>
+<td data-l="Result">20 → 35, because each <code>first</code> sorts the leaf again. With 65,536 keys 33 → 46</td>
 </tr>
 <tr>
 <td data-l="
 
 Case"><code>lower_bound</code></td>
-<td data-l="Result">Up to 6.3 against 4.0 with 16 keys, 23 against 18 with a million, and 224 against 144 with 16 million</td>
+<td data-l="Result">3.7 → 7.1 with 16 keys, 17 → 22 with a million, and 131 → 261 with 16 million</td>
 </tr>
 <tr>
 <td data-l="
@@ -1089,20 +1091,14 @@ Case">32-bit keys with 64-bit values, walking after many changes, a million keys
 <tr>
 <td data-l="
 
-Case">The same map, half changes and half short walks</td>
-<td data-l="Result">37 → 47 with 65,536 keys, 89 → 105 with a million</td>
+Case">Half changes, half short walks</td>
+<td data-l="Result">17 → 25 with 1,024 keys, 22 → 36 with 65,536, and 18 → 30 in a map with 1,024</td>
 </tr>
 <tr>
 <td data-l="
 
 Case">64-bit keys, lookups</td>
 <td data-l="Result">5.4 → 8.5 with 16 keys, 13 → 16 with 65,536</td>
-</tr>
-<tr>
-<td data-l="
-
-Case">64-bit keys, half short walks, 65,536 keys</td>
-<td data-l="Result">38 → 43</td>
 </tr>
 <tr>
 <td data-l="
@@ -1245,9 +1241,19 @@ Function"><code>settle</code></td>
 <td data-l="
 
 "></td>
+<td data-l="Keys">4 million</td>
+<td data-l="std::set"></td>
+<td data-l="fastfastset">83</td>
+<td data-l="fastwriteset">77</td>
+<td data-l="fastbufferset">27</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
 <td data-l="Keys">16 million</td>
 <td data-l="std::set"></td>
-<td data-l="fastfastset"></td>
+<td data-l="fastfastset">151</td>
 <td data-l="fastwriteset">140</td>
 <td data-l="fastbufferset">40</td>
 </tr>
@@ -1255,16 +1261,6 @@ Function"><code>settle</code></td>
 <td data-l="
 
 ">Half changes, half <code>contains</code></td>
-<td data-l="Keys">1,024</td>
-<td data-l="std::set">41</td>
-<td data-l="fastfastset">9.2</td>
-<td data-l="fastwriteset">8.7</td>
-<td data-l="fastbufferset">8.5</td>
-</tr>
-<tr>
-<td data-l="
-
-"></td>
 <td data-l="Keys">65,536</td>
 <td data-l="std::set">130</td>
 <td data-l="fastfastset">13</td>
@@ -1287,24 +1283,44 @@ Function"><code>settle</code></td>
 "></td>
 <td data-l="Keys">16 million</td>
 <td data-l="std::set"></td>
-<td data-l="fastfastset"></td>
+<td data-l="fastfastset">139</td>
 <td data-l="fastwriteset">124</td>
 <td data-l="fastbufferset">63</td>
 </tr>
 <tr>
 <td data-l="
 
-">10% short walks</td>
-<td data-l="Keys">1,024</td>
-<td data-l="std::set">47</td>
-<td data-l="fastfastset">11</td>
-<td data-l="fastwriteset">11</td>
-<td data-l="fastbufferset">15</td>
+">10% changes, 90% <code>contains</code></td>
+<td data-l="Keys">a million</td>
+<td data-l="std::set">660</td>
+<td data-l="fastfastset">20</td>
+<td data-l="fastwriteset">25</td>
+<td data-l="fastbufferset">17</td>
 </tr>
 <tr>
 <td data-l="
 
 "></td>
+<td data-l="Keys">4 million</td>
+<td data-l="std::set"></td>
+<td data-l="fastfastset">60</td>
+<td data-l="fastwriteset">61</td>
+<td data-l="fastbufferset">70</td>
+</tr>
+<tr>
+<td data-l="
+
+"></td>
+<td data-l="Keys">16 million</td>
+<td data-l="std::set"></td>
+<td data-l="fastfastset">114</td>
+<td data-l="fastwriteset">112</td>
+<td data-l="fastbufferset">83</td>
+</tr>
+<tr>
+<td data-l="
+
+">10% short walks</td>
 <td data-l="Keys">65,536</td>
 <td data-l="std::set">150</td>
 <td data-l="fastfastset">15</td>
@@ -1327,7 +1343,7 @@ Function"><code>settle</code></td>
 "></td>
 <td data-l="Keys">16 million</td>
 <td data-l="std::set"></td>
-<td data-l="fastfastset"></td>
+<td data-l="fastfastset">163</td>
 <td data-l="fastwriteset">162</td>
 <td data-l="fastbufferset">59</td>
 </tr>
@@ -1344,6 +1360,16 @@ Function"><code>settle</code></td>
 <tr>
 <td data-l="
 
+"></td>
+<td data-l="Keys">16 million</td>
+<td data-l="std::set"></td>
+<td data-l="fastfastset">194</td>
+<td data-l="fastwriteset">283</td>
+<td data-l="fastbufferset">169</td>
+</tr>
+<tr>
+<td data-l="
+
 "><code>contains</code> with a full buffer</td>
 <td data-l="Keys">a million</td>
 <td data-l="std::set">752</td>
@@ -1353,14 +1379,53 @@ Function"><code>settle</code></td>
 </tr>
 </tbody>
 </table></div>
-<p>These include the vector instructions with which <code>fastfastset</code> now moves keys. Its time with 16 million keys still has to be measured with them. Before, it took 180 ns to add or remove one.</p>
+<p>A million other keys, only changes:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th><code>std</code></th>
+<th><code>fastfastset</code></th>
+<th><code>fastwriteset</code></th>
+<th><code>fastbufferset</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+">64-bit keys</td>
+<td data-l="std">477</td>
+<td data-l="fastfastset">66</td>
+<td data-l="fastwriteset">53</td>
+<td data-l="fastbufferset">24</td>
+</tr>
+<tr>
+<td data-l="
+
+">Map with 32-bit keys and 64-bit values</td>
+<td data-l="std">500</td>
+<td data-l="fastfastset">46</td>
+<td data-l="fastwriteset">37</td>
+<td data-l="fastbufferset">32</td>
+</tr>
+<tr>
+<td data-l="
+
+">32-bit keys, Clang</td>
+<td data-l="std">464</td>
+<td data-l="fastfastset">29</td>
+<td data-l="fastwriteset">25</td>
+<td data-l="fastbufferset">15</td>
+</tr>
+</tbody>
+</table></div>
 <p><strong>From which size is each worth it?</strong></p>
 <ul>
-<li><strong><code>fastbufferset</code>: from about 250,000 keys</strong>, when most calls are changes or <code>contains</code>. There it takes about a quarter less time than <code>fastfastset</code>, and with a million keys about 40% less when nothing but changes happens. With 16 million it is 3.5 times as fast as <code>fastwriteset</code>. Below 65,000 keys take <code>fastfastset</code> or <code>fastwriteset</code>.</li>
-<li><strong><code>fastwriteset</code>: only when nearly all calls are changes.</strong> It then saves up to a third with 1,024 to 16,384 keys, and about 20% with a million. Once a tenth of the calls are short walks, <code>fastfastset</code> is as fast or faster up to a million keys.</li>
-<li>Smaller differences than that are within the noise. The numbers are for 32-bit keys.</li>
+<li><strong><code>fastbufferset</code>: from about 65,000 keys</strong>, when most calls are changes. There it takes 17 to 36% less time than <code>fastfastset</code>, and the lead grows with the size: about 40% less with a million 32-bit keys, and 3.8 times as fast with 16 million. With 64-bit keys and in the map it is ahead from about 16,000 keys. When a tenth of the calls are short walks, it needs a million keys.</li>
+<li><strong><code>fastwriteset</code>: with about 1,000 to 16,000 keys, when nearly all calls are changes.</strong> It then saves up to a third. With a million keys it is about 20%, and beyond that there is little or nothing left. Once a tenth of the calls are short walks, <code>fastfastset</code> is about as fast or faster with 32-bit keys.</li>
 </ul>
-<p>One call at a time, with a million keys. These include the wait for the memory, which calls in a row partly hide. They are from before <code>fastfastset</code> moved keys with vector instructions:</p>
+<p>One call at a time, with a million keys. These include the wait for the memory, which calls in a row partly hide:</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -1376,7 +1441,7 @@ Function"><code>settle</code></td>
 <td data-l="
 
 ">Change, median</td>
-<td data-l="std::set">530</td>
+<td data-l="std::set">500</td>
 <td data-l="fastfastset">50</td>
 <td data-l="fastwriteset">40</td>
 <td data-l="fastbufferset">30</td>
@@ -1385,28 +1450,28 @@ Function"><code>settle</code></td>
 <td data-l="
 
 ">Change, 99% are faster than</td>
-<td data-l="std::set">890</td>
-<td data-l="fastfastset">120</td>
-<td data-l="fastwriteset">110</td>
+<td data-l="std::set">840</td>
+<td data-l="fastfastset">100</td>
+<td data-l="fastwriteset">60</td>
 <td data-l="fastbufferset">50</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Change, slowest of a million</td>
-<td data-l="std::set">1,600</td>
-<td data-l="fastfastset">29,900</td>
-<td data-l="fastwriteset">660</td>
-<td data-l="fastbufferset">820</td>
+<td data-l="std::set">1,450</td>
+<td data-l="fastfastset">26,300</td>
+<td data-l="fastwriteset">530</td>
+<td data-l="fastbufferset">1,140</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Slowest <code>insert</code> while the set grows</td>
-<td data-l="std::set">1,180</td>
-<td data-l="fastfastset">224,000</td>
-<td data-l="fastwriteset">170,000</td>
-<td data-l="fastbufferset">126,000</td>
+<td data-l="std::set">1,220</td>
+<td data-l="fastfastset">208,000</td>
+<td data-l="fastwriteset">135,000</td>
+<td data-l="fastbufferset">141,000</td>
 </tr>
 <tr>
 <td data-l="
@@ -1462,13 +1527,19 @@ Case">Short walks between changes, up to 1,024 keys</td>
 <td data-l="
 
 Case"><code>contains</code>, also with an empty buffer</td>
-<td data-l="Result">0.2 to 0.5 more up to 65,536 keys. With 64-bit keys, 27 → 29 with a million, and 34 with a full buffer</td>
+<td data-l="Result">0.2 to 0.5 more up to 65,536 keys. With 64-bit keys, 12 → 14 with 65,536</td>
 </tr>
 <tr>
 <td data-l="
 
 Case">Map with 64-bit values, <code>contains</code>, a million</td>
-<td data-l="Result">16 → 18</td>
+<td data-l="Result">16 → 17</td>
+</tr>
+<tr>
+<td data-l="
+
+Case">90% <code>contains</code>, 4 million keys</td>
+<td data-l="Result">61 → 70</td>
 </tr>
 <tr>
 <td data-l="
@@ -1574,6 +1645,7 @@ Case"><code>size()</code> after every tenth change, 1,024 keys</td>
 </tr>
 </tbody>
 </table></div>
+<p>These numbers are from before the leaves moved their keys with vector instructions. Since then, adding in random order takes about 15% less in <code>vibes::set</code> and 35% less in the fast versions, and removing one and adding one about 25% less in all three.</p>
 <p>The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why the second row gains so much more than the third.</p>
 <details>
 <summary>Where they lose</summary>

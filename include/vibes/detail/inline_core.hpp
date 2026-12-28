@@ -73,9 +73,9 @@ struct inline_layout {
         l.mapped.move_up(p, l.keys.count, n);
     }
     static void close(leaf& l, int p, int n) noexcept {
-        l.keys.move_down(p + n, l.keys.count, n);
-        l.whole.move_down(p + n, l.keys.count, n);
-        l.mapped.move_down(p + n, l.keys.count, n);
+        l.keys.close_gap(p + n, l.keys.count, n);
+        l.whole.close_gap(p + n, l.keys.count, n);
+        l.mapped.close_gap(p + n, l.keys.count, n);
     }
     static void move(leaf& to, int p, leaf& from, int i, int n, index) noexcept {
         to.keys.take(p, from.keys, i, n);

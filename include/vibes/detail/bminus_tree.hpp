@@ -394,7 +394,7 @@ public:
         const int count = l.keys.count - n;
         Layout::close(l, c.pos, n);
         l.keys.count = static_cast<std::uint8_t>(count);
-        l.keys.pad(count);
+        l.keys.pad(count, n);
         if (height_ == 0) {
             if (count == 0) {
                 leaves_.give(root_);
