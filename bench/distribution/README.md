@@ -187,3 +187,8 @@ python3 bench/distribution/table.py results.csv --n 65536 --against fast
 ```
 
 The classic programs are built with `LIBRARY` 6 to record them and 7 to use a distribution, see [containers.hpp](../classic/containers.hpp).
+
+## Other comparisons
+
+- [forms](forms/README.md): buckets that hold the keys against a table of pointers to leaves.
+- [pieces](pieces/README.md): one structure for all keys against one for each range of keys.

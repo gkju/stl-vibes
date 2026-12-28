@@ -82,6 +82,34 @@ vibes::dense_map<int, float> c;                                 // whole numbers
 
 </details>
 
+<details>
+<summary>Cutting a set into pieces</summary>
+
+Sometimes most keys are close together, such as ids that count up, and a few are anywhere. `split` gives each range its own structure:
+
+```cpp
+using namespace vibes::dist;
+vibes::distset<int, split<uniform<>, from<0, dense<>>, from<50000, uniform<>>>> d; // a bitmap from 0 to 49,999
+```
+
+A lookup first finds the piece with one or two comparisons. `tools/profile` tries this when one dense range holds 10% to 99.9% of the keys, and prints the type if it wins. The ranges are fixed, so it doesn't suggest them for pointers.
+
+Speed relative to the best other type, which is `fastset`, `uniform<>`, `quantiles<>` or `dense<>`, whichever wins that cell. There are 65,536 keys, and one number in four of the dense range is taken:
+
+| Keys in the dense range | Insert | Find | Find, each waiting for the last | `lower_bound` | Erase a key and insert it again | Memory |
+|---|--:|--:|--:|--:|--:|--:|
+| 0% | 0.83× | 0.72× | 0.81× | 0.85× | 0.73× | 0.91× |
+| 10% | 1.41× | 1.19× | 0.85× | 1.17× | 1.41× | 0.84× |
+| 25% | 1.61× | 1.21× | 0.91× | 1.14× | 1.62× | 0.88× |
+| 50% | 1.74× | 1.15× | 1.09× | 1.05× | 1.75× | 0.72× |
+| 75% | 2.27× | 1.81× | 1.24× | 1.31× | 2.98× | 0.87× |
+| 90% | 2.32× | 1.45× | 1.05× | 1.03× | 2.20× | 0.32× |
+| 99% | 1.40× | 1.07× | 1.01× | 0.84× | 1.18× | 4.74× |
+
+None of the real programs we recorded gains from it. In bedtools one bitmap over everything is faster, and the others have no dense range. All numbers are in the [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/distribution/pieces/README.md).
+
+</details>
+
 ## How fast the fitted sets are
 
 **In short:** With uniform keys, finding one is up to 4 times as fast as in `fastset`, and inserting twice as fast. Dense whole numbers gain more, a bell curve less. With keys in random clusters most things are up to 15% slower, and walking through all of them takes twice as long.
@@ -170,6 +198,7 @@ Choosing a type by replaying a recording is our addition here. Picking container
 | `include/vibes/distribution.hpp` | The distributions, and how a key becomes a bucket number |
 | `include/vibes/detail/bucket_core.hpp` | The buckets, overflowing, growing and laying out again |
 | `include/vibes/detail/dense_core.hpp` | The bitmap for dense whole numbers |
+| `include/vibes/detail/split_core.hpp` | Pieces that each have their own structure |
 | `include/vibes/detail/rest_tree.hpp` | The tree for keys that don't fit |
 | `include/vibes/detail/fitted.hpp` | Iterators and the rest of the interface |
 | `include/vibes/record.hpp`, `tuned.hpp` | The recorder, and the types with a name |

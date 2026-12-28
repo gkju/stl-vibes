@@ -1619,6 +1619,108 @@ vibes::dense_map&lt;int, float&gt; c;                                 // whole n
 </code></pre>
 <p><code>dense&lt;lo, hi&gt;</code> sets aside one bit for every number between the two as soon as the first key arrives, so don't give it a huge range.</p>
 </details>
+<details>
+<summary>Cutting a set into pieces</summary>
+<p>Sometimes most keys are close together, such as ids that count up, and a few are anywhere. <code>split</code> gives each range its own structure:</p>
+<pre><code class="language-cpp">using namespace vibes::dist;
+vibes::distset&lt;int, split&lt;uniform&lt;&gt;, from&lt;0, dense&lt;&gt;&gt;, from&lt;50000, uniform&lt;&gt;&gt;&gt;&gt; d; // a bitmap from 0 to 49,999
+</code></pre>
+<p>A lookup first finds the piece with one or two comparisons. <code>tools/profile</code> tries this when one dense range holds 10% to 99.9% of the keys, and prints the type if it wins. The ranges are fixed, so it doesn't suggest them for pointers.</p>
+<p>Speed relative to the best other type, which is <code>fastset</code>, <code>uniform&lt;&gt;</code>, <code>quantiles&lt;&gt;</code> or <code>dense&lt;&gt;</code>, whichever wins that cell. There are 65,536 keys, and one number in four of the dense range is taken:</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Keys in the dense range</th>
+<th style="text-align:right">Insert</th>
+<th style="text-align:right">Find</th>
+<th style="text-align:right">Find, each waiting for the last</th>
+<th style="text-align:right"><code>lower_bound</code></th>
+<th style="text-align:right">Erase a key and insert it again</th>
+<th style="text-align:right">Memory</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+Keys in the dense range">0%</td>
+<td data-l="Insert" style="text-align:right">0.83×</td>
+<td data-l="Find" style="text-align:right">0.72×</td>
+<td data-l="Find, each waiting for the last" style="text-align:right">0.81×</td>
+<td data-l="lower_bound" style="text-align:right">0.85×</td>
+<td data-l="Erase a key and insert it again" style="text-align:right">0.73×</td>
+<td data-l="Memory" style="text-align:right">0.91×</td>
+</tr>
+<tr>
+<td data-l="
+
+Keys in the dense range">10%</td>
+<td data-l="Insert" style="text-align:right">1.41×</td>
+<td data-l="Find" style="text-align:right">1.19×</td>
+<td data-l="Find, each waiting for the last" style="text-align:right">0.85×</td>
+<td data-l="lower_bound" style="text-align:right">1.17×</td>
+<td data-l="Erase a key and insert it again" style="text-align:right">1.41×</td>
+<td data-l="Memory" style="text-align:right">0.84×</td>
+</tr>
+<tr>
+<td data-l="
+
+Keys in the dense range">25%</td>
+<td data-l="Insert" style="text-align:right">1.61×</td>
+<td data-l="Find" style="text-align:right">1.21×</td>
+<td data-l="Find, each waiting for the last" style="text-align:right">0.91×</td>
+<td data-l="lower_bound" style="text-align:right">1.14×</td>
+<td data-l="Erase a key and insert it again" style="text-align:right">1.62×</td>
+<td data-l="Memory" style="text-align:right">0.88×</td>
+</tr>
+<tr>
+<td data-l="
+
+Keys in the dense range">50%</td>
+<td data-l="Insert" style="text-align:right">1.74×</td>
+<td data-l="Find" style="text-align:right">1.15×</td>
+<td data-l="Find, each waiting for the last" style="text-align:right">1.09×</td>
+<td data-l="lower_bound" style="text-align:right">1.05×</td>
+<td data-l="Erase a key and insert it again" style="text-align:right">1.75×</td>
+<td data-l="Memory" style="text-align:right">0.72×</td>
+</tr>
+<tr>
+<td data-l="
+
+Keys in the dense range">75%</td>
+<td data-l="Insert" style="text-align:right">2.27×</td>
+<td data-l="Find" style="text-align:right">1.81×</td>
+<td data-l="Find, each waiting for the last" style="text-align:right">1.24×</td>
+<td data-l="lower_bound" style="text-align:right">1.31×</td>
+<td data-l="Erase a key and insert it again" style="text-align:right">2.98×</td>
+<td data-l="Memory" style="text-align:right">0.87×</td>
+</tr>
+<tr>
+<td data-l="
+
+Keys in the dense range">90%</td>
+<td data-l="Insert" style="text-align:right">2.32×</td>
+<td data-l="Find" style="text-align:right">1.45×</td>
+<td data-l="Find, each waiting for the last" style="text-align:right">1.05×</td>
+<td data-l="lower_bound" style="text-align:right">1.03×</td>
+<td data-l="Erase a key and insert it again" style="text-align:right">2.20×</td>
+<td data-l="Memory" style="text-align:right">0.32×</td>
+</tr>
+<tr>
+<td data-l="
+
+Keys in the dense range">99%</td>
+<td data-l="Insert" style="text-align:right">1.40×</td>
+<td data-l="Find" style="text-align:right">1.07×</td>
+<td data-l="Find, each waiting for the last" style="text-align:right">1.01×</td>
+<td data-l="lower_bound" style="text-align:right">0.84×</td>
+<td data-l="Erase a key and insert it again" style="text-align:right">1.18×</td>
+<td data-l="Memory" style="text-align:right">4.74×</td>
+</tr>
+</tbody>
+</table></div>
+<p>None of the real programs we recorded gains from it. In bedtools one bitmap over everything is faster, and the others have no dense range. All numbers are in the <a href="https://github.com/gkju/stl-vibes/blob/main/bench/distribution/pieces/README.md">benchmark notes</a>.</p>
+</details>
 <h2 id="how-fast-the-fitted-sets-are">How fast the fitted sets are</h2>
 <p class="short"> With uniform keys, finding one is up to 4 times as fast as in <code>fastset</code>, and inserting twice as fast. Dense whole numbers gain more, a bell curve less. With keys in random clusters most things are up to 15% slower, and walking through all of them takes twice as long.</p>
 <p>How many times as fast as <code>fastset</code>, with 65,536 keys of 32 bits. Below 1 we are slower. For memory, below 1 means we need more. The bell curve uses <code>quantiles&lt;&gt;</code>, dense keys use <code>dense&lt;&gt;</code>, and the other columns use <code>uniform&lt;&gt;</code>.</p>
@@ -2004,6 +2106,12 @@ File"><code>include/vibes/detail/bucket_core.hpp</code></td>
 
 File"><code>include/vibes/detail/dense_core.hpp</code></td>
 <td data-l="What is in it">The bitmap for dense whole numbers</td>
+</tr>
+<tr>
+<td data-l="
+
+File"><code>include/vibes/detail/split_core.hpp</code></td>
+<td data-l="What is in it">Pieces that each have their own structure</td>
 </tr>
 <tr>
 <td data-l="
