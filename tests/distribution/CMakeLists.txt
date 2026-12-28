@@ -26,7 +26,7 @@ function(sets_test part suffix)
   add_test(NAME sets_${part}${suffix} COMMAND sets_${part}${suffix})
 endfunction()
 
-foreach(part 0 1 2 3) # Parts only spread the compile time.
+foreach(part 0 1 2 3 4) # Parts only spread the compile time.
   sets_test(${part} "" -march=native)
   sets_test(${part} "_scalar" -DVIBES_DISABLE_SIMD)
 endforeach()

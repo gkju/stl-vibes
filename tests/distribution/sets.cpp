@@ -242,7 +242,7 @@ void every_shape() {
 
 int main() {
     namespace dist = vibes::dist;
-    settles<std::conditional_t<VIBES_TEST_PART == 3, dist::dense<>, std::conditional_t<VIBES_TEST_PART == 2, dist::quantiles<>, dist::uniform<>>>>();
+    settles<std::conditional_t<VIBES_TEST_PART == 4, dist::pieces<>, std::conditional_t<VIBES_TEST_PART == 3, dist::dense<>, std::conditional_t<VIBES_TEST_PART == 2, dist::quantiles<>, dist::uniform<>>>>>();
 #if VIBES_TEST_PART == 0
     every_shape<std::uint32_t, dist::uniform<>>();
     every_shape<int, dist::uniform<0, 100000, 1000>>();
@@ -261,15 +261,22 @@ int main() {
     every_shape<double, dist::quantiles<>>();
     every_shape<float, dist::quantiles<>>();
     every_shape<std::int16_t, dist::quantiles<cuts>>();
+#elif VIBES_TEST_PART == 4
+    every_shape<std::uint32_t, dist::pieces<>>();
+    every_shape<std::int64_t, dist::pieces<4>>();
+    every_shape<double, dist::pieces<>>();
+    every_shape<float, dist::pieces<>>();
+    every_shape<std::int16_t, dist::pieces<>>();
+    every_shape<std::pair<int, int>, dist::pieces<>>();
 #else
     every_shape<int, dist::dense<>>();
     every_shape<std::uint64_t, dist::dense<0, 5000>>();
     every_shape<std::int64_t, dist::dense<>>();
     every_shape<std::int8_t, dist::dense<-128, 127>>();
 #endif
-#if VIBES_TEST_PART < 3 // Large enough for several levels of everything.
+#if VIBES_TEST_PART != 3 // Large enough for several levels of everything.
     using large = std::conditional_t<VIBES_TEST_PART == 1, std::uint64_t, std::uint32_t>;
-    using fit = std::conditional_t<VIBES_TEST_PART == 2, dist::quantiles<>, dist::uniform<>>;
+    using fit = std::conditional_t<VIBES_TEST_PART == 4, dist::pieces<>, std::conditional_t<VIBES_TEST_PART == 2, dist::quantiles<>, dist::uniform<>>>;
     for (int i = 0; i < shapes; ++i) sets<large, fit>(static_cast<shape>(i), 9, 150000, 150);
 #else
     for (int i = 0; i < shapes; ++i) sets<std::uint32_t, dist::dense<>>(static_cast<shape>(i), 9, 150000, 150);

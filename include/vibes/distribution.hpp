@@ -47,6 +47,12 @@ template<class Table = void> struct quantiles {
     static constexpr bool known = !std::is_void_v<Table>;
 };
 
+// Finds a curve through all keys: cells of equal width with a straight line in each. It
+// follows any smooth shape, and clusters too. Each cell stands for up to Buckets buckets.
+template<int Buckets = 32> struct pieces {
+    static_assert(Buckets >= 4);
+};
+
 template<auto...> struct dense {
     static constexpr bool known = false;
 };

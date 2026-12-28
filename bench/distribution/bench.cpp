@@ -8,6 +8,10 @@
 #include <vibes/fast_unordered.hpp>
 #include <vibes/fastset.hpp>
 #include <vibes/set.hpp>
+#ifdef CURVES // See curves/README.md.
+#include "curves/baselines.hpp"
+#include "curves/mappings.hpp"
+#endif
 
 #ifndef NO_EASTL
 #include <EASTL/set.h>
@@ -80,6 +84,8 @@ struct source {
         if (shape.starts_with("mix")) return rng() % 100 < share ? static_cast<double>(centres[rng() % centres.size()]) + std::floor(unit() * 1000) : unit() * top;
         if (shape == "clustered") return static_cast<double>(centres[rng() % centres.size()]) + std::floor(unit() * 1000);
         if (shape == "ascending") return static_cast<double>(++turn) * std::floor(top / (4 * static_cast<double>(n) + 4)) + std::floor(unit() * 4);
+        if (shape == "lognormal") return std::min(top, 1e6 * std::exp(1.5 * std::normal_distribution<double>()(rng)));
+        if (shape == "two_bells") return std::clamp((rng() % 4 ? 0.2 : 0.7) + 0.02 * std::normal_distribution<double>()(rng), 0.0, 1.0) * top;
         if (shape == "drifting") return (static_cast<double>(++turn) / static_cast<double>(n) + unit()) * top / 8; // A window that moves by its own width in n insertions.
         std::fprintf(stderr, "unknown shape\n");
         std::exit(2);
@@ -205,6 +211,7 @@ void run(const char* type, const char* key, std::string_view shape, std::size_t 
             row("walk_10_keys", (now() - t) / static_cast<double>(probes / 8));
         }
     }
+    if constexpr (requires { v[0].erase(in[0]); }) {
     // A new key comes and the oldest goes, at a constant size.
     t = now();
     for (std::size_t i = 0; i < total; ++i) {
@@ -231,6 +238,7 @@ void run(const char* type, const char* key, std::string_view shape, std::size_t 
         }
         row("longest_insert", worst);
     }
+    }
 }
 
 template<class K>
@@ -248,7 +256,21 @@ bool pick(std::string_view type, const char* key, std::string_view shape, std::s
     else if (type == "uniform") run<vibes::distset<K>, K>(t, key, shape, n, recorded);
     else if (type == "uniform_fit") run<vibes::distset<K, profile::measured_uniform>, K>(t, key, shape, n, recorded);
     else if (type == "quantiles") run<vibes::distset<K, dist::quantiles<>>, K>(t, key, shape, n, recorded);
+    else if (type == "pieces") run<vibes::distset<K, dist::pieces<>>, K>(t, key, shape, n, recorded);
     else if (type == "quantiles_fit") run<vibes::distset<K, profile::measured_quantiles>, K>(t, key, shape, n, recorded);
+#ifdef CURVES
+    else if (type == "cuts32") run<vibes::distset<K, dist::cuts<32>>, K>(t, key, shape, n, recorded);
+    else if (type == "cuts1024") run<vibes::distset<K, dist::cuts<1024>>, K>(t, key, shape, n, recorded);
+    else if (type == "lines") run<vibes::distset<K, dist::lines<>>, K>(t, key, shape, n, recorded);
+    else if (type == "cells256") run<vibes::distset<K, dist::cells<256>>, K>(t, key, shape, n, recorded);
+    else if (type == "log256") run<vibes::distset<K, dist::log_cells<256>>, K>(t, key, shape, n, recorded);
+    else if (type == "curve") run<vibes::distset<K, dist::curve<>>, K>(t, key, shape, n, recorded);
+    else if (type == "nodes") run<vibes::distset<K, dist::nodes<>>, K>(t, key, shape, n, recorded);
+    else if (type == "alex") run<baselines::alex_set<K>, K>(t, key, shape, n, recorded);
+    else if (type == "lipp") run<baselines::lipp_set<K>, K>(t, key, shape, n, recorded);
+    else if (type == "pgm") run<baselines::pgm_dynamic<K>, K>(t, key, shape, n, recorded);
+    else if (type == "pgm_static") run<baselines::pgm_static<K, 16>, K>(t, key, shape, n, recorded);
+#endif
     else if constexpr (std::is_integral_v<K>) {
         if (type == "dense") run<vibes::distset<K, dist::dense<>>, K>(t, key, shape, n, recorded);
         else if (type == "dense_fit") run<vibes::distset<K, profile::measured_dense>, K>(t, key, shape, n, recorded);

@@ -156,6 +156,7 @@ public:
 private:
     using places = places_for<Key, bits, code, Dist>;
     using mapper = typename places::type;
+    static constexpr bool reads_all = requires(mapper m) { m.cells_a_bucket(0); }; // Fits to all keys and not to a sample.
     using rest = rest_tree<bits, Mapped, Allocator>;
     static constexpr int room = key_bucket<bits>::room;
     using values = bminus::cells<std::conditional_t<is_map, Mapped, bminus::absent<2>>, room>;
@@ -570,17 +571,24 @@ private:
         std::size_t count = n <= room ? 1 : (n * 2 + 8) / 9;
         if (!fitted_ && n > room) count = std::max(count, places::expected / 6);
         const int side = !refit || !moving() ? 0 : above_ > below_ ? 1 : -1;
+        [[maybe_unused]] mapper ready;
         if (refit) {
-            const std::size_t over = overflow(count, side);
+            std::size_t over = 0;
+            if constexpr (!reads_all) over = overflow(count, side);
+            else if (count > 1) over = fit_all(ready, count, side);
             failures_ = over > before / 4 ? std::min(failures_ + 1, 20u) : 0;
             if (over > before / 4) count = 0; // Not worth reading a bucket first.
         }
-        if (count || count_) rebuild_as(count, side);
+        if constexpr (reads_all) {
+            if (count <= 1) ready.release(alloc_);
+            else if (!refit) fit_all(ready, count, side);
+        }
+        if (count || count_) rebuild_as(count, side, ready);
         patience_ = std::max<std::size_t>(32, size() / 2) << std::min(2 * failures_, 20u);
         spills_ = above_ = below_ = 0;
     }
     // How many of the present keys would not fit in count buckets.
-    std::size_t overflow(std::size_t count, int side) const {
+    std::size_t overflow(std::size_t count, int side) const requires(!reads_all) {
         if (count <= 1) return 0;
         bits knots[mapper::samples];
         sample(knots, side);
@@ -596,14 +604,34 @@ private:
         to.release(alloc_);
         return over;
     }
-    void rebuild_as(std::size_t count, int side) {
+    // Fits `to` to all keys, with 3/4 as many made up beyond them if they move to one side.
+    std::size_t fit_all(mapper& to, std::size_t count, int side) const {
+        bits ends[mapper::samples];
+        if (side) sample(ends, side);
+        const bits first_key = key(first()), last_key = key(last());
+        const std::uint64_t lo = side ? ends[0] : first_key, hi = side ? ends[mapper::samples - 1] : last_key;
+        const std::size_t extra = side ? size() * 3 / 4 : 0;
+        const std::uint64_t from = side < 0 ? lo : last_key;
+        const double step = extra ? static_cast<double>(side < 0 ? first_key - lo : hi - last_key) / static_cast<double>(extra) : 0;
+        const auto beyond = [&](std::size_t i) { return from + static_cast<std::uint64_t>(static_cast<double>(i) * step); };
+        return to.fit(alloc_, lo, hi, size() + extra, count, room, places_.cells_a_bucket(count_), [&](auto f) {
+            if (side < 0) for (std::size_t i = 0; i < extra; ++i) f(beyond(i));
+            walk(first(), nullptr, [&](bits k, auto&...) { f(k); });
+            if (side > 0) for (std::size_t i = 1; i <= extra; ++i) f(beyond(i));
+        });
+    }
+    void rebuild_as(std::size_t count, int side, [[maybe_unused]] mapper& ready) {
         bucket_core next(alloc_);
         bits knots[mapper::samples];
         if (count) next.make_buckets(count);
         if (count > 1) {
-            if (places::known && !fitted_) places::knots(knots);
-            else sample(knots, side);
-            next.places_.fit(alloc_, knots, mapper::samples, count);
+            if constexpr (reads_all) {
+                std::swap(next.places_, ready);
+            } else {
+                if (places::known && !fitted_) places::knots(knots);
+                else sample(knots, side);
+                next.places_.fit(alloc_, knots, mapper::samples, count);
+            }
         }
         typename rest::cursor end;
         bool known = false;

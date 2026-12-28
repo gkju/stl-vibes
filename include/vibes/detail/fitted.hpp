@@ -2,6 +2,7 @@
 
 #include "bucket_core.hpp"
 #include "dense_core.hpp"
+#include "piece_places.hpp"
 
 #include <initializer_list>
 #include <iterator>
