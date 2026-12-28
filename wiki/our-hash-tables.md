@@ -262,7 +262,7 @@ The tests check most of these after random operations, in `inspect` at the top o
 - If a key is not in its first group, every group before its own on that path has the key's filter bit set. A search stops at the first group without it.
 - Filter bits are never cleared one by one. So each erasure from a group with any bit set lowers `limit_` by one. When the limit is reached, the table is rebuilt. It keeps its size if it was less than three quarters of the way to its normal limit.
 - `size_ <= limit_` always. Several groups are at most 7/8 full. A single group may fill up completely, and with tags it can have room for just 3 or 7 cells.
-- `prepare()` finds a cell and `commit()` takes it. Constructing the element in between may throw.
+- `place()` can't fail. The element is built first, since its constructor may throw, and the table gets the pointer last.
 - A table without memory points at a shared empty group, so searches need no special case. Nothing may ever write to it.
 
 **`unordered`**
@@ -271,7 +271,7 @@ The tests check most of these after random operations, in `inspect` at the top o
 - Blocks with room are on a second list, and only the first of those may be empty.
 - `bucket_count()` is exactly the number of elements at which an undisturbed table grows, so that the standard's formula, `max_load_factor() * bucket_count()`, is right.
 - Erasures can lower that limit, so the table may be rebuilt or even grow while the formula says it can't. Iterators over one bucket must survive that. They go through the bucket in the order of the elements' addresses, and remember how buckets were numbered when they were made.
-- An element knows its number in its block, and that gives the address of the block. The element itself is all an iterator needs to start from.
+- A pointer in the table also holds the element's number in its block, in its top 6 bits, which x86-64 doesn't use for addresses. The two together give the address of the block. So erasing changes the block without reading the element first, and elements need no room for the number. On other processors, the number is stored next to the pointer.
 - Erasing through an iterator must not throw. So the hash is stored with the element, unless the key is a plain number and hashing it can't throw.
 
 **The table of `fast` and `fastfast`**

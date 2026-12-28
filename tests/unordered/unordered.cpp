@@ -50,7 +50,9 @@ struct inspect {
     template<class T>
     static void check(const T& t) requires requires { t.arena_; t.index_; } {
         check_index(t.index_, [&](std::size_t pos) {
-            const auto* e = *t.index_.cell(pos);
+            const auto at = *t.index_.cell(pos);
+            const auto* e = at.get();
+            CHECK(T::block::of(at)->live >> at.place() & 1 && T::block::of(at)->at(at.place()) == e);
             const std::uint64_t h = hash_with(t.hash_, T::key_of(e->value));
             CHECK(t.hash_of(e) == h);
             if constexpr (T::keeps_keys) CHECK(t.index_.key(pos) == T::key_of(e->value));
@@ -62,10 +64,6 @@ struct inspect {
             CHECK(b->live && !(b->live & ~b->full) && b->prev == before);
             open += b->live != b->full;
             live += static_cast<std::size_t>(std::popcount(b->live));
-            for (std::uint64_t m = b->live; m; m &= m - 1) {
-                const auto i = static_cast<std::size_t>(std::countr_zero(m));
-                CHECK(b->at(i)->place == i && T::block::of(b->at(i)) == b);
-            }
             before = b;
         }
         CHECK(live == t.size() && t.arena_.last_ == before);

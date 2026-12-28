@@ -19,13 +19,39 @@ namespace detail::hashing {
 template<bool> struct saved_hash { std::uint64_t hash; };
 template<> struct saved_hash<false> {};
 
-// An element knows its place in its block, and so where the block starts.
 template<class Value, bool SavesHash>
 struct element : saved_hash<SavesHash> {
-    std::uint32_t place;
     union { Value value; };
     element() noexcept {}
     ~element() {}
+};
+
+// Where an element is, and its place in its block, which gives the address of
+// the block without reading the element. The place fits in the top 6 bits of the
+// pointer on x86-64, where user addresses have at most 57 bits.
+template<class Element>
+class located {
+#if defined(__x86_64__) && !defined(__SANITIZE_HWADDRESS__)
+    static constexpr int low = 58;
+    std::uint64_t bits_ = 0;
+
+public:
+    located() = default;
+    located(Element* e, std::size_t place) noexcept : bits_(reinterpret_cast<std::uintptr_t>(e) | std::uint64_t{place} << low) {}
+    Element* get() const noexcept { return reinterpret_cast<Element*>(bits_ & ((std::uint64_t{1} << low) - 1)); }
+    std::size_t place() const noexcept { return static_cast<std::size_t>(bits_ >> low); }
+#else
+    Element* e_ = nullptr;
+    std::size_t place_ = 0;
+
+public:
+    located() = default;
+    located(Element* e, std::size_t place) noexcept : e_(e), place_(place) {}
+    Element* get() const noexcept { return e_; }
+    std::size_t place() const noexcept { return place_; }
+#endif
+    Element* operator->() const noexcept { return get(); }
+    friend bool operator==(const located&, const located&) = default;
 };
 
 // Up to 64 elements that never move, and a bit for each one that is alive.
@@ -41,8 +67,8 @@ struct block {
     static constexpr std::size_t header() noexcept { return (sizeof(block) + align - 1) / align * align; }
 
     Element* at(std::size_t i) noexcept { return reinterpret_cast<Element*>(reinterpret_cast<std::byte*>(this) + header()) + i; }
-    static block* of(Element* e) noexcept {
-        return reinterpret_cast<block*>(reinterpret_cast<std::byte*>(e - e->place) - header());
+    static block* of(located<Element> e) noexcept {
+        return reinterpret_cast<block*>(reinterpret_cast<std::byte*>(e.get() - e.place()) - header());
     }
 };
 
@@ -64,15 +90,12 @@ public:
     // A free place. It is not taken until commit(). size() is only asked when
     // that takes a new block, and says how many elements to make room for.
     template<class A, class Size>
-    Element* reserve(const A& alloc, Size size) {
+    located<Element> reserve(const A& alloc, Size size) {
         if (!open_) [[unlikely]] add_block(alloc, size());
-        const int i = std::countr_zero(~open_->live);
-        Element* e = open_->at(static_cast<std::size_t>(i));
-        ::new (static_cast<void*>(e)) Element;
-        e->place = static_cast<std::uint32_t>(i);
-        return e;
+        const auto i = static_cast<std::size_t>(std::countr_zero(~open_->live));
+        return {::new (static_cast<void*>(open_->at(i))) Element, i};
     }
-    void commit(Element* e) noexcept {
+    void commit(located<Element> e) noexcept {
         block* b = open_;
         if (!b->live) [[unlikely]] {
             b->prev = last_;
@@ -80,14 +103,14 @@ public:
             (last_ ? last_->next : first_) = b;
             last_ = b;
         }
-        b->live |= std::uint64_t{1} << e->place;
+        b->live |= std::uint64_t{1} << e.place();
         if (b->live == b->full) close(b);
     }
     template<class A>
-    void remove(const A& alloc, Element* e) noexcept {
+    void remove(const A& alloc, located<Element> e) noexcept {
         block* b = block::of(e);
         if (b->live == b->full) open(b);
-        b->live &= ~(std::uint64_t{1} << e->place);
+        b->live &= ~(std::uint64_t{1} << e.place());
         if (b->live) [[likely]] return;
         (b->prev ? b->prev->next : first_) = b->next;
         (b->next ? b->next->prev : last_) = b->prev;
@@ -170,8 +193,8 @@ private:
         place_ = static_cast<std::size_t>(std::countr_zero(b->live));
         at_ = b->at(place_);
     }
-    explicit stable_iterator(Element* e) noexcept : at_(e), block_(block::of(e)), place_(e->place) {}
-    Element* get() const noexcept { return at_; }
+    explicit stable_iterator(located<Element> e) noexcept : at_(e.get()), block_(block::of(e)), place_(e.place()) {}
+    located<Element> get() const noexcept { return {at_, place_}; }
 
     Element* at_ = nullptr;
     block* block_ = nullptr;
@@ -212,7 +235,8 @@ class stable_table : public stable_types<Key, Mapped> {
 
     using element = hashing::element<value, saves_hash>;
     using block = hashing::block<element>;
-    using index = table<std::conditional_t<keeps_keys, key_groups<Key, element*>, tag_groups<element*>>>;
+    using place_of = located<element>;
+    using index = table<std::conditional_t<keeps_keys, key_groups<Key, place_of>, tag_groups<place_of>>>;
     using alloc_traits = std::allocator_traits<Allocator>;
 
     template<class Q>
@@ -402,9 +426,9 @@ public:
     iterator erase(const_iterator pos) noexcept {
         const_iterator after = pos;
         ++after;
-        element* e = pos.get();
-        const std::uint64_t h = hash_of(e);
-        unlink(index_.find(h, types::key_of(e->value), [e](const element* c) { return c == e; }), e);
+        const place_of e = pos.get();
+        const std::uint64_t h = hash_of(e.get());
+        unlink(index_.find(h, types::key_of(e->value), [e](place_of c) { return c == e; }), e);
         return writable(after);
     }
     iterator erase(iterator pos) noexcept requires is_map { return erase(const_iterator(pos)); }
@@ -490,7 +514,7 @@ private:
         for (size_type home = s.group(bucket); home < index_.groups(); home += s.groups) {
             for (size_type g = home, step = 0;;) {
                 for (unsigned m = index_.used_in(g); m; m &= m - 1) {
-                    element* e = *index_.cell(g << index::shift | static_cast<std::size_t>(std::countr_zero(m)));
+                    element* e = index_.cell(g << index::shift | static_cast<std::size_t>(std::countr_zero(m)))->get();
                     if (s.bucket(hash_of(e)) == bucket) f(e);
                 }
                 if (!index_.any_overflow(g) || ++step >= index_.groups()) break;
@@ -592,13 +616,13 @@ private:
     // A constructed element that is not in the set yet.
     struct pending {
         stable_table& table;
-        element* at;
+        place_of at;
 
         template<class... Args>
         pending(stable_table& t, Args&&... args) : table(t), at(t.arena_.reserve(t.alloc_, [&] { return t.next_block(); })) {
             alloc_traits::construct(t.alloc_, std::addressof(at->value), std::forward<Args>(args)...);
         }
-        ~pending() { if (at) alloc_traits::destroy(table.alloc_, std::addressof(at->value)); }
+        ~pending() { if (at.get()) alloc_traits::destroy(table.alloc_, std::addressof(at->value)); }
         pending(const pending&) = delete;
     };
 
@@ -628,7 +652,7 @@ private:
     }
     template<class Q>
     std::size_t search(const Q& q, std::uint64_t h) const {
-        return index_.find(h, q, [&](const element* e) { return equal_(types::key_of(e->value), q); });
+        return index_.find(h, q, [&](place_of e) { return equal_(types::key_of(e->value), q); });
     }
     template<class It>
     It find_key(const Key& k) const {
@@ -642,12 +666,18 @@ private:
     }
     iterator to(std::size_t pos) noexcept { return pos == npos ? iterator() : iterator(*index_.cell(pos)); }
     const_iterator to(std::size_t pos) const noexcept { return pos == npos ? const_iterator() : const_iterator(*index_.cell(pos)); }
-    element* existing(const Key& k) const {
+    place_of existing(const Key& k) const {
         const std::size_t pos = search(k);
         if (pos == npos) throw std::out_of_range("vibes::unordered_map::at");
         return *index_.cell(pos);
     }
-    static iterator writable(const_iterator it) noexcept { return it == const_iterator() ? iterator() : iterator(it.get()); }
+    static iterator writable(const_iterator it) noexcept {
+        iterator same;
+        same.at_ = it.at_;
+        same.block_ = it.block_;
+        same.place_ = it.place_;
+        return same;
+    }
     template<class I>
     static std::pair<I, I> just(I it) noexcept {
         I after = it;
@@ -679,20 +709,20 @@ private:
     // Nothing can fail once the table has room.
     iterator link(pending& made, std::uint64_t h) {
         if (index_.size() >= index_.limit()) [[unlikely]] rebuild(index_.cells_for_one_more());
-        element* e = std::exchange(made.at, nullptr);
+        const place_of e = std::exchange(made.at, {});
         if constexpr (saves_hash) e->hash = h;
         arena_.commit(e);
         place(index_, e, h, types::key_of(e->value));
         return iterator(e);
     }
-    static void place(index& in, element* e, std::uint64_t h, const Key& k) noexcept {
+    static void place(index& in, place_of e, std::uint64_t h, const Key& k) noexcept {
         in.place(h, k, e);
     }
-    void unlink(std::size_t pos, element* e) noexcept {
+    void unlink(std::size_t pos, place_of e) noexcept {
         index_.remove(pos);
         destroy_element(e);
     }
-    void destroy_element(element* e) noexcept {
+    void destroy_element(place_of e) noexcept {
         alloc_traits::destroy(alloc_, std::addressof(e->value));
         arena_.remove(alloc_, e);
     }
@@ -711,12 +741,12 @@ private:
                 place(fresh.table, *index_.cell(pos), hash_with(hash_, k), k);
             });
         } else {
-            for_each_hashed(fresh.table, [&](element* e, std::uint64_t h) { place(fresh.table, e, h, types::key_of(e->value)); });
+            for_each_hashed(fresh.table, [&](place_of e, std::uint64_t h) { place(fresh.table, e, h, types::key_of(e->value)); });
         }
         std::swap(index_, fresh.table);
     }
 
-    // f(element, hash) for every element, a block at a time. Its order has
+    // f(place, hash) for every element, a block at a time. Its order has
     // nothing to do with the order of the groups in to, so f would wait for a
     // cache miss each time if they were not requested beforehand.
     template<class F>
@@ -729,8 +759,8 @@ private:
                 to.prefetch_home(hashes[i]);
             }
             for (std::uint64_t m = b->live; m; m &= m - 1) {
-                const int i = std::countr_zero(m);
-                f(b->at(static_cast<std::size_t>(i)), hashes[i]);
+                const auto i = static_cast<std::size_t>(std::countr_zero(m));
+                f(place_of(b->at(i), i), hashes[i]);
             }
         }
     }
@@ -743,7 +773,7 @@ private:
     template<class Pass>
     void take_elements(const stable_table& o, Pass pass) {
         reserve(o.size());
-        o.for_each_hashed(index_, [&](element* e, std::uint64_t h) {
+        o.for_each_hashed(index_, [&](place_of e, std::uint64_t h) {
             pending made(*this, pass(e->value));
             link(made, h);
         });
