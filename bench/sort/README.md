@@ -6,7 +6,7 @@
 
 ## vqsort against std::sort
 
-[`vibes::sort`](../../include/vibes/detail/sort.hpp) is a first version of vqsort, written from [the paper](https://arxiv.org/abs/2205.05982) and not tuned further. [sort.cpp](sort.cpp) times it against `std::sort` for five key types, 2 to 16,777,216 keys and six input orders. [Every case](9950x3d-sort.csv) is recorded for two rounds on WSL2 CPU 12 with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. Copying the input back between runs is not timed.
+[`vibes::sort`](../../include/vibes/detail/sort.hpp) is a first version that starts from the ideas of [vqsort](https://arxiv.org/abs/2205.05982) and is not tuned further yet. [sort.cpp](sort.cpp) times it against `std::sort` for five key types, 2 to 16,777,216 keys and six input orders. [Every case](9950x3d-sort.csv) is recorded for two rounds on WSL2 CPU 12 with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. Copying the input back between runs is not timed.
 
 Each cell gives the geometric mean speedup over `std::sort`, GCC then Clang. A case counts as faster or slower when both rounds differ by more than 5%.
 
@@ -27,7 +27,7 @@ Of 694 cases, 374 are faster and 290 slower with GCC, and 387 and 285 with Clang
 
 ## Samplesort and parallel sort
 
-[`vibes::samplesort`](../../include/vibes/detail/samplesort.hpp) and [`vibes::parallel_sort`](../../include/vibes/detail/parallel_sort.hpp) follow IPS4o, the [in-place parallel super scalar samplesort](https://arxiv.org/abs/1705.02257) ([extended version](https://arxiv.org/abs/2009.13569)). Both are written from the papers. The authors' library was not timed. [samplesort.cpp](samplesort.cpp) compares them with `vibes::sort` (vqsort), `std::sort` and EASTL 3.27.01. [Every case](9950x3d-samplesort.csv) is recorded, for WSL2 with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. Single-threaded parts ran on CPU 14 and parts disturbed by other work were repeated. The keys start on a cache line with initialised padding behind them.
+[`vibes::samplesort`](../../include/vibes/detail/samplesort.hpp) and [`vibes::parallel_sort`](../../include/vibes/detail/parallel_sort.hpp) start from IPS4o, the [in-place parallel super scalar samplesort](https://arxiv.org/abs/1705.02257) ([extended version](https://arxiv.org/abs/2009.13569)). The authors' library was not timed. [samplesort.cpp](samplesort.cpp) compares them with `vibes::sort` (vqsort), `std::sort` and EASTL 3.27.01. [Every case](9950x3d-samplesort.csv) is recorded, for WSL2 with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. Single-threaded parts ran on CPU 14 and parts disturbed by other work were repeated. The keys start on a cache line with initialised padding behind them.
 
 Two things differ from the papers. Keys walk down the splitter tree one vector at a time, and buckets go to vqsort at up to 4 MiB instead of an insertion sort at 16 keys. Ranges up to 1 MiB are not split at all.
 
