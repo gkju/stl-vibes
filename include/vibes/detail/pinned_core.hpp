@@ -466,7 +466,10 @@ public:
             return before - size();
         }
         cursor c;
-        if (!anywhere()(c, k)) return 0;
+        if (layout::leaf_guide == guide::number && tree_.small()) {
+            c.leaf = nullptr;
+            if (!tree_.find_few_here(c.pos, k, comp_)) return 0; // Clang wouldn't inline anywhere(), which costs 2 ns.
+        } else if (!anywhere()(c, k)) return 0;
         if constexpr (!calm_end()) {
             const std::uint16_t before = tree_.swap_state(1);
             link* e = *cell(c);

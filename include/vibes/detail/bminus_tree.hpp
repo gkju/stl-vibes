@@ -797,6 +797,13 @@ public:
         p = 0;
         if (n == 0) return false;
         if constexpr (Layout::leaf_guide == guide::number) {
+            // One key needs no search. This is a branch, so the CPU need not wait for the answer.
+            if (n == 1) {
+                const auto only = few_slots()[0];
+                if (only == k) return true;
+                p = dir == direction::up ? only < k : only > k;
+                return false;
+            }
             p = rank_fresh<false, dir, few::limit>(few_slots(), n, k);
             return p < n && few_slots()[p] == k;
         } else if constexpr (Layout::leaf_guide == guide::prefix) {
