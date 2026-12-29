@@ -4,6 +4,7 @@
 #include "detail/failure.hpp"
 #include "detail/found.hpp"
 #include "detail/segments.hpp"
+#include "detail/values.hpp"
 
 #include <atomic>
 #include <initializer_list>
@@ -665,49 +666,71 @@ Key copy_of(const Key& k) {
 template<class Key, class Mapped, class Hash, class Equal, class Allocator>
 class fast_table;
 
+// What *it gives for a map: references to the two halves of the element, as from fastmap.
+// Before C++23, a pair of two constant references has no common reference with the element, which
+// std::ranges asks for. This one has: it turns into a copy of the element, but isn't made from one.
+template<class Key, class Mapped>
+struct seen_pair : std::pair<const Key&, Mapped&> {
+    seen_pair(const Key& k, Mapped& m) noexcept : std::pair<const Key&, Mapped&>(k, m) {}
+};
+#if defined(__cpp_lib_ranges_zip)
+template<class Key, class Mapped>
+using halves = std::pair<const Key&, Mapped&>;
+#else
+template<class Key, class Mapped>
+using halves = std::conditional_t<std::is_const_v<Mapped>, seen_pair<Key, Mapped>, std::pair<const Key&, Mapped&>>;
+#endif
+
 // Remembers its key and where it last saw it. If elements were erased or the
 // table has grown since, it checks that place when it is next used, and looks
 // the key up again only if it is no longer there.
-template<class Table>
+template<class Table, bool Const>
 class lazy_iterator {
     using key_type = typename Table::key_type;
     static constexpr bool is_map = Table::is_map;
 
 public:
-    // It returns values, so it is no more than an input iterator to C++17. For
-    // C++20 it is a forward iterator.
-    using iterator_category = std::input_iterator_tag;
+    // A map's iterator returns a pair of references, not a reference to a pair, so it is no more
+    // than an input iterator to C++17. For C++20 it is a forward iterator.
+    using iterator_category = std::conditional_t<is_map, std::input_iterator_tag, std::forward_iterator_tag>;
     using iterator_concept = std::forward_iterator_tag;
     using value_type = typename Table::value_type;
     using difference_type = std::ptrdiff_t;
-    using reference = value_type;
-    // The key is the iterator's own copy, so only a map's value is copied.
+    using mapped = std::conditional_t<Const, const typename Table::mapped, typename Table::mapped>;
+    using reference = std::conditional_t<is_map, halves<key_type, mapped>, const key_type&>;
     struct arrow {
         const key_type& first;
-        typename Table::mapped second;
+        mapped& second;
         const arrow* operator->() const noexcept { return this; }
     };
     using pointer = std::conditional_t<is_map, arrow, const key_type*>;
 
     lazy_iterator() = default;
+    template<bool C> requires (Const && !C)
+    lazy_iterator(const lazy_iterator<Table, C>& o) : table_(o.table_), pos_(o.pos_), changes_(o.changes_), at_(o.at_), key_(o.key_) {}
 
+    // The iterator's own copy of the key, for as long as the iterator lives and isn't changed.
     const key_type& key() const noexcept {
         if constexpr (plain) return key_;
         else return *key_;
     }
-    // A copy of the element. Throws std::out_of_range if it is a map's and it
-    // has been erased. A set's key is right here and needs no look at the table.
+    // Refers to the element, until the next change of the container. If the element has been
+    // erased, a map's iterator throws std::out_of_range, and a set's gives its own copy of the key.
     reference operator*() const {
-        if constexpr (!is_map) return first_copy(key());
-        else {
-            // The key here has just been written, so reading the same one in the table takes less time.
-            if (at_ && changes_ == table_->changes_.n) [[likely]] return reference(first_copy(table_->key_at(at_)), table_->value_at(at_));
-            return reference(first_copy(key()), table_->value_at(here()));
+        if constexpr (!is_map) {
+            if (at_ && changes_ == table_->changes_.n) [[likely]] return table_->key_at(at_);
+            return seen_or_own(table_, place(), key());
+        } else {
+            const auto at = here();
+            return reference(table_->key_at(at), table_->value_at(at));
         }
     }
     pointer operator->() const {
-        if constexpr (!is_map) return std::addressof(key());
-        else return arrow{key(), table_->value_at(here())};
+        if constexpr (!is_map) return std::addressof(**this);
+        else {
+            const auto at = here();
+            return arrow{table_->key_at(at), table_->value_at(at)};
+        }
     }
 
     // If the key was erased, this goes on from where it was. If the table has
@@ -735,20 +758,21 @@ public:
     }
     lazy_iterator operator++(int) { lazy_iterator old = *this; ++*this; return old; }
 
-    friend bool operator==(const lazy_iterator& a, const lazy_iterator& b) {
-        if (a.pos_ == npos || b.pos_ == npos) return a.pos_ == b.pos_;
-        if (a.changes_ == b.changes_) return a.pos_ == b.pos_;
-        return a.same_key(b);
-    }
+    friend bool operator==(const lazy_iterator& a, const lazy_iterator& b) { return a.is_at(b); }
+    template<bool C> requires (C && !Const)
+    friend bool operator==(const lazy_iterator& a, const lazy_iterator<Table, C>& b) { return a.is_at(b); }
 
 private:
     template<class, class, class, class, class> friend class fast_table;
+    template<class, bool> friend class lazy_iterator;
     static constexpr bool plain = std::is_trivially_copyable_v<key_type> && std::is_default_constructible_v<key_type>;
 
     // The iterator is a friend of the table and can use its protected predicate.
     bool same_key(const lazy_iterator& b) const { return table_->equal()(key(), b.key()); }
 
     lazy_iterator(const Table* t, std::size_t pos) : table_(t) { go(pos); }
+    template<bool C>
+    lazy_iterator(const lazy_iterator<Table, C>& o, int) : table_(o.table_), pos_(o.pos_), changes_(o.changes_), at_(o.at_), key_(o.key_) {}
     template<class At>
     lazy_iterator(const Table* t, std::size_t pos, const At& at) : table_(t), pos_(pos), changes_(t->changes_.n), key_(first_copy(t->key_at(at))) {
         if constexpr (std::is_same_v<At, typename Table::seen_spot>) at_ = at;
@@ -770,12 +794,23 @@ private:
             }
         key_ = k; // Uses the memory of the key before.
     }
+    template<bool C>
+    bool is_at(const lazy_iterator<Table, C>& o) const {
+        if (pos_ == npos || o.pos_ == npos) return pos_ == o.pos_;
+        if (changes_ == o.changes_) return pos_ == o.pos_;
+        return table_->equal()(key(), o.key());
+    }
     // Where the element is now, or npos.
     std::size_t place() const {
         if (changes_ == table_->changes_.n) [[likely]] return pos_;
         if (table_->holds(pos_) && table_->equal()(table_->key_at(table_->seen_at(pos_)), key())) return table_->usual(pos_);
         return table_->position_of(key());
     }
+    // A call, or GCC would warn that `const auto& k = *s.find(x)` may refer to the iterator's own key.
+#if defined(__GNUC__) && !defined(__clang__)
+    [[gnu::noinline, gnu::cold]]
+#endif
+    static const key_type& seen_or_own(const Table* t, std::size_t pos, const key_type& own) { return pos == npos ? own : t->key_at(t->seen_at(pos)); }
     typename Table::seen_spot here() const {
         if (at_ && changes_ == table_->changes_.n) [[likely]] return at_;
         const std::size_t pos = place();
@@ -806,18 +841,18 @@ template<class Key, class Mapped, class Hash, class Equal, class Allocator>
 class fast_table : public flat_table<Key, Mapped, Hash, Equal, Allocator> {
     using base = flat_table<Key, Mapped, Hash, Equal, Allocator>;
     using base::is_map;
-    friend class lazy_iterator<fast_table>;
+    template<class, bool> friend class lazy_iterator;
 
 public:
     using typename base::value_type;
     using typename base::size_type;
-    using iterator = lazy_iterator<fast_table>;
-    using const_iterator = iterator;
+    using const_iterator = lazy_iterator<fast_table, true>;
+    using iterator = std::conditional_t<is_map, lazy_iterator<fast_table, false>, const_iterator>;
     using difference_type = std::ptrdiff_t;
-    using reference = typename iterator::reference; // A copy, as from the iterators.
-    using const_reference = reference;
+    using reference = typename iterator::reference;
+    using const_reference = typename const_iterator::reference;
     using pointer = typename iterator::pointer;
-    using const_pointer = pointer;
+    using const_pointer = typename const_iterator::pointer;
 
     using base::base;
     fast_table() = default;
@@ -838,15 +873,21 @@ public:
         return *this;
     }
 
-    iterator begin() const { return iterator(this, this->first()); }
-    iterator end() const { return iterator(); }
-    iterator cbegin() const { return begin(); }
-    iterator cend() const { return end(); }
+    iterator begin() { return iterator(this, this->first()); }
+    const_iterator begin() const { return const_iterator(this, this->first()); }
+    iterator end() { return iterator(); }
+    const_iterator end() const { return const_iterator(); }
+    const_iterator cbegin() const { return begin(); }
+    const_iterator cend() const { return end(); }
 
-    iterator find(const Key& k) const { return found_at(this->look(k)); }
-    template<class Q> requires (base::template other_key<Q>) iterator find(const Q& q) const { return found_at(this->look(q)); }
-    std::pair<iterator, iterator> equal_range(const Key& k) const { return just(find(k)); }
-    template<class Q> requires (base::template other_key<Q>) std::pair<iterator, iterator> equal_range(const Q& q) const { return just(find(q)); }
+    iterator find(const Key& k) { return found_at<iterator>(this->look(k)); }
+    const_iterator find(const Key& k) const { return found_at<const_iterator>(this->look(k)); }
+    template<class Q> requires (base::template other_key<Q>) iterator find(const Q& q) { return found_at<iterator>(this->look(q)); }
+    template<class Q> requires (base::template other_key<Q>) const_iterator find(const Q& q) const { return found_at<const_iterator>(this->look(q)); }
+    std::pair<iterator, iterator> equal_range(const Key& k) { return just(find(k)); }
+    std::pair<const_iterator, const_iterator> equal_range(const Key& k) const { return just(find(k)); }
+    template<class Q> requires (base::template other_key<Q>) std::pair<iterator, iterator> equal_range(const Q& q) { return just(find(q)); }
+    template<class Q> requires (base::template other_key<Q>) std::pair<const_iterator, const_iterator> equal_range(const Q& q) const { return just(find(q)); }
 
     std::pair<iterator, bool> insert(const value_type& v) { return at_new(this->put_value(v)); }
     std::pair<iterator, bool> insert(value_type&& v) { return at_new(this->put_value(std::move(v))); }
@@ -867,47 +908,60 @@ public:
     std::pair<iterator, bool> insert_or_assign(Key&& k, M&& m) { return at_new(this->put_or_assign(std::move(k), std::forward<M>(m))); }
 
     // With a hint, which a hash table has no use for.
-    iterator insert(const iterator&, const value_type& v) { return insert(v).first; }
-    iterator insert(const iterator&, value_type&& v) { return insert(std::move(v)).first; }
+    iterator insert(const const_iterator&, const value_type& v) { return insert(v).first; }
+    iterator insert(const const_iterator&, value_type&& v) { return insert(std::move(v)).first; }
     template<class P> requires (is_map && std::is_constructible_v<value_type, P&&> && !std::is_same_v<std::remove_cvref_t<P>, value_type>)
-    iterator insert(const iterator&, P&& p) { return emplace(std::forward<P>(p)).first; }
+    iterator insert(const const_iterator&, P&& p) { return emplace(std::forward<P>(p)).first; }
     template<class... Args>
-    iterator emplace_hint(const iterator&, Args&&... args) { return emplace(std::forward<Args>(args)...).first; }
+    iterator emplace_hint(const const_iterator&, Args&&... args) { return emplace(std::forward<Args>(args)...).first; }
     template<class... Args> requires is_map
-    iterator try_emplace(const iterator&, const Key& k, Args&&... args) { return try_emplace(k, std::forward<Args>(args)...).first; }
+    iterator try_emplace(const const_iterator&, const Key& k, Args&&... args) { return try_emplace(k, std::forward<Args>(args)...).first; }
     template<class... Args> requires is_map
-    iterator try_emplace(const iterator&, Key&& k, Args&&... args) { return try_emplace(std::move(k), std::forward<Args>(args)...).first; }
+    iterator try_emplace(const const_iterator&, Key&& k, Args&&... args) { return try_emplace(std::move(k), std::forward<Args>(args)...).first; }
     template<class M> requires is_map
-    iterator insert_or_assign(const iterator&, const Key& k, M&& m) { return insert_or_assign(k, std::forward<M>(m)).first; }
+    iterator insert_or_assign(const const_iterator&, const Key& k, M&& m) { return insert_or_assign(k, std::forward<M>(m)).first; }
     template<class M> requires is_map
-    iterator insert_or_assign(const iterator&, Key&& k, M&& m) { return insert_or_assign(std::move(k), std::forward<M>(m)).first; }
+    iterator insert_or_assign(const const_iterator&, Key&& k, M&& m) { return insert_or_assign(std::move(k), std::forward<M>(m)).first; }
 
     using base::erase;
     // Returns the element after it. Does nothing if it is already gone.
-    iterator erase(const iterator& it) {
-        const std::size_t pos = it.place();
-        if (pos == npos) {
-            iterator after = it;
-            return ++after;
-        }
-        const std::size_t next = this->next(pos);
-        base::erase(it.key());
-        return iterator(this, next);
-    }
-    iterator erase(iterator first, const iterator& last) {
-        while (first != last) first = erase(first);
-        return first;
+    iterator erase(const iterator& it) { return erase_seen(it); }
+    iterator erase(const const_iterator& it) requires is_map { return erase_seen(it); }
+    iterator erase(const const_iterator& first, const const_iterator& last) {
+        iterator at = as_mutable(first);
+        while (at != last) at = erase(at);
+        return at;
     }
 
     friend void swap(fast_table& a, fast_table& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
 private:
-    static std::pair<iterator, iterator> just(iterator it) {
-        iterator after = it;
-        if (it != iterator()) ++after;
+    template<class I>
+    static std::pair<I, I> just(I it) {
+        I after = it;
+        if (it != I()) ++after;
         return {std::move(it), std::move(after)};
     }
-    iterator found_at(const typename base::place_and_hash& e) const { return e.at ? iterator(this, this->position(e.at, e.hash), e.at) : iterator(); }
+    template<class I>
+    I found_at(const typename base::place_and_hash& e) const { return e.at ? I(this, this->position(e.at, e.hash), e.at) : I(); }
+    // Only the container itself may do this.
+    static iterator as_mutable(const const_iterator& it) {
+        if constexpr (!is_map) return it;
+        else return iterator(it, 0);
+    }
+    template<class I>
+    iterator erase_seen(const I& it) {
+        const std::size_t pos = it.place();
+        if (pos == npos) {
+            I after = it;
+            ++after;
+            if constexpr (std::is_same_v<I, iterator>) return after;
+            else return as_mutable(after);
+        }
+        const std::size_t next = this->next(pos);
+        base::erase(it.key());
+        return iterator(this, next);
+    }
     std::pair<iterator, bool> at_new(const typename base::placed& at) const { return {iterator(this, this->position(at.first, at.hash), at.first), at.second}; }
 };
 
@@ -918,8 +972,10 @@ private:
 // memory. What get(), at() and operator[] hand out is good only until the next
 // insertion, erasure or reserve().
 //
-// The iterators of the fast ones stay usable while the container changes, but
-// they return copies, never references, and each one holds a copy of its key.
+// The iterators of the fast ones stay usable while the container changes, because
+// each one holds a copy of its key. As in std, *it refers to the element, but
+// also only until the next insertion, erasure or reserve(). For a map, *it is a
+// pair of references. So `auto e = *it` is no copy, and value_of(*it) is one.
 template<class Key, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>, class Allocator = std::allocator<Key>>
 using fast_unordered_set = detail::hashing::fast_table<Key, void, Hash, Equal, Allocator>;
 
@@ -936,3 +992,9 @@ template<class Key, class Mapped, class Hash = std::hash<Key>, class Equal = std
 using fastfast_unordered_map = detail::hashing::fastfast_table<Key, Mapped, Hash, Equal, Allocator>;
 
 } // namespace vibes
+
+// So that std::views::keys and values take a seen_pair.
+template<class Key, class Mapped>
+struct std::tuple_size<vibes::detail::hashing::seen_pair<Key, Mapped>> : std::integral_constant<std::size_t, 2> {};
+template<std::size_t I, class Key, class Mapped>
+struct std::tuple_element<I, vibes::detail::hashing::seen_pair<Key, Mapped>> : std::tuple_element<I, std::pair<const Key&, Mapped&>> {};

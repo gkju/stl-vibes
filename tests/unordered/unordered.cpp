@@ -14,6 +14,7 @@
 #include <memory>
 #include <memory_resource>
 #include <random>
+#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
@@ -473,7 +474,11 @@ void lazy() {
     using set = vibes::fast_unordered_set<std::uint64_t>;
     using map = vibes::fast_unordered_map<std::string, std::string>;
     static_assert(std::forward_iterator<set::iterator> && std::forward_iterator<map::iterator>);
-    static_assert(!gives_reference<set::iterator> && !gives_reference<map::iterator>);
+    static_assert(std::is_same_v<decltype(*std::declval<set::iterator>()), const std::uint64_t&> && !gives_reference<map::iterator>);
+    static_assert(std::forward_iterator<map::const_iterator> && std::is_same_v<set::iterator, set::const_iterator>);
+    static_assert(std::is_convertible_v<map::iterator, map::const_iterator> && !std::is_convertible_v<map::const_iterator, map::iterator>);
+    static_assert(std::is_same_v<decltype((*std::declval<map::iterator>()).second), std::string&>);
+    static_assert(std::is_same_v<decltype((*std::declval<map::const_iterator>()).second), const std::string&>);
     static_assert(gives_reference<vibes::unordered_map<int, int>::iterator>);
 
     set s;
@@ -1246,6 +1251,79 @@ void iterators_after_assignment() {
     }
 }
 
+// The iterators of a set refer to its keys, for longer than the iterator lives.
+template<class Key>
+void references_from_set_iterators() {
+    using set = vibes::fast_unordered_set<Key>;
+    set s;
+    for (int i = 0; i < 500; ++i) s.insert(make<Key>(i));
+    for (int i = 0; i < 500; ++i) {
+        const Key& key = *s.find(make<Key>(i));
+        CHECK(std::addressof(key) == s.get(make<Key>(i)).operator->() && std::addressof(key) == s.find(key).operator->());
+    }
+    // An old iterator refers to its element again.
+    const auto old = s.find(make<Key>(7));
+    for (int i = 500; i < 2000; ++i) s.insert(make<Key>(i));
+    CHECK(std::addressof(*old) == s.get(make<Key>(7)).operator->());
+    s.erase(make<Key>(3));
+    CHECK(std::addressof(*old) == s.get(make<Key>(7)).operator->());
+    // Without the element, it still knows the key.
+    s.erase(*old);
+    CHECK(*old == make<Key>(7) && !s.contains(*old) && s.insert(*old).second && !s.insert(*old).second);
+    set other;
+    for (const Key& k : s) other.insert(k);
+    CHECK(other == s && std::vector<Key>(s.begin(), s.end()).size() == s.size());
+    while (!s.empty()) s.erase(*s.begin());
+}
+
+// The iterators of a map refer to its elements, and still survive changes.
+template<class Mapped>
+void references_from_iterators() {
+    using map = vibes::fast_unordered_map<std::string, Mapped>;
+    const auto name = [](int i) { return std::string(static_cast<std::size_t>(i % 3 * 12), 'k') + std::to_string(i); };
+    map m;
+    for (int i = 0; i < 500; ++i) m.try_emplace(name(i), i);
+    for (auto [key, value] : m) value = Mapped(int(value) + 1);
+    for (auto it = m.begin(); it != m.end(); ++it) it->second = Mapped(int(it->second) + 1);
+    for (int i = 0; i < 500; ++i) {
+        const auto it = std::as_const(m).find(name(i));
+        CHECK(int(it->second) == i + 2 && std::addressof((*it).second) == std::addressof(m.at(name(i))));
+        CHECK(it == m.find(name(i)) && m.find(name(i)) == it && it != m.end());
+    }
+    // A copy of the element stays as it is.
+    const typename map::value_type copy = *m.find(name(7));
+    std::vector<std::pair<std::string, Mapped>> all(m.begin(), m.end());
+    CHECK(all.size() == 500 && map(m.begin(), m.end()).size() == 500);
+    auto taken = vibes::value_of(*m.find(name(7)));
+    static_assert(std::is_same_v<decltype(taken), typename map::value_type> && std::is_same_v<decltype(vibes::value_of(*m.cbegin())), typename map::value_type>);
+    CHECK(std::addressof(taken.second) != std::addressof(m.at(name(7))));
+    for (auto [key, value] : vibes::values_of(std::as_const(m))) value = Mapped(0);
+    CHECK(int(m.at(name(7))) == 9);
+    // The key and the value last longer than the iterator.
+    const std::string& key = m.find(name(7))->first;
+    Mapped& value = m.find(name(7))->second;
+    CHECK(key == name(7) && std::addressof(key) == std::addressof((*m.find(name(7))).first) && std::addressof(value) == std::addressof(m.at(name(7))));
+    std::size_t length = 0;
+    for (const auto& k : m | std::views::keys) length += k.size();
+    for (const auto& k : std::as_const(m) | std::views::keys) length -= k.size();
+    for (auto&& v : m | std::views::values) v = Mapped(int(v) + 1);
+    for (auto&& v : m | std::views::values) v = Mapped(int(v) - 1);
+    CHECK(length == 0 && int(m.at(name(7))) == 9);
+    CHECK(std::ranges::count_if(std::as_const(m), [](const auto& e) { return int(e.second) == 9; }) == 1);
+    // Erasing by key in a loop, also with the key that the iterator holds.
+    int left = 500;
+    for (auto it = m.begin(); it != m.end(); ++it) {
+        if (left % 2) m.erase(it.key());
+        else m.erase((*it).first);
+        CHECK(m.size() == static_cast<std::size_t>(--left));
+    }
+    CHECK(m.empty() && copy.first == name(7) && int(copy.second) == 9);
+    for (int i = 0; i < 100; ++i) m.try_emplace(name(i), i);
+    typename map::const_iterator from = m.begin();
+    from = m.erase(from);
+    CHECK(m.size() == 99 && m.erase(from, m.cend()) == m.end() && m.empty());
+}
+
 // If the key can't be copied, a step leaves the iterator at the element where it was.
 struct costly {
     int value;
@@ -1355,6 +1433,10 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     texts<vibes::fastfast_unordered_map<std::string, int>>();
     texts<vibes::fastfast_unordered_map<std::wstring, roomy>>();
     failed_steps();
+    references_from_set_iterators<int>();
+    references_from_set_iterators<std::string>();
+    references_from_iterators<int>();
+    references_from_iterators<roomy>();
     iterators_after_assignment();
     waiting_iterators<vibes::fast_unordered_map<int, int>>([](int i) { return i; });
     waiting_iterators<vibes::fast_unordered_map<long long, roomy>>([](int i) { return static_cast<long long>(i) << 33; });

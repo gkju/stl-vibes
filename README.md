@@ -57,7 +57,7 @@ Each container comes in three versions. The first keeps the guarantees of `std`,
 | | Pointers and references to elements | Iterators |
 | --- | --- | --- |
 | `vibes::set`, `map`, `unordered_*` | Valid until the element is erased, as in `std` | As in `std` |
-| `fastset`, `fastmap`, `fast_unordered_*` | Valid only until the container next changes, because elements move | They remember their key and look for it again after a change. In `fastset` and `fastmap` this works for plain keys of up to 16 bytes. With other keys, such as strings, every change ends them. Those of `fastset` and `fast_unordered_*` give a copy of the element, so change a value in `fast_unordered_map` with `m[key]` |
+| `fastset`, `fastmap`, `fast_unordered_*` | Valid only until the container next changes, because elements move | They remember their key and look for it again after a change. In `fastset` and `fastmap` this works for plain keys of up to 16 bytes. With other keys, such as strings, every change ends them. Those of `fastset` give a copy of such a key. The others refer to the element until the next change, those of maps as a pair of references |
 | `fastfastset`, `fastfastmap`, `fastfast_unordered_*` | Valid only until the container next changes | None. `for_each` visits the elements |
 
 The [ordered](wiki/bminus.md) and [hash](wiki/our-hash-tables.md) pages have the full rules.
@@ -177,7 +177,7 @@ cmake -S tests/sort -B build -G Ninja && cmake --build build && ctest --test-dir
 | Header | Contents |
 | --- | --- |
 | [unordered.hpp](include/vibes/unordered.hpp) | `vibes::unordered_set` and `unordered_map`, following C++11. Elements never move. No `extract` or `merge` |
-| [fast_unordered.hpp](include/vibes/fast_unordered.hpp) | `vibes::fast_unordered_set` and `fast_unordered_map`, whose elements may move and whose iterators return copies. They grow piece by piece, without long pauses. `fastfast_unordered_*` have no iterators |
+| [fast_unordered.hpp](include/vibes/fast_unordered.hpp) | `vibes::fast_unordered_set` and `fast_unordered_map`, whose elements may move and whose iterators find theirs again. They grow piece by piece, without long pauses. `fastfast_unordered_*` have no iterators |
 
 They need C++20, and use AVX-512 or SSE2 if there is any. See the [design](wiki/our-hash-tables.md) and the [measurements](bench/unordered/README.md), including where they are slower than `std`.
 

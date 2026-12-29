@@ -7,7 +7,7 @@
 | Follows the standard | Yes, C++11, with the exceptions below | No | No |
 | Where elements are | In separate blocks. They never move | Small ones in the table, others in blocks | Small ones in the table, others in blocks |
 | Pointers to elements | Good until the element is erased | Good until the next change | Good until the next change |
-| Iterators | The usual ones. They even survive growth | Lazy ones that return copies | None. `for_each` instead |
+| Iterators | The usual ones. They even survive growth | Lazy ones, which find their element again after a change | None. `for_each` instead |
 | Header, in `vibes/` | `unordered.hpp` | `fast_unordered.hpp` | `fast_unordered.hpp` |
 
 How the usual ones work is on the [hash tables](unordered.md) page.
@@ -208,8 +208,9 @@ The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordere
 <summary>What <code>fast</code> and <code>fastfast</code> give up as well</summary>
 
 - Small elements move when the table grows, and it is up to the types which ones those are. What `get`, `at` and `operator[]` give you is good until the next insertion, erasure or `reserve`.
-- `*it` copies the element, and `it->second` copies the value. Use `get` for large values.
-- Each `fast` iterator holds a copy of its key. With strings of more than 15 characters, every `find`, `insert` and `++` may allocate, so `find` in a container with a few of them takes several times as long as in `std`. `contains`, `get`, `at` and `operator[]` copy nothing. A loop copies every key twice, once into the iterator and once into the element that `*it` returns. `it->second` and `it.key()` save the second copy, and `for_each` saves both.
+- What `*it` and `it->` give you refers to the element, as in `std`, but is only good until the next insertion, erasure or `reserve`. The iterator itself stays usable. `it.key()` is the iterator's own copy of the key, which lasts as long as the iterator.
+- With a `fast_unordered_map`, `*it` is a pair of references, as with [`fastmap`](bminus.md#fastset-and-fastmap). So `it->second = 5` works, but `auto e = *it` is no copy. `vibes::value_of(*it)` is one.
+- Each `fast` iterator holds a copy of its key. With strings of more than 15 characters, every `find`, `insert` and `++` may allocate, so `find` in a container with a few of them takes several times as long as in `std`. `contains`, `get`, `at` and `operator[]` copy nothing. A loop copies every key once, and `for_each` copies nothing.
 - There are no buckets. `bucket_count()` is the number of elements the table has room for, and `bucket(key)` and iterators over one bucket don't exist.
 - `begin()` skips over empty cells, so repeatedly erasing the first element of a big table is slow. `unordered` doesn't have this problem.
 
@@ -218,11 +219,11 @@ The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordere
 <details>
 <summary>What a lazy iterator does when things change</summary>
 
-These rules differ from the ones for [`fastset` and `fastmap`](bminus.md#fastset-and-fastmap), because a hash table has no next larger key to go to, and an iterator over a map gives a copy of the value here.
+These rules differ from the ones for [`fastset` and `fastmap`](bminus.md#fastset-and-fastmap), because a hash table has no next larger key to go to, and an iterator finds any kind of key again here.
 
 The container counts its erasures and its moves. An iterator remembers the count from when it last looked. If the count is the same, its place is still right. If not, it checks whether its key is still there, and searches for it only if it isn't.
 
-- **Its key was erased:** `*it` still returns the key for a set, and throws `std::out_of_range` for a map. `++it` goes on from the old place.
+- **Its key was erased:** `*it` returns the iterator's own copy of the key for a set, and throws `std::out_of_range` for a map. `++it` goes on from the old place.
 - **Its key was erased and the table has grown since:** the place is lost, and `++it` gives `end()`.
 - **You insert during a loop:** if the table grows, the order changes, so the loop may skip or repeat elements.
 

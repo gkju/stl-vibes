@@ -3133,7 +3133,7 @@ File"><code>bench/distribution/</code></td>
 
 ">Iterators</td>
 <td data-l="unordered_*">The usual ones. They even survive growth</td>
-<td data-l="fast_unordered_*">Lazy ones that return copies</td>
+<td data-l="fast_unordered_*">Lazy ones, which find their element again after a change</td>
 <td data-l="fastfast_unordered_*">None. <code>for_each</code> instead</td>
 </tr>
 <tr>
@@ -3906,18 +3906,19 @@ Against Boost">Memory after replacing everything</td>
 <summary>What <code>fast</code> and <code>fastfast</code> give up as well</summary>
 <ul>
 <li>Small elements move when the table grows, and it is up to the types which ones those are. What <code>get</code>, <code>at</code> and <code>operator[]</code> give you is good until the next insertion, erasure or <code>reserve</code>.</li>
-<li><code>*it</code> copies the element, and <code>it-&gt;second</code> copies the value. Use <code>get</code> for large values.</li>
-<li>Each <code>fast</code> iterator holds a copy of its key. With strings of more than 15 characters, every <code>find</code>, <code>insert</code> and <code>++</code> may allocate, so <code>find</code> in a container with a few of them takes several times as long as in <code>std</code>. <code>contains</code>, <code>get</code>, <code>at</code> and <code>operator[]</code> copy nothing. A loop copies every key twice, once into the iterator and once into the element that <code>*it</code> returns. <code>it-&gt;second</code> and <code>it.key()</code> save the second copy, and <code>for_each</code> saves both.</li>
+<li>What <code>*it</code> and <code>it-&gt;</code> give you refers to the element, as in <code>std</code>, but is only good until the next insertion, erasure or <code>reserve</code>. The iterator itself stays usable. <code>it.key()</code> is the iterator's own copy of the key, which lasts as long as the iterator.</li>
+<li>With a <code>fast_unordered_map</code>, <code>*it</code> is a pair of references, as with <a href="#fastset-and-fastmap"><code>fastmap</code></a>. So <code>it-&gt;second = 5</code> works, but <code>auto e = *it</code> is no copy. <code>vibes::value_of(*it)</code> is one.</li>
+<li>Each <code>fast</code> iterator holds a copy of its key. With strings of more than 15 characters, every <code>find</code>, <code>insert</code> and <code>++</code> may allocate, so <code>find</code> in a container with a few of them takes several times as long as in <code>std</code>. <code>contains</code>, <code>get</code>, <code>at</code> and <code>operator[]</code> copy nothing. A loop copies every key once, and <code>for_each</code> copies nothing.</li>
 <li>There are no buckets. <code>bucket_count()</code> is the number of elements the table has room for, and <code>bucket(key)</code> and iterators over one bucket don't exist.</li>
 <li><code>begin()</code> skips over empty cells, so repeatedly erasing the first element of a big table is slow. <code>unordered</code> doesn't have this problem.</li>
 </ul>
 </details>
 <details>
 <summary>What a lazy iterator does when things change</summary>
-<p>These rules differ from the ones for <a href="#fastset-and-fastmap"><code>fastset</code> and <code>fastmap</code></a>, because a hash table has no next larger key to go to, and an iterator over a map gives a copy of the value here.</p>
+<p>These rules differ from the ones for <a href="#fastset-and-fastmap"><code>fastset</code> and <code>fastmap</code></a>, because a hash table has no next larger key to go to, and an iterator finds any kind of key again here.</p>
 <p>The container counts its erasures and its moves. An iterator remembers the count from when it last looked. If the count is the same, its place is still right. If not, it checks whether its key is still there, and searches for it only if it isn't.</p>
 <ul>
-<li><strong>Its key was erased:</strong> <code>*it</code> still returns the key for a set, and throws <code>std::out_of_range</code> for a map. <code>++it</code> goes on from the old place.</li>
+<li><strong>Its key was erased:</strong> <code>*it</code> returns the iterator's own copy of the key for a set, and throws <code>std::out_of_range</code> for a map. <code>++it</code> goes on from the old place.</li>
 <li><strong>Its key was erased and the table has grown since:</strong> the place is lost, and <code>++it</code> gives <code>end()</code>.</li>
 <li><strong>You insert during a loop:</strong> if the table grows, the order changes, so the loop may skip or repeat elements.</li>
 </ul>
