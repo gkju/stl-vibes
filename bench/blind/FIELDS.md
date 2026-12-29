@@ -1,0 +1,41 @@
+# Established software in fields that lean on containers
+
+The [first study](README.md) drew popular packages at random and found almost none that spend time in the STL. This one asks a different question: **how much does replacing the STL with this library change the run time of established C++ software in fields that lean on containers?** The fields were chosen because we expect them to use the STL a lot. So the result says nothing about C++ software in general, and has to be stated with that.
+
+This page was written on 29 December 2026, before any project of the list was looked at, built, profiled or timed.
+
+## The list
+
+15 projects, chosen by [`fields.py`](fields.py) from the source packages of Ubuntu 26.04 (`main` and `universe`) that build for amd64 with CMake or Meson:
+
+| Field | Projects | Which packages |
+| --- | --- | --- |
+| Solvers | 4 | A short description that names a solver, linear, integer or constraint programming, SAT, SMT, theorem proving or numerical optimisation |
+| Graphics and geometry | 4 | A graphics, science, math or library package whose description names 3D, CAD, meshes, geometry, rendering, ray tracing or point clouds |
+| Build tools | 3 | A development package whose description names a build system, linker, compiler, compiler cache, static analysis or code generator |
+| Numeric and scientific | 4 | All other packages of the sections math and science |
+
+Within a field, the packages come in the order of Debian's popularity contest, the most installed first. A package is taken if
+
+1. it is not in [`exclude.txt`](exclude.txt), is not timed elsewhere in this repository, and was not profiled in the first study,
+2. it has 5,000 to 500,000 lines of C++, and at least half of its code is C++,
+3. its own code names the STL parts of the filter at least 0.5 times in 1,000 lines (`stl_uses` in `draw.py`),
+4. it has a workload, see below. A person or an agent decides that from file names and documentation, and writes down the reason,
+5. its original builds in the sandbox, in at most two hours of processor time.
+
+If a package fails one of these, the next one of the field takes its place. Nothing else removes a project: once it is profiled it stays, whatever the profile, the switch or the timing shows. [`fields.csv`](fields.csv) lists every package that was visited, with the reason if it was passed over.
+
+## The workload
+
+It is written down and committed before the project is profiled, and not changed afterwards.
+
+- A program does its main task, as in the first example of its manual that fits, on one thread if it has an option for it. The input is the largest one that comes with the source and takes at most two minutes. If that takes less than a second, the input is a larger one of the same kind: from the project's own generator or test data, or a public instance that is commonly used for that kind of program. Up to three inputs are used where the program has clearly different ones.
+- A library runs its own benchmark programs, at most five, or else its largest example.
+
+## What is measured
+
+Each project is profiled as in the first study, on the unchanged build with `std`. **Every project that spends at least 10% of its cycles in the STL parts named there is switched, tested and timed.** The others are reported with their share and not timed, because replacing the STL could make them at most 1.11 times as fast. The conditions on the kernel, waiting and memory bandwidth are reported and remove nothing.
+
+Builds, switching, outcomes, timing, the two targets `x86-64-v3` and `znver5` and the treatment of means are those of the [first study](README.md#the-builds), with one version of the tool and the library for all. A project without tests of its own is checked by the output of its workload.
+
+Every report gives the number of projects listed, how many reach 10%, all results including those that got slower or could not be switched, and says that the fields were chosen because they lean on containers.
