@@ -972,6 +972,10 @@ protected:
     void append_all(const pinned_core& o, Values value) {
         if (o.empty()) return;
         if constexpr (!calm()) if (tree_.restless()) [[unlikely]] return append_rest(o.begin(), o.end(), value); // It has memory already.
+        if constexpr (calm()) {
+            if (o.tree_.small()) return copy_few(o.tree_.list(), o.tree_.few_keys(), static_cast<int>(o.size()), value);
+            else return append_many(o, value);
+        }
         cursor to;
         to.leaf = nullptr;
         to.pos = 0;
@@ -1002,6 +1006,15 @@ protected:
             else for (auto it = o.begin(); it != o.end(); ++it) add(it.item_);
         } else append_many(o, value);
     }
+    // Copying these doesn't run the user's code. This container has no memory yet.
+    template<class Values>
+    VIBES_OUT_OF_LINE void copy_few(link* const* from, const typename layout::inner_slot* keys, int n, Values value) {
+        tree_.copy_few(alloc_, from, keys, n, [&](void* place, link* e) -> link* {
+            auto* made = ::new (place) element;
+            alloc_traits::construct(alloc_, std::addressof(made->value), value(static_cast<element*>(e)->value));
+            return made;
+        });
+    }
     // Without a hint, since programs that insert at all have the code for that already.
     template<class Values>
     VIBES_RARE void append_rest(const_iterator it, const const_iterator& last, Values value) {
@@ -1009,6 +1022,16 @@ protected:
     }
     template<class Values>
     VIBES_OUT_OF_LINE void append_many(const pinned_core& o, Values value) {
+        if constexpr (calm() && few::fits) if (o.size() <= few::limit) { // The tree has shrunk.
+            link* from[few::limit];
+            typename layout::inner_slot keys[few::limit];
+            int n = 0;
+            for (auto it = o.begin(); it != o.end(); ++it, ++n) {
+                from[n] = it.item_;
+                keys[n] = layout::slot_of(layout::key_of(it.item_));
+            }
+            return copy_few(from, keys, n, value);
+        }
         cursor to;
         to.leaf = nullptr;
         to.pos = 0;

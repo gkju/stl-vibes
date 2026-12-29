@@ -7,12 +7,34 @@
 
 #include "keys.hpp"
 
+#include <cstdlib>
 #include <map>
 #include <memory>
+#include <new>
 #include <random>
 #include <set>
 #include <stdexcept>
 #include <vector>
+
+// Lets only so many more allocations succeed, or all with -1.
+static long allowed_news = -1;
+#if defined(__GNUC__)
+[[gnu::noinline]]
+#endif
+void* operator new(std::size_t n) {
+    if (allowed_news == 0) throw std::bad_alloc();
+    if (allowed_news > 0) --allowed_news;
+    if (void* p = std::malloc(n)) return p;
+    throw std::bad_alloc();
+}
+#if defined(__GNUC__)
+[[gnu::noinline]]
+#endif
+void operator delete(void* p) noexcept { std::free(p); }
+#if defined(__GNUC__)
+[[gnu::noinline]]
+#endif
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 namespace {
 
@@ -372,6 +394,48 @@ void all_kinds() {
     stable<K, C>();
 }
 
+// Memory runs out at each allocation of a copy in turn. What was assigned to stays usable.
+template<class C>
+void copies_without_memory() {
+    using K = typename C::key_type;
+    const auto k = [](int i) {
+        if constexpr (std::is_same_v<K, std::string>) return "a text that needs memory of its own " + std::to_string(100 + i);
+        else return i;
+    };
+    const auto add = [&](C& c, int i) {
+        if constexpr (requires { typename C::mapped_type; }) c.try_emplace(k(i), std::string(40, 'v'));
+        else c.insert(k(i));
+    };
+    for (int n : {1, 2, 3, 4, 7, 8, 16, 20, 31, 48, 60}) {
+        C from;
+        for (int i = 0; i < n; ++i) add(from, i);
+        bool complete = false;
+        for (long allowed = 0; !complete; ++allowed) {
+            C to;
+            add(to, 500);
+            allowed_news = allowed;
+            try {
+                to = from;
+                complete = true;
+            } catch (const std::bad_alloc&) {}
+            allowed_news = -1;
+            check_tree(to);
+            CHECK(complete ? to == from : to.size() <= from.size());
+            for (int i = 0; i < static_cast<int>(to.size()); ++i) CHECK(to.contains(k(i)));
+            add(to, 501);
+            check_tree(to);
+            CHECK(to.contains(k(501)));
+            allowed_news = allowed;
+            try {
+                const C copy(from);
+                allowed_news = -1;
+                CHECK(complete && copy == from);
+            } catch (const std::bad_alloc&) {}
+            allowed_news = -1;
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -401,6 +465,11 @@ int main() {
         refused<vibes::fastfastset<std::string, std::less<std::string>, counting<std::string>>>();
         refused<vibes::set<wide, std::less<wide>, counting<wide>>>();
         refused<vibes::fastset<wide, std::less<wide>, counting<wide>>>();
+        copies_without_memory<vibes::set<std::string>>();
+        copies_without_memory<vibes::map<std::string, std::string>>();
+        copies_without_memory<vibes::map<int, std::string>>();
+        copies_without_memory<vibes::fastset<std::string>>();
+        copies_without_memory<vibes::fastmap<int, std::string>>();
         throwing<vibes::set<moody>>();
         throwing<vibes::fastfastset<moody>>();
     }

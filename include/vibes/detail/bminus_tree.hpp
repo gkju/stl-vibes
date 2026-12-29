@@ -765,6 +765,7 @@ public:
     // at its list.
 
     int room() const noexcept { return room_; }
+    const slot* few_keys() const noexcept requires(pinned) { return few::keys(root_, room_); }
     static link* no_element() noexcept requires(pinned) { return Layout::no_element(); }
     link** list() const noexcept requires(pinned) { return few::list(root_); }
 
@@ -883,7 +884,7 @@ public:
         room_ = static_cast<std::uint8_t>(room);
     }
     template<class Allocator>
-    void grow_few(const Allocator& alloc, int room) requires(pinned) {
+    VIBES_OUT_OF_LINE void grow_few(const Allocator& alloc, int room) requires(pinned) {
         const int places = room - room_;
         const allocating<Allocator> now(*this);
         void* b = few::allocate(alloc, room, places);
@@ -903,6 +904,35 @@ public:
         room_ = static_cast<std::uint8_t>(room);
         seal();
         if constexpr (!std_allocator<Allocator>) note_change();
+    }
+    // Copy a few elements, given with their keys. This has no memory yet, so the places in its
+    // block can be used one after the other. make() puts a copy at a place, and may throw.
+    template<class Allocator, class Make>
+    void copy_few(const Allocator& alloc, link* const* from, const slot* keys, int n, Make make) requires(pinned) {
+        const int room = few::room_for(n);
+        void* b = few::allocate(alloc, room, room);
+        ::new (b) std::uintptr_t(0);
+        struct guard {
+            tree& t;
+            void* b;
+            int room, made = 0;
+            ~guard() { // The other places are free.
+                t.rest_ = nullptr;
+                for (int i = room; i > made; --i) t.rest_ = ::new (few::place(b, room, i - 1)) free_place{static_cast<free_place*>(t.rest_)};
+                t.root_ = b;
+                t.room_ = static_cast<std::uint8_t>(room);
+                t.size_ = static_cast<std::size_t>(made);
+                t.seal();
+            }
+        } done{*this, b, room};
+        void* home = few::tag(b, room);
+        do {
+            const int i = done.made;
+            link* e = make(few::place(b, room, i), from[i]);
+            e->home = home;
+            few::list(b)[i] = e;
+            if constexpr (few::has_keys) ::new (static_cast<void*>(few::keys(b, room) + i)) slot(keys[i]);
+        } while (++done.made < n);
     }
     // To element p. With one more than there are, to where it would go.
     void place(cursor& c, int p) const noexcept {

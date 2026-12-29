@@ -906,6 +906,8 @@ struct few_layout {
         ::new (static_cast<void*>(place)) free_place{nullptr};
     }
 
+    static void* place(void* b, int room, int i) noexcept { return bytes(b) + places_at(room) + sizeof(element) * static_cast<std::size_t>(i); }
+
     static void copy_keys(slot* to, const slot* from, int n) noexcept {
         if constexpr (has_keys) std::uninitialized_copy_n(from, n, to);
     }
