@@ -94,7 +94,7 @@ The baseline is the compiler's own auto-vectorised code. An algorithm is `tuned`
 | 2. Numeric | `<numeric>` and the [raw storage algorithms](include/vibes/memory.hpp) in progress, then `<bitset>` | Small and regular; `reduce` and the scans allow reordering | C++20 names are `done` |
 | 3. Text | `<string>`, `<charconv>` | Search and number parsing are hard for compilers to vectorise | C++20 names are `done` |
 | 4. Lookup | Ordered and unordered sets and maps, each in a conforming, a fast and a `fastfast` version. The ordered ones and a first version of the unordered ones are in the repository. Then `<flat_map>` and `<flat_set>` | Best fit for the profile-guided and distribution-aware work | The fast types beat their `std::` counterparts, and the C++23 names in these headers are `done` |
-| 5. Other containers | `<deque>`, `<list>`, `<forward_list>`, `<queue>`, `<stack>` | Mostly conformance work with little to gain from SIMD. The exception is `priority_queue`, and a vectorised one is in progress | C++20 names are `done` |
+| 5. Other containers | `<deque>`, `<list>`, `<forward_list>`, `<queue>`, `<stack>` | Mostly conformance work with little to gain from SIMD. The exception is `priority_queue`. A [vectorised one](bench/queue/README.md) is available | C++20 names are `done` |
 | 6. Newer standards | Remaining C++23 names, then `<inplace_vector>`, `<hive>`, parallel `ranges::` algorithms and other C++26 names | Wait for C++26 to be published | Each version page has no `todo` left |
 
 Phases 2 and 3 do not depend on each other and can run in parallel with phase 1.

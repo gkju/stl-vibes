@@ -478,6 +478,11 @@ python wiki/build.py
 <p>So 16 or 32 pops share one trip down the heap, and the trip never has to guess which child is larger. <code>std</code> makes one trip per pop, with a guess on every level.</p>
 <p>It works for numbers, pointers, and pairs, tuples and arrays of them, of up to 128 bits. Each element is turned into one unsigned number that sorts the same way, and back when it leaves. With your own comparison, nobody can look into it, so the queue is <code>std::priority_queue</code> itself.</p>
 <p>If one member of your type decides, <code>vibes::by&lt;&amp;event::time&gt;</code> names it. The heap then holds only that key and the place where the element waits, so large elements never move. Small elements of 16 bytes, such as a distance and a vertex, travel with their key.</p>
+<pre><code class="language-cpp">struct event { double time; int source; std::string note; };
+// The event with the smallest time leaves first.
+vibes::priority_queue&lt;event, std::vector&lt;event&gt;, vibes::by&lt;&amp;event::time, std::greater&lt;&gt;&gt;&gt; queue;
+</code></pre>
+<p><code>vibes::by</code> also works in <code>std::priority_queue</code>. Events at the same time may leave in another order there, which the standard allows.</p>
 <details>
 <summary>What we tried and left out</summary>
 <p>Nanoseconds to pop one element and push a later one, for 64-bit numbers, on a cloud Xeon with GCC 14. The number of elements stays the same.</p>

@@ -93,6 +93,14 @@ It works for numbers, pointers, and pairs, tuples and arrays of them, of up to 1
 
 If one member of your type decides, `vibes::by<&event::time>` names it. The heap then holds only that key and the place where the element waits, so large elements never move. Small elements of 16 bytes, such as a distance and a vertex, travel with their key.
 
+```cpp
+struct event { double time; int source; std::string note; };
+// The event with the smallest time leaves first.
+vibes::priority_queue<event, std::vector<event>, vibes::by<&event::time, std::greater<>>> queue;
+```
+
+`vibes::by` also works in `std::priority_queue`. Events at the same time may leave in another order there, which the standard allows.
+
 <details>
 <summary>What we tried and left out</summary>
 

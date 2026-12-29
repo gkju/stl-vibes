@@ -110,6 +110,7 @@ done
 | `std::unordered_set`, `unordered_map` | `vibes::unordered_set`, … | [One flat table](wiki/our-hash-tables.md) instead of linked lists. One instruction checks a group of up to 15 keys |
 | `std::sort` | `vibes::sort` | [A vectorised quicksort](bench/sort/README.md) for integers of 16 to 64 bits, `float` and `double` |
 | `std::find`, `count`, `copy_if`, `merge`, `inclusive_scan`, … | `vibes::find`, … | [AVX-512 versions](bench/sequence/README.md) for numbers in contiguous memory |
+| `std::priority_queue` | `vibes::priority_queue` | [A heap of sorted runs](wiki/sequences.md#stdpriority_queue), merged with AVX-512, for numbers, pointers and small pairs of them. Own types gain once `vibes::by` names the member that decides |
 | A set or map of numbers that follow a pattern | `vibes::distset`, `distmap` | [Computes where a key is](wiki/profiled-sets.md) instead of searching for it. pogo++ finds the pattern |
 
 What has no fast version, such as `vibes::sort` with your own comparison, goes to the standard library. The [conformance tracker](conformance/README.md) lists what is still missing, and the [illustrated wiki](wiki/README.md) explains how `std` and our versions work inside.
@@ -199,6 +200,7 @@ The [roadmap](ROADMAP.md) has the details.
 | [record.hpp](include/vibes/record.hpp), [tuned.hpp](include/vibes/tuned.hpp) | A recorder for the calls a program makes, and `tuned_set` and `tuned_map`, whose type [pogo++](tools/profile/profile.cpp) picks from the recording |
 | [algorithm.hpp](include/vibes/algorithm.hpp) | Search, filters, replacement, transforms, merges and sort. [What is vectorised](bench/sequence/README.md#current-coverage) |
 | [numeric.hpp](include/vibes/numeric.hpp), [memory.hpp](include/vibes/memory.hpp) | Sums, dot products, scans, differences and `iota`. Filling raw storage |
+| [priority_queue.hpp](include/vibes/priority_queue.hpp) | `vibes::priority_queue`, and `vibes::by` for types ordered by one member. With your own comparison it is `std::priority_queue` itself. [Measurements](bench/queue/README.md), including where it is slower |
 | [sort.hpp](include/vibes/sort.hpp) | `vibes::sort`, for `std::less` or `std::greater`. Everything else goes to `std::sort` |
 | [heap_sort.hpp](include/vibes/heap_sort.hpp) | `vibes::heap_sort`, in place and never quadratic. `sort` is faster, and uses it for small ranges when its pivots are bad |
 | [samplesort.hpp](include/vibes/samplesort.hpp) | `vibes::samplesort`, in place, for 32- and 64-bit keys. On one thread `sort` is faster |
@@ -226,7 +228,7 @@ For coding agents there is a [skill](skills/stl-vibes/SKILL.md) that explains th
 <details>
 <summary>Running the tests</summary>
 
-Each folder in [tests](tests) is a CMake project of its own, such as `sequence`, `sort`, `ordered`, `unordered` and `distribution`:
+Each folder in [tests](tests) is a CMake project of its own, such as `sequence`, `sort`, `ordered`, `unordered`, `queue` and `distribution`:
 
 ```sh
 cmake -S tests/sort -B build/sort -G Ninja -DCMAKE_BUILD_TYPE=Release
