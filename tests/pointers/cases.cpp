@@ -4941,3 +4941,41 @@ int main() {
     for (int i = 0; i < 300; ++i) s.insert(i), t.insert(noisy(i)), u.insert(std::to_string(i));
     printf("%zu %zu %zu\n", s.size(), t.size(), u.size());
 }
+
+//# comparison_reads_through_a_cast: check, check, check, fast
+struct base { int r; virtual ~base() = default; };
+struct derived : virtual base { derived(int i) { r = i; } };
+struct plain : base { plain(int i) { r = i; } };
+struct by_base { bool operator()(const base* a, const base* b) const { return a < b; } };
+struct by_whole { bool operator()(base* a, base* b) const { return dynamic_cast<void*>(a) < dynamic_cast<void*>(b); } };
+int main() {
+    std::set<derived*, std::less<base*>> s;
+    std::set<derived*, by_base> t;
+    std::set<base*, by_whole> u;
+    std::set<plain*, by_base> v; // Here the base is at a fixed place.
+    for (int i = 0; i < 900; ++i) s.insert(new derived(i)), t.insert(new derived(i)), u.insert(new plain(i)), v.insert(new plain(i));
+    printf("%zu %zu %zu %zu\n", s.size(), t.size(), u.size(), v.size());
+    for (auto* p : s) delete p;
+    for (auto* p : t) delete p;
+    for (auto* p : u) delete p;
+    for (auto* p : v) delete p;
+}
+
+//# comparison_with_overloads: check, fast
+struct target { int r; };
+struct holder { target* p; int id; operator int() const { return p->r; } };
+struct odd { bool operator()(holder&, holder&) const { return false; } bool operator()(int a, int b) const { return a < b; } };
+struct both {
+    using is_transparent = void;
+    bool operator()(const holder& a, const holder& b) const { return a.id < b.id; }
+    bool operator()(const holder& a, int b) const { return a.id < b; }
+    bool operator()(int a, const holder& b) const { return a < b.id; }
+};
+int main() {
+    std::set<holder, odd> s;
+    std::set<holder, both> t;
+    for (int i = 0; i < 900; ++i) s.insert({new target{i * 2}, i}), t.insert({new target{i * 2}, i});
+    printf("%zu %zu %d\n", s.size(), t.size(), t.find(5)->id);
+    for (auto& o : s) delete o.p;
+    for (auto& o : t) delete o.p;
+}

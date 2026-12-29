@@ -54,7 +54,11 @@ public:
         const auto kind = e->getCastKind();
         const bool made = kind == CK_IntegralToPointer || (in({CK_LValueToRValueBitCast, CK_LValueBitCast}, kind) && turns(from, to)) ||
                           (kind == CK_BitCast && to->isPointerType() && from->isPointerType() && turns(from->getPointeeType(), to->getPointeeType()));
-        return !made || stop("makes a pointer from something else");
+        if (made) return stop("makes a pointer from something else");
+        // Where a virtual base is, and what the object really is, stands in the object.
+        const bool looks = kind == CK_Dynamic || (in({CK_DerivedToBase, CK_UncheckedDerivedToBase}, kind) && to->isPointerType() && !isa<CXXThisExpr>(e->getSubExpr()->IgnoreParenImpCasts())
+                                                  && llvm::any_of(e->path(), [](const CXXBaseSpecifier* b) { return b->isVirtual(); }));
+        return !looks || followed();
     }
     static bool in(std::initializer_list<CastKind> list, CastKind k) { return llvm::is_contained(list, k); }
     bool VisitAsmStmt(AsmStmt*) { return stop("contains assembly"); }
@@ -169,14 +173,21 @@ std::string order::comparison(const CXXRecordDecl* r, QualType key, int depth) {
     const auto as_is = [&](const ParmVarDecl* p) {
         const auto t = p->getType().getNonReferenceType();
         const auto *from = record(key), *to = record(t);
-        if (!f_.ast.hasSameUnqualifiedType(t, key) && !(t->isScalarType() && key->isScalarType()) && !(from && to && from->hasDefinition() && to->hasDefinition() && from->isDerivedFrom(to))) return false;
+        const auto *points = record(key->getPointeeType()), *at = record(t->getPointeeType());
+        const bool plain = t->isScalarType() && key->isScalarType() && !(points && at && points->hasDefinition() && points->getNumVBases() && !declaresSameEntity(points, at));
+        if (all.size() > 1 && p->getType()->isReferenceType() && (p->getType()->isRValueReferenceType() || !t.isConstQualified())) return false; // Another one is called for constant keys.
+        if (!f_.ast.hasSameUnqualifiedType(t, key) && !plain && !(from && to && from->hasDefinition() && to->hasDefinition() && from->isDerivedFrom(to))) return false;
         return p->getType()->isReferenceType() || !to || f_.foreign(to) || !to->hasDefinition() || to->hasTrivialCopyConstructor();
     };
     const auto takes_any = [&] {
         const auto t = type_arg(r, 0);
         return standard && (t.isNull() || t->isVoidType());
     };
-    if (!all.empty() && !takes_any() && llvm::none_of(all, [&](const FunctionDecl* d) { return d->getNumParams() == 2 && llvm::all_of(d->parameters(), as_is); })) return "converts or copies the keys first";
+    const auto callable = [&](const FunctionDecl* d) {
+        const auto* m = dyn_cast<CXXMethodDecl>(d);
+        return all.size() == 1 || !m || m->isStatic() || (m->isConst() && m->getRefQualifier() != RQ_RValue);
+    };
+    if (!all.empty() && !takes_any() && llvm::none_of(all, [&](const FunctionDecl* d) { return d->getNumParams() == 2 && callable(d) && llvm::all_of(d->parameters(), as_is); })) return "converts or copies the keys first";
     for (const auto* d : all) {
         if (!standard) {
             if (auto why = function(d); !why.empty()) return why;
