@@ -13,7 +13,7 @@ program made beside others are left out, and it is timed again with nothing besi
 Both locks are given up between blocks after about seven minutes. Results of finished blocks are kept in times/PACKAGE.jsonl, so this can be stopped and started again.
 """
 import collections, csv, fcntl, json, os, pathlib, random, statistics, sys, tempfile, threading, time
-import study
+import pool, study
 
 ROUNDS, TURN, PAUSE, FIRST_CPU, TRIES = 10, 420, 285, 2, 4
 CLOSE, EARLY = .05, 3 # How far std may be from its time alone, and after how many blocks that is looked at first.
@@ -125,11 +125,11 @@ class Program:
 
 
 def ready(work):
-    """The switched projects without timings, in the order of pool.py."""
+    """The projects that are switched and built, without timings, in the order of pool.py."""
     commit = (work.work / 'tool' / 'commit').read_text().strip()
     rows = sorted((r for r in csv.DictReader((study.HERE / 'fields.csv').open()) if r['verdict'] == 'yes'), key=lambda r: int(r['cxx_lines']))
     states = {r['package']: work.state(r['package']) for r in rows}
-    return [p for p, s in states.items() if s.get('switched_with') == commit and not (work.work / 'times' / f'{p}.csv').exists()
+    return [p for p, s in states.items() if 'profile' in s and not pool.steps(work, p, commit) and not (work.work / 'times' / f'{p}.csv').exists()
             and any(s['builds'].get(f'{kind}-{target}', {}).get('result') == 'ok' for kind in study.SWITCHES for target in study.TARGETS)]
 
 

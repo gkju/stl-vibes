@@ -46,15 +46,26 @@ class Study:
         path = self.folder('state') / f'{package}.json'
         return json.loads(path.read_text()) if path.exists() else {}
 
-    def record(self, package, **facts):
-        state = self.state(package) | facts
-        (self.folder('state') / f'{package}.json').write_text(json.dumps(state, indent=1))
+    def change(self, package, act):
+        """Several steps of a project can run at once, so nobody reads between another's reading and writing."""
+        path = self.folder('state') / f'{package}.json'
+        with open(self.folder('state') / f'.{package}.lock', 'a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            state = self.state(package)
+            act(state)
+            new = path.with_suffix(f'.{os.getpid()}')
+            new.write_text(json.dumps(state, indent=1))
+            new.replace(path)
         return state
 
+    def record(self, package, **facts):
+        return self.change(package, lambda state: state.update(facts))
+
+    def record_in(self, package, group, name, facts):
+        return self.change(package, lambda state: state.setdefault(group, {}).update({name: facts}))
+
     def forget(self, package, name):
-        state = self.state(package)
-        state.pop(name, None)
-        (self.folder('state') / f'{package}.json').write_text(json.dumps(state, indent=1))
+        self.change(package, lambda state: state.pop(name, None))
 
 
 deadline = None
@@ -89,6 +100,15 @@ def lock_users(path):
     inode = os.stat(path).st_ino if os.path.exists(path) else -1
     lines = [line for line in open('/proc/locks') if f':{inode} ' in line]
     return sum('->' not in line for line in lines), sum('->' in line for line in lines)
+
+
+def measuring():
+    """Whether somebody may be measuring: holds the bench lock, and does not still wait for the build lock, itself or in a process that it started. If in doubt, yes."""
+    lines = [line.split() for line in open('/proc/locks')]
+    inode = {path: str(os.stat(path).st_ino) if os.path.exists(path) else '-' for path in (BENCH_LOCK, BUILD_LOCK)}
+    on = lambda path, waits: [int(line[line.index('FLOCK') + 3]) for line in lines if 'FLOCK' in line and ('->' in line) == waits and any(x.endswith(':' + inode[path]) for x in line)]
+    holders, waiting = on(BENCH_LOCK, False), on(BUILD_LOCK, True)
+    return any(holder < 1 or not set(family(holder)) & set(waiting) for holder in holders)
 
 
 def quiet_time():
@@ -176,7 +196,7 @@ def run(argv, limit, input=None, pause=False, **more):
             used, last = used + time.monotonic() - last, time.monotonic()
             if used > (limit or math.inf):
                 raise subprocess.TimeoutExpired(argv, limit)
-            wanted = FEW if lock_users(BENCH_LOCK)[0] else ALL
+            wanted = FEW if measuring() else ALL
             if wanted != cpus:
                 each(family(process.pid), lambda pid: os.sched_setaffinity(pid, wanted))
                 cpus = wanted
@@ -203,7 +223,7 @@ def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limi
              '--bind', study.folder(*place, 'out'), '/study/build', '--ro-bind', HERE / 'timer.py', '/study/timer.py']
     if 'STUDY_JOBSERVER' in os.environ: # Made by pool.py, for the builds that run at once.
         argv += ['--bind', os.environ['STUDY_JOBSERVER'], '/study/jobs']
-        env = env | {'MAKEFLAGS': '-j12 --jobserver-auth=fifo:/study/jobs'}
+        env = env | {'MAKEFLAGS': '-j32 --jobserver-auth=fifo:/study/jobs'}
     for name in ('gcc', 'g++', 'cc', 'c++'):
         argv += ['--ro-bind', HERE / 'cxx.sh', f'/study/cc/{name}']
     if build.split('-')[0] in SWITCHES:
@@ -322,7 +342,7 @@ def all_dependencies(study, package, version):
 
 def jobs():
     """More than three only while nobody measures and there is memory for them. cxx.sh waits if it runs short later."""
-    return 3 if lock_users(BENCH_LOCK)[0] or memory()[0]['available_mb'] < 20480 else int(os.environ.get('STUDY_JOBS', 12))
+    return 3 if measuring() or memory()[0]['available_mb'] < 20480 else int(os.environ.get('STUDY_JOBS', 12))
 
 
 def build_system(study, package, build):
@@ -456,7 +476,7 @@ def add_build(study, package, build, compiled=None):
     outcome = compiled or compile_build(study, package, build, state['options'])
     if outcome['result'] == 'ok':
         outcome['tests'] = test(study, package, build)
-    study.record(package, builds=state['builds'] | {build: outcome})
+    study.record_in(package, 'builds', build, outcome)
     print(package, build, {k: v for k, v in outcome.items() if k != 'tests'}, tests_summary(outcome.get('tests', {})), flush=True)
     return outcome['result'] == 'ok'
 
@@ -503,29 +523,32 @@ def apply_tool(study, package, kind, options, leave):
     return facts, [str(pathlib.Path(name).relative_to(tree)) for name in re.findall(rf'^\+\+\+ ({re.escape(str(tree))}/[^\t\n]+)', difference, re.M)]
 
 
-def switch(study, package):
+def switch(study, package, only=None):
+    """With only, a kind, the build for the other target is left to a step of its own."""
     if study.state(package).get('builds', {}).get('cxx20-v3', {}).get('result') != 'ok':
         return print(package, 'has no C++20 build to start from')
     for kind, options in SWITCHES.items():
+        if only not in (None, kind):
+            continue
         # If the result does not build, tools/switch.py tries again without the files that have errors, and at last with stable types only.
         leave, tries = [], []
         for attempt in range(5):
             facts, changed = apply_tool(study, package, kind, options, leave)
-            study.record(package, switched=study.state(package).get('switched', {}) | {kind: facts | {'tries': tries, 'leave': leave, 'options': options}})
+            study.record_in(package, 'switched', kind, facts | {'tries': tries, 'leave': leave, 'options': options})
             print(package, kind, facts, 'without', leave, flush=True)
             if facts['exit'] in (124, 139, 134) or facts['exit'] < 0 or not facts['lines'] or add_build(study, package, f'{kind}-v3'):
                 break
             log = (study.work / 'builds' / package / f'{kind}-v3' / 'log').read_text(errors='replace')
             broken = sorted(name for name in changed if re.search(re.escape(name) + r':\d+', log))
             tries.append(broken)
-            study.record(package, switched=study.state(package)['switched'] | {kind: facts | {'tries': tries, 'leave': leave, 'options': options}})
+            study.record_in(package, 'switched', kind, facts | {'tries': tries, 'leave': leave, 'options': options})
             if attempt == 4 or attempt and not leave: # The last attempt was the one with stable types.
                 break
             if broken and attempt < 3:
                 leave = leave + broken
             else:
                 leave, options = [], ['--stable-only']
-        if study.state(package)['builds'].get(f'{kind}-v3', {}).get('result') == 'ok':
+        if not only and study.state(package)['builds'].get(f'{kind}-v3', {}).get('result') == 'ok':
             for target in [t for t in TARGETS if t != 'v3']:
                 add_build(study, package, f'{kind}-{target}')
 
@@ -881,7 +904,7 @@ def time_package(study, package, rounds):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('step', choices=['root', 'tool', 'dependencies', 'candidate', 'calibrate', 'profile', 'baseline', 'switch', 'time', 'shell'])
+    parser.add_argument('step', choices=['root', 'tool', 'dependencies', 'candidate', 'calibrate', 'profile', 'baseline', 'switch', 'build', 'time', 'shell'])
     parser.add_argument('work', type=lambda x: pathlib.Path(x).resolve())
     parser.add_argument('rest', nargs='*')
     parser.add_argument('--rounds', type=int, default=10)
@@ -929,6 +952,13 @@ def main():
         return make_root(study) if args.step == 'root' else make_tool(study, *args.rest)
     global taking_turns
     taking_turns = 'STUDY_JOBSERVER' not in os.environ # pool.py has the lock for its children.
+    if args.step == 'build' or args.step == 'switch' and args.rest[1:] and args.rest[1] in SWITCHES: # One part of a project, for pool.py.
+        package, part = args.rest
+        if args.step == 'switch':
+            switch(study, package, part)
+        else:
+            add_build(study, package, part, compiled=study.state(package)['builds'][part] if part == 'original-v3' else None)
+        return turn.give()
     for package in args.rest:
         if time_left() < 60:
             return print('stopped before', package)
