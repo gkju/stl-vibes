@@ -3,6 +3,7 @@ closest_pair,1000,500,1000000,1
 intervals,1000,500,2000000,1
 longest_increasing,1000,500,3000000,1
 dijkstra,1000,200,300000,1
+dijkstra_queue,1000,200,300000,1
 window_median,1000,500,1000000,1
 manhattan_mst,1000,200,300000,1
 word_index,1000,500,1000000,1

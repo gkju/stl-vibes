@@ -1,10 +1,10 @@
 # Classic algorithms on STL containers
 
-Twenty-three well-known algorithms, each written once with ordinary STL containers. They show whether our sort, sets and maps help code that was not written with them in mind. The programs, inputs and sizes were fixed before any of our containers were timed on them.
+Twenty-four well-known algorithms, each written once with ordinary STL containers. They show whether our sort, sets and maps help code that was not written with them in mind. The programs, inputs and sizes were fixed before any of our containers were timed on them. `dijkstra_queue` came later, together with `vibes::priority_queue`, and is not in the results yet.
 
 ## Rules
 
-- **Only the library changes.** The programs name `dsa::set`, `dsa::map`, `dsa::unordered_set`, `dsa::unordered_map` and `dsa::sort`. [containers.hpp](containers.hpp) decides what those are. No program gets another algorithm, layout or loop for one library.
+- **Only the library changes.** The programs name `dsa::set`, `dsa::map`, `dsa::unordered_set`, `dsa::unordered_map`, `dsa::priority_queue` and `dsa::sort`. [containers.hpp](containers.hpp) decides what those are. No program gets another algorithm, layout or loop for one library.
 - **The STL version is a fair one.** It avoids repeated lookups and reserves the table in `hash_join` and `lru_cache`, whose sizes are known. Changes to a published source are listed at the top of its file.
 - **Every program stays in the results**, including those that gain nothing or lose.
 - **A type that cannot run a program unchanged is reported as such.** The program is not rewritten for it.
@@ -96,7 +96,8 @@ Peak is the most elements held in containers at once, small then large input. It
 | [closest_pair](closest_pair.cpp) | `set`, `sort` | 20, 104 | KACTL |
 | [intervals](intervals.cpp) | `set` | 438, 805,817 | KACTL, changed |
 | [longest_increasing](longest_increasing.cpp) | `set` | 68, 3,429 | TheAlgorithms |
-| [dijkstra](dijkstra.cpp) | `set` in both versions. A `priority_queue` is the usual choice | 643, 184,591 | Wikipedia description |
+| [dijkstra](dijkstra.cpp) | `set` in both versions. A `priority_queue` is the usual choice, as in the next one | 643, 184,591 | Wikipedia description |
+| [dijkstra_queue](dijkstra_queue.cpp) | `priority_queue` | | Wikipedia description |
 | [window_median](window_median.cpp) | `set` | 126, 1,002 | TheAlgorithms, changed |
 | [manhattan_mst](manhattan_mst.cpp) | `map`, `sort` | 76, 1,027 | KACTL |
 | [word_index](word_index.cpp) | `map` | 401, 35,331 | Textbook exercise |
@@ -121,7 +122,7 @@ Peak is the most elements held in containers at once, small then large input. It
 
 Only `inversions`, `kolmogorov_smirnov` and `anagrams` sort plain numbers or characters. The other sorts use structs, pairs or a comparison of their own, which a SIMD sort may have to hand to its general path. `anagrams` sorts at most 11 letters at a time.
 
-A `set` is not always the best tool. A binary heap is usually faster than a `set` for Dijkstra, and a sorted `vector` for the longest increasing subsequence. Both `set` versions are in common use, so they stay.
+A `set` is not always the best tool. A `priority_queue` is usually faster than a `set` for Dijkstra, and a sorted `vector` for the longest increasing subsequence. Both `set` versions are in common use, so they stay. `dijkstra_queue` solves the same graphs as `dijkstra` and is the fairer baseline for shortest paths.
 
 ## What each program asks of a container
 

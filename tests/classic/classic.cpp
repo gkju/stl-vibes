@@ -14,6 +14,8 @@ PROGRAM(closest_pair)
 #include "../../bench/classic/longest_increasing.cpp"
 } PROGRAM(dijkstra)
 #include "../../bench/classic/dijkstra.cpp"
+} PROGRAM(dijkstra_queue)
+#include "../../bench/classic/dijkstra_queue.cpp"
 } PROGRAM(window_median)
 #include "../../bench/classic/window_median.cpp"
 } PROGRAM(manhattan_mst)
@@ -112,6 +114,7 @@ int main() {
                 for (int v = 0; v < n; ++v)
                     if (dist[v] != INT_MAX) for (const auto& [to, w] : g[v]) dist[to] = std::min(dist[to], dist[v] + w);
             CHECK(dijkstra::solve(g) == dist);
+            CHECK(dijkstra_queue::solve(g) == dist);
         }
         {
             auto in = window_median::make(rng, 8 * n);
