@@ -77,12 +77,34 @@ expect("a returned container does not link", run(*TOOL, "g++", "app.cpp", *uses,
 expect("--keep makes it work", both(lambda: run(*TOOL, "--keep=map", "g++", "app.cpp", *uses, "-o", "app", folder=user), lambda: run(user / "app")), 0, STD)
 expect("a library whose headers have none is fine", both(lambda: run(*TOOL, "g++", "alone.cpp", *uses, "-o", "alone", folder=user), lambda: run(user / "alone")), 0)
 
+# The same library, reached in ways that are easy to miss.
+(old / "short.hpp").write_text((old / "index.hpp").read_text().replace("struct Index", "using namespace std;\nstruct Index").replace("std::map", "map"))
+(user / "short.cpp").write_text((user / "member.cpp").read_text().replace("index.hpp", "short.hpp"))
+refused = "could corrupt memory"
+expect("a relative header folder", run(*TOOL, "g++", "member.cpp", "-I", "../old", *uses[2:], "-o", "relative", folder=user), 1, refused)
+expect("a header with using namespace std", run(*TOOL, "g++", "short.cpp", *uses, "-o", "short", folder=user), 1, refused)
+expect("a library inside -Wl", run(*TOOL, "g++", "member.cpp", *uses[:4], "-Wl,-lindex", "-o", "linker", folder=user), 1, refused)
+expect("an object without -o", both(lambda: run(*TOOL, "g++", "-c", "member.cpp", *uses[:2], folder=user), lambda: run(*TOOL, "g++", "member.o", *uses, "-o", "object", folder=user)), 1, refused)
+fresh = {"XDG_CACHE_HOME": str(WORK / "cache-2")}  # Without what earlier tests left behind.
+expect("compile an object to rename", run(*TOOL, "g++", "-c", "member.cpp", *uses[:2], "-o", "first.o", folder=user, **fresh), 0)
+(user / "first.o").rename(user / "renamed.o")
+expect("a renamed object", run(*TOOL, "g++", "renamed.o", *uses, "-o", "renamed", folder=user, **fresh), 1, "which headers they were built with")
+if shutil.which("ccache"):
+    ccache = {"CCACHE_DIR": str(WORK / "ccache"), "CXX": ""}
+    build = ["ccache", "g++", "-c", "member.cpp", *uses[:2], "-o"]
+    expect("ccache keeps options apart", both(lambda: run(*TOOL, *build, "1.o", folder=user, **ccache), lambda: run(*TOOL, "--keep=map", *build, "2.o", folder=user, **ccache),
+                                             lambda: run(*TOOL, "--keep=map", "g++", "2.o", *uses, "-o", "cached", folder=user), lambda: run(user / "cached")), 0)
+
 p = copy("mixed")
 expect("an object built without us", both(lambda: run("g++", "-c", "index.cpp", folder=p), lambda: run(*TOOL, "g++", "app.cpp", "index.o", "-o", "app", folder=p)),
        1, "built without")
 expect("AVX-512 in some files only", both(lambda: run(*TOOL, "g++", "-c", "index.cpp", "-march=x86-64-v4", folder=p),
                                            lambda: run(*TOOL, "g++", "-c", "app.cpp", "-march=x86-64", folder=p),
                                            lambda: run(*TOOL, "g++", "app.o", "index.o", "-o", "app", folder=p)), 1, "AVX-512")
+
+debug = ["-D_GLIBCXX_DEBUG", "-c"]
+expect("libstdc++'s debug mode keeps its containers", both(lambda: run(*TOOL, "g++", *debug, "index.cpp", "-o", "d1.o", folder=p), lambda: run(*TOOL, "g++", *debug, "app.cpp", "-o", "d2.o", folder=p),
+                                                         lambda: run(*TOOL, "g++", "d1.o", "d2.o", "-o", "debug", folder=p), lambda: run(p / "debug")), 0, STD)
 
 # Errors that say what to do.
 (p / "merge.cpp").write_text("#include <map>\nint main() { std::map<int, int> a, b; a.merge(b); }\n")

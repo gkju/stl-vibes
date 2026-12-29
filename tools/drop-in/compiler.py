@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stands in for a C++ compiler. drop_in.py puts links to this file in a folder at
+"""Stands in for a C++ compiler. drop_in.py puts scripts that start this file in a folder at
 the front of PATH, with a settings.json next to them.
 
 Compiling: puts our headers in front of the standard library's, raises the language
@@ -70,6 +70,11 @@ class Command:
             elif a.startswith("-") and a != "-":
                 flags.add(a)
                 if CPP20.match(a): self.standard = a
+                if a.startswith("-Wl,"):  # Libraries can hide in here.
+                    for part in a.split(",")[1:]:
+                        if part[:2] == "-l" and len(part) > 2: self.libraries.append(part[2:])
+                        elif part[:2] == "-L" and len(part) > 2: self.folders.append(part[2:])
+                        elif LIBRARIES.search(part) and os.path.isfile(part): self.inputs.append(part)
             else:
                 self.inputs.append(a)
                 if self.language: self.has_sources |= self.language.startswith("c++")
@@ -119,10 +124,12 @@ def write(path, text):
 
 def note_headers(listing, command, settings, folder, real):
     """Remember which headers from outside the project mention a container that we replace."""
-    seen = set(re.findall(r"/[^\s:\\]+", listing)) if listing else set()
+    # Names may be relative, as with -I ../include, and may have a "target:" in front.
+    seen = {w for w in re.split(r"(?<!\\)[\s]+", listing) if os.path.isfile(w)} if listing else set()
     own = settings["project"] + [os.getcwd(), str(ROOT)] + compiler_folders(real, folder)
     names = "|".join(NAMES[n] for n in NAMES if n not in settings["keep"])
-    pattern = re.compile(rf"\bstd\s*::\s*({names})\b")
+    # With std:: in front, or without after "using namespace std".
+    pattern = re.compile(rf"\bstd\s*::\s*({names})\b|(?<![\w:.>])({names})\s*<")
     found = []
     for name in {os.path.realpath(h) for h in seen}:
         if is_inside(name, own): continue
@@ -130,9 +137,11 @@ def note_headers(listing, command, settings, folder, real):
         except OSError: continue
         text = re.sub(r"//[^\n]*|/\*.*?\*/", " ", text, flags=re.S)
         if pattern.search(text): found.append(name)
-    out = os.path.abspath(command.output) if command.output else os.getcwd() + "/" + command.inputs[0]
-    note = folder / "headers" / hashlib.sha256(out.encode()).hexdigest()[:24]
-    write(note, json.dumps({"object": out, "headers": sorted(found)}))
+    if command.output: outputs = [command.output]
+    elif "-c" in command.flags: outputs = [Path(i).stem + ".o" for i in command.inputs]
+    else: outputs = ["a.out"]
+    for out in map(os.path.abspath, outputs):
+        write(folder / "headers" / hashlib.sha256(out.encode()).hexdigest()[:24], json.dumps({"object": out, "headers": sorted(found)}))
 
 
 # ------------------------------------------------------------------ the link check
@@ -167,17 +176,22 @@ def check_link(command, settings, folder, real):
     replaced = [n for n in NAMES if n not in settings["keep"]]
     if not replaced: return
     standard = re.compile("|".join(STANDARD[n] for n in replaced))
-    marks, foreign = {}, []
+    marks, foreign, ours = {}, [], []
     files = [a for a in command.inputs if LIBRARIES.search(a) and os.path.isfile(a)] + list(find_libraries(command, real))
     for path in files:
         name = re.sub(r"^lib|\.(o|a|so[\d.]*)$", "", Path(path).name)
         if name in settings["trust"]: continue
         for where, text in symbols(path).items():
-            found = {m for m in ("plain", "avx512") if MARK + m in text}
+            found = {m for m in ("plain", "avx512", "debug") if MARK + m in text}
             for m in found: marks.setdefault(m, where or path)
+            if found and ".so" not in Path(path).name: ours.append((path, where))
             if not found and standard.search(text):
                 foreign.append((path, where))
                 break
+    if set(marks) == {"debug"}: return  # Nothing was replaced.
+    if "debug" in marks and len(marks) > 1:
+        fail("some files of this program are compiled with _GLIBCXX_DEBUG, which has containers of its own, and some are not:\n"
+             + "".join(f"    {m}: {w}\n" for m, w in marks.items()))
     if len(marks) > 1:
         fail("some files of this program are compiled for AVX-512 and some are not, and our containers may differ between them:\n"
              + "".join(f"    {m}: {w}\n" for m, w in marks.items())
@@ -188,11 +202,22 @@ def check_link(command, settings, folder, real):
         fail("this was built without our containers, so it would disagree with the rest about what std::map is:\n"
              + "".join(f"    {w}\n" for w in inside[:10])
              + "Rebuild it through the same command. If it never exchanges containers with the rest, add --trust=NAME.")
-    headers = set()
+    headers, known = set(), set()
     for note in (folder / "headers").iterdir():
         try: note = json.loads(note.read_text())
         except (OSError, ValueError): continue
-        if os.path.exists(note["object"]): headers.update(note["headers"])
+        if os.path.exists(note["object"]):
+            headers.update(note["headers"])
+            known.add(note["object"])
+    # An object that was renamed, or that came out of ccache, has no note.
+    names = {Path(k).name for k in known}
+    unknown = [p + (f" ({m})" if m else "") for p, m in ((p, re.sub(r"^.*:", "", w.removeprefix(p))) for p, w in ours)
+               if (Path(m).name not in names if m else os.path.abspath(p) not in known)]
+    if unknown and not headers:
+        fail("this program links with a library that uses std's containers, and these files don't say which headers they were built with:\n"
+             + "".join(f"    {u}\n" for u in unknown[:10]) + "  The libraries:\n" + "".join(f"    {p}\n" for p in sorted({p for p, _ in foreign})[:10])
+             + "They may come from ccache, or have been renamed. Build again with CCACHE_DISABLE=1, or add --trust=NAME, as in --trust=foo for "
+               "libfoo.so, if your program doesn't exchange containers with it.")
     if headers:
         shown = sorted(headers)
         fail("this program may exchange std containers with a library that was built without ours. That could corrupt memory, "

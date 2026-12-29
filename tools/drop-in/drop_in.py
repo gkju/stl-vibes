@@ -108,9 +108,15 @@ def main():
     kernels = None if o.keep_algorithms else build_kernels(cache, compilers[first])
     settings = {"compilers": compilers, "keep": sorted(o.keep), "native": o.native, "trust": o.trust, "kernels": kernels, "project": project}
     (folder / "settings.json").write_text(json.dumps(settings, indent=2))
+    # A file for each set of options, not a link to one file: ccache tells compilers apart by their
+    # time and size, and must not hand out an object that was built with other options.
+    start = f"#!/usr/bin/env python3\n# {folder.name}\n__file__ = {str(HERE / 'compiler.py')!r}\nexec(compile(open(__file__).read(), __file__, 'exec'))\n"
     for name in compilers:
         link = links / name
-        if not link.is_symlink(): link.symlink_to(HERE / "compiler.py")
+        if link.is_symlink(): link.unlink()
+        if not link.exists():
+            link.write_text(start)
+            link.chmod(0o755)
 
     environment["PATH"] = str(links) + os.pathsep + environment.get("PATH", "")
     code = subprocess.run(o.command, env=environment).returncode

@@ -12,6 +12,7 @@
 #define VIBES_KEEP_MAP
 #define VIBES_KEEP_SET
 #define VIBES_KEEP_UNORDERED
+#define VIBES_DROP_IN_MARK "__vibes_drop_in_debug"
 #else
 
 // Becomes part of the linker name of every function and variable whose type has one
@@ -26,6 +27,5 @@
 #else
 #define VIBES_DROP_IN_MARK "__vibes_drop_in_plain"
 #endif
-__asm__(".weak " VIBES_DROP_IN_MARK "\n.set " VIBES_DROP_IN_MARK ", 1");
-
 #endif
+__asm__(".weak " VIBES_DROP_IN_MARK "\n.set " VIBES_DROP_IN_MARK ", 1");
