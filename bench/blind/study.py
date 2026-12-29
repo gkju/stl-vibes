@@ -24,7 +24,7 @@ KEYRING = '/usr/share/keyrings/ubuntu-archive-keyring.gpg'
 FILTER = {'busy': lambda x: x >= .9, 'kernel': lambda x: x <= .25, 'bandwidth': lambda x: x < .5, 'stl_share': lambda x: x >= .1}
 # Beside other work, the first two are measured again alone unless they are clearly met.
 FILTER_AGAIN = {'busy': .9, 'bandwidth': .25}
-LINES = 'l2_fill_rsp_src.dram_io_near:u'
+LINES = 'r100000865:u' # l2_fill_rsp_src.dram_io_near, by its number because the sandbox has no list of names.
 TARGETS = {'v3': '-march=x86-64-v3', 'zn5': '-march=znver5'}
 SWITCHES = {'compliant': ['--stable-only'], 'relaxed': []}
 BUILDS = ['original-v3'] + [f'{source}-{target}' for source in ('cxx20', *SWITCHES) for target in TARGETS]
