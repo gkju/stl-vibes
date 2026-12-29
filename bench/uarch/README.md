@@ -10,6 +10,8 @@ This benchmark compares the lookups in two copies of the headers, such as `main`
 
 **Unordered containers.** With plain integer keys, `contains` used to turn the matching slot into a position and compare that with "not found". It now returns whether any slot matched. It first branches on whether the group has overflowed, which is almost always false and easy to predict, and not on whether the key is there, which is often random. `find` and `at` read the element straight from the matching slot.
 
+`unordered_set` and `unordered_map` also provide `count_present`. On large tables that compare keys directly, it saves the next 32 hashes and prefetches the corresponding home groups. That gives the table time to load a group before testing its keys. Each query is hashed once. The normal probe sequence handles overflow. Short spans, smaller tables and tables that use tags call `contains` for each key. `fast_unordered_set` and `fast_unordered_map` have a separate implementation and do not provide this extension.
+
 ## Results
 
 Time per lookup against `bcf7e6d`, on a Ryzen 9 9950X3D under WSL2 with GCC 15.2 and Clang 21.1.8. Up to 65,536 keys the runs cover 0%, 50% and 100% hits. With 16,777,216 keys they cover 50% hits.

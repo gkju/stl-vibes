@@ -38,6 +38,14 @@
 #endif
 namespace vibes::detail::bminus {
 
+inline void prefetch_line([[maybe_unused]] const void* p) noexcept {
+#if defined(__GNUC__) || defined(__clang__)
+    __builtin_prefetch(p);
+#elif VIBES_BMINUS_AVX512
+    _mm_prefetch(static_cast<const char*>(p), _MM_HINT_T0);
+#endif
+}
+
 // A position, with the way down to it. Level 0 is the parent of the leaf.
 template<class Handle>
 struct path {
@@ -193,7 +201,7 @@ public:
                 const handle n = nodes[i] = in.children[rank_number<false>(in.keys, keys[i])];
                 const Key* next = to_leaf ? at(n).keys.at : inner_at(n).keys.at;
                 const int cells = to_leaf ? leaf_capacity + 1 : slots;
-                for (int j = 0; j < cells; j += 64 / static_cast<int>(sizeof(Key))) __builtin_prefetch(next + j);
+                for (int j = 0; j < cells; j += 64 / static_cast<int>(sizeof(Key))) prefetch_line(next + j);
             };
             while (keys.size() >= fewest && height_ > 0) {
                 const int batch = static_cast<int>(std::min(most, keys.size()));
@@ -1097,7 +1105,7 @@ private:
     }
     void fetch(const hint& t) const noexcept requires(lazy) {
         const auto lines = [](const void* p, std::size_t bytes) {
-            for (std::size_t i = 0; i < bytes; i += 64) __builtin_prefetch(static_cast<const char*>(p) + i);
+            for (std::size_t i = 0; i < bytes; i += 64) prefetch_line(static_cast<const char*>(p) + i);
         };
         if (t.height == 1) lines(&inner_at(t.node), sizeof(inner));
         else if (t.height == 0) lines(&at(t.node).keys, sizeof(at(t.node).keys));

@@ -35,6 +35,13 @@ public:
     bool shouldVisitImplicitCode() const { return true; }
     bool TraverseUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr*) { return true; }
     bool TraverseCXXNoexceptExpr(CXXNoexceptExpr*) { return true; }
+    // As written, the body of a generic lambda does not say what it calls. Calls of
+    // the lambda lead to a copy of it for their types, and that one does.
+    bool TraverseLambdaExpr(LambdaExpr* l) {
+        if (!l->isGenericLambda()) return RecursiveASTVisitor::TraverseLambdaExpr(l);
+        for (auto* i : l->capture_inits()) if (i && !TraverseStmt(i)) return false;
+        return true;
+    }
     bool TraverseDecltypeTypeLoc(DecltypeTypeLoc) { return true; }
 
     void called(const FunctionDecl* d) {
@@ -53,6 +60,7 @@ public:
         if (!d) return indirect(), true;
         if (const auto* m = dyn_cast<CXXDestructorDecl>(d)) return o_.destroy(o_.f_.ast.getTypeDeclType(m->getParent()), to_), true;
         const auto* m = dyn_cast<CXXMethodDecl>(d);
+        if (m && isa<CXXConversionDecl>(m) && m->getParent()->isGenericLambda()) indirect(); // To a function pointer.
         if (m && m->isInstance()) if (const auto* r = o_.f_.container(m->getParent()) ? m->getParent() : nullptr) {
             const auto n = m->getNameAsString();
             if (in(n, {"insert", "emplace", "emplace_hint", "try_emplace", "insert_or_assign", "insert_range", "operator[]", "erase", "extract", "merge", "reserve", "rehash"})) to_.own.changes.emplace(r, false);

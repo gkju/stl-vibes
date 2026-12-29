@@ -179,8 +179,10 @@ template<std::size_t Align>
 std::byte* no_groups() noexcept { return const_cast<std::byte*>(nothing<Align>); }
 
 inline void prefetch([[maybe_unused]] const void* p) noexcept {
-#if defined(__GNUC__)
+#if defined(__GNUC__) || defined(__clang__)
     __builtin_prefetch(p);
+#elif VIBES_HASH_AVX512 || VIBES_HASH_SSE2
+    _mm_prefetch(static_cast<const char*>(p), _MM_HINT_T0);
 #endif
 }
 
@@ -475,6 +477,10 @@ public:
     // For plain keys, whether k is here, or the address of its cell. Neither
     // packs a position.
     template<bool Value, class Key>
+#if defined(_MSC_VER) && !defined(__clang__)
+    // Otherwise MSVC can call this once per key in a membership loop.
+    __forceinline
+#endif
     auto lookup_key(std::uint64_t h, const Key& k) const noexcept {
         const probe p(h);
         std::size_t g = home(h);
