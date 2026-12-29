@@ -56,7 +56,7 @@ A container gets a `fast` type only if the answer is "can be". Otherwise it gets
 - **Types change together.** If a map is passed to a function, the parameter gets the same type, and so do the iterators, typedefs and return types that belong to it.
 - **`for (auto& p : m)` becomes `auto&& p`** for the fast maps, whose iterators return a pair of references.
 - **Copies stay copies.** With a fast map, `auto p = *it` would hold references to the element. So it becomes `auto p = vibes::value_of(*it)`, and `for (auto p : m)` becomes `for (auto p : vibes::values_of(m))`. Both copy the element, as `std::map` does.
-- **Changes of meaning that would still compile** keep a container from the `fast` types: other copies of a whole element, such as `std::tuple(*it)`, a parameter `const std::pair<const K, V>&`, `mutable` members of a key, and `use_count()` of a `shared_ptr` or `expired()` of a `weak_ptr` if the key of an unordered container has a `shared_ptr`, because the iterators hold a copy of the key. A type that is cast to `void*`, thrown, put into `std::any` or `typeid`, or chosen by an overload or a specialisation stays in `std`, because the other side would still expect that.
+- **Changes of meaning that would still compile** keep a container from the `fast` types: other copies of a whole element, such as `std::tuple(*it)`, a parameter `const std::pair<const K, V>&`, `mutable` members of a key, and `use_count()` of a `shared_ptr` or `expired()` of a `weak_ptr` if the key of an unordered container has a `shared_ptr`, because the iterators hold a copy of the key. A type that is cast to `void*`, thrown, put into `std::any` or `typeid`, or chosen by an overload or a specialisation stays in `std`, because the other side would still expect that. `std::prev`, and `std::advance` or `std::next` with a count that may be negative, only work with iterators that follow the standard, so they too rule out the `fast` types, as does code that asks for an iterator's category. `--it`, `rbegin()` and `std::ranges::prev` are fine.
 - **`std::sort` and other algorithms** on numbers in contiguous memory become ours, if this checkout has them.
 - **Includes** are added. The `std` ones stay.
 
@@ -142,7 +142,7 @@ The tool does not run the program. It assumes that every branch can be taken and
 
 It is a program too, and may have mistakes. These tests look for them, and the first two run in `ctest`:
 
-- 444 small programs, most of which keep a pointer in a way that is hard to follow. Each is switched, built with `VIBES_CHECK_POINTERS` and AddressSanitizer, run, and compared with the original.
+- 449 small programs, most of which keep a pointer in a way that is hard to follow. Each is switched, built with `VIBES_CHECK_POINTERS` and AddressSanitizer, run, and compared with the original.
 - Random programs that keep, pass and drop pointers in many ways, tested in the same way: `tests/pointers/random_programs.py <element-pointers> --count 1000`.
 - The [real programs](#real-programs) below.
 

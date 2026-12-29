@@ -106,8 +106,8 @@ public:
     // A free place. It is not taken until commit(). size() is only asked when
     // that takes a new block, and says how many elements to make room for.
     template<class A, class Size>
-    located<Element> reserve(const A& alloc, Size size) {
-        while (!open_) [[unlikely]] add_block(alloc, size());
+    [[gnu::always_inline]] located<Element> reserve(const A& alloc, Size size) {
+        while (!open_) [[unlikely]] add_block(alloc, size);
         block* const b = open_;
         const auto i = static_cast<std::size_t>(std::countr_zero(~b->used()));
         if constexpr (Element::busy) {
@@ -183,11 +183,12 @@ private:
         (b->open_prev ? b->open_prev->open_next : open_) = b->open_next;
         if (b->open_next) b->open_next->open_prev = b->open_prev;
     }
-    template<class A>
-    void add_block(const A& alloc, std::size_t wanted) {
+    // A call, so that reserve() stays small enough to inline.
+    template<class A, class Size>
+    [[gnu::noinline]] void add_block(const A& alloc, Size size) {
         block* b = std::exchange(spare_, nullptr);
         if (!b) {
-            const std::size_t n = std::min(most, wanted);
+            const std::size_t n = std::min<std::size_t>(most, size());
             b = static_cast<block*>(hashing::allocate(alloc, block::header() + n * sizeof(Element), block::align));
             ::new (static_cast<void*>(b)) block{{}, nullptr, nullptr, nullptr, nullptr, 0, ~std::uint64_t{0} >> (64 - n)};
             if (Element::busy && open_) return keep(alloc, b); // The allocator has used the container.
@@ -481,7 +482,9 @@ public:
             // The key is known only once the element exists.
             pending made(*this, std::forward<Args>(args)...);
             std::uint64_t h = 0;
-            if (const place_of e = look_before_adding(types::key_of(made.at->value), h); e.get()) return {iterator(e), false};
+            const Key& k = types::key_of(made.at->value);
+            const place_of e = keeps_keys || few() ? look_before_adding(k, h) : look_up(k, h = hash_with(hash_, k));
+            if (e.get()) return {iterator(e), false};
             return {link(made, h), true};
         }
     }
@@ -519,13 +522,14 @@ public:
 
     // ------------------------------------------------------ removal
 
-    iterator erase(const_iterator pos) noexcept {
+    // Inlined, because a call takes the iterator from memory, where it was often written only just before.
+    [[gnu::always_inline]] iterator erase(const_iterator pos) noexcept {
         const_iterator after = pos;
         ++after;
         remove(pos.get());
         return writable(after);
     }
-    iterator erase(iterator pos) noexcept requires is_map { return erase(const_iterator(pos)); }
+    [[gnu::always_inline]] iterator erase(iterator pos) noexcept requires is_map { return erase(const_iterator(pos)); }
     iterator erase(const_iterator first, const_iterator last) noexcept {
         while (first != last) first = erase(first);
         return writable(first);

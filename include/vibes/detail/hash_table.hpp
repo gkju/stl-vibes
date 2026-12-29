@@ -431,11 +431,11 @@ public:
         while (limit_of(groups * width) < n) groups *= 2;
         return groups * width;
     }
-    std::size_t cells() const noexcept { return allocated() ? static_cast<std::size_t>(cells_) : 0; }
+    std::size_t cells() const noexcept { return allocated() ? static_cast<std::size_t>(cells_and_state_ >> 2) : 0; }
 
-    // For the container on top. Only release() forgets it.
-    unsigned state() const noexcept { return state_; }
-    void set_state(unsigned s) noexcept { state_ = static_cast<std::uint16_t>(s); }
+    // Two bits for the container on top. Only release() forgets them.
+    unsigned state() const noexcept { return static_cast<unsigned>(cells_and_state_ & 3); }
+    void set_state(unsigned s) noexcept { cells_and_state_ = (cells_and_state_ & ~std::uint64_t{3}) | s; }
 
     // Erasing next to an overflowed group lowers limit_, because the overflow
     // filter keeps its bits. If that is why we ran out, the same size will do.
@@ -455,7 +455,7 @@ public:
         this->empty_groups(groups);
         mask_ = groups - 1;
         size_ = 0;
-        cells_ = cells;
+        cells_and_state_ = std::uint64_t{cells} << 2 | state();
         limit_ = limit_of(cells);
     }
     template<class A>
@@ -604,8 +604,9 @@ private:
         return npos;
     }
 
-    std::uint64_t cells_ : 48 = 0; // So that the state takes no extra space.
-    std::uint16_t state_ = 0;
+    // The state takes no extra space. It is always written with the rest: after writing only a part, the
+    // CPU has to wait before it can read the whole, for instance when a small table is moved.
+    std::uint64_t cells_and_state_ = 0;
 };
 
 } // namespace vibes::detail::hashing
