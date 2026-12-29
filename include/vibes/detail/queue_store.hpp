@@ -71,10 +71,11 @@ struct key_of<T, by<Projection, Compare>> {
         else return false;
     }();
     static constexpr bool is_member = std::is_member_object_pointer_v<decltype(Projection)>;
-    static key get(const T& x) { return std::invoke(Projection, x); }
+    // Its type is left open because a function can't return some keys, such as an array.
+    static auto get(const T& x) { return key(std::invoke(Projection, x)); }
     // Where a member is in x. The compiler knows the answer.
     static std::size_t place(const T& x) {
-        if constexpr (is_member) return static_cast<std::size_t>(reinterpret_cast<const char*>(std::addressof(x.*Projection)) - reinterpret_cast<const char*>(std::addressof(x)));
+        if constexpr (is_member) return static_cast<std::size_t>(reinterpret_cast<const volatile char*>(std::addressof(x.*Projection)) - reinterpret_cast<const volatile char*>(std::addressof(x)));
         else return 0;
     }
 };
@@ -116,11 +117,11 @@ struct split : key_code<T, Compare> {
         return base::make(coder::to(key_of<T, Compare>::get(x)), parts[1 - key_of<T, Compare>::place(x) / sizeof(half)]);
     }
 };
-// The key has to be a member that fills one half.
-template<class T, class Compare>
+// The key has to be a member that fills one half. Its alignment shows that it doesn't lie
+// across the middle, as a pair of short between two others would.
+template<class T, class Compare, class Key = typename key_of<T, Compare>::key, class Half = typename key_code<T, Compare>::half>
 inline constexpr bool can_split = std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T> && key_of<T, Compare>::is_member &&
-                                  sizeof(T) == 2 * sizeof(typename key_code<T, Compare>::half) &&
-                                  sizeof(typename key_of<T, Compare>::key) == sizeof(typename key_code<T, Compare>::half);
+                                  sizeof(T) == 2 * sizeof(Half) && sizeof(Key) == sizeof(Half) && alignof(Key) == sizeof(Half) && alignof(T) >= sizeof(Half);
 
 template<class T, class Compare>
 class slab : key_code<T, Compare> {
@@ -147,7 +148,7 @@ class slab : key_code<T, Compare> {
         VIBES_TRY {
             heap.each([&](const auto& c) { make(to[slot_of(c)], slot_of(c)); ++made; });
         } VIBES_CATCH(...) {
-            heap.each([&](const auto& c) { if (made) { --made; std::destroy_at(&to[slot_of(c)].value); } });
+            heap.each([&](const auto& c) { if (made) { --made; std::destroy_at(std::addressof(to[slot_of(c)].value)); } });
             VIBES_THROW_AGAIN;
         }
     }
@@ -158,17 +159,17 @@ class slab : key_code<T, Compare> {
         const auto to = allocate(room);
         VIBES_TRY {
             // x may be one of the elements, so it goes first.
-            std::construct_at(&to[used_].value, std::forward<U>(x));
+            std::construct_at(std::addressof(to[used_].value), std::forward<U>(x));
             if constexpr (std::is_trivially_copyable_v<T>) {
                 if (used_) std::memcpy(static_cast<void*>(to), slots_, used_ * sizeof(slot));
             } else {
                 VIBES_TRY {
-                    fill(to, heap, [&](slot& s, index i) { std::construct_at(&s.value, std::move_if_noexcept(slots_[i].value)); });
+                    fill(to, heap, [&](slot& s, index i) { std::construct_at(std::addressof(s.value), std::move_if_noexcept(slots_[i].value)); });
                 } VIBES_CATCH(...) {
-                    std::destroy_at(&to[used_].value);
+                    std::destroy_at(std::addressof(to[used_].value));
                     VIBES_THROW_AGAIN;
                 }
-                heap.each([&](const auto& c) { std::destroy_at(&slots_[slot_of(c)].value); });
+                heap.each([&](const auto& c) { std::destroy_at(std::addressof(slots_[slot_of(c)].value)); });
             }
         } VIBES_CATCH(...) {
             std::allocator<slot>().deallocate(to, room);
@@ -218,35 +219,36 @@ public:
         if (i != none) {
             const auto next = slots_[i].next;
             VIBES_TRY {
-                std::construct_at(&slots_[i].value, std::forward<U>(x));
+                std::construct_at(std::addressof(slots_[i].value), std::forward<U>(x));
             } VIBES_CATCH(...) {
                 slots_[i].next = next;
                 VIBES_THROW_AGAIN;
             }
             free_ = next;
         } else if (used_ < room_) {
-            std::construct_at(&slots_[used_].value, std::forward<U>(x));
+            std::construct_at(std::addressof(slots_[used_].value), std::forward<U>(x));
             i = used_++;
         } else i = grow(std::forward<U>(x), heap);
         return base::make(key, i);
     }
     void drop(index i) noexcept {
-        std::destroy_at(&slots_[i].value);
+        std::destroy_at(std::addressof(slots_[i].value));
         slots_[i].next = free_;
         free_ = i;
     }
     void drop(const code& c) noexcept { drop(slot_of(c)); }
+    T& at(const code& c) noexcept { return slots_[slot_of(c)].value; }
     void drop_first() noexcept { drop(first_); }
     // All slots that were taken have been dropped, or 'left' says how many of the first ones
     // have not.
     void clear(bool left = false) noexcept {
-        if (left) for (index i = 0; i < used_; ++i) std::destroy_at(&slots_[i].value);
+        if (left) for (index i = 0; i < used_; ++i) std::destroy_at(std::addressof(slots_[i].value));
         used_ = 0;
         free_ = none;
     }
     template<class Heap>
     void destroy(const Heap& heap) noexcept {
-        if constexpr (!std::is_trivially_destructible_v<T>) heap.each([&](const auto& c) { std::destroy_at(&slots_[slot_of(c)].value); });
+        if constexpr (!std::is_trivially_destructible_v<T>) heap.each([&](const auto& c) { std::destroy_at(std::addressof(slots_[slot_of(c)].value)); });
     }
     // Copy the elements of an equal heap into the same slots.
     template<class Heap>
@@ -256,7 +258,7 @@ public:
         made.reserve(o.used_);
         if constexpr (std::is_trivially_copyable_v<T>) std::memcpy(static_cast<void*>(made.slots_), o.slots_, o.used_ * sizeof(slot));
         else {
-            fill(made.slots_, heap, [&](slot& s, index i) { std::construct_at(&s.value, std::as_const(o.slots_[i].value)); });
+            fill(made.slots_, heap, [&](slot& s, index i) { std::construct_at(std::addressof(s.value), std::as_const(o.slots_[i].value)); });
             for (index i = o.free_; i != none; i = o.slots_[i].next) made.slots_[i].next = o.slots_[i].next;
         }
         made.used_ = o.used_;

@@ -17,6 +17,7 @@
 #include <ranges>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -112,6 +113,29 @@ template<> struct maker<middle> {
 };
 template<> struct maker<large> {
     static large make(int kind) { const int id = static_cast<int>(rng()); return {std::to_string(id) + " is a long name", id, maker<float>::make(kind)}; }
+};
+struct whole_number { // Its smallest and largest keys look like unused places of the heap.
+    std::uint64_t key;
+    int id;
+    bool operator==(const whole_number& o) const { return key == o.key; }
+};
+struct key_in_the_middle {
+    std::int16_t before;
+    std::pair<std::int16_t, std::int16_t> key;
+    std::int16_t id;
+    bool operator==(const key_in_the_middle& o) const { return key == o.key && before == id && o.before == o.id; }
+};
+template<> struct maker<whole_number> {
+    static whole_number make(int kind) {
+        const auto x = rng();
+        return {kind == 0 ? x : x % 4 == 0 ? 0 : x % 4 == 1 ? ~std::uint64_t{0} : x % 100, static_cast<int>(rng())};
+    }
+};
+template<> struct maker<key_in_the_middle> {
+    static key_in_the_middle make(int kind) {
+        const auto id = static_cast<std::int16_t>(rng());
+        return {id, {static_cast<std::int16_t>(maker<int>::make(kind)), static_cast<std::int16_t>(rng())}, id};
+    }
 };
 template<class T> std::uint64_t id_of(const T& x) { if constexpr (requires { x.id; }) return static_cast<std::uint64_t>(x.id) * 0x9e3779b97f4a7c15u; else return 0; }
 
@@ -417,6 +441,39 @@ void by_a_part() {
     for (; own.size() > 1; own.pop()) { const auto x = own.top(); own.pop(); CHECK(own.top() == x && own.top().id == x.id); if (own.size() == 1) break; }
 }
 
+struct hides_address { int key; std::string text; hides_address* operator&() const { return nullptr; } };
+struct with_text { char name[8]; int id; };
+struct by_letter { bool operator()(const char* a, const char* b) const { return std::string_view(a) < b; } };
+struct with_volatile { volatile int key; int id; };
+void unusual_parts() {
+    vibes::priority_queue<hides_address, std::vector<hides_address>, vibes::by<&hides_address::key>> a;
+    for (int i = 0; i < 100; ++i) a.push({i * 37 % 100, "text"});
+    for (int i = 99; i >= 0; --i, a.pop()) CHECK(a.top().key == i && a.top().text == "text");
+    vibes::priority_queue<with_text, std::vector<with_text>, vibes::by<&with_text::name, by_letter>> b;
+    b.push({"b", 1});
+    b.push({"c", 2});
+    b.push({"a", 3});
+    CHECK(b.top().id == 2);
+    vibes::priority_queue<with_volatile, std::vector<with_volatile>, vibes::by<&with_volatile::key>> c;
+    c.push({1, 2});
+    c.push({3, 4});
+    CHECK(c.top().id == 4);
+    // A projection that throws leaves the queue as it was.
+    constexpr auto positive = [](const large& x) { return x.id >= 0 ? x.id : throw x.id; };
+    vibes::priority_queue<large, std::vector<large>, vibes::by<positive>> d;
+    std::vector<large> in;
+    for (int i = 0; i < 200; ++i) {
+        in.push_back({std::string(30, 'x'), i, 0});
+        d.push(in.back());
+#if VIBES_VECTOR_QUEUE // std::priority_queue may keep the new element.
+        try { d.push({std::string(30, 'y'), -1, 0}); CHECK(false); } catch (int) {}
+#endif
+        CHECK(d.size() == in.size() && d.top().id == i);
+    }
+    in[150].id = -1;
+    try { decltype(d) e(in.begin(), in.end()); CHECK(false); } catch (int) {}
+}
+
 // ---- Errors ----
 
 #if VIBES_TEST_PART == 5
@@ -431,6 +488,18 @@ struct fragile {
     ~fragile() { --alive; }
     bool operator==(const fragile& o) const { return key == o.key; }
 };
+struct text_and_key { int key; std::string text; };
+void failing_moves() {
+    vibes::priority_queue<text_and_key, std::vector<text_and_key>, vibes::by<&text_and_key::key>> q;
+    int failed = 0;
+    for (int i = 0; i < 3000; ++i) {
+        text_and_key x{i * 7 % 1000, std::string(40, 'x')};
+        until_error = 1;
+        try { q.push(std::move(x)); } catch (const std::bad_alloc&) { ++failed; CHECK(x.text.size() == 40); until_error = -1; q.push(std::move(x)); }
+        until_error = -1;
+    }
+    CHECK(failed > 0 && q.size() == 3000);
+}
 // A call that fails leaves the queue as it was.
 template<class T, class Compare, class Make>
 void failing_calls(Make make) {
@@ -536,6 +605,7 @@ int main() {
     plain_queues();
     own_orders();
     by_a_part();
+    unusual_parts();
     failures();
     interface<int, std::less<int>>();
     interface<std::pair<double, int>, std::greater<>>();
@@ -578,9 +648,13 @@ int main() {
     random_calls<small, vibes::by<&small::key, std::greater<int>>>(6);
     random_calls<middle, vibes::by<&middle::key, std::greater<>>>(10);
     random_calls<large, vibes::by<&large::key>>(10);
+    random_calls<whole_number, vibes::by<&whole_number::key>>(10);
+    random_calls<whole_number, vibes::by<&whole_number::key, std::greater<>>>(10);
+    random_calls<key_in_the_middle, vibes::by<&key_in_the_middle::key>>(6);
     random_calls<large, vibes::by<[](const large& x) { return static_cast<double>(x.key); }, std::ranges::greater>>(6);
 #if VIBES_VECTOR_QUEUE // std::priority_queue may lose an element when a copy fails.
     failing_calls<fragile, vibes::by<&fragile::key>>([] { return fragile(static_cast<int>(below(1000)), static_cast<int>(rng())); });
+    failing_moves();
     failing_calls<int, std::less<>>([] { return static_cast<int>(rng()); });
     failing_calls<std::pair<double, int>, std::greater<>>([] { return maker<std::pair<double, int>>::make(0); });
 #endif

@@ -27,6 +27,7 @@
 //
 // The heap then holds the keys, and the elements stay in one place until they leave. As in
 // std::priority_queue, elements with equal keys leave in any order, but not in the same one.
+// Such a queue holds up to 4,294,967,295 elements.
 //
 // Without vibes::by, elements come out in the same order as from std::priority_queue. Only -0.0 and 0.0,
 // which are equal, may trade places. The one difference in the interface is that a class
@@ -70,6 +71,8 @@ class vector_queue {
             VIBES_TRY {
                 if (heap_.push(code)) read_top();
             } VIBES_CATCH(...) {
+                // As with std, x still has its value.
+                if constexpr (std::is_same_v<U, T> && std::is_nothrow_move_assignable_v<T>) x = std::move(store_.at(code));
                 store_.drop(code);
                 VIBES_THROW_AGAIN;
             }

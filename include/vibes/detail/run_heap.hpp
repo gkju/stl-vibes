@@ -355,6 +355,22 @@ class run_heap {
         add(x);
         waits_ = 0;
     }
+    // Codes that only compare their keys can be equal to the ones that refill puts into the
+    // unused places. Of the n codes from 'node' on, these two move the unused ones behind or
+    // before all others.
+    static void set(node* from, std::size_t i, C c) { L::set(from[i / W].p[i % W / w], i % w, c); }
+    VIBES_SORT_APART static void unused_last(node* from, std::size_t n) {
+        std::size_t kept = 0;
+        for (std::size_t i = 0; i < n; ++i)
+            if (const C c = run::get(from[i / W], i % W); c.number() != L::last_code.number()) set(from, kept++, c);
+        for (; kept < n; ++kept) set(from, kept, L::last_code);
+    }
+    VIBES_SORT_APART static void unused_first(node* from, std::size_t n) {
+        std::size_t kept = n;
+        for (std::size_t i = n; i-- > 0;)
+            if (const C c = run::get(from[i / W], i % W); c.number() != 0) set(from, --kept, c);
+        while (kept > 0) set(from, --kept, C{});
+    }
     // The front is empty and the heap is not.
     VIBES_SORT_APART void refill() {
         if (gap_) close_gap();
@@ -368,6 +384,8 @@ class run_heap {
             rest.store(*waiting_);
         }
         first.store(waiting_[-1]);
+        if constexpr (std::same_as<C, keyed>)
+            if (waits_ && run::get(*waiting_, waits_ - 1).high == L::last_code.high) [[unlikely]] unused_last(waiting_ - 1, 2 * W);
         front_ = W;
         // The gap can wait for the next new node. One trip down the heap then does for the
         // new node and for the last one, which stays where it is.
@@ -383,6 +401,8 @@ class run_heap {
         x.fill_from(waits_, L::fill(C{}));
         x.sort();
         x.store(waiting_[-1]);
+        if constexpr (std::same_as<C, keyed>)
+            if (run::get(waiting_[-1], W - waits_).high == 0) [[unlikely]] unused_first(waiting_ - 1, W);
         front_ = waits_;
         waits_ = 0;
         limit_ = L::last_code;
