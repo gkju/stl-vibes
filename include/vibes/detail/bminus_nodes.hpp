@@ -293,11 +293,11 @@ struct cells {
             return;
         }
 #endif
-        if constexpr (std::is_trivially_copyable_v<S>) std::memmove(at + from + d, at + from, bytes(last - from));
+        if constexpr (std::is_trivially_copyable_v<S>) std::memmove(static_cast<void*>(at + from + d), at + from, bytes(last - from));
         else for (int i = last - 1; i >= from; --i) relocate(at + i + d, at + i);
     }
     void move_down(int from, int last, int d) noexcept {
-        if constexpr (std::is_trivially_copyable_v<S>) std::memmove(at + from - d, at + from, bytes(last - from));
+        if constexpr (std::is_trivially_copyable_v<S>) std::memmove(static_cast<void*>(at + from - d), at + from, bytes(last - from));
         else for (int i = from; i < last; ++i) relocate(at + i - d, at + i);
     }
     // The same as move_down(). It is faster if from changes from call to call,
@@ -312,7 +312,7 @@ struct cells {
         move_down(from, last, d);
     }
     void take(int to, cells& o, int from, int n) noexcept {
-        if constexpr (std::is_trivially_copyable_v<S>) std::memcpy(at + to, o.at + from, bytes(n));
+        if constexpr (std::is_trivially_copyable_v<S>) std::memcpy(static_cast<void*>(at + to), o.at + from, bytes(n));
         else for (int i = 0; i < n; ++i) relocate(at + to + i, o.at + from + i);
     }
     void take_one(int to, cells& o, int from) noexcept { relocate(at + to, o.at + from); }

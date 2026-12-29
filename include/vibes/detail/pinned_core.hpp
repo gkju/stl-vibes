@@ -1027,13 +1027,16 @@ protected:
     VIBES_OUT_OF_LINE void append_many(const pinned_core& o, Values value) {
         if constexpr (calm() && few::fits) if (o.size() <= few::limit) { // The tree has shrunk.
             link* from[few::limit];
-            typename layout::inner_slot keys[few::limit];
+            union room { // Not all keys can be default-constructed or assigned.
+                typename layout::inner_slot at[few::limit];
+                room() {}
+            } keys;
             int n = 0;
             for (auto it = o.begin(); it != o.end(); ++it, ++n) {
                 from[n] = it.item_;
-                keys[n] = layout::slot_of(layout::key_of(it.item_));
+                std::construct_at(keys.at + n, layout::slot_of(layout::key_of(it.item_)));
             }
-            return copy_few(from, keys, n, value);
+            return copy_few(from, keys.at, n, value);
         }
         cursor to;
         to.leaf = nullptr;
