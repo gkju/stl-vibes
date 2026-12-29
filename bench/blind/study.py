@@ -88,6 +88,12 @@ def lock_users(path):
     return sum('->' not in line for line in lines), sum('->' in line for line in lines)
 
 
+def quiet_time():
+    """Whether now is in one of the times, such as 13:00-13:20, in the file that STUDY_QUIET names. No lock is taken or kept then. The file can change at any time."""
+    path = pathlib.Path(os.environ.get('STUDY_QUIET', '/nonexistent'))
+    return path.exists() and any(a <= time.strftime('%H:%M') < b for a, b in re.findall(r'(\d\d:\d\d)-(\d\d:\d\d)', path.read_text()))
+
+
 class Turn:
     """The build lock. Others that wait for it get it after SLICE seconds, also in the middle of a build, which stands still meanwhile.
 
@@ -98,6 +104,8 @@ class Turn:
         if not self.file:
             file = open(BUILD_LOCK, 'a')
             while True:
+                while quiet_time():
+                    time.sleep(10)
                 try:
                     fcntl.flock(file, fcntl.LOCK_EX | (fcntl.LOCK_NB if self.yields else 0))
                     break
@@ -112,7 +120,7 @@ class Turn:
 
     def due(self):
         held = time.monotonic() - self.since if self.file else 0
-        return held > SLICE and lock_users(BUILD_LOCK)[1] or self.yields and held > LONGEST
+        return held and (held > SLICE and lock_users(BUILD_LOCK)[1] or self.yields and held > LONGEST or quiet_time())
 
     def pass_on(self):
         self.give()
