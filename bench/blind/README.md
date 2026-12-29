@@ -94,7 +94,7 @@ Builds run without a network, in a root folder that holds Ubuntu's own packages.
 | compliant | switched with the tool's option for types that keep all promises of the standard | the same |
 | relaxed | switched with the tool's default, which uses a `fast` type where its checker finds that elements may move | the same |
 
-Each is built for `x86-64-v3` (AVX2) and for `znver5` (with AVX-512). The original is built only for `x86-64-v3`.
+Each is built and timed for `x86-64-v3` (AVX2) and for `znver5` (with AVX-512). The original is built only for `x86-64-v3`.
 
 **The switch is made by our tool alone**, at one version for the whole study: tool and library are those of commit `3fd6f4712866f2e920a76f99bd1480c570e61f37`. Nobody edits a project's source or build files, accepts a container that the tool marks as doubtful, or changes the library because of what a project shows. If the tool or the library turns out to have a bug, the result stands. A later version may be reported next to it, not instead of it.
 
@@ -113,6 +113,8 @@ Each project of the study ends in the first of these that applies:
 
 The main result is the share of the study that ends as **faster** with the compliant types on `znver5`, with its 95% Wilson interval. Wherever it is stated, the filter is stated with it: "of N popular C++ packages that are limited by the processor and spend at least 10% of their time in STL containers, sorts and searches", together with the share of candidates that passed. The same table is given for the relaxed types and for `x86-64-v3`. Wherever a mean is given, the number of projects behind it is given too.
 
+**The two targets are two results.** Most software is shipped for targets without AVX-512, so the shares and the mean for `x86-64-v3` stand next to those for `znver5` wherever either is given, in the interim report too. A switched build is only ever compared with the C++20 build with the same `-march`, both with the same flags. The two are never averaged together, and a project that has no usable switched program for one of them is missing only from the mean of that one. `znver5` stays the main result whichever of them is larger.
+
 **The mean** is the geometric mean of the projects' speedups, where 1.10 means that the original takes 1.10 times as long. A project in which nothing was switched is the same program as before and counts as 1.00. Projects that end in outcome 1 to 4 have no usable switched program. They are left out of the mean, listed by name with the reason, and count as not faster in every share.
 
 The output of a workload is compared between builds where it is the same in two runs of the original. A difference is reported, and counts as a failed test unless it is only the order of an unordered container.
@@ -129,7 +131,7 @@ Also reported for each build: peak memory, size of the project's programs and li
 
 ## Interim report
 
-`report.py DIR 10` writes it to `blind.json`, for the compliant types on `znver5`. The first 10 projects of the study, in the order in which they were drawn, are reported as soon as each of them has its outcome and all candidates drawn before the tenth have been profiled. If the 65 candidates have fewer than 10 that pass the filter, it is all that pass.
+`report.py DIR 10` writes it to `blind.json`, for the compliant types, with one set of results for `znver5` and one for `x86-64-v3`. The first 10 projects of the study, in the order in which they were drawn, are reported as soon as each of them has its outcome for both targets and all candidates drawn before the tenth have been profiled. If the 65 candidates have fewer than 10 that pass the filter, it is all that pass.
 
 - It has every one of these projects, with its outcome and its time, whatever they are. None is left out, replaced or shown alone as an example of the study.
 - It gives the shares with their intervals, the geometric mean of the ratios with the number of projects behind it, and how many projects have no time because they could not be switched. With 10 projects the interval is wide: 5 of 10 gives 24% to 76%.
@@ -140,7 +142,7 @@ Also reported for each build: peak memory, size of the project's programs and li
 - The filter favours programs that a faster STL can help. The main result says nothing about other software, for which the share of candidates that pass and the check are the evidence.
 - Packages with CMake or Meson, tests and a workload are not all software. Projects without them, graphical programs and services are missing.
 - The popularity contest counts installations, so libraries that others depend on weigh more than programs that people choose.
-- One processor, one compiler and one standard library, libstdc++.
+- One processor, one compiler and one standard library, libstdc++. The `x86-64-v3` builds run on the same Zen 5 processor, so they show what is left without AVX-512, not how an older processor would do.
 - A project's benchmark is what its authors measure, which may not be what its users wait for.
 - The agent that applies condition 5 knows many of these projects. The written reasons are there so that others can check them.
 
@@ -157,3 +159,4 @@ Also reported for each build: peak memory, size of the project's programs and li
 - **29 December 2026, before any candidate was profiled, switched or timed:** it is now written down how the mean treats projects without a usable switched program and projects in which nothing was switched. The threshold for "faster" is unchanged since the first version.
 - **29 December 2026, before any candidate was profiled, switched or timed:** repairs after the first 23 candidates had been tried in their original form. The second attempt at a build now has the package's build system, version variables and documentation tools, without which the build files of apt, opencc, rnp, libsigc++-2.0 and libsigc++-3.0 stopped. `volk_profile`, which takes no arguments, was refused by a mistake in `study.py`. The command for qca2 was misspelled (`show certs` instead of `show cert`) and did not find the plugins of its own build. These six candidates and qca2 are tried again, the others are left as they are.
 - **29 December 2026, before any candidate was profiled, switched or timed:** the benchmark of clucene-core only exists with the option `BUILD_CONTRIBS`, which was missing from its workload. It is tried again with it.
+- **29 December 2026, before any candidate was profiled, switched or timed:** the interim report also gives the results for `x86-64-v3`, which it did not have before. Both targets were to be built and timed from the first version on. It is now written down that their means are reported separately and next to each other, and that `znver5` stays the main result. The draw, the order, the filter and the baseline are unchanged.

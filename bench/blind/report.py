@@ -120,28 +120,36 @@ def wilson(hits, n, z=1.96):
 REASONS = {'not C++20': 'does not compile as C++20, even unswitched', 'tool failed': 'our tool failed', 'does not build': 'does not build after the switch', 'tests fail': 'tests fail after the switch'}
 
 
+MARCH = {'zn5': 'znver5', 'v3': 'x86-64-v3'}
+
+
+def results_for(rows, target, chosen):
+    """The chosen projects on one target, with the share that is faster and the mean of those that have a number."""
+    by, projects = {r['package']: r for r in rows if (r['kind'], r['target'], r['role']) == ('compliant', target, 'study')}, []
+    for p in chosen:
+        row = by[p]
+        number = None if row['outcome'] in REASONS else 1. if row['outcome'] == 'nothing switched' else row.get('speedup')
+        projects.append({'name': p, 'speedup': number, 'outcome': row['outcome']} | ({'low': row['low'], 'high': row['high']} if 'low' in row and number else {}) | ({'why': REASONS[row['outcome']]} if row['outcome'] in REASONS else {}))
+    numbers, faster = [p['speedup'] for p in projects if p['speedup']], sum(p['outcome'] == 'faster' for p in projects)
+    return {'march': MARCH[target], 'faster': faster, 'faster_interval': [round(x, 3) for x in wilson(faster, len(projects))],
+            'average': round(math.exp(statistics.fmean(map(math.log, numbers))), 3) if numbers else None, 'averaged': len(numbers), 'projects': projects}
+
+
 def interim(work, roles, rows, size):
-    """The first projects of the study in drawn order, whatever became of them. Says why if it is too early."""
-    by = {r['package']: r for r in rows if (r['kind'], r['target'], r['role']) == ('compliant', 'zn5', 'study')}
+    """The first projects of the study in drawn order, whatever became of them, on both targets. Says why if it is too early."""
     chosen = [p for p, role in roles.items() if role == 'study'][:size]
     candidates = [r['package'] for r in rows_of(HERE / 'drawn.csv') if r['verdict'] == 'yes']
     if len(chosen) < size and list(roles) != candidates:
         return f'only {len(chosen)} projects so far'
-    if todo := [p for p in chosen if by[p]['outcome'] == 'to do']:
+    main_result, other = (results_for(rows, target, chosen) for target in TARGETS)
+    if todo := [f"{p['name']} ({part['march']})" for part in (main_result, other) for p in part['projects'] if p['outcome'] == 'to do']:
         return f"no outcome yet: {', '.join(todo)}"
-    projects = []
-    for p in chosen:
-        row = by[p]
-        number = None if row['outcome'] in REASONS else 1. if row['outcome'] == 'nothing switched' else row['speedup']
-        projects.append({'name': p, 'speedup': number, 'outcome': row['outcome']} | ({'low': row['low'], 'high': row['high']} if 'low' in row and number else {}) | ({'why': REASONS[row['outcome']]} if number is None else {}))
     passed_over = collections.Counter(role for role in list(roles.values())[:list(roles).index(chosen[-1])] if role != 'study')
-    numbers, faster = [p['speedup'] for p in projects if p['speedup']], sum(p['outcome'] == 'faster' for p in projects)
     commit = (work / 'tool' / 'commit').read_text().strip()
     gcc = subprocess.run(['bash', '-c', 'exec "$0" -dumpfullversion', work / 'layers/packages/usr/bin/x86_64-linux-gnu-gcc-15'], capture_output=True, text=True).stdout.strip() or '15'
     (HERE / 'blind.json').write_text(json.dumps({
         'population': len(rows_of(HERE / 'drawn.csv')), 'planned': STUDY_SIZE, 'candidates_looked_at': list(roles).index(chosen[-1]) + 1, 'skipped': sum(passed_over.values()), 'skipped_because': dict(passed_over),
-        'faster': faster, 'faster_interval': [round(x, 3) for x in wilson(faster, len(projects))], 'average': round(math.exp(statistics.fmean(map(math.log, numbers))), 3) if numbers else None, 'averaged': len(numbers),
-        'commit': commit, 'method': f'Ryzen 9 9950X3D, GCC {gcc}, -march=znver5, compliant types, commit {commit[:7]}', 'projects': projects}, indent=1) + '\n')
+        'commit': commit, 'method': f'Ryzen 9 9950X3D, GCC {gcc}, compliant types, commit {commit[:7]}, std and ours with the same -march'} | main_result | {'without_avx512': other}, indent=1) + '\n')
     return 'written'
 
 
