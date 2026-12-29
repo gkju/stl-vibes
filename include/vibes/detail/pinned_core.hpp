@@ -484,10 +484,11 @@ public:
         cursor c;
         if (!anywhere()(c, k)) return 0;
         if constexpr (!calm_end<>) {
-            watch w(*this);
+            const std::uint16_t before = tree_.swap_state(1);
             link* e = *cell(c);
-            unlist(w, c);
+            unlist(c);
             destroy(e);
+            calm_down(before);
         } else {
             destroy(*cell(c));
             note_change();
@@ -506,8 +507,11 @@ public:
         constexpr bool by_hand = requires(Allocator& a, value_type* v) { a.destroy(v); };
         if constexpr (!std::is_trivially_destructible_v<value_type> || by_hand) {
             const auto end = [&](link* e) { alloc_traits::destroy(alloc_, std::addressof(static_cast<element*>(e)->value)); };
-            if (tree_.small()) for (size_type i = 0; i < size(); ++i) end(tree_.list()[i]);
-            else each_in_tree(end);
+            if (!tree_.small()) each_in_tree(end);
+            else if (const size_type n = size()) {
+                link** const l = tree_.list();
+                for (size_type i = 0; i < n; ++i) end(l[i]);
+            }
         }
         tree_.release(alloc_);
     }
@@ -785,32 +789,41 @@ protected:
     }
     template<bool Assign, bool Found, class Find, class... Args>
     std::pair<iterator, bool> add_watched(cursor& c, Find& find, Args&&... args) {
-        watch w(*this);
+        const watch w(*this);
         const bool planted = reserve_element();
-        if constexpr (Found && std_allocator<Allocator>) if (planted) {
-            if (empty()) c.leaf = tree_.root();
-            else tree_.place(c, c.pos);
-            w.settle();
+        if constexpr (Found && std_allocator<Allocator>) if (planted) [[unlikely]] {
+            find_leaf(c);
+            settle();
         }
         listing_guard made{this, create(std::forward<Args>(args)...)};
         // The place holds unless something changed. Arguments may be gone by now.
         if constexpr (!Found) {
-            w.settle();
+            settle();
             if (find(c, layout::key_of(made.e))) return {here(c), false};
         }
         do {
             if (tree_.changed()) [[unlikely]] {
-                w.settle();
+                settle();
                 if (find_again(c, find, layout::key_of(made.e))) return {taken<Assign>(c, made.e->value), false};
             }
             if (!tree_.small()) tree_.prepare(alloc_, c);
         } while (!std_allocator<Allocator> && tree_.changed());
-        w.change();
         put(c, std::exchange(made.e, nullptr));
         return {here(c), true};
     }
+    // The small form has just become a tree.
+    VIBES_RARE void find_leaf(cursor& c) noexcept {
+        if (empty()) c.leaf = tree_.root();
+        else tree_.place(c, c.pos);
+    }
+    // Without equal keys there is only one right place, which one shared function finds.
     template<class Find>
-    VIBES_OUT_OF_LINE bool find_again(cursor& c, Find& find, const Key& k) { return find(c, k); }
+    bool find_again(cursor& c, Find& find, const Key& k) {
+        if constexpr (multi) return find_like_before(c, find, k);
+        else return elsewhere(c, k);
+    }
+    template<class Find>
+    VIBES_RARE bool find_like_before(cursor& c, Find& find, const Key& k) { return find(c, k); }
     template<bool Assign>
     iterator taken(const cursor& c, value_type& made) {
         const iterator it = here(c);
@@ -823,29 +836,37 @@ protected:
     class watch {
         pinned_core& owner_;
         const std::uint16_t before_;
-        bool changed_ = false;
 
     public:
         explicit watch(pinned_core& owner) noexcept : owner_(owner), before_(owner.tree_.swap_state(1)) {}
         watch(const watch&) = delete;
-        // The owner of this changes the container itself.
-        void change() noexcept { changed_ = true; }
-        // Forget the changes so far, which others outside of this still have to notice.
-        void settle() noexcept { changed_ |= owner_.tree_.swap_state(1) & 2; }
-        ~watch() {
-            if (before_) [[unlikely]] {
-                settle();
-                owner_.tree_.swap_state(before_);
-                if (changed_) owner_.tree_.note_change();
-                return;
-            }
-            owner_.tree_.swap_state(0);
-            if (owner_.empty() && !owner_.tree_.small()) [[unlikely]] owner_.tree_.release(owner_.alloc_);
-        }
+        ~watch() { owner_.calm_down(before_); }
     };
-    // Not inlined, because clear() would grow to many times its size.
+    // Forget the changes so far. Those outside of this will ask again in any case.
+    void settle() noexcept { tree_.swap_state(1); }
+    void calm_down(std::uint16_t before) noexcept {
+        tree_.swap_state(0);
+        if (before || (empty() && !tree_.small())) [[unlikely]] stay_restless(before);
+    }
+    // Inside another watch, or in a tree without any element left.
+    VIBES_RARE void stay_restless(std::uint16_t before) noexcept {
+        tree_.swap_state(before);
+        if (before) tree_.note_change();
+        else tree_.release(alloc_);
+    }
+    // Inlined into clear(), this would make it eight times as large.
     VIBES_RARE void clear_restless() noexcept {
-        while (!empty()) erase(begin());
+        while (!empty()) {
+            cursor c;
+            c.leaf = nullptr;
+            c.pos = static_cast<int>(size()) - 1;
+            if (!tree_.small()) tree_.last(c);
+            const std::uint16_t before = tree_.swap_state(1);
+            link* e = *cell(c);
+            unlist(c);
+            destroy(e);
+            calm_down(before);
+        }
     }
     void note_change() noexcept { if constexpr (!calm<>) tree_.note_change(); }
     template<class A, class... Rest>
@@ -886,15 +907,14 @@ protected:
         return tree_.insert(c, typename tree::hang{e});
     }
     // Take the element at c out of the list. Returns whether the tree has any left.
-    bool unlist(watch& w, cursor& c) noexcept {
-        w.change();
+    bool unlist(cursor& c) noexcept {
         if (tree_.small()) {
             tree_.erase_few(c.pos, 1);
             return true;
         }
         tree_.erase(c, 1);
         if (!empty()) return true;
-        emptied();
+        tree_.keep_root();
         return false;
     }
     // The last element of a tree was erased.
@@ -907,7 +927,7 @@ protected:
     // is known by then, as with std. If nothing else changes, the rest of the leaf follows.
     template<bool One>
     iterator erase_some(const const_iterator& it, const const_iterator& last) noexcept {
-        watch w(*this);
+        const std::uint16_t before = tree_.swap_state(1);
         cursor c;
         if (tree_.small()) {
             c.leaf = nullptr;
@@ -919,10 +939,13 @@ protected:
         while (true) {
             link* e = *cell(c);
             if (!tree_.stays_local(c, 1)) tree_.climb(c);
-            const bool left = unlist(w, c);
+            const bool left = unlist(c);
             const iterator next = left ? after(c) : end();
             destroy(e);
-            if (One || tree_.changed() || next == last || !left || next.cell_ != cell(c)) return next;
+            if (One || tree_.changed() || next == last || !left || next.cell_ != cell(c)) {
+                calm_down(before);
+                return next;
+            }
         }
     }
     iterator after(const cursor& c) noexcept {
@@ -976,17 +999,30 @@ protected:
                 ++to.pos;
             };
             if constexpr (!calm<> && !std::is_trivially_copyable_v<value_type>) {
-                // Copying an element could add others to o.
-                auto it = o.begin();
-                for (size_type n = o.size(); n && it != o.end(); --n, ++it) add(it.item_);
-                if (it != o.end()) [[unlikely]] append_rest(it, o.end(), value);
+                // Copying an element could change o, whose list may be elsewhere then.
+                if (o.tree_.small()) {
+                    for (size_type i = 0, n = o.size(); i < n; ++i) {
+                        link* e = o.tree_.list()[i];
+                        add(e);
+                        if (o.size() != n || !o.tree_.small() || o.tree_.list()[i] != e) [[unlikely]] {
+                            const_iterator it(e, nullptr);
+                            it.relocate();
+                            return append_rest(++it, o.end(), value);
+                        }
+                    }
+                } else {
+                    auto it = o.begin();
+                    for (size_type n = o.size(); n && it != o.end(); --n, ++it) add(it.item_);
+                    if (it != o.end()) [[unlikely]] append_rest(it, o.end(), value);
+                }
             } else if (o.tree_.small()) for (size_type i = 0; i < o.size(); ++i) add(o.tree_.list()[i]);
             else for (auto it = o.begin(); it != o.end(); ++it) add(it.item_);
         } else append_many(o, value);
     }
+    // Without a hint, since programs that insert at all have the code for that already.
     template<class Values>
     VIBES_RARE void append_rest(const_iterator it, const const_iterator& last, Values value) {
-        for (; it != last; ++it) emplace_hint(end(), value(static_cast<element*>(it.item_)->value));
+        for (; it != last; ++it) insert(value(static_cast<element*>(it.item_)->value));
     }
     template<class Values>
     VIBES_OUT_OF_LINE void append_many(const pinned_core& o, Values value) {
