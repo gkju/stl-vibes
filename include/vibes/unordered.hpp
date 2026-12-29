@@ -1597,15 +1597,20 @@ private:
         o.clear();
     }
     template<class Pass>
+    void take_lone(const stable_table& o, Pass pass) {
+        o.for_each([&](place_of e) { // At most one.
+            pending made(*this, pass(e->value));
+            link(made, hash_of(e.get()));
+        });
+    }
+    template<class Pass>
     void take_elements(const stable_table& o, Pass pass) {
-        if constexpr (busy()) reserve(o.size());
-        else if (index_.allocated()) reserve(o.size());
+        if constexpr (busy()) {
+            if constexpr (keeps_keys) if (!index_.allocated() && o.size() <= most_unplaced) return take_lone(o, pass);
+            reserve(o.size());
+        } else if (index_.allocated()) reserve(o.size());
         else if (o.size() > most_unplaced) index_.allocate(alloc_, index::cells_for(o.size())); // Without the copies that rebuild() makes.
-        else if constexpr (keeps_keys)
-            return o.for_each([&](place_of e) { // At most one.
-                pending made(*this, pass(e->value));
-                link(made, hash_of(e.get()));
-            });
+        else if constexpr (keeps_keys) return take_lone(o, pass);
         o.for_each_hashed(index_, [&](place_of e, std::uint64_t h) {
             pending made(*this, pass(e->value));
             link_here<true>(made, h);
