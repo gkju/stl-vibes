@@ -416,7 +416,8 @@ public:
     std::size_t limit() const noexcept { return limit_; }
     std::size_t groups() const noexcept { return mask_ + 1; }
     std::size_t home(std::uint64_t h) const noexcept { return static_cast<std::size_t>(h) & mask_; }
-    bool allocated() const noexcept { return this->base() != no_groups<Groups::alignment>(); }
+    // Not by the address of no_groups(): a program and its plugins can each have their own.
+    bool allocated() const noexcept { return cells_and_state_ >> 2 != 0; }
 
     // ------------------------------------------------------- sizes
 
@@ -431,7 +432,7 @@ public:
         while (limit_of(groups * width) < n) groups *= 2;
         return groups * width;
     }
-    std::size_t cells() const noexcept { return allocated() ? static_cast<std::size_t>(cells_and_state_ >> 2) : 0; }
+    std::size_t cells() const noexcept { return static_cast<std::size_t>(cells_and_state_ >> 2); }
 
     // Two bits for the container on top. Only release() forgets them.
     unsigned state() const noexcept { return static_cast<unsigned>(cells_and_state_ & 3); }

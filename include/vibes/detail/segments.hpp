@@ -479,7 +479,8 @@ private:
 public:
     std::size_t size() const noexcept { return size_; }
     std::size_t groups() const noexcept { return (mask_ + 1) << depth_; }
-    bool allocated() const noexcept { return one_ != nowhere.group; }
+    // Not by the address of nowhere: a program and its plugins can each have their own.
+    bool allocated() const noexcept { return head(one_).limit != 0; }
     // About how many cells fit before a segment has to grow.
     std::size_t limit() const noexcept {
         if (!depth_) return head(one_).limit;
