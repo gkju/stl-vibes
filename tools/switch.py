@@ -149,6 +149,9 @@ class plain:
     def say(self, text):
         print(text, flush=True)
 
+    def nothing(self, p):
+        self.say("    Nothing to switch.")
+
     def switched(self, p, files, places, used):
         """The end, when all went well."""
         o = p.o
@@ -308,10 +311,27 @@ class project:
 
     # ------------------------------------------------------ building and testing
 
+    def renamed(self, text, to):
+        """text, which is str or bytes, with another path for the project's folder. It can have
+        two names in there, if somebody got to it through a link."""
+        names = {str(self.source), os.path.abspath(self.o.project)}
+        if os.path.isabs(here := os.environ.get("PWD", "")) and os.path.realpath(here) == os.getcwd():
+            names.add(os.path.normpath(os.path.join(here, self.o.project)))
+        names = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+        # With a project in /src, $(top)/src is another folder, but -I/src is not.
+        pattern = rf"(?:(?<![^\s\0=:;,'\"`(\[{{<>|&@])|(?<=-[ILBF])|(?<=-isystem))(?:{names})(?![\w.-])"
+        if isinstance(text, bytes):
+            return re.sub(os.fsencode(pattern), lambda _: os.fsencode(to), text)
+        return re.sub(pattern, lambda _: str(to), text)
+
+    def environment(self, which):
+        """What makes a build or a test in the source folder use the wrappers."""
+        return {**os.environ, "PATH": f"{self.work / 'bin'}:{os.environ['PATH']}", "VIBES_COMMANDS": str(self.work / f"{which}-commands")}
+
     def build(self, which):
         """Builds what is in the source folder now, in a folder of its own."""
         if self.other:
-            env = {**os.environ, "PATH": f"{self.work / 'bin'}:{os.environ['PATH']}", "VIBES_COMMANDS": str(self.work / f"{which}-commands")}
+            env = self.environment(which)
             shutil.rmtree(env["VIBES_COMMANDS"], ignore_errors=True)
             if self.clean:
                 self.run(f"{which}-clean", self.clean, cwd=self.source, env=env, shell=True)
@@ -333,7 +353,7 @@ class project:
         entries = []
         if self.other:
             for f in sorted((self.work / "original-commands").glob("*")):
-                cwd, *args = f.read_bytes().decode(errors="surrogateescape").split("\0")[:-1]
+                cwd, *args = self.renamed(f.read_bytes(), self.source).decode(errors="surrogateescape").split("\0")[:-1]
                 for a in args[1:]:
                     if Path(a).suffix in SOURCES and (Path(cwd) / a).exists() and "-E" not in args and "-M" not in args and "-MM" not in args:
                         entries.append({"directory": cwd, "file": a, "arguments": [x for x in args if x == a or Path(x).suffix not in SOURCES]})
@@ -365,7 +385,8 @@ class project:
     def test(self, which, only=None):
         """The tests that pass and those that fail. Nothing if there are none."""
         if self.o.test:
-            ok, _ = self.run(f"{which}-test", self.o.test.replace("{build}", str(self.work / which)), cwd=self.source, shell=True)
+            ok, _ = self.run(f"{which}-test", self.o.test.replace("{build}", str(self.work / which)), cwd=self.source, shell=True,
+                             env=self.environment(which) if self.other else None) # make check often compiles the tests.
             return {self.o.test: ok}
         if not self.has_tests(which):
             return {}
@@ -465,9 +486,12 @@ class project:
         return r
 
     def tool_options(self, commands, leave=(), stable=False, root=None):
-        """root is a copy of the project in the work folder."""
-        return ["-p", commands, f"--root={root or self.source}", f"--vibes={ROOT / 'include'}", *([] if root else [f"--leave={self.work}"]), f"--report={self.work / 'report.json'}",
-                *(f"--leave={f}" for f in (*self.o.leave, *self.others(), *leave)), *(f"--accept={n}" for n in self.o.accept), *(["--stable-only"] if stable or self.o.stable_only else [])]
+        """root is a copy of the project."""
+        leave = [*self.o.leave, *self.others(), *leave]
+        if root:
+            leave = [str(root / Path(f).relative_to(self.source)) if Path(f).is_relative_to(self.source) else f for f in leave]
+        return ["-p", commands, f"--root={root or self.source}", f"--vibes={ROOT / 'include'}", *([] if root and root.is_relative_to(self.work) else [f"--leave={self.work}"]), f"--report={self.work / 'report.json'}",
+                *(f"--leave={f}" for f in leave), *(f"--accept={n}" for n in self.o.accept), *(["--stable-only"] if stable or self.o.stable_only else [])]
 
     def switch(self, tool, commands, leave=(), stable=False, more=()):
         before = self.work / "before"
@@ -703,7 +727,7 @@ def switch(p):
         step("Switching to the types that were fastest")
     files, text, _ = change(p, tool, commands, "switched", leave, more)
     if not files:
-        say("    Nothing to switch.")
+        shown.nothing(p)
         if o.profile:
             p.clean_up()
         return True

@@ -43,7 +43,7 @@ they never insert.
 
 It finds out how to build a project with CMake, a Makefile or Ninja. For others, give the commands with `--build`, `--clean` and `--test`. `stl-vibes switch --help` lists all options. A Makefile needs a target `clean`, or `--clean` with a command that deletes what it builds.
 
-A project that builds in its own folder is built there by `switch`, with `make clean` before each build. `check` builds in a copy and leaves the project alone. `switch` also keeps a copy of the built original in `project-vibes`, so that `time` has something to compare with.
+A project that builds in its own folder is built there by `switch`, with `make clean` before each build. It also checks and switches what `make check` compiles, which `check` does not see. `check` builds in a copy, which it deletes again, and leaves the project alone. The copy is next to the project, because a build may use `../common`, and has no `.git`. `switch` also keeps a copy of the built original in `project-vibes`, so that `time` has something to compare with.
 
 `stl-vibes switch`, `pogo` and `undo` run `switch.py`, which the rest of this page describes. It also works by itself.
 

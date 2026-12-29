@@ -4,6 +4,7 @@
 It gives switch.py, pointers, profile and drop-in one interface. See README.md next to this file."""
 
 import argparse
+import contextlib
 import importlib.metadata
 import json
 import os
@@ -14,6 +15,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
 import threading
 import time
@@ -166,6 +168,15 @@ class screen(switch.plain):
         self.end()
         print(own_words(text), flush=True)
 
+    def nothing(self, p):
+        self.end()
+        keep_code(p, p.source)
+        report = read_report(p)
+        print()
+        summary(report, "Switched")
+        slow_ones(report, accepted=p.o.accept)
+        print("\n" + paint("Nothing to switch, so nothing was changed.", "bold"))
+
     def switched(self, p, files, places, used):
         self.end()
         keep_code(p, p.source)
@@ -232,7 +243,7 @@ def called(name):
 
 
 def sentence(text):
-    return text if "::" in text.split(" ")[0] else text[0].upper() + text[1:]
+    return text if re.search(r"::|[./]\w", text.split(" ")[0]) else text[0].upper() + text[1:]
 
 
 def reason(c):
@@ -473,7 +484,9 @@ class project(switch.project):
 
 def has_target(source, name):
     r = subprocess.run(["make", "-n", name], cwd=source, capture_output=True, text=True, stdin=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"})
-    return r.returncode == 0 and not re.search(r"^make: ('.*' is up to date|Nothing to be done for)", r.stdout, re.M) # A folder of that name, for example.
+    # It may also fail because nothing is built yet, as with Automake's check. The target is there then.
+    missing = re.search(rf"^make: \*\*\* No rule to make target '{name}'\.", r.stderr, re.M)
+    return not missing and not re.search(r"^make: ('.*' is up to date|Nothing to be done for)", r.stdout, re.M) # A folder of that name, for example.
 
 
 def detect(o):
@@ -482,6 +495,8 @@ def detect(o):
     if o.build or (source / "CMakeLists.txt").exists():
         return "CMake" if not o.build else o.build
     if any((source / n).exists() for n in ("GNUmakefile", "makefile", "Makefile")):
+        if not shutil.which("make"):
+            raise failed("The project has a Makefile, but make is not installed.")
         o.build = f"make -j{o.jobs}"
         o.clean = o.clean or ("make clean" if has_target(source, "clean") else None)
         o.test = getattr(o, "test", None) or next((f"make {t}" for t in ("check", "test") if has_target(source, t)), None)
@@ -496,21 +511,47 @@ def detect(o):
 
 
 class copied(project):
-    """A project that builds in its own folder, but in a copy of it."""
+    """A project that builds in its own folder, but in a copy of it. The copy is next to the
+    project, because a build may use ../common, for example."""
 
-    def __init__(self, o, p):
+    def __init__(self, o, p, folder):
         super().__init__(o)
-        self.real, self.source, self.work = p.source, p.work / "check-tree", p.work
-        p.copy_to(self.source)
-        # Files that configure wrote have the path of the project in them.
-        old, new = os.fsencode(self.real), os.fsencode(self.source)
-        for folder, _, files in os.walk(self.source):
+        self.source, self.work = folder, p.work
+        try:
+            p.copy_to(folder)
+        except OSError as e: # Many errors come as one.
+            raise failed(f"Could not copy the project, to build it without changing it: {str(e)[:300]}\nBuild it yourself and give a compile_commands.json with -p.") from None
+        # configure and people write the full path of the project into files.
+        moved = lambda text: p.renamed(text, folder)
+        self.o = argparse.Namespace(**vars(o))
+        self.o.build, self.clean = moved(o.build), moved(self.clean or "") or None
+        for at, _, files in os.walk(folder):
             for f in files:
-                f = Path(folder) / f
-                if re.fullmatch(r"(GNU)?[Mm]akefile|.*\.(mk|mak|ninja|la|pc|status)|libtool", f.name) and f.is_file() and not f.is_symlink() and old in (text := f.read_bytes()):
+                f = Path(at) / f
+                if f.is_symlink() or f.suffix in switch.SOURCES or f.suffix in (".h", ".hh", ".hpp", ".hxx", ".ipp", ".inl", ".tpp"):
+                    continue # In these, the checker has to give the right places.
+                with f.open("rb") as file:
+                    text = file.read(8192)
+                    if b"\0" in text or f.stat().st_size > 2**24:
+                        continue
+                    text += file.read()
+                if (new := moved(text)) != text:
                     times = f.stat()
-                    f.write_bytes(re.sub(re.escape(old) + rb"(?![\w.-])", lambda _: new, text))
+                    f.chmod(times.st_mode | 0o200)
+                    f.write_bytes(new)
                     os.utime(f, ns=(times.st_atime_ns, times.st_mtime_ns)) # Or make would run configure again.
+
+
+@contextlib.contextmanager
+def place_for_copy(p):
+    """A new folder next to the project, or in the work folder if there can't be one."""
+    beside = os.access(p.source.parent, os.W_OK)
+    folder = Path(tempfile.mkdtemp(prefix=f"{p.source.name}-vibes-copy-", dir=p.source.parent if beside else p.work))
+    try:
+        yield folder
+    finally:
+        with switch.not_stopped():
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def check(p):
@@ -519,6 +560,12 @@ def check(p):
         raise failed("This project is switched already. stl-vibes why shows the reasons.")
     p.own_folder()
     tool = p.tool()
+    with place_for_copy(p) if p.other and not p.o.commands else contextlib.nullcontext() as folder:
+        check_in(p, tool, folder)
+
+
+def check_in(p, tool, folder):
+    """folder is for a copy of a project that builds in its own folder."""
     root = p.source
     if p.o.commands:
         commands = p.o.commands.resolve()
@@ -529,13 +576,13 @@ def check(p):
         inner = p
         if p.other:
             switch.step("Copying the project")
-            inner = copied(p.o, p)
+            inner = copied(p.o, p, folder)
             root = inner.source
         inner.write_wrapper()
         switch.step("Building the copy, as C++20" if p.other else "Building the project, as C++20")
         ok, log = inner.build("original")
         if not ok:
-            raise failed(f"The project does not build as C++20:\n{switch.log_end(log)}\nThe whole log is {log}.")
+            raise failed(f"The project does not build as C++20{', at least not in a copy without its .git folder' if p.other else ''}:\n{switch.log_end(log)}\nThe whole log is {log}." + (" If it needs its own folder, build it there and give a compile_commands.json with -p, or use stl-vibes switch, which can be undone." if p.other else ""))
         commands, count = inner.commands()
     switch.step(f"Checking every container in {count} source file{'' if count == 1 else 's'}")
     shutil.rmtree(p.work / "before", ignore_errors=True)
@@ -545,7 +592,6 @@ def check(p):
         raise failed(f"The checker did not work:\n{switch.log_end(log)}")
     switch.shown.end()
     keep_code(p, root)
-    shutil.rmtree(p.work / "check-tree", ignore_errors=True)
     text = log.read_text(errors="replace")
     patch = p.work / "check.patch"
     patch.write_text(text[text.index("\n--- ") + 1 :] if "\n--- " in text else "")
@@ -566,7 +612,8 @@ def separate(p):
         return switch.say(f"    {words[0]} is not in the project. It has to find the program by a relative path, or both runs use the switched one") if found else None
     text = first.read_bytes()
     uses = subprocess.run(["ldd", first], capture_output=True, text=True).stdout if text[:4] == b"\x7fELF" and shutil.which("ldd") else text.decode(errors="replace")
-    if re.search(re.escape(str(p.source)) + r"(?![\w.-])", uses):
+    paths = {Path(f).resolve() for f in re.findall(r"/[^\s'\":;=()\0]+", uses)} # They may lead there through a link.
+    if re.search(re.escape(str(p.source)) + r"(?![\w.-])", uses) or any(f.is_relative_to(p.source) for f in paths):
         raise failed(f"The copy of the original, {first}, uses files of the switched version, because it has the full path of the project in it. So this can't time them. Use stl-vibes undo, and then stl-vibes switch --run COMMAND.")
 
 

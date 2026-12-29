@@ -76,6 +76,39 @@ def expect(ok, what):
         wrong.append(what)
 
 
+def automake(folder):
+    """What Automake does too: check compiles a test, and make -n check fails before the first
+    build. The Makefile has full paths and uses a file beside the project."""
+    here, run = project(folder, "automake", "Makefile", f"""include ../common.mk
+bin/small: main.cpp names.hpp
+\tmkdir -p bin
+\t$(CXX) $(O) -o {folder}/automake/bin/small -I{folder}/automake main.cpp
+check:
+\t$(MAKE) -f more.mk bin/test
+\tbin/test
+clean:
+\trm -rf {folder}/automake/bin
+""".replace("$(CXX)", Path(o.compiler).name))
+    (folder / "common.mk").write_text("O = -O1\n")
+    (here / "more.mk").write_text(f"bin/test: bin/small\n\t{Path(o.compiler).name} -o bin/test test.cpp\n")
+    (here / "names.hpp").write_text("#include <set>\nstruct names { std::set<int> found; };\n")
+    (here / "main.cpp").write_text('#include "names.hpp"\nint main() { names n; return n.found.size(); }\n')
+    (here / "test.cpp").write_text('#include "names.hpp"\nint main() { names n; n.found.insert(1); return n.found.size() != 1; }\n')
+    for c in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "y"]):
+        subprocess.run(["git", "-C", here, *c], check=True)
+    own = here / "bin" / "own"
+    own.parent.mkdir()
+    own.write_text("not from the build")
+    run(0, "check", says=["make clean, make -j\\d+, make check", "Can switch 1 of 1"])
+    expect(own.exists() and len(list(own.parent.iterdir())) == 1, "check built in the project's folder")
+    expect(not list(folder.glob("automake-vibes-copy-*")), "check left its copy")
+    link = folder / "link"
+    link.symlink_to(here)
+    run(0, "switch", link, says=["1 of 1 tests pass(.|\\n)*in 2 source files(.|\\n)*Switched 1 of 1(.|\\n)*undo"])
+    run(0, "undo", link, says=["1 file is as it was"])
+    run(0, "switch", "--leave", "names.hpp", says=["Switched 0 of 1", "Nothing to switch"])
+
+
 def cmake(folder):
     here, run = project(folder, "cmake", "CMakeLists.txt", CMAKE)
     summary = [r"3 of 3 containers", r"1 fast +1 fastset", r"2 standard +2 map", r"A reference is kept in last. Not proven to be safe\n +names::count +main.cpp:8", r"Two lookups with \[\] in one expression\n +names::all +main.cpp:6"]
@@ -140,7 +173,7 @@ def make(folder):
 
 
 with tempfile.TemporaryDirectory() as t, ThreadPoolExecutor() as pool:
-    for f in [pool.submit(test, Path(t)) for test in (cmake, make)]:
+    for f in [pool.submit(test, Path(t)) for test in (cmake, make, automake)]:
         f.result()
 if wrong:
     sys.exit("\n\n".join(wrong))
