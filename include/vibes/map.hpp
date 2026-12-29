@@ -90,11 +90,11 @@ private:
     template<class K>
     std::remove_reference_t<T>* value(K&& k) { return std::addressof(try_emplace(std::forward<K>(k)).first->second); }
     template<class Find, class K, class... Args>
-    std::pair<iterator, bool> try_at(Find find, K&& k, Args&&... args) {
+    std::pair<iterator, bool> try_at(Find&& find, K&& k, Args&&... args) {
         return this->insert_at(find, k, std::piecewise_construct, std::forward_as_tuple(std::forward<K>(k)), std::forward_as_tuple(std::forward<Args>(args)...));
     }
     template<class Find, class K, class M>
-    std::pair<iterator, bool> assign_at(Find find, K&& k, M&& m) {
+    std::pair<iterator, bool> assign_at(Find&& find, K&& k, M&& m) {
         typename core::cursor c;
         if (find(c, k)) {
             const iterator it = this->here(c);
