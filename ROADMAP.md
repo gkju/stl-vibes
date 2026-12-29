@@ -108,6 +108,7 @@ Phases 2 and 3 do not depend on each other and can run in parallel with phase 1.
 Future work, after the phases above. Nothing here is started.
 
 - **Dense linear algebra.** The BLAS routines and similar libraries, tuned like the STL parts: vectorised kernels, better pipelining through independent dependency chains, and no avoidable hazards or unpredictable branches. The baselines would be OpenBLAS and BLIS.
+- **Other languages.** Ports to Rust, Node.js and Go.
 
 ## Where speed and conformance collide
 
