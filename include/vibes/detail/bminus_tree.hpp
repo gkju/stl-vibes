@@ -500,10 +500,11 @@ public:
     // Reserve all memory that insert(c) could need. Only this can throw.
     template<class Allocator>
     void prepare(const Allocator& alloc, const cursor& c) {
+        if constexpr (!pinned) if (root_ == null) return reserve_leaf(alloc); // Small fast containers fill faster this way.
         if (root_ != null && !full(c.leaf)) [[likely]] return moves_soon(alloc);
         prepare_split(alloc, c);
     }
-    // Also for the first leaf. Clang inlined that into every insertion, small forms included.
+    // Also for the first leaf of a pinned tree. Clang inlined that into every insertion, small forms included.
     template<class Allocator>
     VIBES_OUT_OF_LINE void prepare_split(const Allocator& alloc, const cursor& c) {
         reserve_leaf(alloc);
