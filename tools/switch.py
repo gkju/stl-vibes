@@ -21,6 +21,7 @@ stay changed.
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -69,6 +70,33 @@ def ways_to_stop():
 
 def stop(*_):
     raise KeyboardInterrupt
+
+
+@contextlib.contextmanager
+def not_stopped():
+    """Nothing can stop what is done in here halfway."""
+    stops = {s: signal.signal(s, signal.SIG_IGN) for s in ways_to_stop()}
+    try:
+        yield
+    finally:
+        for s, was in stops.items():
+            signal.signal(s, was)
+
+
+def call(command, **more):
+    """Runs a command and returns its exit code and output. If this script is stopped, so is
+    all that the command started. A make that goes on would write files after the undo."""
+    with subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True, **more) as r:
+        try:
+            output = r.communicate()[0]
+            return r.returncode, output
+        except BaseException:
+            with not_stopped(), contextlib.suppress(ProcessLookupError): # Until none is left.
+                for i in range(100):
+                    os.killpg(r.pid, signal.SIGTERM if i == 0 else 0 if i < 50 else signal.SIGKILL)
+                    r.poll()
+                    time.sleep(0.1)
+            raise
 
 
 def say(text):
@@ -133,7 +161,7 @@ class project:
         with log.open("w") as f:
             f.write(f"$ {shown}\n")
             f.flush()
-            code = subprocess.run(command, cwd=cwd, env=env, shell=shell, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
+            code, _ = call(command, cwd=cwd, env=env, shell=shell, stdout=f, stderr=subprocess.STDOUT)
         return code == 0, log
 
     def write_wrapper(self, *extra):
@@ -318,11 +346,11 @@ class project:
         times, output = [], None
         while len(times) < 3 or (sum(times) < 1 and len(times) < 50):
             start = time.perf_counter()
-            r = subprocess.run(command, shell=True, cwd=self.source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+            code, printed = call(command, shell=True, cwd=self.source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             times.append(time.perf_counter() - start)
-            if r.returncode:
+            if code:
                 raise failed(f"This failed in the {which} version: {command}")
-            output = hashlib.sha256(r.stdout).hexdigest()
+            output = hashlib.sha256(printed).hexdigest()
         return min(times), output
 
     # ---------------------------------------------------------- the source files
@@ -371,12 +399,8 @@ class project:
     def undo(self):
         """Puts back every file that is still as the tool left it. Returns how many, those
         with other changes, and those that it could not write. Nothing can stop it halfway."""
-        stops = {s: signal.signal(s, signal.SIG_IGN) for s in ways_to_stop()}
-        try:
+        with not_stopped():
             return self.put_back()
-        finally:
-            for s, was in stops.items():
-                signal.signal(s, was)
 
     def put_back(self):
         files = self.still_switched()

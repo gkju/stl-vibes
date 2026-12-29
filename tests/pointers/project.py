@@ -159,16 +159,19 @@ def interrupted(tmp):
 
 
 def stopped(tmp):
-    # With Ctrl-C while the switched version is built, and while it is tested.
-    for name, slow in ("stopped_build", 'if(CMAKE_BINARY_DIR MATCHES "/switched$")\n  add_custom_target(slow ALL COMMAND touch started COMMAND sleep 60)\nendif()\n'), ("stopped_test", 'if(CMAKE_BINARY_DIR MATCHES "/switched$")\n  add_test(NAME slow COMMAND sh -c "touch started; sleep 60")\nendif()\n'):
-        s = small(tmp, name, **{"CMakeLists.txt": CMAKE + slow})
+    # While the switched version is built, and while it is tested, with Ctrl-C and with
+    # kill, which only this script gets. What it started has to stop too.
+    for name, how, slow in ("stopped_build", os.kill, 'if(CMAKE_BINARY_DIR MATCHES "/switched$")\n  add_custom_target(slow ALL COMMAND sh ${CMAKE_SOURCE_DIR}/slow.sh)\nendif()\n'), ("stopped_test", os.killpg, 'if(CMAKE_BINARY_DIR MATCHES "/switched$")\n  add_test(NAME slow COMMAND sh ${CMAKE_SOURCE_DIR}/slow.sh)\nendif()\n'):
+        s = small(tmp, name, **{"CMakeLists.txt": CMAKE + slow, "slow.sh": "touch started\nsleep 2\ntouch late\n"})
         r = subprocess.Popen([sys.executable, SWITCH, s.folder, "--tool", o.tool, "--", f"-DCMAKE_CXX_COMPILER={s.compiler}"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         while r.poll() is None and not (s.work / "switched" / "started").exists():
             time.sleep(0.05)
         s.expect("is not switched yet", s.state() != s.before)
-        os.killpg(r.pid, signal.SIGINT)
+        how(r.pid, signal.SIGTERM if how == os.kill else signal.SIGINT)
         s.output = r.communicate()[0]
         s.expect("does not bring back the same files", r.returncode != 0 and "the original files are back" in s.output and s.state() == s.before)
+        time.sleep(3)
+        s.expect("does not stop the build or the test", not (s.work / "switched" / "late").exists())
 
 
 def cmake_fails_afterwards(tmp):
