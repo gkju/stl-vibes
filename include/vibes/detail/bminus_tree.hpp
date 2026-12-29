@@ -706,7 +706,9 @@ public:
     }
     // Whether k is there. Otherwise p is where it belongs, for an insertion.
     template<class Compare>
-    bool find_few(int& p, const Key& k, const Compare& comp) const {
+    bool find_few(int& p, const Key& k, const Compare& comp) const { return find_few_here(p, k, comp); }
+    template<class Compare>
+    [[gnu::always_inline]] bool find_few_here(int& p, const Key& k, const Compare& comp) const {
         const int n = static_cast<int>(size_);
         p = 0;
         if (n == 0) return false;
@@ -732,7 +734,7 @@ public:
             const auto* codes = few_slots();
             p = find_some<few::limit>(codes, n, code); // The first of those with the same prefix.
             return find_text<false>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
-        } else return find_few(p, k, comp);
+        } else return find_few_here(p, k, comp); // Clang doesn't inline find_few, which costs over 1 ns.
         return p < n;
     }
 
