@@ -14,7 +14,7 @@
 
 Third-party code runs only in the sandbox: no network, no home folder, no access outside DIR.
 """
-import argparse, fcntl, json, math, os, pathlib, random, re, shlex, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, fcntl, json, math, os, pathlib, random, re, shlex, shutil, signal, statistics, subprocess, sys, tempfile, time
 import csv, datetime, xml.etree.ElementTree
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -72,7 +72,103 @@ def install(study, layer, below, command):
     return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=time_left() if deadline else None)
 
 
-def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limit=None, log=None, **more):
+BENCH_LOCK, BUILD_LOCK = '/tmp/stl-vibes-bench.lock', '/tmp/stl-vibes-build.lock'
+SLICE, FEW, ALL = 150, {27, 29, 31}, set(range(os.cpu_count()))
+
+
+def lock_users(path):
+    """How many processes hold and wait for a lock."""
+    inode = os.stat(path).st_ino if os.path.exists(path) else -1
+    lines = [line for line in open('/proc/locks') if f':{inode} ' in line]
+    return sum('->' not in line for line in lines), sum('->' in line for line in lines)
+
+
+class Turn:
+    """The build lock. Others that wait for it get it after SLICE seconds, also in the middle of a build, which stands still meanwhile."""
+    file = None
+
+    def take(self):
+        if not self.file:
+            file = open(BUILD_LOCK, 'a')
+            fcntl.flock(file, fcntl.LOCK_EX)
+            self.file, self.since = file, time.monotonic()
+
+    def give(self):
+        if self.file:
+            self.file.close()
+            self.file = None
+
+    def due(self):
+        return self.file and time.monotonic() - self.since > SLICE and lock_users(BUILD_LOCK)[1]
+
+    def pass_on(self):
+        self.give()
+        time.sleep(1)
+        self.take()
+
+
+turn, taking_turns = Turn(), False
+
+
+def family(pid):
+    """A process and all that it started."""
+    children = {}
+    for entry in os.listdir('/proc'):
+        if entry.isdigit():
+            try:
+                children.setdefault(int(open(f'/proc/{entry}/stat').read().rsplit(')', 1)[1].split()[1]), []).append(int(entry))
+            except OSError:
+                pass
+    found = [pid]
+    for one in found:
+        found += children.get(one, [])
+    return found
+
+
+def each(pids, act):
+    for pid in pids:
+        try:
+            act(pid)
+        except OSError:
+            pass
+
+
+def run(argv, limit, input=None, pause=False, **more):
+    """Like subprocess.run with a limit, but takes turns with others, and stays on few processors while somebody measures."""
+    if not taking_turns:
+        return subprocess.run(argv, timeout=limit, **({'input': input} if input is not None else {'stdin': subprocess.DEVNULL}), **more)
+    if turn.due():
+        turn.pass_on()
+    turn.take()
+    cpus, used, last = None, 0, time.monotonic()
+    process = subprocess.Popen(argv, stdin=subprocess.DEVNULL if input is None else subprocess.PIPE, **more)
+    try:
+        while True:
+            try:
+                out, err = process.communicate(input, timeout=1 if used < 5 else 3)
+                return subprocess.CompletedProcess(argv, process.returncode, out, err)
+            except subprocess.TimeoutExpired:
+                input = None
+            used, last = used + time.monotonic() - last, time.monotonic()
+            if used > (limit or math.inf):
+                raise subprocess.TimeoutExpired(argv, limit)
+            wanted = FEW if lock_users(BENCH_LOCK)[0] else ALL
+            if wanted != cpus:
+                each(family(process.pid), lambda pid: os.sched_setaffinity(pid, wanted))
+                cpus = wanted
+            if pause and turn.due():
+                for _ in range(3): # Until nobody is left who can start another.
+                    each(family(process.pid)[1:], lambda pid: os.kill(pid, signal.SIGSTOP))
+                turn.pass_on()
+                each(family(process.pid)[1:], lambda pid: os.kill(pid, signal.SIGCONT))
+                last = time.monotonic()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()
+
+
+def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limit=None, log=None, input=None, pause=False):
     """Runs a command in the folders of a build, as /study/src and /study/build whatever the build, so that no path differs."""
     place, source = ('builds', package, build), source_of(study, package, build)
     argv = ['bwrap', '--unshare-all', '--die-with-parent', '--uid', '1000', '--gid', '1000']
@@ -98,9 +194,9 @@ def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limi
     try:
         if log:
             with open(log, 'a') as file:
-                done = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=file, stderr=file, timeout=limit)
+                done = run(argv, limit, input, pause, stdout=file, stderr=file)
         else:
-            done = subprocess.run(argv, capture_output=True, text=True, timeout=limit, **({} if 'input' in more else {'stdin': subprocess.DEVNULL}), **more)
+            done = run(argv, limit, input, pause, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     except subprocess.TimeoutExpired:
         if limited:
             sys.exit(f'{package} {build}: stopped at the end of the time slot, to be repeated')
@@ -173,12 +269,7 @@ def dependencies(study, package, version):
 
 def jobs():
     """Three jobs while somebody measures, else half of the machine."""
-    with open('/tmp/stl-vibes-bench.lock', 'a') as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return 16
-        except BlockingIOError:
-            return 3
+    return 3 if lock_users(BENCH_LOCK)[0] else 16
 
 
 def build_system(source):
@@ -225,7 +316,7 @@ def compile_build(study, package, build, options):
     if not configure(study, package, build, options, log):
         return {'result': 'does not configure'}
     targets = ' '.join(['all', *specification(package).get('targets', [])])
-    done = sandbox(study, package, build, f'ninja -j{jobs()} {targets}', log=log, limit=BUILD_LIMIT)
+    done = sandbox(study, package, build, f'ninja -j{jobs()} {targets}', log=log, limit=BUILD_LIMIT, pause=True)
     result = 'too large' if done.returncode == 124 or done.cpu > BUILD_LIMIT else 'ok' if done.returncode == 0 else 'does not compile'
     return {'result': result, 'build_cpu_s': round(done.cpu, 1)} | ({'size': installed_size(study, package, build)} if result == 'ok' else {})
 
@@ -245,9 +336,9 @@ def test(study, package, build):
     system, out = build_system(source_of(study, package, build)), study.work / 'builds' / package / build / 'out'
     for _ in range(3):
         if system == 'cmake':
-            command, report = f'ctest -j{jobs()} --timeout 300 --output-junit /study/build/study-tests.xml', out / 'study-tests.xml'
+            command, report = f'ctest -j4 --timeout 300 --output-junit /study/build/study-tests.xml', out / 'study-tests.xml'
         else:
-            command, report = f'meson test --no-rebuild --num-processes {jobs()}', out / 'meson-logs' / 'testlog.junit.xml'
+            command, report = f'meson test --no-rebuild --num-processes 4', out / 'meson-logs' / 'testlog.junit.xml'
         report.unlink(missing_ok=True)
         sandbox(study, package, build, command, log=out.parent / 'tests.log', limit=TEST_LIMIT)
         if report.exists():
@@ -282,9 +373,12 @@ def candidate(study, package, version):
 
 
 def baseline(study, package):
-    add_build(study, package, 'original-v3', compiled=study.state(package)['builds']['original-v3'])
+    done = study.state(package)['builds']
+    if 'tests' not in done['original-v3']:
+        add_build(study, package, 'original-v3', compiled=done['original-v3'])
     for target in TARGETS:
-        add_build(study, package, f'cxx20-{target}')
+        if f'cxx20-{target}' not in done:
+            add_build(study, package, f'cxx20-{target}')
 
 
 def add_build(study, package, build, compiled=None):
@@ -329,7 +423,7 @@ def apply_tool(study, package, kind, options, leave):
          *(f'--leave={path}' for path in others(source) + leave)]),
         layers=['llvm'], binds=['--ro-bind', study.work / 'tool', '/study/tool', '--ro-bind', commands, '/study/ready',
                                 '--ro-bind', commands, '/study/build', '--bind', tree, '/study/src'],
-        env={'PATH': '/usr/bin:/usr/sbin'}, log=logs / 'log', limit=TOOL_LIMIT)
+        env={'PATH': '/usr/bin:/usr/sbin'}, log=logs / 'log', limit=TOOL_LIMIT, pause=True)
     difference = subprocess.run(['diff', '-ru', '--no-dereference', source, tree], capture_output=True, text=True, errors='replace').stdout
     (logs / 'patch').write_text(difference)
     text = (logs / 'log').read_text(errors='replace')
@@ -475,7 +569,7 @@ def bandwidth_of_loop(study, cpu):
 def profile(study, package, cpu=12):
     """Runs each program of the workload three times: to load its files, to count, and to sample."""
     build, rows = 'original-v3', []
-    with open('/tmp/stl-vibes-bench.lock', 'a') as lock, open('/tmp/stl-vibes-build.lock', 'a') as builds_lock:
+    with open(BENCH_LOCK, 'a') as lock, open(BUILD_LOCK, 'a') as builds_lock:
         fcntl.flock(lock, fcntl.LOCK_EX) # In this order, as everyone does.
         fcntl.flock(builds_lock, fcntl.LOCK_EX)
         wait_until_quiet()
@@ -591,7 +685,7 @@ def time_package(study, package, rounds):
     state, jobs_ = study.state(package), workload(package)
     builds = [(build, '') for build in BUILDS if state['builds'].get(build, {}).get('result') == 'ok'] + [('cxx20-v3', '-again'), ('cxx20-zn5', '-again')]
     rng, rows = random.Random(package), []
-    with open('/tmp/stl-vibes-bench.lock', 'a') as lock, open('/tmp/stl-vibes-build.lock', 'a') as builds_lock:
+    with open(BENCH_LOCK, 'a') as lock, open(BUILD_LOCK, 'a') as builds_lock:
         fcntl.flock(lock, fcntl.LOCK_EX) # In this order, as everyone does.
         fcntl.flock(builds_lock, fcntl.LOCK_EX)
         wait_until_quiet()
@@ -644,16 +738,16 @@ def main():
         for package in args.rest:
             print(package, dependencies(study, package, versions[package]), flush=True)
         return
-    with open('/tmp/stl-vibes-build.lock', 'a') as lock:
-        if args.step in ('root', 'tool'):
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            return make_root(study) if args.step == 'root' else make_tool(study, *args.rest)
-        for package in args.rest:
-            fcntl.flock(lock, fcntl.LOCK_EX) # Taken for each project, so that others get their turn in between.
-            if time_left() < 60:
-                return print('stopped before', package)
-            candidate(study, package, versions[package]) if args.step == 'candidate' else {'calibrate': calibrate, 'baseline': baseline, 'switch': switch}[args.step](study, package)
-            fcntl.flock(lock, fcntl.LOCK_UN)
+    if args.step in ('root', 'tool'):
+        turn.take()
+        return make_root(study) if args.step == 'root' else make_tool(study, *args.rest)
+    global taking_turns
+    taking_turns = True
+    for package in args.rest:
+        if time_left() < 60:
+            return print('stopped before', package)
+        candidate(study, package, versions[package]) if args.step == 'candidate' else {'calibrate': calibrate, 'baseline': baseline, 'switch': switch}[args.step](study, package)
+        turn.give()
 
 
 if __name__ == '__main__':

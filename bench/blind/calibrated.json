@@ -33,5 +33,30 @@
    "repeat": 2
   }
  ],
- "qt6-grpc": []
+ "qt6-grpc": [
+  {
+   "name": "tst_bench_deserialize_protobuf",
+   "folder": "/study/build/tests/benchmarks/protobuf/deserialize",
+   "measure": "qtest",
+   "threads": 1,
+   "commands": [
+    [
+     "/study/build/tests/benchmarks/protobuf/deserialize/tst_bench_deserialize_protobuf",
+     "-csv"
+    ]
+   ]
+  },
+  {
+   "name": "tst_bench_deserialize_protobuf_json",
+   "folder": "/study/build/tests/benchmarks/protobuf/deserialize",
+   "measure": "qtest",
+   "threads": 1,
+   "commands": [
+    [
+     "/study/build/tests/benchmarks/protobuf/deserialize/tst_bench_deserialize_protobuf_json",
+     "-csv"
+    ]
+   ]
+  }
+ ]
 }
