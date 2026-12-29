@@ -120,13 +120,15 @@ struct pinned_layout {
         else if constexpr (leaf_guide == guide::prefix) return prefix_of(std::string_view(k));
         else return {};
     }
+    static inner_slot slot_after(const Key& k, std::size_t skip) noexcept requires(leaf_guide == guide::prefix) { return prefix_after(std::string_view(k), skip); }
     static inner_item last_item(const leaf& l, void*) noexcept {
         if constexpr (decides) return {};
         else return l.items[l.keys.count - 1];
     }
 
     static void put(leaf& l, int p, void* handle, link* e) noexcept {
-        l.keys.make(p, slot_of(key_of(e)));
+        if constexpr (leaf_guide == guide::prefix) l.keys.make(p, slot_after(key_of(e), l.keys.skip));
+        else l.keys.make(p, slot_of(key_of(e)));
         l.items.make(p, e);
         e->home = handle;
     }
@@ -505,9 +507,14 @@ protected:
         return [this](cursor& c, const Key& k) {
             if constexpr (multi) return place<true>(c, k);
             else {
-                if (!tree_.small()) return tree_.locate(c, k, comp_);
+                if constexpr (tree::skips) if (tree_.leaves_out()) return apart([&] {
+                    if (!tree_.small()) return tree_.template locate<starts::mind>(c, k, comp_);
+                    c.leaf = nullptr;
+                    return tree_.template find_few<starts::mind>(c.pos, k, comp_);
+                });
+                if (!tree_.small()) return tree_.template locate<starts::ignore>(c, k, comp_);
                 c.leaf = nullptr;
-                return tree_.find_few(c.pos, k, comp_);
+                return tree_.template find_few<starts::ignore>(c.pos, k, comp_);
             }
         };
     }
@@ -577,11 +584,19 @@ protected:
     template<class It>
     It few_at(int p) const noexcept { return p < static_cast<int>(size()) ? It(tree_.list() + p) : It(tree_.end_link()); }
     // The called_ ones leave it to the compiler whether to inline them.
+    template<starts How = starts::ignore>
     [[gnu::always_inline]] bool has(const Key& k) const {
+        if constexpr (tree::skips && How == starts::ignore) if (tree_.leaves_out()) return size() == 1 ? tree_.is_only_text(k) : has_apart(k);
         int p;
-        if (tree_.small()) return tree_.lookup_few(p, k, comp_);
-        return tree_.lookup(k, comp_, p) != nullptr;
+        if (tree_.small()) return tree_.template lookup_few<How>(p, k, comp_);
+        return tree_.template lookup<How>(k, comp_, p) != nullptr;
     }
+    // For texts of which nodes leave something out. See starts.
+    [[gnu::noinline]] bool has_apart(const Key& k) const { return has<starts::mind>(k); }
+    template<class It>
+    [[gnu::noinline]] It look_up_apart(const Key& k) const { return look_up<It, starts::mind>(k); }
+    template<class It, bool Inclusive, class Q>
+    [[gnu::noinline]] It bound_apart(const Q& q) const { return bound_here<It, Inclusive, starts::mind>(q); }
     bool called_has(const Key& k) const { return has(k); }
     template<class It>
     [[gnu::always_inline]] It find_key(const Key& k) const {
@@ -590,11 +605,15 @@ protected:
     }
     template<class It>
     It called_look_up(const Key& k) const { return look_up<It>(k); }
-    template<class It>
+    template<class It, starts How = starts::ignore>
     [[gnu::always_inline]] It look_up(const Key& k) const {
+        if constexpr (tree::skips && How == starts::ignore) if (tree_.leaves_out()) {
+            if (size() != 1) return look_up_apart<It>(k);
+            return tree_.is_only_text(k) ? first<It>() : It(tree_.end_link());
+        }
         int p;
-        if (tree_.small()) return tree_.lookup_few(p, k, comp_) ? It(tree_.list() + p) : It(tree_.end_link());
-        void* l = tree_.lookup(k, comp_, p);
+        if (tree_.small()) return tree_.template lookup_few<How>(p, k, comp_) ? It(tree_.list() + p) : It(tree_.end_link());
+        void* l = tree_.template lookup<How>(k, comp_, p);
         return l ? It(static_cast<leaf*>(l), p) : It(tree_.end_link());
     }
     template<class It, bool Inclusive, class Q>
@@ -604,24 +623,25 @@ protected:
     }
     template<class It, bool Inclusive, class Q>
     It called_bound(const Q& q) const { return bound_here<It, Inclusive>(q); }
-    template<class It, bool Inclusive, class Q>
+    template<class It, bool Inclusive, starts How = starts::ignore, class Q>
     [[gnu::always_inline]] It bound_here(const Q& q) const {
+        if constexpr (tree::skips && How == starts::ignore) if (tree_.leaves_out() && !(tree_.small() && size() == 1)) return bound_apart<It, Inclusive>(q);
         if (tree_.small()) {
-            if (size() > 1) [[likely]] return few_at<It>(tree_.template rank_few<Inclusive>(q, comp_));
+            if (size() > 1) [[likely]] return few_at<It>(tree_.template rank_few<Inclusive, How>(q, comp_));
             if (empty() || tree_.template only_before<Inclusive>(q, comp_)) return It(tree_.end_link());
             return It(tree_.list());
         }
         // For narrow keys the way down is about as short as a call. GCC inlines it by itself.
-        if constexpr (sizeof(Key) < 4) return bound_down<It, Inclusive>(q);
-        else return bound_in_tree<It, Inclusive>(q);
+        if constexpr (sizeof(Key) < 4) return bound_down<It, Inclusive, How>(q);
+        else return bound_in_tree<It, Inclusive, How>(q);
     }
-    template<class It, bool Inclusive, class Q>
-    It bound_in_tree(const Q& q) const { return bound_down<It, Inclusive>(q); }
-    template<class It, bool Inclusive, class Q>
+    template<class It, bool Inclusive, starts How, class Q>
+    It bound_in_tree(const Q& q) const { return bound_down<It, Inclusive, How>(q); }
+    template<class It, bool Inclusive, starts How, class Q>
     [[gnu::always_inline]] It bound_down(const Q& q) const {
         if (empty()) return It(tree_.end_link());
         cursor c;
-        tree_.template seek<Inclusive>(c, q, comp_);
+        tree_.template seek<Inclusive, How>(c, q, comp_);
         tree_.settle(c);
         return c.leaf ? It(static_cast<leaf*>(c.leaf), c.pos) : It(tree_.end_link());
     }
@@ -744,6 +764,11 @@ protected:
             tree_.insert_few(c.pos, e);
             return true;
         }
+        tree_.admit(layout::key_of(e));
+        return put_admitted(c, e);
+    }
+    // The same in a tree whose keys are known to start like this one.
+    bool put_admitted(cursor& c, element* e) noexcept {
         return tree_.insert(c, typename tree::hang{e});
     }
     // Erase n elements from a current iterator on, all in the same list.
@@ -780,6 +805,7 @@ protected:
     template<class Values>
     void append_all(const pinned_core& o, Values value) {
         if (o.empty()) return;
+        tree_.expect_start(o.tree_);
         cursor to;
         to.leaf = nullptr;
         to.pos = 0;
@@ -789,6 +815,11 @@ protected:
                 tree_.insert_few(to.pos, create(value(static_cast<element*>(e)->value)));
                 ++to.pos;
             };
+            if constexpr (tree::skips) if (o.tree_.small()) {
+                const int n = static_cast<int>(o.size());
+                for (int i = 0; i < n; ++i) tree_.append_same(i, create(value(static_cast<element*>(o.tree_.list()[i])->value)), o.tree_);
+                return;
+            }
             if (o.tree_.small()) for (size_type i = 0; i < o.size(); ++i) add(o.tree_.list()[i]);
             else for (auto it = o.begin(); it != o.end(); ++it) add(it.item_);
         } else append_many(o, value);
@@ -810,7 +841,7 @@ protected:
             to.pos += !empty();
             tree_.reserve_element(alloc_);
             tree_.prepare(alloc_, to);
-            known = put(to, create(value(static_cast<element*>(it.item_)->value)));
+            known = put_admitted(to, create(value(static_cast<element*>(it.item_)->value)));
         }
     }
     void append_copy(const pinned_core& o) { append_all(o, [](value_type& v) -> const value_type& { return v; }); }

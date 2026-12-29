@@ -111,8 +111,8 @@ consteval guide pick_guide(std::size_t largest_copy) {
 template<class Q> constexpr bool plain_text = is_text<Q> || std::is_same_v<std::decay_t<Q>, char*> || std::is_same_v<std::decay_t<Q>, const char*>;
 
 // Ordered like the text itself wherever the first 8 bytes differ. Shorter text
-// is filled up with zeros.
-inline std::uint64_t prefix_of(std::string_view s) noexcept {
+// is filled up with zeros. Inlined by force like all that searches need.
+[[gnu::always_inline]] inline std::uint64_t prefix_of(std::string_view s) noexcept {
     std::uint64_t v = 0;
     const std::size_t n = s.size();
     if constexpr (std::endian::native == std::endian::little) {
@@ -133,7 +133,7 @@ inline std::uint64_t prefix_of(std::string_view s) noexcept {
     return v;
 }
 // For two texts that start with the same 8 bytes.
-inline bool same_text(std::string_view a, std::string_view b) noexcept {
+[[gnu::always_inline]] inline bool same_text(std::string_view a, std::string_view b) noexcept {
     const std::size_t n = a.size();
     if (n != b.size()) return false;
     if (n <= 8) return true;
@@ -143,6 +143,64 @@ inline bool same_text(std::string_view a, std::string_view b) noexcept {
     std::memcpy(&y, b.data() + n - 8, 8);
     return x == y;
 }
+
+// The same for 8 bytes further on, which are zeros after the end of the text.
+inline std::uint64_t prefix_after(std::string_view s, std::size_t skip) noexcept {
+    if (skip == 0) return prefix_of(s);
+    return skip < s.size() ? prefix_of(std::string_view(s.data() + skip, s.size() - skip)) : 0;
+}
+// For two texts with the same 8 bytes there. What comes before them is compared too.
+inline bool same_text_after(std::string_view a, std::string_view b, std::size_t skip) noexcept {
+    if (skip == 0) return same_text(a, b);
+    return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size()) == 0;
+}
+// For searches in containers that leave nothing out.
+using no_skip = std::integral_constant<std::uint32_t, 0>;
+[[gnu::always_inline]] inline std::uint64_t prefix_after(std::string_view s, no_skip) noexcept { return prefix_of(s); }
+[[gnu::always_inline]] inline bool same_text_after(std::string_view a, std::string_view b, no_skip) noexcept { return same_text(a, b); }
+// How many bytes two texts have in common at their start, or most if those are more.
+inline std::size_t shared_start(std::string_view a, std::string_view b, std::size_t most = ~std::size_t{0}) noexcept {
+    const std::size_t n = std::min({a.size(), b.size(), most});
+    std::size_t i = 0;
+    if constexpr (std::endian::native == std::endian::little) for (; i + 8 <= n; i += 8) {
+        std::uint64_t x, y;
+        std::memcpy(&x, a.data() + i, 8);
+        std::memcpy(&y, b.data() + i, 8);
+        if (x != y) return i + static_cast<std::size_t>(std::countr_zero(x ^ y)) / 8;
+    }
+    while (i < n && a[i] == b[i]) ++i;
+    return i;
+}
+// Whether a search has to mind that nodes leave out the start of texts: it does, it does
+// not, or it has to ask the tree. Then the way that minds is a call, so that the usual way
+// needs no registers for it.
+enum class starts { mind, ignore, ask };
+template<class F>
+#if defined(__GNUC__)
+[[gnu::noinline]]
+#endif
+auto apart(const F& f) { return f(); }
+template<starts How, class F>
+[[gnu::always_inline]] inline auto mind_starts(const F& f) {
+    if constexpr (How == starts::mind) return f();
+    else return apart(f);
+}
+
+// The code of a text that is looked for. Nodes can skip different numbers of bytes.
+struct moving_code {
+    std::string_view text;
+    mutable std::uint32_t skip;
+    mutable std::uint64_t code;
+
+    moving_code(std::string_view s, std::uint32_t n) noexcept : text(s), skip(n), code(prefix_after(s, n)) {}
+    std::uint64_t at(std::uint32_t n) const noexcept {
+        if (n != skip) [[unlikely]] {
+            skip = n;
+            code = prefix_after(text, n);
+        }
+        return code;
+    }
+};
 
 // The value that no key comes after. Unused cells hold it, so counting the keys
 // before q never counts an unused cell. It may also be a real key.
@@ -343,6 +401,9 @@ struct cells<absent<I>, N> {
 template<class S, bool Padded, direction D>
 struct guides : cells<S> {
     std::uint8_t count;
+    // Of pinned layouts with a prefix guide: how many bytes at the start of the texts the
+    // codes leave out, because all texts have them in common. It fits before the end anyway.
+    [[no_unique_address]] std::conditional_t<Padded && std::is_same_v<S, std::uint64_t>, std::uint32_t, none> skip;
 
     void clear() noexcept {
         count = 0;
