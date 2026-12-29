@@ -730,6 +730,7 @@ public:
     // at its list.
 
     int room() const noexcept { return room_; }
+    bool has_memory() const noexcept requires(pinned) { return room_ || rest_; }
     static link* no_element() noexcept requires(pinned) { return Layout::no_element(); }
     link** list() const noexcept requires(pinned) { return few::list(root_); }
 
@@ -747,7 +748,7 @@ public:
             const int hi = rank_some<true, dir, few::limit>(keys, n, code);
             // Mostly they are all the same key, and then the one at this end is.
             if (same_text(std::string_view(stored(Inclusive ? hi - 1 : lo)), std::string_view(q))) [[likely]] return Inclusive ? hi : lo;
-            return rank_compare_few<Inclusive>(lo, hi, q, comp, stored);
+            return rank_compare<Inclusive>(lo, hi, q, comp, stored);
         }
         else if constexpr (g == guide::number || g == guide::copy) return rank_compare_few<Inclusive>(0, n, q, comp, [&](int i) -> const Key& { return keys[i]; });
         else return rank_compare_few<Inclusive>(0, n, q, comp, stored);
@@ -775,7 +776,10 @@ public:
     template<class Compare>
     [[gnu::always_inline]] bool lookup_few(int& p, const Key& k, const Compare& comp) const {
         const int n = static_cast<int>(size_);
-        if (n == 0) return false;
+        if (n <= 1) {
+            p = 0;
+            return n && is_only(k, comp);
+        }
         if constexpr (Layout::leaf_guide == guide::number) p = find_some<few::limit>(few_slots(), n, k);
         else if constexpr (Layout::leaf_guide == guide::prefix) {
             const auto code = code_of(k);
@@ -784,6 +788,34 @@ public:
             return find_text<false>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
         } else return find_few_here(p, k, comp); // Clang doesn't inline find_few, which costs over 1 ns.
         return p < n;
+    }
+
+    // For a container with one element: whether k is its key, and whether the key comes
+    // before q or with Inclusive also equals it. Without a search, the CPU need not wait
+    // for the answer before it reads the element.
+    template<class Compare>
+    [[gnu::always_inline]] bool is_only(const Key& k, const Compare& comp) const {
+        constexpr guide g = Layout::leaf_guide;
+        if constexpr (g == guide::number) return few_slots()[0] == k;
+        else if constexpr (g == guide::prefix) return few_slots()[0] == code_of(k) && same_text(std::string_view(few_key(0)), std::string_view(k));
+        else if constexpr (g == guide::copy) return !comp(few_slots()[0], k) && !comp(k, few_slots()[0]);
+        else return !comp(few_key(0), k) && !comp(k, few_key(0));
+    }
+    template<bool Inclusive, class Q, class Compare>
+    [[gnu::always_inline]] bool only_before(const Q& q, const Compare& comp) const {
+        constexpr guide g = Layout::leaf_guide;
+        const auto asks = [&](const Key& a) -> bool {
+            if constexpr (Inclusive) return !comp(q, a);
+            else return comp(a, q);
+        };
+        if constexpr (g == guide::number || g == guide::copy) return asks(few_slots()[0]);
+        else {
+            if constexpr (coded<Q> && g == guide::prefix) {
+                const auto a = few_slots()[0], b = code_of(q);
+                if (a != b) return dir == direction::up ? a < b : a > b;
+            }
+            return asks(few_key(0));
+        }
     }
 
     // Make room for one more. Returns whether there is a tree now, in which place()
@@ -1120,9 +1152,15 @@ private:
         else return prefix_of(std::string_view(q));
     }
 
+    static void fetch_lines([[maybe_unused]] const void* p, [[maybe_unused]] std::size_t bytes) noexcept {
+#if defined(__GNUC__)
+        for (std::size_t i = 0; i < bytes; i += 64) __builtin_prefetch(static_cast<const char*>(p) + i);
+#endif
+    }
+
     // Pass Separators = false only for a leaf, whose codes always fit its keys.
     template<guide G, bool Inclusive, bool Separators = true, class Guides, class Q, class Code, class Compare, class At>
-    static int rank(const Guides& g, const Q& q, const Code& code, const Compare& comp, At stored) {
+    int rank(const Guides& g, const Q& q, const Code& code, const Compare& comp, At stored) const {
         if constexpr (coded<Q> && G == guide::number) return rank_number<Inclusive>(g, code);
         else if constexpr (coded<Q> && G == guide::prefix) {
             const int lo = rank_prefix(g, code);
@@ -1132,6 +1170,14 @@ private:
             // There may be more keys equal to q, but only if the next code is the same too.
             if ((pinned || !Separators || prefix_of(there) == code) && same_text(there, std::string_view(q)) && (!Inclusive || lo + 1 >= g.count || g[lo + 1] != code)) return lo + Inclusive;
             return rank_ties<Inclusive>(g, lo, q, code, comp, stored);
+        }
+        else if constexpr (G == guide::copy && keys_at_hand<Key>) {
+            // What a comparator reads elsewhere takes long to load if there is a lot of it.
+            // Then a guess that loads the next one early is worth more than a wrong one costs.
+            if constexpr (reads_elsewhere<Key, Compare>) if (size_ > 16384) return rank_compare<Inclusive>(0, g.count, q, comp, [&](int i) -> const Key& { return g[i]; });
+            // Without a guess the CPU would load one line of the node after the other.
+            fetch_lines(g.at, sizeof(g.at));
+            return rank_compare_few<Inclusive>(0, g.count, q, comp, [&](int i) -> const Key& { return g[i]; });
         }
         else if constexpr (G == guide::number || G == guide::copy) return rank_compare<Inclusive>(0, g.count, q, comp, [&](int i) -> const Key& { return g[i]; });
         else return rank_compare<Inclusive>(0, g.count, q, comp, stored);
@@ -1164,8 +1210,11 @@ private:
             Layout::order(l);
             if constexpr (coded<Q>) return Layout::template rank<Inclusive>(l, code);
             else return rank_compare<Inclusive>(0, l.keys.count, q, comp, [&](int i) -> const Key& { return l.keys[i]; });
-        } else
-        return rank<Layout::leaf_guide, Inclusive, false>(l.keys, q, code, comp, [&](int i) -> const Key& { return Layout::key(l, i); });
+        } else {
+            // The list of elements is read next, and only at a place that takes a while to find.
+            if constexpr (pinned && Layout::leaf_guide == guide::copy && keys_at_hand<Key>) fetch_lines(&l.items, sizeof(l.items));
+            return rank<Layout::leaf_guide, Inclusive, false>(l.keys, q, code, comp, [&](int i) -> const Key& { return Layout::key(l, i); });
+        }
     }
     // Whether k is in this leaf, and if so where. Otherwise p becomes the place
     // where it belongs, but only if Place is set.

@@ -96,6 +96,15 @@ template<class... T> constexpr bool order_is_fixed<std::tuple<T...>> = (order_is
 // Copying needs no destructor and cannot throw.
 template<class K>
 constexpr bool plain = std::is_trivially_copy_constructible_v<K> && std::is_trivially_destructible_v<K>;
+// Whether a comparator likely reads nothing but the key itself.
+template<class K>
+constexpr bool keys_at_hand = plain<K> && sizeof(K) <= 16 && !std::is_pointer_v<K>;
+template<class Char, class Traits>
+constexpr bool keys_at_hand<std::basic_string_view<Char, Traits>> = false;
+// Whether the comparator likely reads something else that such a key refers to: an integer
+// that std::less doesn't order may be a place in a table, or the key contains a pointer.
+template<class K, class C>
+constexpr bool reads_elsewhere = keys_at_hand<K> && ((std::is_integral_v<K> && direction_of<C, K> == direction::unknown) || (std::is_aggregate_v<K> && requires { K{nullptr}; }));
 
 template<class K, class C>
 consteval guide pick_guide(std::size_t largest_copy) {
@@ -531,7 +540,8 @@ int rank_prefix(const guides<std::uint64_t, true, D>& g, std::uint64_t q) noexce
     return rank_number<false>(g, q);
 }
 
-// The same through a comparator, over positions [lo, hi) of a node.
+// The same through a comparator, over positions [lo, hi) of a node. Each step guesses, so
+// that the next key is on its way from memory before this comparison is done.
 template<bool Inclusive, class Q, class Compare, class At>
 int rank_compare(int lo, int hi, const Q& q, const Compare& comp, At at) {
     int n = hi - lo;
@@ -540,29 +550,78 @@ int rank_compare(int lo, int hi, const Q& q, const Compare& comp, At at) {
         bool before;
         if constexpr (Inclusive) before = !comp(q, at(lo + middle));
         else before = comp(at(lo + middle), q);
-        if (before) { lo += middle + 1; n -= middle + 1; }
-        else n = middle;
+        if (before) {
+#if defined(__clang__)
+            // Otherwise Clang makes this conditional moves, which wait for each comparison.
+            if constexpr (!std::is_pointer_v<std::remove_cvref_t<decltype(at(0))>>) asm volatile("");
+#endif
+            lo += middle + 1;
+            n -= middle + 1;
+        } else n = middle;
     }
     return lo;
 }
-// The same for small containers. Up to four keys are compared from the front. Programs
-// often look for the same few keys again, and then the CPU guesses the outcomes right.
-// With more keys, no step branches on its own, and how many steps there are depends only
-// on the size: wrong guesses would cost too much when the keys are random. In a tree,
-// guessing is better, because it starts to load the next key from memory early.
+// The same for small containers and for nodes that contain the keys. Up to four keys are
+// compared from the front. Programs often look for the same few keys again, and then the CPU
+// guesses the outcomes right. With more keys, no step branches on its own, and how many steps
+// there are depends only on the size: wrong guesses would cost too much when the keys are random.
 template<bool Inclusive, class Q, class Compare, class At>
 int rank_compare_few(int lo, int hi, const Q& q, const Compare& comp, At at) {
     if (hi - lo <= 4) {
         while (lo < hi && (Inclusive ? !comp(q, at(lo)) : comp(at(lo), q))) ++lo;
         return lo;
     }
+    using K = std::remove_cvref_t<decltype(at(0))>;
+    // 1 if key i comes before q, or with Inclusive also if it equals q. Otherwise 0.
+    const auto before = [&](int i) -> int {
+        int is;
+        if constexpr (Inclusive) is = !comp(q, at(i));
+        else is = static_cast<bool>(comp(at(i), q));
+#if defined(__clang__)
+        // Clang makes a branch of each step if it knows that this is 0 or 1. That is as good
+        // when the comparison has to load the keys from elsewhere.
+        if constexpr (keys_at_hand<K>) return one_by_one(is);
+#endif
+        return is;
+    };
     int n = hi - lo + 1; // Possible answers.
+#if defined(__clang__)
+    // Without a loop, each step is shorter. Clang doesn't unroll this one by itself.
+    if constexpr (reads_elsewhere<K, Compare>) {
+        if (n <= 9) {
+            int c = 0;
+            for (int i = 0; i < n - 1; ++i) c += before(lo + i);
+            return lo + c;
+        }
+    } else if constexpr (keys_at_hand<K>) if (n <= 9) {
+        if (n == 9) {
+            lo += before(lo);
+            n = 8;
+        }
+        lo = before(lo + n - 5) ? lo + n - 4 : lo;
+        lo += 2 * before(lo + 1);
+        return lo + before(lo);
+    }
+#else
+    if constexpr (reads_elsewhere<K, Compare>) if (n > 16) {
+        // Several at a time, so that fewer steps have to wait for memory.
+        int s = n / 8, c = 0;
+        for (int i = 1; i < 8; ++i) c += before(lo + i * s - 1);
+        lo += s * c;
+        n -= 7 * s;
+        if (n > 8) {
+            s = n / 4;
+            lo += s * (before(lo + s - 1) + before(lo + 2 * s - 1) + before(lo + 3 * s - 1));
+            n -= 3 * s;
+        }
+        c = 0;
+        for (int i = 0; i < n - 1; ++i) c += before(lo + i);
+        return lo + c;
+    }
+#endif
     while (n > 1) {
         const int middle = n / 2;
-        bool before;
-        if constexpr (Inclusive) before = !comp(q, at(lo + middle - 1));
-        else before = comp(at(lo + middle - 1), q);
-        lo += middle & -static_cast<int>(before);
+        lo += middle & -before(lo + middle - 1);
         n -= middle;
     }
     return lo;
