@@ -49,6 +49,11 @@ class Study:
         (self.folder('state') / f'{package}.json').write_text(json.dumps(state, indent=1))
         return state
 
+    def forget(self, package, name):
+        state = self.state(package)
+        state.pop(name, None)
+        (self.folder('state') / f'{package}.json').write_text(json.dumps(state, indent=1))
+
 
 deadline = None
 
@@ -280,6 +285,15 @@ def dependencies(study, package, version):
     return study.state(package)['dependencies'] == 'ok'
 
 
+def all_dependencies(study, package, version):
+    """Also what the package needs for its documentation, because its options may ask for that."""
+    if 'all_dependencies' not in study.state(package):
+        turn.give() # Mostly downloads.
+        done = install(study, f'deps/{package}', ['base', 'packages'], f'fakeroot-sysv apt-get -y build-dep {package}={version}')
+        uncover(study, package)
+        study.record(package, all_dependencies='ok' if done.returncode == 0 else done.stderr[-2000:])
+
+
 # Building
 
 def jobs():
@@ -287,18 +301,22 @@ def jobs():
     return 3 if lock_users(BENCH_LOCK)[0] else 16
 
 
-def build_system(source):
+def build_system(study, package, build):
+    """The one that the package used, if its options are used."""
+    if known := study.state(package).get('system'):
+        return known
+    source = source_of(study, package, build)
     return 'cmake' if (source / 'CMakeLists.txt').exists() else 'meson' if (source / 'meson.build').exists() else None
 
 
 def configure(study, package, build, options, log):
-    system = build_system(source_of(study, package, build))
+    system = build_system(study, package, build)
     words = shlex.join(options)
     if system == 'cmake':
         command = f'cmake -G Ninja -S /study/src -B /study/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DBUILD_TESTING=ON {words}'
     else:
         command = f'meson setup /study/build /study/src --buildtype=release -Db_pch=false {words}'
-    return sandbox(study, package, build, command, log=log, limit=1800).returncode == 0
+    return sandbox(study, package, build, command, log=log, limit=1800, env=study.state(package).get('environment', {})).returncode == 0
 
 
 def features(study, package, build):
@@ -314,13 +332,17 @@ def features(study, package, build):
 
 
 def packaged_options(study, package, build):
-    """The options of the Ubuntu package: its rules run with a cmake and a meson that only write down their arguments."""
-    spy = ('mkdir -p /tmp/spy; for n in cmake meson; do printf \'#!/bin/bash\\nprintf "%%s\\\\n" "$@" > /study/build/options\\nexit 1\\n\' > /tmp/spy/$n; chmod +x /tmp/spy/$n; done; '
-           'cp -r /study/src /tmp/package; cd /tmp/package; rm -f /study/build/options; PATH=/tmp/spy:$PATH debian/rules build; cat /study/build/options; rm -f /study/build/options')
-    text = sandbox(study, package, build, spy, limit=900).stdout
-    listed = text.split('\n')
+    """What the Ubuntu package builds with: its rules run with spy.sh in place of cmake and meson."""
+    command = ('mkdir /tmp/spy; cp /study/spy /tmp/spy/cmake; cp /study/spy /tmp/spy/meson; cp -r /study/src /tmp/package; cd /tmp/package; rm -f /study/build/options; '
+               'PATH=/tmp/spy:$PATH debian/rules build >&2; cat /study/build/options; rm -f /study/build/options')
+    listed = sandbox(study, package, build, command, limit=900, binds=['--ro-bind', HERE / 'spy.sh', '/study/spy']).stdout.split('\n')
+    if '=' not in listed:
+        return {}, []
+    arguments, variables = listed[1:listed.index('=')], listed[listed.index('=') + 1:]
     ours = re.compile(r'-DCMAKE_(BUILD_TYPE|INSTALL|EXPORT_COMPILE|VERBOSE|FIND_USE|SKIP|AUTOGEN|C(XX)?_FLAGS|EXE_LINKER|SHARED_LINKER)|-DFETCHCONTENT')
-    return [x for x in listed if re.match(r'-D[\w.:-]+=', x) and not ours.match(x)]
+    theirs = re.compile(r'DEB_(VERSION|DISTRIBUTION|SOURCE)\w*=|SOURCE_DATE_EPOCH=')
+    return ({'system': listed[0], 'environment': dict(x.split('=', 1) for x in variables if theirs.match(x))},
+            [x for x in arguments if re.match(r'-D[\w.:-]+=', x) and not ours.match(x)])
 
 
 def compile_build(study, package, build, options):
@@ -331,7 +353,7 @@ def compile_build(study, package, build, options):
     if not configure(study, package, build, options, log):
         return {'result': 'does not configure'}
     targets = ' '.join(['all', *specification(package).get('targets', [])])
-    done = sandbox(study, package, build, f'ninja -j{jobs()} {targets}', log=log, limit=BUILD_LIMIT, pause=True)
+    done = sandbox(study, package, build, f'ninja -j{jobs()} {targets}', log=log, limit=BUILD_LIMIT, pause=True, env=study.state(package).get('environment', {}))
     result = 'too large' if done.returncode == 124 or done.cpu > BUILD_LIMIT else 'ok' if done.returncode == 0 else 'does not compile'
     return {'result': result, 'build_cpu_s': round(done.cpu, 1)} | ({'size': installed_size(study, package, build)} if result == 'ok' else {})
 
@@ -348,7 +370,7 @@ def installed_size(study, package, build):
 def test(study, package, build):
     """Three runs of the project's tests, as {test: [passed, passed, passed]}."""
     results = {}
-    system, out = build_system(source_of(study, package, build)), study.work / 'builds' / package / build / 'out'
+    system, out = build_system(study, package, build), study.work / 'builds' / package / build / 'out'
     for _ in range(3):
         if system == 'cmake':
             command, report = f'ctest -j4 --timeout 300 --output-junit /study/build/study-tests.xml', out / 'study-tests.xml'
@@ -369,9 +391,13 @@ def candidate(study, package, version):
     if not dependencies(study, package, version):
         return study.record(package, outcome='needs packages')
     build = 'original-v3'
+    study.record(package, system=None, environment={})
     for attempt in ('defaults', 'package'):
-        options = packaged_options(study, package, build)
-        if attempt == 'defaults':
+        if attempt == 'package':
+            all_dependencies(study, package, version)
+            facts, options = packaged_options(study, package, build)
+            study.record(package, **facts)
+        else:
             options = specification(package).get('options', [])
             place = study.work / 'builds' / package / build
             shutil.rmtree(place, ignore_errors=True)
@@ -382,7 +408,9 @@ def candidate(study, package, version):
         study.record(package, attempt=attempt, options=options, builds={build: outcome})
         if outcome['result'] in ('ok', 'too large'):
             break
-    if outcome['result'] != 'ok':
+    if outcome['result'] == 'ok':
+        study.forget(package, 'outcome')
+    else:
         study.record(package, outcome='original ' + outcome['result'])
     print(package, study.state(package)['attempt'], options, outcome, flush=True)
 
@@ -518,12 +546,12 @@ def jobs_of(study, package, spec):
         if not path:
             dropped.append(f"{part['program']}: not built")
             continue
-        job = {'name': path.rsplit('/', 1)[1], 'folder': path.rsplit('/', 1)[0], 'measure': part.get('measure', 'wall'), 'threads': part.get('threads', 1)}
-        if any('/study/scratch/' in x for x in part['args']):
+        job = {'name': path.rsplit('/', 1)[1], 'folder': path.rsplit('/', 1)[0], 'measure': part.get('measure', 'wall'), 'threads': part.get('threads', 1)} | ({'environment': spec['environment']} if 'environment' in spec else {})
+        if any('/study/scratch/' in x for x in part.get('args', [])):
             job['writes'] = ['/study/scratch/**']
         extra = {'google-benchmark': ['--benchmark_format=json'], 'qtest': ['-csv']}.get(job['measure'], [])
         if spec['kind'] == 'A' or not spec.get('inputs'):
-            job['commands'] = [[path, *part['args'], *extra]]
+            job['commands'] = [[path, *part.get('args', []), *extra]]
             facts = try_job(study, package, job)
             if facts and facts['failed'] and facts['status'] & 127 == 0 and job['measure'] == 'qtest': # The status counts failed checks of the test functions next to the benchmarks.
                 job['status'] = facts['status']
@@ -535,7 +563,7 @@ def jobs_of(study, package, spec):
             files = [(f, f'/study/src/{f.relative_to(source)}') for pattern in spec['inputs'] if pattern[0] != '/' for f in source.glob(pattern)]
             files += [(f, f'/study/inputs/{f.name}') for pattern in spec['inputs'] if pattern[0] == '/' for f in made.glob(pattern.rsplit('/', 1)[1])]
             files = sorted({(f.stat().st_size, name) for f, name in files if f.is_file() and f.stat().st_size <= INPUT_LIMIT}, reverse=True)
-            on = lambda size, name: [path, *(x.replace('{input}', name).replace('{doubles}', str(size // 8)) for x in part['args'])]
+            on = lambda size, name: [path, *(x.replace('{input}', name).replace('{doubles}', str(size // 8)) for x in part.get('args', []))]
             facts = None
             for size, name in files:
                 facts = try_job(study, package, job | {'commands': [on(size, name)]})

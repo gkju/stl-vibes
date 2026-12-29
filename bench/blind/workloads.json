@@ -246,14 +246,17 @@
   "program": "qcatool-qt5|qcatool-qt6|qcatool",
   "args": [
    "show",
-   "certs",
+   "cert",
    "{input}"
   ],
   "inputs": [
    "certs/*.pem",
    "unittest/**/*.pem",
    "unittest/**/*.crt"
-  ]
+  ],
+  "environment": {
+   "QT_PLUGIN_PATH": "/study/build/lib/qca-qt5"
+  }
  },
  "libsigc++-3.0": {
   "kind": "A",

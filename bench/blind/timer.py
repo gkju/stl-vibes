@@ -5,7 +5,7 @@ job = json.load(sys.stdin)
 out = os.open('/study/output', os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
 null = os.open('/dev/null', os.O_RDWR)
 actions = [(os.POSIX_SPAWN_DUP2, null, 0), (os.POSIX_SPAWN_DUP2, out, 1), (os.POSIX_SPAWN_DUP2, null, 2)]
-env = dict(os.environ, PADDING='x' * job['padding'])
+env = os.environ | job.get('environment', {}) | {'PADDING': 'x' * job['padding']}
 os.chdir(job.get('folder', '/study/build'))
 peak, cpu, kernel, wall, failed = 0, 0.0, 0.0, 0.0, 0
 digest = hashlib.sha256()

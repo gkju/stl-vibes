@@ -1288,5 +1288,34 @@
    ],
    "repeat": 494
   }
+ ],
+ "libpodofo": [
+  {
+   "name": "podofouncompress",
+   "folder": "/study/build/tools/podofouncompress",
+   "measure": "wall",
+   "threads": 1,
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "commands": [
+    [
+     "/study/build/tools/podofouncompress/podofouncompress",
+     "/study/src/test/CreationTest/resources/Illust.pdf",
+     "/study/scratch/out.pdf"
+    ],
+    [
+     "/study/build/tools/podofouncompress/podofouncompress",
+     "/study/src/test/pdfs/inline-image.pdf",
+     "/study/scratch/out.pdf"
+    ],
+    [
+     "/study/build/tools/podofouncompress/podofouncompress",
+     "/study/src/tools/podofoimpose/sample.pdf",
+     "/study/scratch/out.pdf"
+    ]
+   ],
+   "repeat": 102
+  }
  ]
 }
