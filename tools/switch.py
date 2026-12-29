@@ -77,11 +77,11 @@ def stop(*_):
     """A command that is just being started has to be known first, or nobody could stop it.
     Signals that come together, as when a terminal closes, count as one. A later one counts
     again, because Python drops the exception if it happens to run a destructor."""
-    if stopping.starting:
-        stopping.late = True
-    elif time.monotonic() - stopping.last > 1:
+    if time.monotonic() - stopping.last > 1:
         stopping.last = time.monotonic()
-        raise KeyboardInterrupt
+        if not stopping.starting:
+            raise KeyboardInterrupt
+        stopping.late = True
 
 
 @contextlib.contextmanager

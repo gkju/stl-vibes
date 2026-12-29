@@ -179,7 +179,7 @@ def first_stop_is_lost(tmp):
     code = """import os, signal, sys, time
 sys.path.insert(0, sys.argv[1])
 import switch
-for s in signal.SIGINT, signal.SIGTERM:
+for s in signal.SIGINT, signal.SIGTERM, signal.SIGHUP:
     signal.signal(s, switch.stop)
 class lost:
     def __del__(self): os.kill(os.getpid(), signal.SIGINT); time.sleep(0.01)
@@ -193,6 +193,7 @@ except KeyboardInterrupt:
     try:
         os.kill(os.getpid(), signal.SIGTERM)
         time.sleep(0.1)
+        switch.call(["true"], preexec_fn=lambda: os.kill(os.getppid(), signal.SIGHUP)) # While it starts a command.
         print("stops once")
     except KeyboardInterrupt:
         print("stops twice")
