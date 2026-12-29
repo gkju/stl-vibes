@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/checked.hpp"
 #include "detail/failure.hpp"
 #include "detail/found.hpp"
 #include "detail/segments.hpp"
@@ -330,7 +331,7 @@ protected:
             p.kept = true;
             return {at, true, h};
         } else {
-            if (!index_.has_room(h)) [[unlikely]] return {fill_grown(h, std::forward<K>(k), std::forward<Args>(args)...), true, h};
+            if (!index_.has_room(h) || pace_.due(size() / 8)) [[unlikely]] return {fill_grown(h, std::forward<K>(k), std::forward<Args>(args)...), true, h};
             return {fill(h, std::forward<K>(k), std::forward<Args>(args)...), true, h};
         }
     }
@@ -434,6 +435,7 @@ private:
                 change_count& changes;
                 ~tell() { changes.moved(); }
             } always{changes_};
+            if constexpr (always_move) index_.rebuild_for(alloc_, size() + 1, hash_of());
             index_.make_room(alloc_, h, hash_of());
         }
         if constexpr (is_map) return fill(h, std::move(made.key), std::move(made.value));
@@ -527,6 +529,7 @@ protected:
     index index_;
     [[no_unique_address]] store store_;
     change_count changes_;
+    [[no_unique_address]] detail::move_pace pace_;
     first_seen first_;
     const Equal& equal() const noexcept { return equal_; }
 };

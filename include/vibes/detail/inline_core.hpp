@@ -47,11 +47,11 @@ struct inline_layout {
         }
         void set_free_link(index i) noexcept { std::memcpy(static_cast<void*>(this), &i, sizeof i); }
         void take_all(leaf& o) noexcept {
-            set_free_link(o.free_link());
             keys.count = 0;
             if (o.keys.count) move(*this, 0, o, 0, o.keys.count, 0);
             keys.count = o.keys.count;
             keys.pad(keys.count);
+            if (!keys.count) set_free_link(o.free_link()); // Padding wrote over it.
         }
     };
 
@@ -401,6 +401,7 @@ protected:
         if (!tree_.locate(c, k, comp_)) return 0;
         destroy(c.leaf, c.pos);
         tree_.erase(c, 1);
+        if constexpr (always_move) tree_.moves_soon(alloc_);
         after_erase();
         ++version_;
         return 1;
@@ -413,6 +414,7 @@ protected:
         if (!tree_.find_few(p, k, comp_)) return 0;
         destroy(0, p);
         tree_.erase_few(p, 1);
+        if constexpr (always_move) tree_.moves_soon(alloc_);
         ++version_;
         return 1;
     }
@@ -432,6 +434,7 @@ protected:
             n -= static_cast<size_type>(k);
             settle(c, complete);
         }
+        if constexpr (always_move) tree_.moves_soon(alloc_);
         after_erase();
     }
     void settle(cursor& c, bool& complete) const {

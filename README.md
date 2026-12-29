@@ -117,6 +117,18 @@ They need C++20, and use AVX-512 if there is any. They are for numbers that foll
 cmake -S tests/distribution -B build -G Ninja && cmake --build build && ctest --test-dir build -j8
 ```
 
+## Switch an existing program
+
+[element-pointers](tools/pointers/README.md) replaces `std` containers and sorts by ours. The `fast` containers move their elements, so it first follows every pointer, reference and iterator to an element, and only uses a `fast` type if none is used after the container may have changed. The others get the types that follow the standard. It then compiles the result and takes back what does not compile. It is built on Clang.
+
+```sh
+cmake -S tools/pointers -B build/pointers -G Ninja && cmake --build build/pointers
+build/pointers/element-pointers -p <folder with compile_commands.json>             # what can change
+build/pointers/element-pointers --rewrite -p <folder with compile_commands.json>   # a patch. --apply changes the files
+```
+
+For coding agents there is a [skill](skills/stl-vibes/SKILL.md) that explains the library and this tool.
+
 ## Licence
 
 Copyright 2026 the stl-vibes authors. Licensed under the [Apache License 2.0](LICENSE). The library itself, in `include/`, needs only the C++ standard library. A few benchmark programs, and one test, contain code or data from elsewhere under its own terms, listed in [bench/classic/LICENSES.md](bench/classic/LICENSES.md).

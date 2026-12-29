@@ -493,7 +493,7 @@ public:
     template<class Allocator>
     void prepare(const Allocator& alloc, const cursor& c) {
         if (root_ == null) return reserve_leaf(alloc);
-        if (!full(c.leaf)) [[likely]] return;
+        if (!full(c.leaf)) [[likely]] return moves_soon(alloc);
         reserve_leaf(alloc);
         int h = 0;
         while (h < height_ && inner_at(c.node[h]).keys.count == capacity - 1) ++h;
@@ -508,6 +508,15 @@ public:
     void prepare(const Allocator& alloc, cursor& c, const Key& k, const Compare& comp) {
         prepare(alloc, c);
         if constexpr (lazy) if (c.leaf != null && full(c.leaf)) [[unlikely]] c.pos = rank_leaf<false>(c.leaf, k, code_of(k), comp);
+    }
+
+    // For the checked build: elements may move at any change.
+    template<class Allocator>
+    void moves_soon(const Allocator& alloc) {
+        if constexpr (always_move && !pinned) {
+            if (!small()) reserve_leaf(alloc, 0);
+            else if (nodes_) grow_few(alloc, room_);
+        }
     }
 
     // Add an element at c. fill(leaf, pos, handle) writes it into a free place.
@@ -708,7 +717,7 @@ public:
     // gives the old positions. Changes nothing if it throws.
     template<class Allocator>
     bool prepare_few(const Allocator& alloc) {
-        if (size_ < room_) [[likely]] return false;
+        if (size_ < room_) [[likely]] return moves_soon(alloc), false;
         if (few::fits && room_ < few::limit) {
             if (room_ == 0) start_few(alloc);
             else grow_few(alloc, few::room_after(room_));
@@ -963,8 +972,8 @@ private:
         else return few::keys(nodes_, room_)[i];
     }
     template<class Allocator>
-    void reserve_leaf(const Allocator& alloc) {
-        rest().leaves.reserve(alloc, 1);
+    void reserve_leaf(const Allocator& alloc, index n = 1) {
+        rest().leaves.reserve(alloc, n);
         if constexpr (!pinned) nodes_ = rest().leaves.data();
     }
 
