@@ -15,6 +15,8 @@ namespace vibes::detail {
 // Whether allocating runs no code of the user's, which could change the same container.
 template<class A> inline constexpr bool std_allocator = false;
 template<class T> inline constexpr bool std_allocator<std::allocator<T>> = true;
+// The largest block that a container with small ones should ask for, or 0 if it can choose.
+template<class A> inline constexpr std::size_t largest_block = 0;
 
 // Types that run no code of the user's when they are made from each other, copied or
 // destroyed. Other elements could use the container they are in while that happens.

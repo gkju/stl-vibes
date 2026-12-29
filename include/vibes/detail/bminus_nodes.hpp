@@ -712,7 +712,6 @@ class fixed_blocks {
     static constexpr std::size_t align = std::max(Align, alignof(void*));
     static constexpr std::size_t stride = (Size + align - 1) / align * align;
     static constexpr std::size_t header = (sizeof(raw_block<align>) + align - 1) / align * align;
-    static constexpr std::size_t largest = std::max<std::size_t>(First, MaxBytes / stride);
 
     raw_block<align> newest_; // Each block starts with the one before it.
     std::byte* bump_ = nullptr;
@@ -727,6 +726,7 @@ public:
     // The caller has taken everything from the block before.
     template<class A>
     void grow(const A& alloc, std::size_t least) {
+        const std::size_t largest = std::max<std::size_t>(First, (largest_block<A> ? largest_block<A> : MaxBytes) / stride);
         // Growing by half wastes less than doubling in the many sets that stay small.
         const std::size_t n = std::max(least, std::min(std::max(First, total_ / 2), largest));
         const auto block = raw_block<align>::allocate(alloc, header + n * stride);
