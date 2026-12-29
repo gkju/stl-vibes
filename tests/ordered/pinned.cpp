@@ -554,6 +554,7 @@ int main() {
         exceptions();
         allocators();
         complexity();
+        own_order_texts<vibes::set>();
         short_texts<vibes::set, std::less<>>();
         short_texts<vibes::set, std::greater<std::string>>();
     }

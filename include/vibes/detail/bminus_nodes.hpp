@@ -111,7 +111,7 @@ template<class Q> constexpr bool plain_text = is_text<Q> || std::is_same_v<std::
 
 // Ordered like the text itself wherever the first 8 bytes differ. Shorter text
 // is filled up with zeros.
-inline std::uint64_t prefix_of(std::string_view s) noexcept {
+[[gnu::always_inline]] inline std::uint64_t prefix_of(std::string_view s) noexcept {
     std::uint64_t v = 0;
     const std::size_t n = s.size();
     if constexpr (std::endian::native == std::endian::little) {
@@ -132,7 +132,7 @@ inline std::uint64_t prefix_of(std::string_view s) noexcept {
     return v;
 }
 // For two texts that start with the same 8 bytes.
-inline bool same_text(std::string_view a, std::string_view b) noexcept {
+[[gnu::always_inline]] inline bool same_text(std::string_view a, std::string_view b) noexcept {
     const std::size_t n = a.size();
     if (n != b.size()) return false;
     if (n <= 8) return true;
@@ -550,9 +550,21 @@ int rank_compare(int lo, int hi, const Q& q, const Compare& comp, At at) {
 // With more keys, no step branches on its own, and how many steps there are depends only
 // on the size: wrong guesses would cost too much when the keys are random. In a tree,
 // guessing is better, because it starts to load the next key from memory early.
-template<bool Inclusive, class Q, class Compare, class At>
+template<bool Inclusive, bool WholeText = false, class Q, class Compare, class At>
 int rank_compare_few(int lo, int hi, const Q& q, const Compare& comp, At at) {
-    if (hi - lo <= 4) {
+#if defined(__clang__)
+    constexpr bool halve = false; // It gains less there than its branches cost with random keys.
+#else
+    constexpr bool halve = WholeText;
+#endif
+    if (hi - lo <= (halve ? 6 : 4)) {
+        // Comparing whole texts can take a call each, so compare the middle one of 5 or 6 first.
+        // Among 4, more wrong guesses with random keys cost more than that saves.
+        if constexpr (halve) if (hi - lo > 4) {
+            const int middle = lo + (hi - lo - 1) / 2;
+            if (Inclusive ? !comp(q, at(middle)) : comp(at(middle), q)) lo = middle + 1;
+            else hi = middle;
+        }
         while (lo < hi && (Inclusive ? !comp(q, at(lo)) : comp(at(lo), q))) ++lo;
         return lo;
     }
