@@ -230,7 +230,7 @@ def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limi
 
 
 def specification(package):
-    known = json.loads((HERE / 'workloads.json').read_text())
+    known = json.loads((HERE / 'workloads.json').read_text()) | json.loads((HERE / 'fields.json').read_text())
     return known.get(package, {})
 
 
@@ -525,17 +525,18 @@ def switch(study, package):
 # The workload
 
 INPUT_LIMIT, LONG, SHORT, WANTED = 100 << 20, 120, 1, 2
+FIELD_LONG, FIELD_TRIES = 20, 12
 
 
 def inputs_folder(study, package):
     return ['--bind', study.folder('inputs', package), '/study/inputs', '--dir', '/study/scratch']
 
 
-def try_job(study, package, job):
+def try_job(study, package, job, limit=None):
     """Runs a job once in the original build."""
     output = study.folder('profiles') / 'calibrate.out'
     output.write_text('')
-    done = sandbox(study, package, 'original-v3', 'python3 -I /study/timer.py', input=json.dumps(job | {'padding': 0}), limit=LONG + 30,
+    done = sandbox(study, package, 'original-v3', 'python3 -I /study/timer.py', input=json.dumps(job | {'padding': 0}), limit=limit or LONG + 30,
                    binds=inputs_folder(study, package) + ['--bind', output, '/study/output'])
     if done.returncode:
         return None
@@ -556,9 +557,11 @@ def jobs_of(study, package, spec):
         return f'/study/build/{found[0].relative_to(out)}' if found else None
 
     for command in spec.get('setup', []):
-        done = sandbox(study, package, 'original-v3', re.sub(r'@(\w+)', lambda m: program(m[1]) or m[1], command), binds=inputs_folder(study, package), limit=LONG)
+        done = sandbox(study, package, 'original-v3', re.sub(r'@([\w-]+)', lambda m: program(m[1]) or m[1], command), binds=inputs_folder(study, package) + ['--ro-bind', HERE / 'fields-link.py', '/study/link.py'], limit=LONG)
         if done.returncode:
             return [], [f'setup: {done.stderr[-300:]}']
+    if spec['kind'] == 'C':
+        return jobs_of_fields(study, package, spec, program)
     jobs, dropped = [], []
     for part in spec['programs'] if spec['kind'] == 'A' else [spec]:
         path = program(part['program'])
@@ -602,6 +605,42 @@ def jobs_of(study, package, spec):
         if job['measure'] == 'wall' and facts['wall'] < WANTED:
             job['repeat'] = math.ceil(WANTED / facts['wall'])
         jobs.append(job)
+    return jobs, dropped
+
+
+def jobs_of_fields(study, package, spec, program):
+    """Jobs for FIELDS.md: each has its own arguments and inputs, of which the largest that take at most FIELD_LONG seconds are used."""
+    jobs, dropped = [], []
+    source, made = study.work / 'projects' / package / 'source', study.work / 'inputs' / package
+    for part in spec['jobs']:
+        if not (path := program(part['program'])):
+            dropped.append(f"{part['program']}: not built")
+            continue
+        job = {'folder': path.rsplit('/', 1)[0], 'measure': part.get('measure', 'wall'), 'threads': 1, 'environment': part.get('environment', {})}
+        if any('/study/scratch/' in x for x in part['args']):
+            job['writes'] = ['/study/scratch/**']
+        extra = {'google-benchmark': ['--benchmark_format=json']}.get(job['measure'], [])
+        files = [None]
+        if 'inputs' in part:
+            found = [(f, f'/study/src/{f.relative_to(source)}') for pattern in part['inputs'] if pattern[0] != '/' for f in source.glob(pattern)]
+            found += [(f, f'/study/inputs/{f.name}') for pattern in part['inputs'] if pattern[0] == '/' for f in made.glob(pattern.rsplit('/', 1)[1])]
+            files = [name for _, name in sorted({(f.stat().st_size, name) for f, name in found if f.is_file()}, reverse=True)[:FIELD_TRIES]]
+        taken = 0
+        for name in files:
+            one = job | {'name': path.rsplit('/', 1)[1] + (f" {name.rsplit('/', 1)[1]}" if name else ''),
+                         'commands': [[path, *(x.replace('{input}', name or '') for x in part['args']), *extra]]}
+            facts = try_job(study, package, one, limit=LONG if not name else FIELD_LONG + 5)
+            if facts and facts['failed'] and facts['status'] in [code << 8 for code in part.get('statuses', [])]: # SAT solvers answer with their exit status.
+                one['status'], facts['failed'] = facts['status'], 0
+            if not facts or facts['failed'] or name and facts['wall'] > FIELD_LONG:
+                dropped.append(f"{one['name']}: {'takes too long' if not facts or not facts['failed'] else 'does not run'}")
+                continue
+            if job['measure'] == 'wall' and facts['wall'] < WANTED:
+                one['repeat'] = math.ceil(WANTED / facts['wall'])
+            jobs.append(one)
+            taken += 1
+            if taken == part.get('count', 1):
+                break
     return jobs, dropped
 
 
@@ -865,7 +904,7 @@ def main():
             time_package(study, package, args.rounds)
         return
     os.nice(19)
-    versions = {row['package']: row['version'] for name in ('drawn.csv', 'pilot.csv') if (HERE / name).exists() for row in csv.DictReader((HERE / name).open())}
+    versions = {row['package']: row['version'] for name in ('drawn.csv', 'pilot.csv', 'fields.csv') if (HERE / name).exists() for row in csv.DictReader((HERE / name).open())}
     if args.step == 'dependencies': # Almost only downloads, so without the lock.
         for package in args.rest:
             print(package, dependencies(study, package, versions[package]), flush=True)

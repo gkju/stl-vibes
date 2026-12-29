@@ -1,0 +1,402 @@
+{
+ "toulbar2": {
+  "kind": "C",
+  "options": [
+   "-DMPI=OFF",
+   "-DXML=OFF"
+  ],
+  "jobs": [
+   {
+    "program": "toulbar2",
+    "args": [
+     "{input}"
+    ],
+    "inputs": [
+     "cover/**/*.wcsp",
+     "validation/**/*.wcsp",
+     "validation/**/*.cfn*",
+     "validation/**/*.lp*",
+     "web/**/*.xz"
+    ],
+    "count": 3
+   }
+  ]
+ },
+ "cryptominisat": {
+  "kind": "C",
+  "setup": [
+   "for n in 16 20 24 28 32 36 40 44; do python3 /study/src/scripts/lpn-gen.py -n $n -m $((2*n)) --seed 1 > /study/inputs/lpn-$n.cnf || exit 1; done"
+  ],
+  "jobs": [
+   {
+    "program": "cryptominisat5",
+    "args": [
+     "--threads",
+     "1",
+     "{input}"
+    ],
+    "inputs": [
+     "python/tests/*.cnf"
+    ],
+    "count": 1,
+    "statuses": [
+     10,
+     20
+    ]
+   },
+   {
+    "program": "cryptominisat5",
+    "args": [
+     "--threads",
+     "1",
+     "{input}"
+    ],
+    "inputs": [
+     "/study/inputs/*.cnf"
+    ],
+    "count": 1,
+    "statuses": [
+     10,
+     20
+    ]
+   }
+  ]
+ },
+ "cvc4": {
+  "kind": "C",
+  "options": [
+   "-DENABLE_GPL=ON",
+   "-DUSE_CLN=ON",
+   "-DUSE_PYTHON3=ON",
+   "-DENABLE_UNIT_TESTING=ON"
+  ],
+  "tests": [
+   "-L",
+   "regress0|unit"
+  ],
+  "jobs": [
+   {
+    "program": "cvc4",
+    "args": [
+     "{input}"
+    ],
+    "inputs": [
+     "test/regress/regress[234]/**/*.smt2"
+    ],
+    "count": 3
+   }
+  ]
+ },
+ "ceres-solver": {
+  "kind": "C",
+  "options": [
+   "-DUSE_CUDA=OFF"
+  ],
+  "jobs": [
+   {
+    "program": "bundle_adjuster",
+    "args": [
+     "--input=/study/src/data/problem-16-22106-pre.txt",
+     "--num_threads=1"
+    ]
+   }
+  ]
+ },
+ "lib2geom": {
+  "kind": "C",
+  "targets": [
+   "bezier-utils-test",
+   "example-performance-test",
+   "parse-svg-test",
+   "path-operations-test",
+   "bendpath-test"
+  ],
+  "jobs": [
+   {
+    "program": "bezier-utils-test",
+    "args": []
+   },
+   {
+    "program": "example-performance-test",
+    "args": []
+   },
+   {
+    "program": "parse-svg-test",
+    "args": []
+   },
+   {
+    "program": "path-operations-test",
+    "args": []
+   },
+   {
+    "program": "bendpath-test",
+    "args": []
+   }
+  ]
+ },
+ "openscad": {
+  "kind": "C",
+  "options": [
+   "-DNULLGL=ON"
+  ],
+  "jobs": [
+   {
+    "program": "openscad",
+    "args": [
+     "-o",
+     "/study/scratch/out.stl",
+     "{input}"
+    ],
+    "inputs": [
+     "examples/**/*.scad"
+    ],
+    "count": 3
+   }
+  ]
+ },
+ "pcl": {
+  "kind": "C",
+  "options": [
+   "-DBUILD_benchmarks=ON",
+   "-DBUILD_tools=OFF",
+   "-DBUILD_visualization=OFF",
+   "-DWITH_QT=NO",
+   "-DWITH_VTK=OFF"
+  ],
+  "packages": [
+   "libbenchmark-dev"
+  ],
+  "jobs": [
+   {
+    "program": "*features_normal_3d",
+    "args": [
+     "/study/src/test/table_scene_mug_stereo_textured.pcd",
+     "/study/src/test/milk_cartoon_all_small_clorox.pcd"
+    ],
+    "measure": "google-benchmark"
+   },
+   {
+    "program": "*filters_voxel_grid",
+    "args": [
+     "/study/src/test/table_scene_mug_stereo_textured.pcd",
+     "/study/src/test/milk_cartoon_all_small_clorox.pcd"
+    ],
+    "measure": "google-benchmark"
+   },
+   {
+    "program": "*filters_radius_outlier_removal",
+    "args": [
+     "/study/src/test/table_scene_mug_stereo_textured.pcd",
+     "/study/src/test/milk_cartoon_all_small_clorox.pcd"
+    ],
+    "measure": "google-benchmark"
+   },
+   {
+    "program": "*search_radius_search",
+    "args": [
+     "/study/src/test/table_scene_mug_stereo_textured.pcd"
+    ],
+    "measure": "google-benchmark"
+   }
+  ]
+ },
+ "netgen": {
+  "kind": "C",
+  "options": [
+   "-DUSE_SUPERBUILD=OFF",
+   "-DUSE_NATIVE_ARCH=OFF",
+   "-DPREFER_SYSTEM_PYBIND11=ON",
+   "-DBUILD_STUB_FILES=OFF"
+  ],
+  "jobs": [
+   {
+    "program": "netgen",
+    "args": [
+     "-batchmode",
+     "-geofile={input}",
+     "-meshfile=/study/scratch/out.vol",
+     "-veryfine"
+    ],
+    "inputs": [
+     "tutorials/*.geo"
+    ],
+    "count": 3,
+    "environment": {
+     "NETGENDIR": "/study/build/ng"
+    }
+   }
+  ]
+ },
+ "ldc": {
+  "kind": "C",
+  "options": [
+   "-DLDC_DYNAMIC_COMPILE=OFF",
+   "-DPHOBOS_SYSTEM_ZLIB=ON"
+  ],
+  "jobs": [
+   {
+    "program": "ldc2",
+    "args": [
+     "-conf=",
+     "-O",
+     "-c",
+     "-I/study/src/runtime/druntime/src",
+     "-I/study/src/runtime/phobos",
+     "{input}",
+     "-of=/study/scratch/out.o"
+    ],
+    "inputs": [
+     "runtime/phobos/std/**/*.d"
+    ],
+    "count": 3
+   }
+  ]
+ },
+ "mold": {
+  "kind": "C",
+  "options": [
+   "-DMOLD_USE_SYSTEM_MIMALLOC=ON",
+   "-DMOLD_USE_SYSTEM_TBB=ON"
+  ],
+  "jobs": [
+   {
+    "program": "mold",
+    "args": [
+     "--no-threads",
+     "@/study/inputs/link",
+     "-o",
+     "/study/scratch/out"
+    ]
+   }
+  ],
+  "setup": [
+   "python3 /study/link.py"
+  ]
+ },
+ "binaryen": {
+  "kind": "C",
+  "options": [
+   "-DENABLE_WERROR=OFF"
+  ],
+  "jobs": [
+   {
+    "program": "wasm-opt",
+    "args": [
+     "-O3",
+     "--all-features",
+     "{input}",
+     "-o",
+     "/study/scratch/out.wasm"
+    ],
+    "inputs": [
+     "test/**/*.wasm",
+     "test/**/*.wat",
+     "test/**/*.wast"
+    ],
+    "count": 2,
+    "environment": {
+     "BINARYEN_CORES": "1"
+    }
+   },
+   {
+    "program": "wasm-opt",
+    "args": [
+     "-O3",
+     "--all-features",
+     "{input}",
+     "-o",
+     "/study/scratch/out.wasm"
+    ],
+    "inputs": [
+     "/study/inputs/*.wasm"
+    ],
+    "count": 1,
+    "environment": {
+     "BINARYEN_CORES": "1"
+    }
+   }
+  ],
+  "setup": [
+   "head -c 200000 /dev/zero | openssl enc -aes-128-ctr -K 0 -iv 0 2>/dev/null > /study/inputs/bytes && @wasm-opt -ttf /study/inputs/bytes -all -o /study/inputs/generated.wasm"
+  ]
+ },
+ "proj": {
+  "kind": "C",
+  "options": [
+   "-DRUN_NETWORK_DEPENDENT_TESTS=OFF"
+  ],
+  "jobs": [
+   {
+    "program": "bench_proj_trans",
+    "args": [
+     "-s",
+     "EPSG:4326",
+     "-t",
+     "EPSG:32631",
+     "49",
+     "2"
+    ],
+    "environment": {
+     "PROJ_DATA": "/study/build/data"
+    }
+   }
+  ]
+ },
+ "primesieve": {
+  "kind": "C",
+  "jobs": [
+   {
+    "program": "primesieve",
+    "args": [
+     "1e16",
+     "--dist=1e10",
+     "--threads=1"
+    ]
+   }
+  ]
+ },
+ "llama.cpp": {
+  "kind": "C",
+  "options": [
+   "-DLLAMA_USE_SYSTEM_GGML=ON"
+  ],
+  "jobs": [
+   {
+    "program": "test-quantize-perf",
+    "args": []
+   }
+  ]
+ },
+ "bamtools": {
+  "kind": "C",
+  "setup": [
+   "cp /study/src/tests/data/sam_spec_example.bam /study/inputs/one.bam",
+   "@bamtools index -in /study/inputs/one.bam",
+   "@bamtools random -n 2000000 -in /study/inputs/one.bam -out /study/inputs/big.bam"
+  ],
+  "jobs": [
+   {
+    "program": "bamtools",
+    "args": [
+     "sort",
+     "-in",
+     "/study/inputs/big.bam",
+     "-out",
+     "/study/scratch/out.bam"
+    ]
+   },
+   {
+    "program": "bamtools",
+    "args": [
+     "filter",
+     "-mapQuality",
+     ">=30",
+     "-in",
+     "/study/inputs/big.bam",
+     "-out",
+     "/study/scratch/out.bam"
+    ]
+   }
+  ]
+ }
+}

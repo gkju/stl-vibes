@@ -29,7 +29,7 @@ If a package fails one of these, the next one of the field takes its place. Noth
 
 It is written down and committed before the project is profiled, and not changed afterwards.
 
-- A program does its main task, as in the first example of its manual that fits, on one thread if it has an option for it. The input is the largest one that comes with the source and takes at most two minutes. If that takes less than a second, the input is a larger one of the same kind: from the project's own generator or test data, or a public instance that is commonly used for that kind of program. Up to three inputs are used where the program has clearly different ones.
+- A program does its main task, as in the first example of its manual that fits, on one thread if it has an option for it. The inputs are the three largest of those that come with the source and take at most 20 seconds, out of the twelve largest. Where the source has no input of real size, the project's own generator makes one. [`fields.json`](fields.json) holds the commands. A command that takes less than two seconds is repeated.
 - A library runs its own benchmark programs, at most five, or else its largest example.
 
 ## What is measured
@@ -39,3 +39,7 @@ Each project is profiled as in the first study, on the unchanged build with `std
 Builds, switching, outcomes, timing, the two targets `x86-64-v3` and `znver5` and the treatment of means are those of the [first study](README.md#the-builds), with one version of the tool and the library for all. A project without tests of its own is checked by the output of its workload.
 
 Every report gives the number of projects listed, how many reach 10%, all results including those that got slower or could not be switched, and says that the fields were chosen because they lean on containers.
+
+## Changes
+
+29 December 2026, before any project of the list was built or profiled: the limit for one input went from two minutes to 20 seconds, so that ten rounds of seven builds fit into a night, and the three largest inputs are used instead of up to three that a person picks.
