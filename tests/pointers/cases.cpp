@@ -4496,6 +4496,30 @@ int main() {
     printf("%zu %zu %zu %zu %zu %zu %zu %d\n", a.size(), b.size(), c.size(), d.size(), e.size(), f.size(), g.size(), *h.begin());
 }
 
+//# tuples_of_keys: check, check, check, check, fast, fast
+int salt = 1;
+std::function<int(int)> rank = [](int i) { return i; };
+struct salted { int v; bool operator<(const salted& o) const { return v * salt < o.v * salt; } };
+struct ranked {
+    int v;
+    std::strong_ordering operator<=>(const ranked& o) const { return rank(v) <=> rank(o.v); }
+    bool operator==(const ranked&) const = default;
+};
+struct pointing { int* p; bool operator<(const pointing& o) const { return *p < *o.p; } };
+struct tied { salted s; bool operator<(const tied& o) const { return std::tie(s) < std::tie(o.s); } };
+struct plain { int v; std::strong_ordering operator<=>(const plain& o) const { return v <=> o.v; } bool operator==(const plain&) const = default; };
+int main() {
+    std::set<std::tuple<int, salted>> a;
+    std::set<std::tuple<int, ranked>> b;
+    std::set<std::tuple<pointing, int>> c;
+    std::set<tied> d;
+    std::set<std::tuple<int, plain>> e;
+    std::set<std::tuple<std::tuple<int*, plain>, int>> f;
+    int x = 1;
+    a.insert({1, salted{1}}), b.insert({1, ranked{1}}), c.insert({pointing{&x}, 1}), d.insert({salted{1}}), e.insert({1, plain{1}}), f.insert({{&x, plain{1}}, 1});
+    printf("%zu %zu %zu %zu %zu %zu\n", a.size(), b.size(), c.size(), d.size(), e.size(), f.size());
+}
+
 //# end_at_break: check
 struct grow {
     std::map<int, long>& m;

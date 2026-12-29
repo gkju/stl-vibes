@@ -626,6 +626,7 @@ private:
     // Something of type t takes a copy of an element. If the type was deduced from
     // what fastmap's iterators return, it would hold references instead.
     void copied(QualType t, SourceLocation l) {
+        if (f_.following(t) != file::followed::other) return; // An iterator names the element's type, but holds none.
         // std::vector<std::decay_t<...>>
         if (const auto* s = t->getAs<TemplateSpecializationType>()) for (const auto& a : s->template_arguments()) if (a.getKind() == TemplateArgument::Type && !a.getAsType()->isDependentType()) copied(a.getAsType(), l);
         if (t->isReferenceType() || !pair_of(t) || spelled(t)) return;
