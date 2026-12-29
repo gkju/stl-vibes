@@ -1,5 +1,7 @@
 # stl-vibes
 
+[![Tests](https://github.com/gkju/stl-vibes/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/gkju/stl-vibes/actions/workflows/tests.yml?query=branch%3Amain)
+
 **A faster STL for C++.** Drop-in `map`, `set`, `unordered_map`, `sort` and algorithms, built for the vector units of modern CPUs. Change a name, or let one command switch your whole project.
 
 ![Run time compared with std. 11 open-source projects are 1.12 times as fast on average, 23 classic algorithms 1.81 times](bench/images/speedup.png)
