@@ -1,5 +1,8 @@
 #pragma once
 
+#include "checked.hpp"
+#include "failure.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cstddef>
@@ -13,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -31,6 +35,16 @@
 // The parts every ordered container shares: what a node compares against, the
 // arrays inside a node, the search in one node, and the memory behind nodes.
 // The layout follows Sergey Slotin's B- tree, as wiki/bminus.md explains.
+// For steps that few calls take, such as splitting a node. Compilers inline them in every
+// caller otherwise, and programs with many containers grow by megabytes.
+#if defined(__GNUC__)
+#define VIBES_OUT_OF_LINE [[gnu::noinline]]
+#elif defined(_MSC_VER)
+#define VIBES_OUT_OF_LINE __declspec(noinline)
+#else
+#define VIBES_OUT_OF_LINE
+#endif
+
 namespace vibes::detail::bminus {
 
 using index = std::uint32_t;           // Nodes are named by their place in an array.
@@ -68,6 +82,13 @@ template<class K>
 constexpr bool is_number = sizeof(K) <= 8 && !std::is_same_v<K, bool> &&
     (std::is_integral_v<K> || std::is_pointer_v<K> || std::is_same_v<K, float> || std::is_same_v<K, double>);
 
+// Whether std::less and the like read nothing but the keys. Other comparators, and the
+// operator< of other types, may read a table that changes while keys are not in the
+// container. They must not be asked about a key that was erased.
+template<class K> constexpr bool order_is_fixed = std::is_arithmetic_v<K> || std::is_pointer_v<K>;
+template<class A, class B> constexpr bool order_is_fixed<std::pair<A, B>> = order_is_fixed<A> && order_is_fixed<B>;
+template<class... T> constexpr bool order_is_fixed<std::tuple<T...>> = (order_is_fixed<T> && ...);
+
 // Copying needs no destructor and cannot throw.
 template<class K>
 constexpr bool plain = std::is_trivially_copy_constructible_v<K> && std::is_trivially_destructible_v<K>;
@@ -79,6 +100,10 @@ consteval guide pick_guide(std::size_t largest_copy) {
     if (plain<K> && sizeof(K) <= largest_copy) return guide::copy;
     return guide::follow;
 }
+
+// Queries that std::less<> compares with a string by their characters. Other types that
+// convert to std::string_view may have their own operator<, so the comparator must see them.
+template<class Q> constexpr bool plain_text = is_text<Q> || std::is_same_v<std::decay_t<Q>, char*> || std::is_same_v<std::decay_t<Q>, const char*>;
 
 // Ordered like the text itself wherever the first 8 bytes differ. Shorter text
 // is filled up with zeros.
@@ -516,11 +541,17 @@ int rank_compare(int lo, int hi, const Q& q, const Compare& comp, At at) {
     }
     return lo;
 }
-// The same for small containers. Nobody can predict the outcomes, so no step
-// branches on its own, and how many steps there are depends only on the size. In a
-// tree, guessing is better: it starts to load the next key from memory early.
+// The same for small containers. Up to four keys are compared from the front. Programs
+// often look for the same few keys again, and then the CPU guesses the outcomes right.
+// With more keys, no step branches on its own, and how many steps there are depends only
+// on the size: wrong guesses would cost too much when the keys are random. In a tree,
+// guessing is better, because it starts to load the next key from memory early.
 template<bool Inclusive, class Q, class Compare, class At>
 int rank_compare_few(int lo, int hi, const Q& q, const Compare& comp, At at) {
+    if (hi - lo <= 4) {
+        while (lo < hi && (Inclusive ? !comp(q, at(lo)) : comp(at(lo), q))) ++lo;
+        return lo;
+    }
     int n = hi - lo + 1; // Possible answers.
     while (n > 1) {
         const int middle = n / 2;
@@ -607,6 +638,7 @@ class node_array {
     index used_ = 0, room_ = 0;
     index free_ = nowhere, free_count_ = 0;
     raw_block<align> block_;
+    [[no_unique_address]] move_pace pace_;
 
 public:
     Node& operator[](index i) noexcept { return data_[i]; }
@@ -619,9 +651,10 @@ public:
     // After this succeeds, k calls to take() cannot fail or move nodes.
     template<class A>
     void reserve(const A& alloc, index k) {
-        if (free_count_ + (room_ - used_) >= k) [[likely]] return;
-        const std::size_t room = std::max<std::size_t>(std::size_t{used_} + k, std::size_t{room_} + room_ / 2);
-        if (room >= nowhere) throw std::length_error("vibes: too many elements");
+        const bool enough = free_count_ + (room_ - used_) >= k;
+        if (enough && !pace_.due(used_)) [[likely]] return;
+        const std::size_t room = enough ? room_ : std::max<std::size_t>(std::size_t{used_} + k, std::size_t{room_} + room_ / 2);
+        if (room >= nowhere) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
         const auto block = raw_block<align>::allocate(alloc, room * sizeof(Node));
         Node* data = reinterpret_cast<Node*>(block.aligned());
         for (index i = 0; i < used_; ++i) {
@@ -809,10 +842,34 @@ struct few_layout {
     static std::uintptr_t before(void* b) noexcept { return *static_cast<std::uintptr_t*>(b); }
     static void* block_before(void* b) noexcept { return reinterpret_cast<void*>(before(b) & ~std::uintptr_t{7}); }
     static int room_before(void* b) noexcept { return before(b) ? rooms[before(b) & 7] : 0; }
-    // What elements remember as their home, and how to read it.
-    static void* tag(void* b) noexcept { return bytes(b) + 2; }
+    // What elements remember as their home: the block, and in the low bits that it is
+    // one, with the length of its list as far as a search needs it.
+    static void* tag(void* b, int room) noexcept { return bytes(b) + 2 + (room < 8 ? 0 : room == 8 ? 1 : room == 16 ? 4 : 5); }
     static bool tagged(void* home) noexcept { return reinterpret_cast<std::uintptr_t>(home) & 2; }
-    static link** list_at(void* home) noexcept { return list(bytes(home) - 2); }
+    // Where a block lists x, which is there. Its home is given.
+    static link** find(void* home, const link* x) noexcept {
+        const auto low = reinterpret_cast<std::uintptr_t>(home) & 7;
+        link** l = list(bytes(home) - low);
+#if VIBES_BMINUS_AVX512
+        if (low != 2) {
+            if (low == 3) return l + std::countr_zero(eight_cells(l, x));
+            const unsigned two = eight_cells(l, x) | eight_cells(l + 8, x) << 8;
+            if (low == 6 || two) return l + std::countr_zero(two);
+            l += 16; // The list has 32 or 48 cells.
+            while (true) {
+                if (const unsigned m = eight_cells(l, x) | eight_cells(l + 8, x) << 8) return l + std::countr_zero(m);
+                l += 16;
+            }
+        }
+#endif
+        while (*l != x) ++l;
+        return l;
+    }
+#if VIBES_BMINUS_AVX512
+    static unsigned eight_cells(link* const* l, const link* x) noexcept {
+        return _mm512_cmpeq_epi64_mask(_mm512_loadu_si512(l), _mm512_set1_epi64(reinterpret_cast<long long>(x)));
+    }
+#endif
 
     static memory block(void* b, int room, int places) noexcept {
         return {static_cast<typename memory::unit*>(b), round(places_at(room) + sizeof(element) * static_cast<std::size_t>(places), align) / align};

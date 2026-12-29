@@ -1,5 +1,7 @@
 #pragma once
 
+#include "detail/checked.hpp"
+#include "detail/failure.hpp"
 #include "detail/found.hpp"
 #include "detail/segments.hpp"
 
@@ -286,8 +288,43 @@ protected:
         else store_.for_each(f);
     }
 
+    // Comparing a few strings, or the lengths of long ones, takes less time than hashing one.
+    static constexpr bool texts = !keeps_keys && keys_suffice<Key, Hash, Equal> && standard_text_hash<Hash>;
     template<class Q>
-    spot search(const Q& q) const { return search(q, hash_with(hash_, q)); }
+    bool by_key([[maybe_unused]] const Q& q, [[maybe_unused]] bool few) const noexcept {
+        if constexpr (texts) return (few || (q.size() > 128 && size() <= 20)) && index_.lone();
+        else return false;
+    }
+    template<class Q>
+    spot search_by_key(const Q& q) const {
+        const auto same = [&](spot at) { return static_cast<bool>(equal_(q, key_at(at))); };
+        if (size() == 1) {
+            const spot at = index_.single();
+            return same(at) ? at : spot();
+        }
+        // Long strings of equal length often start the same, as the paths of files do, but seldom also end the same.
+        if constexpr (texts) if (q.size() > 128) {
+            const auto same_end = [&](spot at) {
+                const Key& k = key_at(at);
+                constexpr std::size_t end = 8 / sizeof(*q.data());
+                return k.size() == q.size() && !std::memcmp(k.data() + q.size() - end, q.data() + q.size() - end, 8) && same(at);
+            };
+            return index_.find_in_only(same_end);
+        }
+        return index_.find_in_only(same);
+    }
+    struct place_and_hash {
+        spot at;
+        std::uint64_t hash; // 0 if there is only one group, and nobody needs it.
+    };
+    template<class Q>
+    place_and_hash look(const Q& q) const {
+        if (by_key(q, size() <= VIBES_MOST_WITHOUT_HASH)) return {search_by_key(q), 0};
+        const std::uint64_t h = hash_with(hash_, q);
+        return {search(q, h), h};
+    }
+    template<class Q>
+    spot search(const Q& q) const { return look(q).at; }
     template<class Q>
     spot search(const Q& q, std::uint64_t h) const {
         return index_.find(h, q, [&](spot at) {
@@ -304,8 +341,10 @@ protected:
     // Finds the key, or adds it with a value made from args.
     template<class K, class... Args>
     placed put(K&& k, Args&&... args) {
-        const std::uint64_t h = hash_with(hash_, k);
-        if (const spot at = search(k, h)) return {at, false, h};
+        const bool compare = by_key(k, size() < 2);
+        if (compare) if (const spot at = search_by_key(k)) return {at, false, 0};
+        const std::uint64_t h = hash_with(hash_, k); // An element that is added needs it anyway.
+        if (!compare) if (const spot at = search(k, h)) return {at, false, h};
         if constexpr (!inside) {
             // The arguments may refer to elements, so make the new one first. It is in nobody's way.
             struct pending {
@@ -329,7 +368,7 @@ protected:
             p.kept = true;
             return {at, true, h};
         } else {
-            if (!index_.has_room(h)) [[unlikely]] return {fill_grown(h, std::forward<K>(k), std::forward<Args>(args)...), true, h};
+            if (!index_.has_room(h) || pace_.due(size() / 8)) [[unlikely]] return {fill_grown(h, std::forward<K>(k), std::forward<Args>(args)...), true, h};
             return {fill(h, std::forward<K>(k), std::forward<Args>(args)...), true, h};
         }
     }
@@ -368,8 +407,7 @@ protected:
     }
     template<class Q>
     std::size_t position_of(const Q& q) const {
-        const std::uint64_t h = hash_with(hash_, q);
-        const spot at = search(q, h);
+        const auto [at, h] = look(q);
         return at ? position(at, h) : npos;
     }
 
@@ -400,7 +438,7 @@ private:
     found<const Key> key_or_nothing(spot at) const noexcept { return at ? found<const Key>(key_at(at)) : nullptr; }
     found<mapped> value_or_nothing(spot at) const noexcept requires is_map { return at ? found<mapped>(value_at(at)) : nullptr; }
     static spot existing(spot at) {
-        if (!at) throw std::out_of_range("vibes: no such key");
+        if (!at) ::vibes::detail::fail<std::out_of_range>("vibes: no such key");
         return at;
     }
     template<class F, class Self, class At>
@@ -433,6 +471,7 @@ private:
                 change_count& changes;
                 ~tell() { changes.moved(); }
             } always{changes_};
+            if constexpr (always_move) index_.rebuild_for(alloc_, size() + 1, hash_of());
             index_.make_room(alloc_, h, hash_of());
         }
         if constexpr (is_map) return fill(h, std::move(made.key), std::move(made.value));
@@ -464,15 +503,14 @@ private:
     }
     template<class Q>
     size_type erase_found(const Q& q) {
-        const std::uint64_t h = hash_with(hash_, q);
-        const spot at = search(q, h);
+        const auto [at, h] = look(q);
         if (!at) return 0;
         erase_at(at, h);
         return 1;
     }
 
     void rebuild(size_type n) {
-        if (n > max_size()) throw std::length_error("vibes: too many elements");
+        if (n > max_size()) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
         index_.rebuild_for(alloc_, n, hash_of());
         if constexpr (inside) changes_.moved();
     }
@@ -504,15 +542,15 @@ private:
     void copy_elements(const flat_table& o) {
         if (o.empty()) return;
         if constexpr (!inside) {
-            try {
+            VIBES_TRY {
                 store_.copy_all(alloc_, o.store_, [&](element* to, element& from) {
                     if constexpr (Move) alloc_traits::construct(alloc_, to, std::move(from));
                     else alloc_traits::construct(alloc_, to, std::as_const(from));
                 });
                 index_.template copy_all<false>(alloc_, o.index_);
-            } catch (...) {
+            } VIBES_CATCH(...) {
                 destroy();
-                throw;
+                VIBES_THROW_AGAIN;
             }
         } else index_.template copy_all<Move>(alloc_, o.index_);
         changes_.moved();
@@ -526,6 +564,7 @@ protected:
     index index_;
     [[no_unique_address]] store store_;
     change_count changes_;
+    [[no_unique_address]] detail::move_pace pace_;
     first_seen first_;
     const Equal& equal() const noexcept { return equal_; }
 };
@@ -593,6 +632,29 @@ private:
     }
 };
 
+// Copies a string without having to guess its length, if it is short. Others are copied as usual.
+template<class Key>
+Key copy_of(const Key& k) {
+    if constexpr (std::is_same_v<Key, std::string>) {
+        const std::size_t n = k.size();
+        if (n <= 15) [[likely]] {
+            std::string s(15, '\0'); // Needs no memory anywhere.
+            s.resize(n);
+            const char* const from = k.data();
+            char* const to = s.data();
+            if (n >= 4) [[likely]] {
+                // Four copies of 4 bytes that overlap.
+                const std::size_t inner = n >> 3 << 2;
+                char a[4], b[4], c[4], d[4];
+                std::memcpy(a, from, 4), std::memcpy(b, from + inner, 4), std::memcpy(c, from + n - 4 - inner, 4), std::memcpy(d, from + n - 4, 4);
+                std::memcpy(to, a, 4), std::memcpy(to + inner, b, 4), std::memcpy(to + n - 4 - inner, c, 4), std::memcpy(to + n - 4, d, 4);
+            } else if (n) to[0] = from[0], to[n >> 1] = from[n >> 1], to[n - 1] = from[n - 1];
+            return s;
+        }
+    }
+    return k;
+}
+
 template<class Key, class Mapped, class Hash, class Equal, class Allocator>
 class fast_table;
 
@@ -629,8 +691,16 @@ public:
     // A copy of the element. Throws std::out_of_range if it is a map's and it
     // has been erased. A set's key is right here and needs no look at the table.
     reference operator*() const {
-        if constexpr (!is_map) return key();
-        else return reference(key(), table_->value_at(table_->seen_at(current())));
+        if constexpr (!is_map) return first_copy(key());
+        else {
+            if constexpr (std::is_same_v<key_type, std::string>)
+                if (changes_ == table_->changes_.n) [[likely]] {
+                    // The string here has just been written, so reading the same one in the table takes less time.
+                    decltype(auto) at = table_->seen_at(pos_);
+                    return reference(first_copy(table_->key_at(at)), table_->value_at(at));
+                }
+            return reference(key(), table_->value_at(table_->seen_at(current())));
+        }
     }
     pointer operator->() const {
         if constexpr (!is_map) return std::addressof(key());
@@ -657,18 +727,31 @@ public:
     friend bool operator==(const lazy_iterator& a, const lazy_iterator& b) {
         if (a.pos_ == npos || b.pos_ == npos) return a.pos_ == b.pos_;
         if (a.changes_ == b.changes_) return a.pos_ == b.pos_;
-        return a.table_->equal()(a.key(), b.key());
+        return a.same_key(b);
     }
 
 private:
     template<class, class, class, class, class> friend class fast_table;
     static constexpr bool plain = std::is_trivially_copyable_v<key_type> && std::is_default_constructible_v<key_type>;
 
+    // The iterator is a friend of the table and can use its protected predicate.
+    bool same_key(const lazy_iterator& b) const { return table_->equal()(key(), b.key()); }
+
     lazy_iterator(const Table* t, std::size_t pos) : table_(t) { go(pos); }
+    template<class At>
+    lazy_iterator(const Table* t, std::size_t pos, const At& at) : table_(t), pos_(pos), changes_(t->changes_.n), key_(first_copy(t->key_at(at))) {}
     void go(std::size_t pos) {
+        if (pos != npos) take(table_->key_at(table_->seen_at(pos))); // First, because it can throw.
         pos_ = pos;
         changes_ = table_->changes_.n;
-        if (pos != npos) key_ = table_->key_at(table_->seen_at(pos));
+    }
+    void take(const key_type& k) {
+        if constexpr (std::is_same_v<key_type, std::string>)
+            if (k.size() <= 15) [[likely]] {
+                key_.emplace(first_copy(k));
+                return;
+            }
+        key_ = k; // Uses the memory of the key before.
     }
     // Where the element is now, or npos.
     std::size_t place() const {
@@ -678,8 +761,20 @@ private:
     }
     std::size_t current() const {
         const std::size_t pos = place();
-        if (pos == npos) [[unlikely]] throw std::out_of_range("vibes: the element was erased");
+        if (pos == npos) [[unlikely]] ::vibes::detail::fail<std::out_of_range>("vibes: the element was erased");
         return pos;
+    }
+
+    // Lets the key be made right where it is kept.
+    template<class F>
+    struct made {
+        F f;
+        operator key_type() const { return f(); }
+    };
+    // Only for strings, because a key that can be made from anything would be made from the helper itself.
+    static decltype(auto) first_copy(const key_type& k) {
+        if constexpr (std::is_same_v<key_type, std::string>) return made{[&k] { return copy_of(k); }};
+        else return (k);
     }
 
     const Table* table_ = nullptr;
@@ -693,9 +788,6 @@ class fast_table : public flat_table<Key, Mapped, Hash, Equal, Allocator> {
     using base = flat_table<Key, Mapped, Hash, Equal, Allocator>;
     using base::is_map;
     friend class lazy_iterator<fast_table>;
-
-    template<class Q>
-    static constexpr bool other_key = base::template other_key<Q>;
 
 public:
     using typename base::value_type;
@@ -732,10 +824,10 @@ public:
     iterator cbegin() const { return begin(); }
     iterator cend() const { return end(); }
 
-    iterator find(const Key& k) const { return iterator(this, this->position_of(k)); }
-    template<class Q> requires other_key<Q> iterator find(const Q& q) const { return iterator(this, this->position_of(q)); }
+    iterator find(const Key& k) const { return found_at(this->look(k)); }
+    template<class Q> requires (base::template other_key<Q>) iterator find(const Q& q) const { return found_at(this->look(q)); }
     std::pair<iterator, iterator> equal_range(const Key& k) const { return just(find(k)); }
-    template<class Q> requires other_key<Q> std::pair<iterator, iterator> equal_range(const Q& q) const { return just(find(q)); }
+    template<class Q> requires (base::template other_key<Q>) std::pair<iterator, iterator> equal_range(const Q& q) const { return just(find(q)); }
 
     std::pair<iterator, bool> insert(const value_type& v) { return at_new(this->put_value(v)); }
     std::pair<iterator, bool> insert(value_type&& v) { return at_new(this->put_value(std::move(v))); }
@@ -796,7 +888,8 @@ private:
         if (it != iterator()) ++after;
         return {std::move(it), std::move(after)};
     }
-    std::pair<iterator, bool> at_new(const typename base::placed& at) const { return {iterator(this, this->position(at.first, at.hash)), at.second}; }
+    iterator found_at(const typename base::place_and_hash& e) const { return e.at ? iterator(this, this->position(e.at, e.hash), e.at) : iterator(); }
+    std::pair<iterator, bool> at_new(const typename base::placed& at) const { return {iterator(this, this->position(at.first, at.hash), at.first), at.second}; }
 };
 
 } // namespace detail::hashing

@@ -4,6 +4,7 @@
 
 #include <cassert>
 #include <concepts>
+#include <cstdlib>
 #include <initializer_list>
 
 // What fastset, fastmap, fastfastset and fastfastmap share. Keys and mapped
@@ -19,6 +20,7 @@ struct inline_layout {
     static constexpr guide inner_guide = pick_guide<Key, Compare>(largest_copy);
     static constexpr guide leaf_guide = inner_guide == guide::follow ? guide::copy : inner_guide;
     static constexpr direction dir = direction_of<Compare, Key>;
+    static constexpr bool tight = inner_guide == guide::copy && !(dir != direction::unknown && order_is_fixed<Key>);
     static constexpr bool items_are_leaves = inner_guide == guide::prefix || inner_guide == guide::follow;
     static constexpr bool all_plain = plain<Key> && plain<Mapped>;
 
@@ -46,11 +48,11 @@ struct inline_layout {
         }
         void set_free_link(index i) noexcept { std::memcpy(static_cast<void*>(this), &i, sizeof i); }
         void take_all(leaf& o) noexcept {
-            set_free_link(o.free_link());
             keys.count = 0;
             if (o.keys.count) move(*this, 0, o, 0, o.keys.count, 0);
             keys.count = o.keys.count;
             keys.pad(keys.count);
+            if (!keys.count) set_free_link(o.free_link()); // Padding wrote over it.
         }
     };
 
@@ -249,7 +251,13 @@ protected:
         if constexpr (!is_map && tree::exact && !tree::lazy) {
             const Key wanted = k;
             const index l = lookup(wanted, p);
-            if (l != nowhere && tree_.keys(l)[p] != wanted) __builtin_trap();
+            if (l != nowhere && tree_.keys(l)[p] != wanted) {
+#if defined(__GNUC__) || defined(__clang__)
+                __builtin_trap();
+#else
+                std::abort();
+#endif
+            }
             return l;
         } else return lookup(k, p);
     }
@@ -400,6 +408,7 @@ protected:
         if (!tree_.locate(c, k, comp_)) return 0;
         destroy(c.leaf, c.pos);
         tree_.erase(c, 1);
+        if constexpr (always_move) tree_.moves_soon(alloc_);
         after_erase();
         ++version_;
         return 1;
@@ -412,6 +421,7 @@ protected:
         if (!tree_.find_few(p, k, comp_)) return 0;
         destroy(0, p);
         tree_.erase_few(p, 1);
+        if constexpr (always_move) tree_.moves_soon(alloc_);
         ++version_;
         return 1;
     }
@@ -431,6 +441,7 @@ protected:
             n -= static_cast<size_type>(k);
             settle(c, complete);
         }
+        if constexpr (always_move) tree_.moves_soon(alloc_);
         after_erase();
     }
     void settle(cursor& c, bool& complete) const {
@@ -490,15 +501,16 @@ private:
             auto* keys = const_cast<K*>(o.tree_.keys(from.leaf));
             Mapped* values = values_of(o.tree_, from.leaf);
             for (int i = 0, n = o.tree_.count(from.leaf); i < n; ++i) {
-                Key key(pass(keys[i]));
-                Mapped mapped([&]() -> decltype(auto) {
+                const auto value = [&]() -> decltype(auto) {
                     if constexpr (is_map) return pass(values[i]);
                     else return none{};
-                }());
+                };
                 if (small) {
-                    tree_.insert_few(static_cast<int>(size()), std::move(key), std::move(mapped));
+                    tree_.append_few(pass(keys[i]), value());
                     continue;
                 }
+                Key key(pass(keys[i]));
+                Mapped mapped(value());
                 if (!known) tree_.last(to);
                 to.pos += !empty();
                 tree_.prepare(alloc_, to);
@@ -568,7 +580,11 @@ public:
         if constexpr (!short_step) return step();
         if (version_ == core_->version_) [[likely]] {
             if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] {
+#if defined(__GNUC__) || defined(__clang__)
                 if (leaf_ == nowhere) __builtin_unreachable(); // Or GCC asks in every step.
+#elif defined(_MSC_VER)
+                __assume(leaf_ != nowhere);
+#endif
                 ++pos_;
                 if constexpr (remembers) key_ = here();
                 return *this;

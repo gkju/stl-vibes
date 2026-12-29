@@ -211,6 +211,57 @@ struct decade {
     bool operator()(int a, key b) const { return of(a) < b.d; }
 };
 
+// Convert to text, but compare with strings in their own way.
+struct start_of { // Equal to all strings that start with it.
+    std::string_view s;
+    operator std::string_view() const { return s; }
+    friend bool operator<(const start_of& a, const std::string& b) { return a.s < std::string_view(b).substr(0, a.s.size()); }
+    friend bool operator<(const std::string& a, const start_of& b) { return std::string_view(a).substr(0, b.s.size()) < b.s; }
+};
+struct any_case { // For keys in lower case.
+    std::string s;
+    operator std::string_view() const { return s; }
+    std::string low() const {
+        std::string r = s;
+        for (char& c : r) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
+        return r;
+    }
+    friend bool operator<(const any_case& a, const std::string& b) { return a.low() < b; }
+    friend bool operator<(const std::string& a, const any_case& b) { return a < b.low(); }
+};
+
+template<class S, class M, class Q>
+void own_text(const S& s, const M& m, const Q& q) {
+    const auto at = [&](auto it) { return std::distance(s.begin(), it); };
+    const auto lo = std::distance(m.begin(), m.lower_bound(q)), hi = std::distance(m.begin(), m.upper_bound(q));
+    CHECK(at(s.lower_bound(q)) == lo && at(s.upper_bound(q)) == hi);
+    CHECK(s.count(q) == static_cast<std::size_t>(hi - lo) && s.contains(q) == (lo < hi));
+    const auto [a, b] = s.equal_range(q);
+    CHECK(at(a) == lo && at(b) == hi);
+    const auto it = s.find(q);
+    CHECK(lo < hi ? it != s.end() && at(it) >= lo && at(it) < hi : it == s.end());
+}
+
+void own_texts(int n) {
+    using str = std::string;
+    vibes::set<str, std::less<>> s;
+    vibes::multiset<str, std::less<>> t;
+    std::set<str, std::less<>> m;
+    std::multiset<str, std::less<>> mm;
+    for (int i = 0; i < n; ++i) {
+        const str k = "/files/project/" + std::to_string(i % 7) + "/file" + std::to_string(i / 2);
+        s.insert(k), t.insert(k), m.insert(k), mm.insert(k);
+    }
+    for (const std::string_view q : {"", "/", "/files", "/files/project/", "/files/project/3", "/files/project/3/file1", "/files/project/9", "/a", "/files/a/long/one", "z"}) {
+        own_text(s, m, start_of{q});
+        own_text(t, mm, start_of{q});
+    }
+    for (const char* q : {"/FILES/project/0/file0", "/files/PROJECT/1/file0", "/FILES/PROJECT/3/FILE12", "/FILES", "Z", ""}) {
+        own_text(s, m, any_case{q});
+        own_text(t, mm, any_case{q});
+    }
+}
+
 void transparent() {
     vibes::set<int, decade> s;
     for (int i = 0; i < 5000; ++i) s.insert(i * 7 % 5000);
@@ -230,6 +281,7 @@ void transparent() {
     vibes::set<std::string, std::less<>> t;
     for (int i = 0; i < 2000; ++i) t.insert("shared-prefix-" + std::to_string(i));
     CHECK(t.contains("shared-prefix-77") && t.contains(std::string_view("shared-prefix-1999")) && !t.contains("shared"));
+    for (const int n : {1, 3, 20, 48, 49, 200, 5000}) own_texts(n);
 }
 
 // Throws on the n-th comparison, copy or allocation, then checks that a failed

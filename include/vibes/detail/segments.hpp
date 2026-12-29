@@ -1,5 +1,6 @@
 #pragma once
 
+#include "failure.hpp"
 #include "hash_table.hpp"
 
 #include <limits>
@@ -211,17 +212,21 @@ private:
         return dir_[slot(h)];
     }
     std::byte* segment_in(std::size_t slot) const noexcept { return depth_ ? dir_[slot] : one_; }
+    // The directory slot of a group number. The number of groups in a segment is a power of two.
+    std::size_t slot_of(std::size_t group) const noexcept { return group >> std::bit_width(mask_); }
     // The number of directory slots that share the segment.
     std::size_t span(std::byte* s) const noexcept { return std::size_t{1} << (depth_ - head(s).depth); }
 
     // -------------------------------------------------------- sizes
 
+    // Four, because elements move at the next one, and a table with so few costs hardly more than its line.
+    static constexpr std::size_t few = Line::has_keys ? 3 : 4;
     // A lone group may have room for only some of its cells. Free cells are
     // taken from the front, so the missing ones are never reached.
     static constexpr std::size_t room(std::size_t n) noexcept {
         // Whole-key sets and lines of numbers already pay for every slot.
         if constexpr (Line::cells_at + width * cell_bytes <= 64) return width;
-        return n <= 3 ? 3 : n <= 7 ? 7 : n <= 14 && width > 15 ? 14 : width;
+        return n <= few ? few : n <= 7 ? 7 : n <= 14 && width > 15 ? 14 : width;
     }
     // One group may fill up completely. More groups stay at most 7/8 full, or 3/4 if the line has 7 whole keys.
     // Groups that small overflow more often, and it is searches that end nowhere that then take longer.
@@ -330,15 +335,15 @@ private:
         lender<A> l{alloc};
         if (depth) l.dir = create_directory(alloc, depth);
         std::size_t done = 0;
-        try {
+        VIBES_TRY {
             for (; done < std::size_t{1} << depth; ++done) {
                 std::byte* s = create(alloc, groups, limit, depth);
                 if (depth) l.dir[done] = s;
                 else one_ = s;
             }
-        } catch (...) {
+        } VIBES_CATCH(...) {
             while (done) drop(alloc, l.dir[--done]);
-            throw;
+            VIBES_THROW_AGAIN;
         }
         if (depth) one_ = l.dir[0];
         dir_ = std::exchange(l.dir, nullptr);
@@ -521,18 +526,18 @@ public:
             lender<A> l{alloc};
             l.dir = create_directory(alloc, o.depth_);
             std::size_t i = 0;
-            try {
+            VIBES_TRY {
                 while (i < std::size_t{1} << o.depth_) {
                     std::byte* const s = copy_segment(alloc, o.dir_[i], groups);
                     for (std::size_t n = o.span(s); n; --n) l.dir[i++] = s;
                 }
-            } catch (...) {
+            } VIBES_CATCH(...) {
                 for (std::size_t j = 0; j < i;) {
                     std::byte* const s = l.dir[j];
                     j += o.span(s);
                     drop(alloc, s);
                 }
-                throw;
+                VIBES_THROW_AGAIN;
             }
             fresh.dir_ = std::exchange(l.dir, nullptr);
             fresh.one_ = fresh.dir_[0];
@@ -542,17 +547,17 @@ public:
         if constexpr (!copies_bytes) {
             // The lines are there already, but no cell is in use yet.
             std::size_t done = 0;
-            try {
+            VIBES_TRY {
                 o.for_each_pair(fresh, [&](spot from, spot to) {
                     ::new (static_cast<void*>(cell_at(to))) cell(static_cast<std::conditional_t<Move, cell&&, const cell&>>(*cell_at(from)));
                     Line::copy(to.g, to.i, from.g, from.i);
                     Line::use(to.g, to.i);
                     ++done;
                 });
-            } catch (...) {
+            } VIBES_CATCH(...) {
                 fresh.size_ = done;
                 fresh.for_each([](spot at) { cell_at(at)->~cell(); });
-                throw;
+                VIBES_THROW_AGAIN;
             }
         }
         fresh.size_ = o.size_;
@@ -584,6 +589,31 @@ public:
         }
         if (!Line::passed(at, h)) [[likely]] return {};
         return find_further<Key>(h, k, same);
+    }
+
+    // Whether there is only one group. Then no operation needs a hash, except to find a cell by its line.
+    bool lone() const noexcept { return !(mask_ | depth_); }
+    // Goes through the cells of the only group and asks same(cell) about each.
+    template<class Same>
+    spot find_in_only(const Same& same) const {
+        const unsigned used = Line::used(one_);
+        if (used == (1u << size_) - 1) [[likely]] { // As long as nothing was erased.
+            for (unsigned i = 0, n = static_cast<unsigned>(size_); i != n; ++i)
+                if (same(spot{one_, i})) return {one_, i};
+            return {};
+        }
+        for (unsigned m = used; m; m &= m - 1) {
+            const spot at{one_, static_cast<unsigned>(std::countr_zero(m))};
+            if (same(at)) return at;
+        }
+        return {};
+    }
+    // The only cell. Usually it is the first, and guessing so lets the CPU load it before it has loaded the line.
+    spot single() const noexcept {
+        unsigned i = 0;
+        const unsigned used = Line::used(one_);
+        if (!(used & 1)) [[unlikely]] i = static_cast<unsigned>(std::countr_zero(used));
+        return {one_, i};
     }
 
     // Whether a whole key is here. Whether the group was passed is easy to
@@ -657,12 +687,12 @@ public:
     // Numbers mean something else after growth.
     std::size_t number(spot at, std::uint64_t h) const noexcept {
         std::byte* const s = segment(h);
-        const std::size_t i = slot(h) & ~(span(s) - 1);
+        const std::size_t i = depth_ ? slot(h) & ~(span(s) - 1) : 0;
         return (i * (mask_ + 1) + static_cast<std::size_t>(at.g - s) / stride) << shift | at.i;
     }
     spot at(std::size_t number) const noexcept {
         const std::size_t g = number >> shift;
-        return {segment_in(g / (mask_ + 1)) + (g & mask_) * stride, static_cast<unsigned>(number & ((1u << shift) - 1))};
+        return {segment_in(slot_of(g)) + (g & mask_) * stride, static_cast<unsigned>(number & ((1u << shift) - 1))};
     }
     bool holds(std::size_t number) const noexcept {
         if (number >> shift >= groups()) return false;
@@ -675,7 +705,7 @@ public:
         const spot p = at(number);
         if (const unsigned m = Line::used(p.g) >> p.i >> 1) [[likely]] return number + 1 + static_cast<unsigned>(std::countr_zero(m));
         // Several directory slots may share a segment. Go on from the first one after them.
-        const std::size_t g = number >> shift, i = g / (mask_ + 1), n = span(segment_in(i));
+        const std::size_t g = number >> shift, i = slot_of(g), n = span(segment_in(i));
         return first_from((g & mask_) != mask_ ? (i & ~(n - 1)) * (mask_ + 1) + (g & mask_) + 1 : ((i & ~(n - 1)) + n) * (mask_ + 1));
     }
 
@@ -699,7 +729,7 @@ private:
     }
 
     std::size_t first_from(std::size_t group) const noexcept {
-        std::size_t i = group / (mask_ + 1), g = group & mask_;
+        std::size_t i = slot_of(group), g = group & mask_;
         while (i < std::size_t{1} << depth_) {
             std::byte* const s = segment_in(i);
             if (head(s).size) for (; g <= mask_; ++g)
@@ -807,7 +837,7 @@ class element_store {
             chunk_room_ = more;
         }
         const std::uint64_t n = count(chunk_count_);
-        if (std::uint64_t{end_} + n > none - 8) throw std::length_error("vibes: too many elements");
+        if (std::uint64_t{end_} + n > none - 8) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
         auto* chunk = static_cast<std::byte*>(hashing::allocate(alloc, n * room + (n + 63) / 64 * 8, align));
         chunks_[chunk_count_] = chunk - n * room;
         std::memset(live(chunk_count_), 0, (n + 63) / 64 * 8);

@@ -43,7 +43,7 @@ auto& e = *it;                                     // does not compile, *it is a
 
 ![A table of pointers to elements in blocks, and a table that holds the elements](diagrams/hash-layouts.svg)
 
-- **`unordered` keeps pointers in one table.** The elements live in blocks of up to 64, and stay there until they are erased.
+- **`unordered` keeps pointers in one table.** The elements live in blocks of up to 64, and stay there until they are erased. Up to 4 elements need no table, unless their keys are integers of 4 or 8 bytes or pointers. A search then compares its key with all of them. For numbers and strings with the standard's hash and equality, it hashes nothing.
 - **`fast` and `fastfast` keep small elements in the table itself**, so there is one step through memory less.
 - **They keep large elements outside.** With a key or value of more than 256 bytes, the table holds only 32 bits of the hash and the element's number. Growing then never touches the elements, and the table has no big empty cells.
 
@@ -77,6 +77,7 @@ This is [extendible hashing](https://doi.org/10.1145/320083.320092) from 1979, w
 - **Most searches end in the first group**, because a full group remembers which kinds of keys had to go elsewhere.
 - **Counting makes erasing exact.** Erasing a key takes it out of the counters again. A bit can't be taken back, because another key may need it. A table with bits has to be rebuilt after many erasures, and ours used to double its memory then.
 - **The hash is mixed once more** by a multiplication, because `std::hash` of an integer is often the integer itself.
+- **Strings have a hash of our own.** The one behind `std::hash` is a function in the compiled library and takes longer than the search. Ours is inline and gives other values, but nobody sees them: `hash_function()` still returns `std::hash`. With your own hash function, the tables use yours.
 
 In `unordered`, the groups of tags and the bits started from [Boost's `unordered_flat_map`](https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html). Comparing whole integer keys and keeping the elements in separate blocks are additions. Counting the keys that went past a full group is also how [F14](https://engineering.fb.com/2019/04/25/developer-tools/f14/) does it, with one counter for each group.
 
@@ -139,7 +140,7 @@ Of the individual timings, this many are more than 5% slower:
 - **All three, keys that count up.** See the table above. `unordered` and `fast` are slower than EASTL there on average.
 - **`fast`, long strings.** Every iterator copies its key, so `find` and looping are slower than in EASTL. `fastfast` avoids that.
 - **`fast`, looping over small or neatly laid out containers.** Each step of its iterator does more work than following a pointer.
-- **Old iterators.** In `std` and EASTL an iterator is just a pointer to the element. Ours have to work out the address, and the lazy ones first check that their key is still there.
+- **Old iterators.** In `std` and EASTL an iterator is just a pointer to the element. Ours are larger, and the lazy ones first check that their key is still there.
 - **`unordered`, memory.** It needs a little more than `std` on average, and nearly twice as much for tiny maps.
 
 </details>
@@ -208,7 +209,7 @@ The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordere
 
 - Small elements move when the table grows, and it is up to the types which ones those are. What `get`, `at` and `operator[]` give you is good until the next insertion, erasure or `reserve`.
 - `*it` copies the element, and `it->second` copies the value. Use `get` for large values.
-- Each `fast` iterator holds a copy of its key. With long strings, every `find`, `insert` and `++` may allocate.
+- Each `fast` iterator holds a copy of its key. With strings of more than 15 characters, every `find`, `insert` and `++` may allocate, so `find` in a container with a few of them takes several times as long as in `std`. `contains`, `get`, `at` and `operator[]` copy nothing. A loop copies every key twice, once into the iterator and once into the element that `*it` returns. `it->second` and `it.key()` save the second copy, and `for_each` saves both.
 - There are no buckets. `bucket_count()` is the number of elements the table has room for, and `bucket(key)` and iterators over one bucket don't exist.
 - `begin()` skips over empty cells, so repeatedly erasing the first element of a big table is slow. `unordered` doesn't have this problem.
 
@@ -234,6 +235,7 @@ The container counts its erasures and its moves. An iterator remembers the count
 
 | File | What is in it |
 |---|---|
+| `include/vibes/detail/text_hash.hpp` | The hash for strings |
 | `include/vibes/detail/hash_table.hpp` | Hashing, and the table of `unordered`: the two kinds of group, searching, growing |
 | `include/vibes/detail/segments.hpp` | The table of the fast ones: `segments`, its three kinds of line, and `element_store` for large elements |
 | `include/vibes/unordered.hpp` | The blocks (`arena`), the iterators and `stable_table` |
@@ -262,7 +264,7 @@ The tests check most of these after random operations, in `inspect` at the top o
 - If a key is not in its first group, every group before its own on that path has the key's filter bit set. A search stops at the first group without it.
 - Filter bits are never cleared one by one. So each erasure from a group with any bit set lowers `limit_` by one. When the limit is reached, the table is rebuilt. It keeps its size if it was less than three quarters of the way to its normal limit.
 - `size_ <= limit_` always. Several groups are at most 7/8 full. A single group may fill up completely, and with tags it can have room for just 3 or 7 cells.
-- `prepare()` finds a cell and `commit()` takes it. Constructing the element in between may throw.
+- `place()` can't fail. The element is built first, since its constructor may throw, and the table gets the pointer last.
 - A table without memory points at a shared empty group, so searches need no special case. Nothing may ever write to it.
 
 **`unordered`**
@@ -270,12 +272,17 @@ The tests check most of these after random operations, in `inspect` at the top o
 - Every block on the main list has at least one live element. That keeps iteration proportional to the number of elements.
 - Blocks with room are on a second list, and only the first of those may be empty.
 - `bucket_count()` is exactly the number of elements at which an undisturbed table grows, so that the standard's formula, `max_load_factor() * bucket_count()`, is right.
+- Equal keys should have equal hashes, but some programs call almost equal keys equal. `std` compares hashes first and keeps such keys apart. So we compare the hash as well, unless the key is a number or a string and both functions are the standard's (`keys_suffice`). Looking at `std::hash` alone isn't enough, because programs may specialise it for their own types.
+- Among up to 20 elements, a string of more than 128 characters is compared with every key and not hashed, table or not. Comparing mostly ends at the length or the first characters, but hashing reads all of them. libstdc++ does the same.
+- Without a table, `index_` has no memory and just counts the elements. The first insertion past `VIBES_MOST_WITHOUT_HASH` puts all of them in a table, which stays until the container is destroyed or assigned.
 - Erasures can lower that limit, so the table may be rebuilt or even grow while the formula says it can't. Iterators over one bucket must survive that. They go through the bucket in the order of the elements' addresses, and remember how buckets were numbered when they were made.
-- An element knows its number in its block, and that gives the address of the block. The element itself is all an iterator needs to start from.
+- A pointer in the table also holds the element's number in its block, in its top 6 bits, which x86-64 doesn't use for addresses. The two together give the address of the block. So erasing changes the block without reading the element first, and elements need no room for the number. On other processors, the number is stored next to the pointer.
 - Erasing through an iterator must not throw. So the hash is stored with the element, unless the key is a plain number and hashing it can't throw.
 
 **The table of `fast` and `fastfast`**
 
+- With a single group, no operation needs a hash except looking for a tag. So up to 4 strings, or up to 20 if the one looked for has more than 128 characters, are compared directly, as in `unordered`. For the long ones, the lengths and the last 8 bytes come first, because many start the same.
+- The first table has room for 4 elements if it uses tags, and for 3 otherwise.
 - The hash is 64 bits after mixing. In its lower 32 bits, the top ones pick the segment and the bottom ones the home group, and bits 14 to 21 pick the counter. The top 16 bits of all 64 are the tag.
 - All segments have the same number of groups, a power of two. Only a table with a single segment changes that number, by doubling.
 - Each full group that a key went past has counted it, in the counter of its kind. A counter has 3 bits. Once it reaches 7 it stays there, which costs some searches a step and nothing else.

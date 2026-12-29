@@ -107,7 +107,7 @@ std::size_t partition(typename O::key* keys, std::size_t n, typename O::key pivo
     // Keys between left and right are neither final nor all unread. The free space
     // on the two sides always adds up to the 2 * step keys held in registers.
     // Reading from the side with less leaves at least one step free on both.
-    const auto split = [&](const __m512i& v) {
+    const auto split = [&](const __m512i& v, [[maybe_unused]] bool last = false) {
         const auto after = O::after(v, pivot);
         const auto count = static_cast<std::size_t>(std::popcount(after));
 #if defined(__GNUC__) && !defined(__clang__)
@@ -119,6 +119,19 @@ std::size_t partition(typename O::key* keys, std::size_t n, typename O::key pivo
 #endif
         _mm512_storeu_si512(left, compress<T>(v, stay));
         left += w - count;
+#if defined(__clang__)
+        if (!last) {
+            // While two vectors are left, there is room for a whole one at each end. Its
+            // keys are turned around, so that those that belong here end at 'right'. The
+            // address is known without waiting for the count. The code GCC makes of this
+            // takes up to 2.8 times as long as the store below. With few different keys,
+            // often none belongs here, and it is faster to skip the store.
+            if (!count) return;
+            _mm512_storeu_si512(right - w, swap_lanes<T, w - 1>(compress<T>(v, after)));
+            right -= count;
+            return;
+        }
+#endif
         right -= count;
         // An empty store still costs hundreds of cycles if it reaches into a page
         // without a mapping, and 'right' may stay at the end of the array.
@@ -143,7 +156,7 @@ std::size_t partition(typename O::key* keys, std::size_t n, typename O::key pivo
         split(v[0]); split(v[1]); split(v[2]); split(v[3]);
     }
     for (const auto& x : head) split(x);
-    for (const auto& x : tail) split(x);
+    for (const auto& x : tail) split(x, &x == tail + 3);
     return static_cast<std::size_t>(left - keys);
 }
 

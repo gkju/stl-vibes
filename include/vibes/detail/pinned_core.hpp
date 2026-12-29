@@ -36,7 +36,7 @@ struct pinned_value<Key, void> {
 
 template<class Key, class Mapped, class Compare>
 struct pinned_layout {
-    static constexpr bool pinned = true;
+    static constexpr bool pinned = true, tight = true;
     static constexpr bool items_are_leaves = false;
     // Keys up to this size are copied into the tree. Others are read where they live.
     static constexpr std::size_t largest_copy = 16;
@@ -225,8 +225,7 @@ private:
 #endif
     void relocate() noexcept {
         if (few::tagged(item_->home)) {
-            cell_ = few::list_at(item_->home);
-            while (*cell_ != item_) ++cell_;
+            cell_ = few::find(item_->home, item_);
         } else {
             auto* l = static_cast<leaf*>(item_->home);
             cell_ = l->items.at + find_cell<link*>(l->items.at, l->keys.count, item_);
@@ -457,13 +456,7 @@ public:
         if constexpr (!std::is_trivially_destructible_v<value_type> || by_hand) {
             const auto end = [&](link* e) { alloc_traits::destroy(alloc_, std::addressof(static_cast<element*>(e)->value)); };
             if (tree_.small()) for (size_type i = 0; i < size(); ++i) end(tree_.list()[i]);
-            else {
-                cursor c;
-                for (bool more = tree_.first(c); more; more = tree_.next_leaf(c)) {
-                    leaf& l = tree_.at(c.leaf);
-                    for (int i = 0; i < l.keys.count; ++i) end(l.items[i]);
-                }
-            }
+            else each_in_tree(end);
         }
         tree_.release(alloc_);
     }
@@ -494,6 +487,15 @@ public:
     }
 
 protected:
+    template<class F>
+    VIBES_OUT_OF_LINE void each_in_tree(const F& f) noexcept {
+        cursor c;
+        for (bool more = tree_.first(c); more; more = tree_.next_leaf(c)) {
+            leaf& l = tree_.at(c.leaf);
+            for (int i = 0; i < l.keys.count; ++i) f(l.items[i]);
+        }
+    }
+
     // ------------------------------------------------ finding a place
 
     // Both kinds of search fill the cursor and return whether the key is there and
@@ -520,39 +522,41 @@ protected:
         return false;
     }
 
+    // The hint was wrong.
+    VIBES_OUT_OF_LINE bool elsewhere(cursor& c, const Key& k) const { return anywhere()(c, k); }
     // Constant time when k belongs immediately before the hint.
     auto near(const_iterator hint) const noexcept {
         return [this, hint](cursor& c, const Key& k) mutable {
             // Whether an element with key b may directly follow one with key a.
             const auto follows = [this](const Key& b, const Key& a) { return multi ? !comp_(b, a) : comp_(a, b); };
-            if (tree_.empty()) return anywhere()(c, k);
+            if (tree_.empty()) return elsewhere(c, k);
             if (tree_.small()) {
                 c.leaf = nullptr;
                 if (hint.item_ == tree_.end_link()) {
-                    if (!follows(k, layout::key_of(tree_.list()[size() - 1]))) return anywhere()(c, k);
+                    if (!follows(k, layout::key_of(tree_.list()[size() - 1]))) return elsewhere(c, k);
                     c.pos = static_cast<int>(size());
                     return false;
                 }
-                if constexpr (!multi) return anywhere()(c, k);
+                if constexpr (!multi) return elsewhere(c, k);
                 else {
                     if (!follows(key_of(hint), k)) return place<false>(c, k);
                     if (!hint.current()) hint.relocate();
-                    if (hint.cell_ != tree_.list() && !follows(k, layout::key_of(hint.cell_[-1]))) return anywhere()(c, k);
+                    if (hint.cell_ != tree_.list() && !follows(k, layout::key_of(hint.cell_[-1]))) return elsewhere(c, k);
                     c.pos = static_cast<int>(hint.cell_ - tree_.list());
                     return false;
                 }
             }
             if (hint.item_ == tree_.end_link()) {
                 tree_.last(c);
-                if (!follows(k, tree_.key(c))) return anywhere()(c, k);
+                if (!follows(k, tree_.key(c))) return elsewhere(c, k);
                 ++c.pos;
                 return false;
             }
             if (!follows(key_of(hint), k)) {
                 if constexpr (multi) return place<false>(c, k); // All equal keys come after the hint.
-                else return anywhere()(c, k);
+                else return elsewhere(c, k);
             }
-            if (hint.item_ != first<const_iterator>().item_ && !follows(k, key_of(std::prev(hint)))) return anywhere()(c, k);
+            if (hint.item_ != first<const_iterator>().item_ && !follows(k, key_of(std::prev(hint)))) return elsewhere(c, k);
             if (!hint.current()) hint.relocate();
             c.leaf = hint.item_->home;
             c.pos = static_cast<int>(hint.cell_ - static_cast<leaf*>(c.leaf)->items.at);
@@ -736,7 +740,7 @@ protected:
             tree_.insert_few(c.pos, e);
             return true;
         }
-        return tree_.insert(c, [e](leaf& l, int p, void* handle) { layout::put(l, p, handle, e); });
+        return tree_.insert(c, typename tree::hang{e});
     }
     // Erase n elements from a current iterator on, all in the same list.
     iterator erase_run(const const_iterator& it, int n) noexcept {
@@ -783,8 +787,13 @@ protected:
             };
             if (o.tree_.small()) for (size_type i = 0; i < o.size(); ++i) add(o.tree_.list()[i]);
             else for (auto it = o.begin(); it != o.end(); ++it) add(it.item_);
-            return;
-        }
+        } else append_many(o, value);
+    }
+    template<class Values>
+    VIBES_OUT_OF_LINE void append_many(const pinned_core& o, Values value) {
+        cursor to;
+        to.leaf = nullptr;
+        to.pos = 0;
         struct guard { // Only with elements in it is this container a valid tree.
             pinned_core* owner;
             ~guard() { if (owner->empty()) owner->clear(); }

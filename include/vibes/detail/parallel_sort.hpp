@@ -1,5 +1,6 @@
 #pragma once
 
+#include "failure.hpp"
 #include "samplesort.hpp"
 
 #include <algorithm>
@@ -255,7 +256,7 @@ public:
     bool sort(std::size_t wanted) {
         std::vector<std::thread> helpers;
         std::atomic<int> start{0};
-        try {
+        VIBES_TRY {
             for (std::size_t i = 0; i < wanted; ++i) {
                 work.push_back(std::make_unique<workspace<T>>());
                 if (!work.back()->memory) return false;
@@ -269,16 +270,16 @@ public:
             small.reserve(splits * max_buckets);
             large.reserve(splits);
             helpers.reserve(wanted - 1);
-        } catch (const std::bad_alloc&) {
+        } VIBES_CATCH(const std::bad_alloc&) {
             return false;
         }
         for (std::size_t i = 1; i < wanted; ++i) {
-            try {
+            VIBES_TRY {
                 helpers.emplace_back([this, i, &start] {
                     start.wait(0);
                     run(i);
                 });
-            } catch (const std::system_error&) {
+            } VIBES_CATCH(const std::system_error&) {
                 break;
             }
         }

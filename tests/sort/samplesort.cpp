@@ -28,7 +28,7 @@ static_assert(constant_evaluation());
 template<class T, class C>
 void public_calls(C comp) {
     std::mt19937_64 rng(5);
-    for (std::size_t n : {0, 1, 2, 100, 5000, 300'007, 3'000'017}) for (int p = 0; p < patterns; ++p) {
+    for (std::size_t n : {0, 1, 2, 100, 5000, 300'007, emulated ? 1'000 : 3'000'017}) for (int p = 0; p < patterns; ++p) {
         const auto a = input<T>(n, p, rng);
         check(a, comp, [&](T* q, std::size_t m) { vibes::samplesort(q, q + m, comp); });
         check(a, comp, [&](T* q, std::size_t m) { vibes::parallel_sort(q, q + m, comp, 1 + p % 9); });
@@ -80,7 +80,7 @@ void small_teams() {
 template<class T>
 void nan_stays_in_bounds() {
     std::mt19937_64 rng(3);
-    auto a = input<T>(2'000'000, 6, rng);
+    auto a = input<T>(emulated ? 200'000 : 2'000'000, 6, rng);
     for (auto& x : a) if (rng() % 3 == 0) x = std::numeric_limits<T>::quiet_NaN();
     a.insert(a.begin(), 16, T(77));
     a.insert(a.end(), 16, T(77));

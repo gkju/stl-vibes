@@ -3,6 +3,8 @@ cmake_minimum_required(VERSION 3.20)
 project(vibes_distribution_tests CXX)
 
 option(VIBES_SANITIZE "Build with address and undefined behaviour sanitizers" OFF)
+set(VIBES_ARCH native CACHE STRING "The -march of the vector builds")
+option(VIBES_CHECK_SPEED "Fail if something is slower than it should be. Not for shared machines" ON)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_EXTENSIONS OFF)
 if(NOT CMAKE_BUILD_TYPE)
@@ -27,16 +29,16 @@ function(sets_test part suffix)
 endfunction()
 
 foreach(part 0 1 2 3) # Parts only spread the compile time.
-  sets_test(${part} "" -march=native)
+  sets_test(${part} "" -march=${VIBES_ARCH})
   sets_test(${part} "_scalar" -DVIBES_DISABLE_SIMD)
 endforeach()
 
 add_executable(failures failures.cpp)
-options_for(failures -march=native)
+options_for(failures -march=${VIBES_ARCH})
 add_test(NAME failures COMMAND failures)
 
 add_executable(record record.cpp)
-options_for(record -march=native)
+options_for(record -march=${VIBES_ARCH})
 add_test(NAME record COMMAND record)
 
 # Record a program, pick its types with the tool, build it again with them.
@@ -46,15 +48,18 @@ function(chosen_test program sum)
   target_compile_definitions(${program}_record PRIVATE VIBES_RECORD)
   set(choices ${CMAKE_CURRENT_BINARY_DIR}/${program})
   add_custom_command(OUTPUT ${choices}.hpp
-    COMMAND ${CMAKE_COMMAND} -E env VIBES_TRACE=${program}.trace $<TARGET_FILE:${program}_record>
-    COMMAND profile ${program}.trace --header ${choices}.hpp --json ${choices}.json
+    COMMAND ${CMAKE_COMMAND} -E env VIBES_TRACE=${program}.trace ${CMAKE_TEST_LAUNCHER} $<TARGET_FILE:${program}_record>
+    COMMAND ${CMAKE_TEST_LAUNCHER} $<TARGET_FILE:profile> ${program}.trace --header ${choices}.hpp --json ${choices}.json
     DEPENDS ${program}_record profile VERBATIM)
   add_executable(${program}_chosen ${program}.cpp ${choices}.hpp)
   target_compile_definitions(${program}_chosen PRIVATE CHOSEN)
   target_compile_options(${program}_chosen PRIVATE -include ${choices}.hpp)
+  if(VIBES_CHECK_SPEED)
+    target_compile_definitions(${program}_chosen PRIVATE CHECK_SPEED)
+  endif()
   add_executable(${program}_plain ${program}.cpp)
   foreach(t record plain chosen)
-    options_for(${program}_${t} -march=native)
+    options_for(${program}_${t} -march=${VIBES_ARCH})
     add_test(NAME ${program}_${t} COMMAND ${program}_${t})
     set_tests_properties(${program}_${t} PROPERTIES PASS_REGULAR_EXPRESSION "^${sum}")
   endforeach()

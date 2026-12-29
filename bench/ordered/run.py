@@ -40,15 +40,57 @@ def other_cpus(run, seconds=0.0):
     return result, max(0.0, (busy_ticks() - ticks) / hz - own) / max(elapsed, 0.01)
 
 
-def timed(command, limit, log):
+def memory():
+    """MB available, MB of swap in use, and pages swapped since the machine started."""
+    with open("/proc/meminfo") as f:
+        m = {l.split(":")[0]: int(l.split()[1]) // 1024 for l in f}
+    with open("/proc/vmstat") as f:
+        v = dict(l.split() for l in f)
+    return m["MemAvailable"], m["SwapTotal"] - m["SwapFree"], int(v["pswpin"]) + int(v["pswpout"])
+
+
+class Watched:
+    """Runs a command, and records the memory it used and which L3 it had.
+
+    A processor can have groups of cores with different L3 sizes, and a virtual
+    machine does not say which one it runs on. bench/ordered/probe.cpp tells them
+    apart by the latency of 56 MB.
+    """
+
+    def __init__(self, path, probe):
+        self.file = open(path, "w", newline="")
+        self.rows = csv.writer(self.file, lineterminator="\n")
+        self.rows.writerow(["command", "l3_ns_before", "l3_ns_after", "available_mb", "swap_mb", "swapped_pages", "peak_mb"])
+        self.probe = probe
+
+    def latency(self, pin):
+        return subprocess.run([*pin, self.probe], check=True, capture_output=True, text=True).stdout.strip() if self.probe else ""
+
+    def __call__(self, command):
+        before = self.latency(command[:3])
+        available, swap, pages = memory()
+        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as run:
+            out = run.stdout.read()
+            _, status, usage = os.wait4(run.pid, 0)
+            run.returncode = os.waitstatus_to_exitcode(status)
+        if run.returncode:
+            raise subprocess.CalledProcessError(run.returncode, command)
+        swapped = memory()[2] - pages
+        self.rows.writerow([" ".join(command[3:]), before, self.latency(command[:3]), available, swap, swapped, usage.ru_maxrss // 1024])
+        self.file.flush()
+        return out, swapped
+
+
+def timed(command, limit, log, watched, wait=time.sleep):
+    """wait can give up a lock that other benchmarks need while the machine is busy."""
     for attempt in range(60):
         _, load = other_cpus(lambda: time.sleep(0.25))
         if load <= limit:
-            out, load = other_cpus(lambda: subprocess.run(command, check=True, capture_output=True, text=True).stdout)
-            if load <= limit:
+            (out, swapped), load = other_cpus(lambda: watched(command))
+            if load <= limit and not swapped:
                 return [r for r in csv.reader(out.splitlines())]
         print(f"{load:.1f} other CPUs busy, retrying {' '.join(command[3:])}", file=log, flush=True)
-        time.sleep(min(20, 1 + attempt))
+        wait(min(20, 1 + attempt))
     sys.exit("the machine did not become quiet")
 
 
@@ -61,11 +103,13 @@ def main():
     p.add_argument("--types", default=",".join(TYPES))
     p.add_argument("--sizes", default=",".join(map(str, SIZES)))
     p.add_argument("--quiet", type=float, default=2.0, help="other CPUs allowed to be busy")
+    p.add_argument("--probe", help="bench/ordered/probe.cpp, compiled")
     p.add_argument("--out", required=True)
     a = p.parse_args()
 
     samples = collections.defaultdict(list)
     order = []
+    watched = Watched(a.out + ".machine.csv", a.probe)
     with open(a.out + ".log", "w") as log:
         for round_ in range(a.rounds):
             for t in a.types.split(","):
@@ -76,7 +120,7 @@ def main():
                         for i in impls[round_ % len(impls):] + impls[:round_ % len(impls)]:
                             if too_slow(i, t, int(n)):
                                 continue
-                            for impl, type_, size, op, value in timed(["taskset", "-c", str(a.cpu), path, i, t, n], a.quiet, log):
+                            for impl, type_, size, op, value in timed(["taskset", "-c", str(a.cpu), path, i, t, n], a.quiet, log, watched):
                                 key = (compiler, type_, int(size), op)
                                 if key not in samples:
                                     order.append(key)

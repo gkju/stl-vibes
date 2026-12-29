@@ -1,5 +1,7 @@
 #pragma once
 
+#include "text_hash.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <climits>
@@ -9,6 +11,8 @@
 #include <functional>
 #include <memory>
 #include <new>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -43,6 +47,11 @@
 namespace vibes::detail::hashing {
 
 struct inspect; // Defined by the tests.
+
+// With at most this many keys that are not plain numbers, a search goes through all of them, with or without a hash.
+#ifndef VIBES_MOST_WITHOUT_HASH
+#define VIBES_MOST_WITHOUT_HASH 4
+#endif
 
 inline constexpr std::size_t npos = ~std::size_t{0};
 
@@ -79,11 +88,34 @@ inline std::uint64_t mix(std::uint64_t h) noexcept {
 #endif
 }
 
+// The standard library hashes these strings by their bytes, in a function that
+// is not inline. Nobody can replace it, so the tables may use a faster one.
+// Strings of other types have no hash in the standard, and programs bring their own.
+template<class C>
+inline constexpr bool standard_letter = std::is_same_v<C, char> || std::is_same_v<C, wchar_t> || std::is_same_v<C, char8_t> || std::is_same_v<C, char16_t> || std::is_same_v<C, char32_t>;
+template<class Hash>
+inline constexpr bool standard_text_hash = false;
+#if VIBES_WIDE_PRODUCT
+template<class C>
+inline constexpr bool standard_text_hash<std::hash<std::basic_string<C, std::char_traits<C>, std::allocator<C>>>> = standard_letter<C>;
+template<class C>
+inline constexpr bool standard_text_hash<std::hash<std::basic_string_view<C, std::char_traits<C>>>> = standard_letter<C>;
+
+// The key may be anything that converts to the string that the hash takes.
+template<class Text>
+std::uint64_t hash_text(const std::hash<Text>&, const std::type_identity_t<Text>& text) noexcept {
+    return hash_bytes(text.data(), text.size() * sizeof(typename Text::value_type));
+}
+#endif
+
 template<class Hash, class Q>
 std::uint64_t hash_with(const Hash& hash, const Q& q) noexcept(noexcept(hash(q))) {
-    const auto h = static_cast<std::uint64_t>(hash(q));
-    if constexpr (requires { typename Hash::is_avalanching; }) return h;
-    else return mix(h);
+#if VIBES_WIDE_PRODUCT
+    if constexpr (standard_text_hash<Hash>) return hash_text(hash, q);
+    else
+#endif
+    if constexpr (requires { typename Hash::is_avalanching; }) return static_cast<std::uint64_t>(hash(q));
+    else return mix(static_cast<std::uint64_t>(hash(q)));
 }
 
 template<class T>
@@ -94,6 +126,20 @@ template<class Key, class Hash, class Equal>
 inline constexpr bool plain_key = (std::is_integral_v<Key> || std::is_enum_v<Key> || std::is_pointer_v<Key>) &&
     (sizeof(Key) == 4 || sizeof(Key) == 8) &&
     (std::is_same_v<Equal, std::equal_to<Key>> || (std::is_same_v<Equal, std::equal_to<>> && !transparent<Hash>));
+
+// Keys that are equal always have the same hash, because both come from the
+// standard library. Programs may break that rule in their own functions, and
+// also specialise std::hash and std::equal_to for their own types. For those,
+// a hash has to match too, as it does in std.
+template<class Key>
+inline constexpr bool library_key = std::is_arithmetic_v<Key>;
+template<class C>
+inline constexpr bool library_key<std::basic_string<C, std::char_traits<C>, std::allocator<C>>> = std::is_arithmetic_v<C>;
+template<class C>
+inline constexpr bool library_key<std::basic_string_view<C, std::char_traits<C>>> = std::is_arithmetic_v<C>;
+template<class Key, class Hash, class Equal>
+inline constexpr bool keys_suffice = library_key<Key> && std::is_same_v<Hash, std::hash<Key>> &&
+    (std::is_same_v<Equal, std::equal_to<Key>> || std::is_same_v<Equal, std::equal_to<>>);
 
 // ----------------------------------------------------------------- storage
 
@@ -133,8 +179,10 @@ template<std::size_t Align>
 std::byte* no_groups() noexcept { return const_cast<std::byte*>(nothing<Align>); }
 
 inline void prefetch([[maybe_unused]] const void* p) noexcept {
-#if defined(__GNUC__)
+#if defined(__GNUC__) || defined(__clang__)
     __builtin_prefetch(p);
+#elif VIBES_HASH_AVX512 || VIBES_HASH_SSE2
+    _mm_prefetch(static_cast<const char*>(p), _MM_HINT_T0);
 #endif
 }
 
@@ -225,6 +273,25 @@ protected:
         tags_[g].tag[i] = p.tag;
     }
     void unmark(std::size_t pos) noexcept { tags_[pos >> shift].tag[pos & width] = 0; }
+    // Fills an empty lone group with what each(put) passes to put(hash, cell). Writes all tags at once, since reading
+    // 16 bytes just after writing some of them one by one makes the CPU wait.
+    template<class Each>
+    std::size_t fill_group(Each each) noexcept {
+        std::uint64_t word[2]{};
+        std::size_t n = 0;
+        each([&](std::uint64_t h, Cell value) {
+            word[n / 8] |= std::uint64_t{probe(h).tag} << n % 8 * 8;
+            cells_[n++] = value;
+        });
+#if VIBES_HASH_AVX512 || VIBES_HASH_SSE2
+        _mm_store_si128(reinterpret_cast<__m128i*>(tags_), _mm_set_epi64x(static_cast<long long>(word[1]), static_cast<long long>(word[0])));
+#else
+        tags t{};
+        for (std::size_t i = 0; i < n; ++i) t.tag[i] = static_cast<std::uint8_t>(word[i / 8] >> i % 8 * 8);
+        tags_[0] = t;
+#endif
+        return n;
+    }
 };
 
 template<class Key, class Word>
@@ -387,11 +454,17 @@ public:
         *this = table();
     }
     void forget_all() noexcept { // Every cell is free again. The memory stays.
+        size_ = 0;
         if (!allocated()) return;
         this->empty_groups(groups());
-        size_ = 0;
         limit_ = limit_of(cells_);
     }
+    // A container may keep its first few elements out of the table. While the
+    // table has no memory, it only counts them.
+    void count_one() noexcept { ++size_; }
+    template<class Each>
+    void fill(Each each) noexcept { size_ = this->fill_group(each); }
+    void uncount_one() noexcept { --size_; }
     // Byte for byte, from a table with as many cells. For trivially copyable cells.
     void copy_bytes(const table& o) noexcept {
         std::memcpy(this->base(), o.base(), Groups::bytes(groups(), cells_));
@@ -404,6 +477,10 @@ public:
     // For plain keys, whether k is here, or the address of its cell. Neither
     // packs a position.
     template<bool Value, class Key>
+#if defined(_MSC_VER) && !defined(__clang__)
+    // Otherwise MSVC can call this once per key in a membership loop.
+    __forceinline
+#endif
     auto lookup_key(std::uint64_t h, const Key& k) const noexcept {
         const probe p(h);
         std::size_t g = home(h);

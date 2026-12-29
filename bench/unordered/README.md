@@ -8,7 +8,8 @@
 
 - One Ryzen 9 9950X3D under WSL2, GCC 15.2 and Clang 21.1.8, `-O3 -march=znver5`. Clang also uses libstdc++. WSL does not show which cores have the larger L3 cache, so we do not know which kind the timings used.
 - Every timing is its own process, pinned to one CPU. The table has the median of three rounds, and the implementations take turns. A run is repeated if other programs kept more than half a CPU busy.
-- Every container uses the same `std::hash`. Values are 64-bit integers.
+- Every container is given `std::hash`. Values are 64-bit integers. For strings, ours replace it with their own hash
+  (`detail/text_hash.hpp`), so part of the difference there comes from the hash and not from the table.
 - Sizes are 16, 256, 3,000, 65,536, 1,048,576 and 1,600,000 elements. For small sizes there are many containers, with 65,536 elements in total. 3,000 and 1,600,000 nearly fill our tables for 64-bit keys, which is their worst case for searching.
 - Lookups use random keys.
 - Of the 5148 medians, 675 come from rounds that were more than 30% apart. Small differences in single rows mean little.
@@ -346,4 +347,11 @@ For elements of different sizes, build `sizes.cpp` once for each version of the 
 ```sh
 g++ -std=c++20 -O3 -DNDEBUG -march=native -Iinclude bench/unordered/sizes.cpp -o build-sizes
 python3 bench/unordered/sizes.py ours=./build-sizes:fastfast boost=./build-sizes:boost --cpu 12 --out sizes.csv
+```
+
+`few_strings.py` compares maps with 1 to 100 strings between commits and with `std`. It builds each commit's headers with both compilers and three alignments of the code, and runs every container in a process of its own, because in a shared one the memory that one container has freed slows down the next. `few_strings.py --help` has more.
+
+```sh
+python3 bench/unordered/few_strings.py build before=main after=HEAD
+python3 bench/unordered/few_strings.py time before:unordered,fast,fastfast after:unordered,fast,fastfast --cpu 12
 ```
