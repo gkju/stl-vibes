@@ -494,6 +494,10 @@ public:
     void prepare(const Allocator& alloc, const cursor& c) {
         if (root_ == null) return reserve_leaf(alloc);
         if (!full(c.leaf)) [[likely]] return moves_soon(alloc);
+        prepare_split(alloc, c);
+    }
+    template<class Allocator>
+    VIBES_OUT_OF_LINE void prepare_split(const Allocator& alloc, const cursor& c) {
         reserve_leaf(alloc);
         int h = 0;
         while (h < height_ && inner_at(c.node[h]).keys.count == capacity - 1) ++h;
@@ -519,6 +523,12 @@ public:
         }
     }
 
+    // Lists an element of a pinned container. A named type, so that all callers share the
+    // code for splitting a leaf.
+    struct hang {
+        link* e;
+        void operator()(leaf& l, int p, handle h) const noexcept { Layout::put(l, p, h, e); }
+    };
     // Add an element at c. fill(leaf, pos, handle) writes it into a free place.
     // Returns whether the path in c still holds. Leaf and position always do.
     template<class Fill>
@@ -532,18 +542,26 @@ public:
             at(root_).keys.count = 1;
             return true;
         }
-        const auto add = [&](handle i, int p) {
-            leaf& l = at(i);
-            Layout::open(l, p);
-            fill(l, p, i);
-            ++l.keys.count;
-            c.leaf = i;
-            c.pos = p;
-        };
         if (!full(c.leaf)) [[likely]] {
-            add(c.leaf, c.pos);
+            add_here(c, c.leaf, c.pos, fill);
             return true;
         }
+        split(c, fill);
+        return false;
+    }
+
+private:
+    template<class Fill>
+    void add_here(cursor& c, handle i, int p, Fill& fill) noexcept {
+        leaf& l = at(i);
+        Layout::open(l, p);
+        fill(l, p, i);
+        ++l.keys.count;
+        c.leaf = i;
+        c.pos = p;
+    }
+    template<class Fill>
+    VIBES_OUT_OF_LINE void split(cursor& c, Fill& fill) noexcept {
         // Halve the leaf, except that ascending input leaves full leaves behind.
         const handle left = c.leaf, right = rest().leaves.take();
         const bool ascending = c.pos == leaf_capacity && in_last_leaf(c);
@@ -551,13 +569,14 @@ public:
         const bool goes_left = c.pos < middle;
         const int keep = ascending ? leaf_capacity : goes_left ? middle - 1 : middle;
         shift(right, 0, left, keep, leaf_capacity - keep);
-        if (goes_left) add(left, c.pos);
-        else add(right, c.pos - keep);
+        if (goes_left) add_here(c, left, c.pos, fill);
+        else add_here(c, right, c.pos - keep, fill);
         // What pointed at the old leaf as the last one below it now means the right half.
         if constexpr (Layout::items_are_leaves) set_separator(c, 0, c.slot[0], right);
         add_child(c, 0, last_slot(left), last_item(left), right);
-        return false;
     }
+
+public:
 
     // ----------------------------------------------------------- erasing
 
@@ -628,10 +647,7 @@ public:
             if (!small()) {
                 blocks = rest().more.blocks;
                 room = rest().more.room;
-                rest().leaves.release(alloc);
-                rest().inners.release(alloc);
-                rest().more.elements.release(alloc);
-                remainder_block(rest_).deallocate(alloc);
+                release_rest(alloc);
             }
             while (blocks) {
                 const int before = few::room_before(blocks);
@@ -641,13 +657,20 @@ public:
                 room = before;
             }
         } else if (small()) few::deallocate(alloc, nodes_, room_);
-        else {
-            rest().leaves.release(alloc);
-            rest().inners.release(alloc);
-            remainder_block(rest_).deallocate(alloc);
-        }
+        else release_rest(alloc);
         forget();
     }
+
+private:
+    template<class Allocator>
+    VIBES_OUT_OF_LINE void release_rest(const Allocator& alloc) noexcept {
+        rest().leaves.release(alloc);
+        rest().inners.release(alloc);
+        if constexpr (pinned) rest().more.elements.release(alloc);
+        remainder_block(rest_).deallocate(alloc);
+    }
+
+public:
 
     // ------------------------------------------------- without a tree
 
@@ -779,7 +802,7 @@ public:
     }
     // Turn the small form into a tree.
     template<class Allocator>
-    void plant(const Allocator& alloc) {
+    VIBES_OUT_OF_LINE void plant(const Allocator& alloc) {
         auto block = raw_block<alignof(std::max_align_t)>::allocate(alloc, sizeof(remainder));
         auto* r = ::new (static_cast<void*>(block.start)) remainder;
         if (size_) {
@@ -808,7 +831,7 @@ public:
                 cursor c;
                 for (int i = 0; i < n; ++i) {
                     c.pos += last(c);
-                    insert(c, [&](leaf& l, int p, handle h) { Layout::put(l, p, h, from[i]); });
+                    insert(c, hang{from[i]});
                     from[i] = no_element();
                 }
                 return;
@@ -1165,6 +1188,7 @@ private:
     // ---------------------------------------------------------- growing
 
     // Child c.slot[h] was split. s separates it from right, its second half.
+    VIBES_OUT_OF_LINE
     void add_child(const cursor& c, int h, slot s, item e, handle right) noexcept {
         if (h == height_) {
             const handle top = rest().inners.take();
@@ -1230,6 +1254,7 @@ private:
     // The leaf in c is less than half full. Merge it with a neighbour under the
     // same parent, or share evenly if both do not fit in one. c keeps following
     // its element, but its path is no longer right.
+    VIBES_OUT_OF_LINE
     void balance_leaf(cursor& c) noexcept {
         inner& in = inner_at(c.node[0]);
         const int i = c.slot[0] < in.keys.count ? c.slot[0] : c.slot[0] - 1;
@@ -1276,6 +1301,7 @@ private:
     }
 
     // The node at level h - 1 lost a child. The same for inner nodes.
+    VIBES_OUT_OF_LINE
     void balance_inner(const cursor& c, int h) noexcept {
         const handle low = c.node[h - 1];
         inner& in = inner_at(low);

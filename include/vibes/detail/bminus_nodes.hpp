@@ -35,6 +35,16 @@
 // The parts every ordered container shares: what a node compares against, the
 // arrays inside a node, the search in one node, and the memory behind nodes.
 // The layout follows Sergey Slotin's B- tree, as wiki/bminus.md explains.
+// For steps that few calls take, such as splitting a node. Compilers inline them in every
+// caller otherwise, and programs with many containers grow by megabytes.
+#if defined(__GNUC__)
+#define VIBES_OUT_OF_LINE [[gnu::noinline]]
+#elif defined(_MSC_VER)
+#define VIBES_OUT_OF_LINE __declspec(noinline)
+#else
+#define VIBES_OUT_OF_LINE
+#endif
+
 namespace vibes::detail::bminus {
 
 using index = std::uint32_t;           // Nodes are named by their place in an array.
