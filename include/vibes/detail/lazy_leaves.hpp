@@ -145,7 +145,7 @@ std::uint32_t equal_mask(const K* a, K q) noexcept {
 template<class Key, class Mapped, class Compare>
 struct lazy_layout {
     using lazy_leaves = void; // What the tree looks for.
-    static constexpr bool pinned = false, prefixed = false, items_are_leaves = false;
+    static constexpr bool pinned = false, tight = false, prefixed = false, items_are_leaves = false;
     static constexpr guide inner_guide = guide::number, leaf_guide = guide::number;
     static constexpr direction dir = direction_of<Compare, Key>;
     static constexpr bool all_plain = plain<Key> && plain<Mapped>;

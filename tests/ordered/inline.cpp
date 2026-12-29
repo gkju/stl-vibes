@@ -1,4 +1,5 @@
 // fastset, fastmap, fastfastset and fastfastmap against std::set and std::map.
+#include <vibes/fastbuffer.hpp>
 #include <vibes/fastmap.hpp>
 #include <vibes/fastset.hpp>
 
@@ -343,6 +344,43 @@ void exceptions() {
     CHECK(live == 0);
 }
 
+// Assigning a list keeps the comparator, like in std.
+struct directed {
+    int sign;
+    explicit directed(int s) : sign(s) {}
+    bool operator()(int a, int b) const { return sign * a < sign * b; }
+};
+bool downwards(int a, int b) { return b < a; }
+
+template<class S, class C>
+void assign_list(const C& by, const auto& before, const auto& after) {
+    S s(by);
+    for (int round = 0; round < 2; ++round) {
+        s.insert(before);
+        s = after;
+        CHECK(s.size() == after.size());
+        std::vector<int> keys;
+        s.for_each([&](const auto& k, const auto&...) { keys.push_back(k); });
+        CHECK((keys == std::vector<int>{3, 2, 1}));
+        s = {};
+        CHECK(s.empty());
+    }
+}
+template<class C>
+void assign_lists(const C& by) {
+    const std::initializer_list<int> a{5, 6, 1}, b{2, 1, 3};
+    assign_list<vibes::fastset<int, C>>(by, a, b);
+    assign_list<vibes::fastfastset<int, C>>(by, a, b);
+    assign_list<vibes::fastwriteset<int, C>>(by, a, b);
+    assign_list<vibes::fastbufferset<int, C>>(by, a, b);
+    using pairs = std::initializer_list<std::pair<int, int>>;
+    const pairs c{{5, 0}, {1, 0}}, d{{2, 1}, {1, 1}, {3, 1}};
+    assign_list<vibes::fastmap<int, int, C>>(by, c, d);
+    assign_list<vibes::fastfastmap<int, int, C>>(by, c, d);
+    assign_list<vibes::fastwritemap<int, int, C>>(by, c, d);
+    assign_list<vibes::fastbuffermap<int, int, C>>(by, c, d);
+}
+
 void element_requirements() {
     vibes::fastfastmap<int, std::unique_ptr<int>> m;
     for (int i = 0; i < 1000; ++i) CHECK(m.try_emplace(i * 7 % 1000, std::make_unique<int>(i)));
@@ -353,6 +391,18 @@ void element_requirements() {
     CHECK(s.insert(std::make_unique<int>(3)).second && **s.begin() == 3);
     vibes::fastset<std::string, std::less<>> t{"b", "a", "b"};
     CHECK(t.size() == 2 && t.contains("a") && *t.find(std::string_view("b")) == "b" && t.find("c") == t.end());
+    // Lists of elements, and not one string made from two pointers.
+    t.insert({"c", "d"});
+    CHECK(t.size() == 4 && t.contains("d"));
+    vibes::fastfastset<std::string> bare;
+    bare.insert({"c", "d"});
+    CHECK(bare.size() == 2);
+    vibes::fastmap<std::string, std::string> words;
+    words.insert({{"a", "b"}, {"c", "d"}}), words.insert({"e", "f"});
+    CHECK(words.size() == 3 && words.at("c") == "d");
+    vibes::fastfastmap<std::string, std::string> bare_words;
+    bare_words.insert({{"a", "b"}, {"c", "d"}});
+    CHECK(bare_words.size() == 2);
     std::vector<int> v{3, 1, 2, 3};
     vibes::fastset<int> d(v.begin(), v.end());
     CHECK(d.size() == 3 && *d.begin() == 1 && d.begin().operator->().value == 1);
@@ -438,6 +488,8 @@ int main() {
         sets<double, std::greater<>, vibes::fastwriteset<double, std::greater<>>>(131);
         sets<std::string, std::less<std::string>, vibes::fastwriteset<std::string>>(141, {}, 10000);
         maps<int, std::less<int>, vibes::fastwritemap<int, std::string>>(5);
+        assign_lists(directed(-1));
+        assign_lists(&downwards);
         element_requirements();
         first_bytes();
         short_texts<vibes::fastset, std::less<>>();

@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 project(vibes_unordered_tests CXX)
 
 option(VIBES_SANITIZE "Build with address and undefined behaviour sanitizers" OFF)
+set(VIBES_ARCH native CACHE STRING "The -march of the vector builds")
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_EXTENSIONS OFF)
 if(NOT CMAKE_BUILD_TYPE)
@@ -24,7 +25,7 @@ function(unordered_test part suffix)
 endfunction()
 
 foreach(part RANGE 3) # Parts only spread the compile time.
-  unordered_test(${part} "" -march=native)
+  unordered_test(${part} "" -march=${VIBES_ARCH})
   unordered_test(${part} "_scalar" -DVIBES_DISABLE_SIMD)
-  unordered_test(${part} "_small_segments" -march=native -DVIBES_SEGMENT_BYTES=2048) # Splits much earlier.
+  unordered_test(${part} "_small_segments" -march=${VIBES_ARCH} -DVIBES_SEGMENT_BYTES=2048) # Splits much earlier.
 endforeach()

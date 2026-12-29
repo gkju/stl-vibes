@@ -1,8 +1,11 @@
 #pragma once
 
+#include "detail/checked.hpp"
+#include "detail/failure.hpp"
 #include "detail/found.hpp"
 #include "detail/segments.hpp"
 
+#include <atomic>
 #include <initializer_list>
 #include <iterator>
 #include <limits>
@@ -47,6 +50,29 @@ struct change_count {
     void erased() noexcept { ++n; }
     void moved() noexcept { n += one_move; }
     static void swapped(change_count& a, change_count& b) noexcept { a.n = b.n = std::max(a.n, b.n) + one_move; }
+};
+
+// Where begin() last found the first element. Otherwise a loop that erases the first element until none is left
+// would search the empty start again each time. Insertions don't have to know about it: an erasure makes the
+// size smaller by one and the change_count larger by one, so their sum only stays the same if nothing was
+// inserted or moved. Several threads may call begin() at once, and then all of them find the same.
+class first_seen {
+    static constexpr std::uint64_t never = ~std::uint64_t{0};
+    mutable std::atomic<std::size_t> at_{0};
+    mutable std::atomic<std::uint64_t> then_{never};
+
+public:
+    first_seen() = default;
+    // Belongs to one container. A copy starts without it.
+    first_seen(const first_seen&) noexcept {}
+    first_seen& operator=(const first_seen&) noexcept { return *this; }
+
+    std::uint64_t then() const noexcept { return then_.load(std::memory_order_acquire); }
+    std::size_t at() const noexcept { return at_.load(std::memory_order_relaxed); }
+    void found(std::size_t at, std::uint64_t now) const noexcept {
+        at_.store(at, std::memory_order_relaxed);
+        then_.store(now, std::memory_order_release);
+    }
 };
 
 // Elements of up to this many bytes may sit in the table itself.
@@ -305,7 +331,7 @@ protected:
             p.kept = true;
             return {at, true, h};
         } else {
-            if (!index_.has_room(h)) [[unlikely]] return {fill_grown(h, std::forward<K>(k), std::forward<Args>(args)...), true, h};
+            if (!index_.has_room(h) || pace_.due(size() / 8)) [[unlikely]] return {fill_grown(h, std::forward<K>(k), std::forward<Args>(args)...), true, h};
             return {fill(h, std::forward<K>(k), std::forward<Args>(args)...), true, h};
         }
     }
@@ -323,7 +349,15 @@ protected:
     // ------------------------------------------- positions, for iterators
 
     // The number of the element, or of the cell if the elements are inside.
-    std::size_t first() const noexcept { if constexpr (inside) return index_.first(); else return store_.first(); }
+    std::size_t first() const noexcept {
+        const std::uint64_t now = index_.size() + changes_.n;
+        const std::size_t from = first_.then() == now ? first_.at() : 0;
+        std::size_t n;
+        if constexpr (inside) n = index_.first(from);
+        else n = store_.first(from);
+        if (n != from || !from) first_.found(n, now);
+        return n;
+    }
     std::size_t next(std::size_t pos) const noexcept { if constexpr (inside) return index_.next(pos); else return store_.next(pos); }
     bool holds(std::size_t pos) const noexcept { if constexpr (inside) return index_.holds(pos); else return store_.holds(pos); }
     decltype(auto) seen_at(std::size_t pos) const noexcept {
@@ -368,7 +402,7 @@ private:
     found<const Key> key_or_nothing(spot at) const noexcept { return at ? found<const Key>(key_at(at)) : nullptr; }
     found<mapped> value_or_nothing(spot at) const noexcept requires is_map { return at ? found<mapped>(value_at(at)) : nullptr; }
     static spot existing(spot at) {
-        if (!at) throw std::out_of_range("vibes: no such key");
+        if (!at) ::vibes::detail::fail<std::out_of_range>("vibes: no such key");
         return at;
     }
     template<class F, class Self, class At>
@@ -401,6 +435,7 @@ private:
                 change_count& changes;
                 ~tell() { changes.moved(); }
             } always{changes_};
+            if constexpr (always_move) index_.rebuild_for(alloc_, size() + 1, hash_of());
             index_.make_room(alloc_, h, hash_of());
         }
         if constexpr (is_map) return fill(h, std::move(made.key), std::move(made.value));
@@ -440,7 +475,7 @@ private:
     }
 
     void rebuild(size_type n) {
-        if (n > max_size()) throw std::length_error("vibes: too many elements");
+        if (n > max_size()) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
         index_.rebuild_for(alloc_, n, hash_of());
         if constexpr (inside) changes_.moved();
     }
@@ -472,15 +507,15 @@ private:
     void copy_elements(const flat_table& o) {
         if (o.empty()) return;
         if constexpr (!inside) {
-            try {
+            VIBES_TRY {
                 store_.copy_all(alloc_, o.store_, [&](element* to, element& from) {
                     if constexpr (Move) alloc_traits::construct(alloc_, to, std::move(from));
                     else alloc_traits::construct(alloc_, to, std::as_const(from));
                 });
                 index_.template copy_all<false>(alloc_, o.index_);
-            } catch (...) {
+            } VIBES_CATCH(...) {
                 destroy();
-                throw;
+                VIBES_THROW_AGAIN;
             }
         } else index_.template copy_all<Move>(alloc_, o.index_);
         changes_.moved();
@@ -494,6 +529,8 @@ protected:
     index index_;
     [[no_unique_address]] store store_;
     change_count changes_;
+    [[no_unique_address]] detail::move_pace pace_;
+    first_seen first_;
     const Equal& equal() const noexcept { return equal_; }
 };
 
@@ -645,7 +682,7 @@ private:
     }
     std::size_t current() const {
         const std::size_t pos = place();
-        if (pos == npos) [[unlikely]] throw std::out_of_range("vibes: the element was erased");
+        if (pos == npos) [[unlikely]] ::vibes::detail::fail<std::out_of_range>("vibes: the element was erased");
         return pos;
     }
 

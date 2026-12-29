@@ -2,6 +2,7 @@
 
 #include "../distribution.hpp"
 #include "bit_tree.hpp"
+#include "failure.hpp"
 #include "rest_tree.hpp"
 
 // Buckets in key order. The distribution says which bucket a key belongs to, so a
@@ -242,6 +243,10 @@ public:
         return s.leaf == bminus::nowhere ? const_cast<Mapped&>(buckets_[s.where].mapped[s.pos]) : *rest_.value({s.leaf, s.pos});
     }
 
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized" // c is only read once started is true.
+#endif
     // Call f(bits), or f(bits, value), in order from s on, up to but not including hi.
     // Stops when f returns false.
     template<class F>
@@ -291,6 +296,9 @@ public:
         }
         hand_over();
     }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
     // --------------------------------------------------------- changing
 
@@ -555,7 +563,7 @@ private:
     }
     // count empty buckets, in a container that has none.
     void make_buckets(std::size_t count) {
-        if (count > std::numeric_limits<std::uint32_t>::max()) throw std::length_error("vibes: too many elements");
+        if (count > std::numeric_limits<std::uint32_t>::max()) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
         occupied_.allocate(alloc_, count);
         block_ = block::allocate(alloc_, count * sizeof(bucket));
         buckets_ = reinterpret_cast<bucket*>(block_.aligned());
@@ -612,7 +620,7 @@ private:
         typename rest::cursor end;
         bool known = false;
         std::size_t i = ~std::size_t{0};
-        try { walk(first(), nullptr, [&](bits k, auto&... value) {
+        VIBES_TRY { walk(first(), nullptr, [&](bits k, auto&... value) {
             if (count) {
                 const std::size_t to = next.places_.place(k);
                 bucket& b = next.buckets_[to];
@@ -628,9 +636,9 @@ private:
             }
             if constexpr (is_map) next.rest_.append(end, known, k, std::move(value...));
             else next.rest_.append(end, known, k, Mapped());
-        }); } catch (...) {
+        }); } VIBES_CATCH(...) {
             give_back(*this, next);
-            throw;
+            VIBES_THROW_AGAIN;
         }
         next.limit_ = count <= 1 ? count * room : count * 17 / 2;
         next.failures_ = failures_;

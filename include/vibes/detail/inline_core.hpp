@@ -19,6 +19,7 @@ struct inline_layout {
     static constexpr guide inner_guide = pick_guide<Key, Compare>(largest_copy);
     static constexpr guide leaf_guide = inner_guide == guide::follow ? guide::copy : inner_guide;
     static constexpr direction dir = direction_of<Compare, Key>;
+    static constexpr bool tight = inner_guide == guide::copy && !(dir != direction::unknown && order_is_fixed<Key>);
     static constexpr bool items_are_leaves = inner_guide == guide::prefix || inner_guide == guide::follow;
     static constexpr bool all_plain = plain<Key> && plain<Mapped>;
 
@@ -46,11 +47,11 @@ struct inline_layout {
         }
         void set_free_link(index i) noexcept { std::memcpy(static_cast<void*>(this), &i, sizeof i); }
         void take_all(leaf& o) noexcept {
-            set_free_link(o.free_link());
             keys.count = 0;
             if (o.keys.count) move(*this, 0, o, 0, o.keys.count, 0);
             keys.count = o.keys.count;
             keys.pad(keys.count);
+            if (!keys.count) set_free_link(o.free_link()); // Padding wrote over it.
         }
     };
 
@@ -161,7 +162,11 @@ public:
     size_type size() const noexcept { return tree_.size(); }
 
     std::size_t count_present(std::span<const Key> keys) const { return tree_.count_present(keys, comp_); }
-    bool contains(const Key& k) const { int p; return tree_.lookup(k, comp_, p) != nowhere; }
+    [[gnu::always_inline]] bool contains(const Key& k) const {
+        if constexpr (tree::quick && (tree::exact || !tree::branches)) return has(k);
+        else if constexpr (tree::quick) return tree_.small() ? has(k) : called_has(k);
+        else return called_has(k);
+    }
     template<class Q> requires transparent<Compare>
     bool contains(const Q& q) const {
         const kept<Q> copy = q;
@@ -173,15 +178,11 @@ public:
     // not change which keys there are.
     template<class F>
     void for_each(F f) const {
-        cursor c;
-        tree_.first(c);
-        run(c, past_end(), f);
+        run_all(f);
     }
     template<class F> requires is_map
     void for_each(F f) {
-        cursor c;
-        tree_.first(c);
-        run(c, past_end(), f);
+        run_all(f);
     }
     // The same for keys that are not before lo, but before hi.
     template<class F>
@@ -228,18 +229,30 @@ public:
     }
 
 protected:
+    [[gnu::always_inline]] index lookup(const Key& k, int& p) const {
+        if constexpr (tree::quick) return tree_.lookup(k, comp_, p);
+        else return called_lookup(k, p);
+    }
+    // The called_ ones leave it to the compiler whether to inline them.
+    index called_lookup(const Key& k, int& p) const { return tree_.lookup(k, comp_, p); }
+    [[gnu::always_inline]] bool has(const Key& k) const {
+        if constexpr (tree::exact && !tree::lazy) if (!tree_.small()) return !tree_.empty() && tree_.has_exact(k);
+        int p;
+        return tree_.lookup(k, comp_, p) != nowhere;
+    }
+    bool called_has(const Key& k) const { return has(k); }
     // lookup() for find(). In a leaf that a set gets from it, the key is always k. Comparing
     // them once more tells the compiler, so that code reading the key through the result
     // uses k and does not wait for the leaf. With a return in place of the trap, GCC
     // turns the comparison into a conditional move, which waits.
     // k is read before the search, as Clang goes on with whichever key it read first.
-    index locate(const Key& k, int& p) const {
+    [[gnu::always_inline]] index locate(const Key& k, int& p) const {
         if constexpr (!is_map && tree::exact && !tree::lazy) {
             const Key wanted = k;
-            const index l = tree_.lookup(wanted, comp_, p);
+            const index l = lookup(wanted, p);
             if (l != nowhere && tree_.keys(l)[p] != wanted) __builtin_trap();
             return l;
-        } else return tree_.lookup(k, comp_, p);
+        } else return lookup(k, p);
     }
 
     static cursor past_end() noexcept {
@@ -256,8 +269,26 @@ protected:
         tree_.settle(c);
     }
 
+    // Whether the search in a tree is inlined, the compiler decides.
     template<bool Inclusive, class Q>
-    cursor bound(const Q& q) const {
+    [[gnu::always_inline]] cursor bound(const Q& q) const {
+        if constexpr (tree::quick) return tree_.small() ? bound_in_few<Inclusive>(q) : bound_in_tree<Inclusive>(q);
+        else return called_bound<Inclusive>(q);
+    }
+    template<bool Inclusive, class Q>
+    cursor called_bound(const Q& q) const { return tree_.small() ? bound_in_few<Inclusive>(q) : bound_in_tree<Inclusive>(q); }
+    template<bool Inclusive, class Q>
+    [[gnu::always_inline]] cursor bound_in_few(const Q& q) const {
+        cursor c = past_end();
+        const int p = tree_.template rank_few<Inclusive>(q, comp_);
+        if (p < static_cast<int>(size())) {
+            c.leaf = 0;
+            c.pos = p;
+        }
+        return c;
+    }
+    template<bool Inclusive, class Q>
+    cursor bound_in_tree(const Q& q) const {
         cursor c = past_end();
         if (empty()) return c;
         tree_.template seek<Inclusive>(c, q, comp_);
@@ -288,18 +319,33 @@ protected:
         }
     }
     template<class F>
+    void run_all(F& f) const {
+        if (tree_.small()) {
+            if (!empty()) run_leaf(0, size_type{0}, size(), f);
+            return;
+        }
+        cursor c;
+        for (bool more = tree_.first(c); more; more = tree_.next_leaf(c)) {
+            if (!run_leaf(c.leaf, 0, tree_.count(c.leaf), f)) break;
+        }
+    }
+    template<class I, class F>
+    bool run_leaf(index i, I p, I last, F& f) const {
+        const Key* keys = tree_.keys(i);
+        Mapped* values = values_of(tree_, i);
+        for (; p < last; ++p) {
+            if constexpr (!is_map) {
+                if (!go_on(f, keys[p])) return false;
+            } else if constexpr (std::is_invocable_v<F&, const Key&, Mapped&>) {
+                if (!go_on(f, keys[p], values[p])) return false;
+            } else if (!go_on(f, keys[p], std::as_const(values[p]))) return false;
+        }
+        return true;
+    }
+    template<class F>
     void run(const cursor& from, const cursor& to, F& f) const {
         tree_.each_leaf(from, to, [&](index i, int p, int last) {
-            const Key* keys = tree_.keys(i);
-            Mapped* values = values_of(tree_, i);
-            for (; p < last; ++p) {
-                if constexpr (!is_map) {
-                    if (!go_on(f, keys[p])) return false;
-                } else if constexpr (std::is_invocable_v<F&, const Key&, Mapped&>) {
-                    if (!go_on(f, keys[p], values[p])) return false;
-                } else if (!go_on(f, keys[p], std::as_const(values[p]))) return false;
-            }
-            return true;
+            return run_leaf(i, p, last, f);
         });
     }
     template<class F>
@@ -355,6 +401,7 @@ protected:
         if (!tree_.locate(c, k, comp_)) return 0;
         destroy(c.leaf, c.pos);
         tree_.erase(c, 1);
+        if constexpr (always_move) tree_.moves_soon(alloc_);
         after_erase();
         ++version_;
         return 1;
@@ -367,6 +414,7 @@ protected:
         if (!tree_.find_few(p, k, comp_)) return 0;
         destroy(0, p);
         tree_.erase_few(p, 1);
+        if constexpr (always_move) tree_.moves_soon(alloc_);
         ++version_;
         return 1;
     }
@@ -386,6 +434,7 @@ protected:
             n -= static_cast<size_type>(k);
             settle(c, complete);
         }
+        if constexpr (always_move) tree_.moves_soon(alloc_);
         after_erase();
     }
     void settle(cursor& c, bool& complete) const {
@@ -445,15 +494,16 @@ private:
             auto* keys = const_cast<K*>(o.tree_.keys(from.leaf));
             Mapped* values = values_of(o.tree_, from.leaf);
             for (int i = 0, n = o.tree_.count(from.leaf); i < n; ++i) {
-                Key key(pass(keys[i]));
-                Mapped mapped([&]() -> decltype(auto) {
+                const auto value = [&]() -> decltype(auto) {
                     if constexpr (is_map) return pass(values[i]);
                     else return none{};
-                }());
+                };
                 if (small) {
-                    tree_.insert_few(static_cast<int>(size()), std::move(key), std::move(mapped));
+                    tree_.append_few(pass(keys[i]), value());
                     continue;
                 }
+                Key key(pass(keys[i]));
+                Mapped mapped(value());
                 if (!known) tree_.last(to);
                 to.pos += !empty();
                 tree_.prepare(alloc_, to);
@@ -481,6 +531,12 @@ class lazy_iterator {
     static constexpr bool is_map = !std::is_same_v<Mapped, none>;
     struct key_only { using value_type = Key; };
     struct both { using value_type = std::pair<Key, Mapped>; };
+    // Whether ++ is inlined by force. Clang gains from that for all keys, but GCC loses in sets of narrow ones.
+#if defined(__GNUC__) && !defined(__clang__)
+    static constexpr bool short_step = is_map || (sizeof(Key) >= 4 && !std::is_same_v<Key, float>);
+#else
+    static constexpr bool short_step = true;
+#endif
 
 public:
     static constexpr bool remembers = plain<Key> && sizeof(Key) <= 16 && std::is_default_constructible_v<Key> && std::is_copy_assignable_v<Key>;
@@ -502,7 +558,7 @@ public:
     template<bool C> requires(Const && !C)
     lazy_iterator(const lazy_iterator<Core, C>& o) noexcept : core_(o.core_), version_(o.version_), leaf_(o.leaf_), pos_(o.pos_), key_(o.key_) {}
 
-    reference operator*() const {
+    [[gnu::always_inline]] reference operator*() const {
         if constexpr (remembers && !is_map) if (version_ == core_->version_) [[likely]] return key_;
         const auto [l, p] = place();
         const Key& key = core_->tree_.keys(l)[p];
@@ -511,11 +567,19 @@ public:
     }
     pointer operator->() const { return pointer{**this}; }
 
-    lazy_iterator& operator++() {
+    // Inlined by force, with real calls only for the rare steps. If those saw the
+    // iterator's address, it would have to live in memory in every loop.
+    [[gnu::always_inline]] lazy_iterator& operator++() {
+        if constexpr (!short_step) return step();
         if (version_ == core_->version_) [[likely]] {
-            if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] return set(leaf_, pos_ + 1);
+            if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] {
+                if (leaf_ == nowhere) __builtin_unreachable(); // Or GCC asks in every step.
+                ++pos_;
+                if constexpr (remembers) key_ = here();
+                return *this;
+            }
             if (core_->tree_.small()) return set(nowhere, 0);
-            return set(core_->template bound<true>(here()));
+            return set(core_->template bound_in_tree<true>(here()));
         }
         const auto [l, p] = look<true>(core_, leaf_, pos_, remembered());
         return set(l, p);
@@ -528,10 +592,19 @@ public:
         core_->tree_.retreat(c);
         return set(c);
     }
+    lazy_iterator& step() {
+        if (version_ == core_->version_) [[likely]] {
+            if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] return set(leaf_, pos_ + 1);
+            if (core_->tree_.small()) return set(nowhere, 0);
+            return set(core_->template bound<true>(here()));
+        }
+        const auto [l, p] = look<true>(core_, leaf_, pos_, remembered());
+        return set(l, p);
+    }
     lazy_iterator operator++(int) { auto old = *this; ++*this; return old; }
     lazy_iterator operator--(int) { auto old = *this; --*this; return old; }
 
-    friend bool operator==(const lazy_iterator& a, const lazy_iterator& b) {
+    [[gnu::always_inline]] friend bool operator==(const lazy_iterator& a, const lazy_iterator& b) {
         const auto [l, p] = a.place();
         const auto [m, q] = b.place();
         return l == m && p == q;
@@ -555,7 +628,7 @@ private:
         }
     }
     // Where the iterator is now. Leaves it unchanged, so reading stays thread-safe.
-    spot place() const {
+    [[gnu::always_inline]] spot place() const {
         if (!core_ || leaf_ == nowhere || version_ == core_->version_) [[likely]] return {leaf_, pos_};
         return look<false>(core_, leaf_, pos_, remembered());
     }
@@ -631,13 +704,13 @@ public:
     const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
     const_reverse_iterator crend() const noexcept { return rend(); }
 
-    iterator find(const Key& k) { return find_key<iterator>(k); }
-    const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
+    [[gnu::always_inline]] iterator find(const Key& k) { return find_key<iterator>(k); }
+    [[gnu::always_inline]] const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
     size_type count(const Key& k) const { return this->contains(k); }
-    iterator lower_bound(const Key& k) { return iterator(this, this->template bound<false>(k)); }
-    const_iterator lower_bound(const Key& k) const { return const_iterator(this, this->template bound<false>(k)); }
-    iterator upper_bound(const Key& k) { return iterator(this, this->template bound<true>(k)); }
-    const_iterator upper_bound(const Key& k) const { return const_iterator(this, this->template bound<true>(k)); }
+    [[gnu::always_inline]] iterator lower_bound(const Key& k) { return iterator(this, this->template bound<false>(k)); }
+    [[gnu::always_inline]] const_iterator lower_bound(const Key& k) const { return const_iterator(this, this->template bound<false>(k)); }
+    [[gnu::always_inline]] iterator upper_bound(const Key& k) { return iterator(this, this->template bound<true>(k)); }
+    [[gnu::always_inline]] const_iterator upper_bound(const Key& k) const { return const_iterator(this, this->template bound<true>(k)); }
 
     template<class Q> requires transparent<Compare>
     iterator find(const Q& q) { return find_like<iterator>(q); }
@@ -677,7 +750,7 @@ private:
     template<class It>
     It first() const noexcept { return It(this, this->tree_.front(), 0); }
     template<class It>
-    It find_key(const Key& k) const {
+    [[gnu::always_inline]] It find_key(const Key& k) const {
         int p = 0;
         const index l = this->locate(k, p);
         return It(this, l, p);

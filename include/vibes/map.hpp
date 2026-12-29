@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/failure.hpp"
 #include "detail/pinned_core.hpp"
 
 #include <stdexcept>
@@ -48,7 +49,7 @@ public:
     T& at(const Key& k) { return const_cast<T&>(std::as_const(*this).at(k)); }
     const T& at(const Key& k) const {
         const auto it = this->find(k);
-        if (it == this->end()) throw std::out_of_range("vibes::map::at");
+        if (it == this->end()) ::vibes::detail::fail<std::out_of_range>("vibes::map::at");
         return it->second;
     }
     T& operator[](const Key& k) { return try_emplace(k).first->second; }

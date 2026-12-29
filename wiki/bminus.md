@@ -18,7 +18,7 @@ The tree builds on Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/d
 
 ![An inner node, a leaf, and a search in one](diagrams/bm-nodes.svg)
 
-- **All keys are in the leaves.** The nodes above only hold copies that show the way, called separators. Separator number `i` is the largest key below child `i`. In the fast versions it can also be a larger key that was removed since.
+- **All keys are in the leaves.** The nodes above only hold copies that show the way, called separators. Separator number `i` is the largest key below child `i`. In the fast versions it can also be a larger key that was removed since, but only if the order can't depend on anything but the keys, as with `std::less` for numbers.
 - **Searching a node has no branches.** AVX-512 compares all its keys with yours, and the number of smaller ones is the position. Unused cells hold the largest possible number, so they never count.
 - **Children are 32-bit numbers, not pointers.** All nodes of one kind sit in one array, and a child is a place in it.
 - **Making room for a key moves all larger ones in the leaf along by one.** For plain keys, prefixes, pointers and values of 4 or 8 bytes, the same few vector instructions do this for any position. `memmove` picks its code by the number of bytes. That number is random here, so the CPU often guesses wrong and loses more time than the move takes. The fast versions close the gap of a removed key in the same way. `set` and `map` keep `memmove` there, because it is faster when a loop removes many keys in order.
@@ -137,8 +137,6 @@ It does have the later `contains`, `try_emplace`, `insert_or_assign`, `erase_if`
 
 ### How fast they are
 
-We withdrew the timings of lookups that each wait for the last. About every fourth repeated the key before it, which made them too fast for every container. They are being measured again, see the [corrections](https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md).
-
 Multisets of 32-bit keys, where each key occurs 4 times. Nanoseconds each, GCC, with 1,024 and 65,536 elements:
 
 | | `std::multiset` | `eastl::multiset` | `vibes::multiset` |
@@ -222,6 +220,7 @@ for (auto it = s.begin(); it != s.end(); ++it)
 - **After a change, an iterator means "the first key not before mine".** If its key was erased, that is the next one.
 - **It looks close by first.** It checks its old place, then the rest of that leaf. Only if the key has left the leaf does it search from the top. In a loop like the one above that almost never happens.
 - **This works for plain keys of up to 16 bytes**, because the iterator carries a copy. With other keys, such as strings, a change ends every iterator. Debug builds check for that.
+- **Unlike in `std`, `++` and `--` may call the comparator**, on keys already visited too. So don't free or change what it reads during a loop over iterators: `for (auto* p : s) delete p;` is only safe if the comparator doesn't follow the pointer. Use `for_each` for that, which never compares while it walks.
 - **`*it` is a value, not a reference.** `&*it` doesn't compile, because the key may move at any time.
 - **`fastmap` gives `pair<const Key&, T&>`**, so `it->second = 5` works. Both references last until the next change.
 - **Hints are accepted but not used**, for instance in `emplace_hint`. They are there so that code written for `std::set` and `std::map` compiles.
@@ -458,7 +457,7 @@ A million random 32-bit keys in a set, GCC, nanoseconds each:
 
 These numbers are from before the leaves moved their keys with vector instructions. In a [later run](https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/write-heavy.csv), adding in random order took 27 to 30% less in the fast versions, and removing one and adding one 35 to 46% less. `vibes::set` has not been timed again at this size.
 
-The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why lookups that wait for each other gain much less than the second row. We withdrew the timings of lookups that each wait for the last. About every fourth repeated the key before it, which made them too fast for every container. They are being measured again, see the [corrections](https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md).
+The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why lookups that wait for each other gain much less than the second row.
 
 <details>
 <summary>Where they lose</summary>

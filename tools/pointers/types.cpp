@@ -1,0 +1,753 @@
+// Reads what rewrite.cpp needs: every place where the type of a set or map is
+// spelled out, and which of them must stay the same type because values pass from
+// one to the other.
+#include "types.hpp"
+#include "source.hpp"
+
+#include <clang/AST/ParentMapContext.h>
+#include <clang/AST/RecursiveASTVisitor.h>
+#include <clang/Lex/Lexer.h>
+
+#include <set>
+
+namespace {
+
+// Sites, each with a key that says which container type it is there. Iterators have
+// the key of their container.
+using found = std::set<std::pair<sym, sym>>;
+
+class typist : public RecursiveASTVisitor<typist> {
+    using base = RecursiveASTVisitor<typist>;
+
+    file& f_;
+    facts& out_;
+    llvm::DenseMap<const Type*, std::set<sym>> keys_;
+    llvm::DenseMap<const Decl*, found> decls_;
+    std::set<const Decl*> open_; // Being looked up, in case a declaration refers to itself.
+    std::map<const ValueDecl*, std::vector<const Expr*>> uses_;
+    std::vector<std::pair<const VarDecl*, const Expr*>> copies_; // auto&& x = *it, of a hash table's iterator it.
+    std::vector<const VarDecl*> passed_; // Parameters that refer to an element of a map.
+    struct wrapped { std::array<edit, 2> edits; sym key, why, at; };
+    std::vector<wrapped> wrapped_; // For every container with this key.
+    std::map<const VarDecl*, const Expr*> each_; // The variables of range-based for loops, and the ranges.
+    found all_;                  // Every site in this file.
+    std::set<const CastExpr*> raw_;
+    std::set<std::tuple<sym, against, sym, sym>> keyed_; // Obstacles for all containers with a key.
+    std::set<std::tuple<sym, sym, sym>> iterates_;       // The same for uses that need iterators.
+    std::set<std::pair<sym, sym>> order_of_;             // Keys of containers whose order is used, but which ones is not clear.
+
+public:
+    explicit typist(file& f) : f_(f), out_(f.out) {}
+    bool shouldVisitTemplateInstantiations() const { return true; }
+    bool shouldVisitImplicitCode() const { return false; }
+
+    bool TraverseDecl(Decl* d) {
+        if (d && !isa<TranslationUnitDecl, NamespaceDecl, LinkageSpecDecl>(d) && f_.foreign(d)) return true;
+        return base::TraverseDecl(d);
+    }
+    void finish() {
+        for (const auto& [v, it] : copies_) {
+            if (written_to(v)) block(it, true, "changes a copy of the element, because the iterators return copies", v->getLocation());
+        }
+        for (const auto* v : passed_) if (written_to(v)) // [](auto&& x) { x.second = 1; }
+            for (const bool hashed : {false, true}) keyed(pair_of(v->getType(), hashed), against::fast_tables, "changes a copy of the element, because the iterators return copies", v->getLocation());
+        compared();
+        for (const auto& [k, types, why, l] : keyed_) {
+            if (types == against::all) out_.keyed.emplace(k, why, l);
+            else for (const auto& [s, x] : all_) if (x == k) out_.obstacles.insert({s, types, why, l});
+        }
+        out_.keys.insert(all_.begin(), all_.end());
+        for (const auto& w : wrapped_) for (const auto& [s, key] : all_) if (key == w.key) {
+            for (const auto& x : w.edits) out_.references.insert({x, s});
+            out_.copied.insert({s, against::fast_trees, w.why, w.at});
+        }
+        for (const auto& [k, what, l] : iterates_) for (const auto& [s, x] : all_) if (x == k) out_.iterates.emplace(s, what, l);
+        for (const auto& [k, l] : order_of_) for (const auto& [s, x] : all_) if (x == k) out_.uses_order.emplace(s, l);
+    }
+
+    // ---------------------------------------------------------------- hooks
+
+    bool VisitVarDecl(VarDecl* v) {
+        if (v->isInvalidDecl() || v->getType()->isDependentType()) return true;
+        hold(v, f_.key(v));
+        if (!copies(v)) copied(v->getType(), v->getLocation());
+        if (v->getInit() && v->getType()->getContainedDeducedType() && isa<DeducedTemplateSpecializationType>(v->getType()->getContainedDeducedType())) deduces(v->getInit());
+        for (const auto* o : v->redecls()) if (o != v) tie({{of(v), v->getType()}, {of(o), o->getType()}});
+        const Expr* init = v->getInit();
+        if (isa<ParmVarDecl>(v) && v->getType()->isLValueReferenceType() && !v->getType()->getPointeeType().isConstQualified() && pair_of(v->getType())) passed_.push_back(v);
+        if (!init || isa<ParmVarDecl>(v)) return true;
+        tie({{of(v), v->getType()}, {in(init), init->getType()}});
+        const auto* it = dereferenced(init);
+        if (!it) return true;
+        const auto how = f_.following(it->getType());
+        const auto* written = v->getTypeSourceInfo();
+        if (how == file::followed::other || !written) return true;
+        const bool map = is_map(it->getType()), hashed = record(it->getType())->getName().contains("Node");
+        if (const auto r = written->getTypeLoc().getAs<ReferenceTypeLoc>()) {
+            const QualType to = r.getPointeeLoc().getType();
+            if (r.getTypePtr()->isLValueReferenceType() && to->getContainedAutoType() && !to.isConstQualified() && !(map && hashed)) {
+                const auto at = f_.sm.getDecomposedLoc(r.getSigilLoc());
+                if (r.getSigilLoc().isFileID()) for (const auto& [s, k] : of(v)) out_.references.insert({{file_name(at.first), at.second, at.second + 1, f_.text("&&")}, s});
+            }
+            if (r.getTypePtr()->isRValueReferenceType() && map) copies_.emplace_back(v, it);
+        }
+        return true;
+    }
+    // auto x = *it; and for (auto x : m), which copy an element of a map. With fastmap they
+    // become value_of(*it) and values_of(m). Whether that is written down.
+    bool copies(const VarDecl* v) {
+        if (!v->getInit() || isa<ParmVarDecl>(v) || v->isInitCapture() || v->getType()->isReferenceType() || !pair_of(v->getType())) return false;
+        const auto* written = v->getTypeSourceInfo();
+        if (!written || !isa_and_nonnull<AutoType>(written->getType()->getContainedDeducedType())) return false;
+        const auto* it = dereferenced(v->getInit());
+        if (!it || !is_map(it->getType()) || f_.following(it->getType()) == file::followed::copy) return false;
+        if (v->isCXXForRangeDecl()) return each_.count(v) && wrap(each_.at(v), "vibes::values_of(", it, pair_of(v->getType()));
+        return wrap(star(v->getInit()), "vibes::value_of(", it, pair_of(v->getType()));
+    }
+    // Writes call before e and ) after it.
+    bool wrap(const Expr* e, const char* call, const Expr* iterator, sym element) {
+        const auto range = e->getSourceRange();
+        if (!range.getBegin().isFileID() || !range.getEnd().isFileID() || isa<InitListExpr>(e->IgnoreImplicit())) return false;
+        const auto from = f_.sm.getDecomposedLoc(range.getBegin()), to = f_.sm.getDecomposedLoc(Lexer::getLocForEndOfToken(range.getEnd(), 0, f_.sm, f_.ast.getLangOpts()));
+        if (from.first != to.first || from.second >= to.second) return false;
+        const std::array edits{edit{file_name(from.first), from.second, from.second, f_.text(call)}, edit{file_name(to.first), to.second, to.second, f_.text(")")}};
+        const sym why = f_.text(std::string("copies an element, which takes ") + call + "...)"), at = f_.where(e->getExprLoc());
+        const auto k = keys(iterator->getType());
+        bool any = false;
+        for (const auto& [s, key] : in(iterator)) if (k.count(key)) {
+            for (const auto& x : edits) out_.references.insert({x, s});
+            out_.copied.insert({s, against::fast_trees, why, at});
+            any = true;
+        }
+        if (!any) wrapped_.push_back({edits, element, why, at}); // Such as a parameter of a template.
+        return true;
+    }
+    bool VisitDecltypeTypeLoc(DecltypeTypeLoc l) { // Also in std::vector<std::decay_t<decltype(*it)>>.
+        const QualType t = l.getTypePtr()->getUnderlyingType();
+        if (!t->isDependentType()) keyed(pair_of(t), against::fast_trees, "uses the type of *it, which would be a pair of references", l.getBeginLoc());
+        return true;
+    }
+    bool VisitReferenceTypeLoc(ReferenceTypeLoc l) {
+        const QualType to = l.getPointeeLoc().getType();
+        if (!to->isDependentType() && pair_of(to) && spelled(to)) keyed(pair_of(to), against::fast_trees, "refers to a std::pair, which would be a copy of the element", l.getBeginLoc());
+        return true;
+    }
+    bool VisitFieldDecl(FieldDecl* v) {
+        if (v->getType()->isDependentType() || v->getParent()->isDependentContext()) return true;
+        hold(v, "f:" + f_.id(v));
+        copied(v->getType(), v->getLocation());
+        if (const auto* i = v->getInClassInitializer()) tie({{of(v), v->getType()}, {in(i), i->getType()}});
+        return true;
+    }
+    bool VisitFunctionDecl(FunctionDecl* d) {
+        if (d->isDependentContext() || d->isInvalidDecl()) return true;
+        copied(d->getReturnType(), d->getLocation());
+        for (const auto* o : d->redecls()) if (o != d) alike(d, o);
+        if (const auto* m = dyn_cast<CXXMethodDecl>(d)) for (const auto* o : m->overridden_methods()) alike(d, o);
+        if (const auto* c = dyn_cast<CXXConstructorDecl>(d); c && c->doesThisDeclarationHaveABody())
+            for (const auto* i : c->inits()) if (i->getInit() && i->getAnyMember()) tie({{of(i->getAnyMember()), i->getAnyMember()->getType()}, {in(i->getInit()), i->getInit()->getType()}});
+        if (d->doesThisDeclarationHaveABody()) returns(d, d->getBody());
+        return true;
+    }
+    bool VisitLambdaExpr(LambdaExpr* l) {
+        if (const auto* t = l->getCallOperator()->getDescribedFunctionTemplate()) for (auto* i : t->specializations()) TraverseDecl(i);
+        return VisitFunctionDecl(l->getCallOperator());
+    }
+    bool VisitCXXRecordDecl(CXXRecordDecl* r) {
+        if (r->isThisDeclarationADefinition() && !r->isDependentContext())
+            for (const auto& b : r->bases()) for (const auto& [s, k] : written(b.getTypeSourceInfo()->getTypeLoc())) out_.sites[s].fixed = true;
+        return true;
+    }
+    // Code that is chosen by the name std::map, such as is_map<std::map<K, V>>.
+    bool VisitClassTemplateSpecializationDecl(ClassTemplateSpecializationDecl* r) {
+        if (const auto from = r->getSpecializedTemplateOrPartial().dyn_cast<ClassTemplatePartialSpecializationDecl*>()) chosen(r->getTemplateArgs(), from->getLocation());
+        else if (r->isExplicitSpecialization()) chosen(r->getTemplateArgs(), r->getLocation());
+        return true;
+    }
+    bool VisitVarTemplateSpecializationDecl(VarTemplateSpecializationDecl* r) {
+        if (const auto from = r->getSpecializedTemplateOrPartial().dyn_cast<VarTemplatePartialSpecializationDecl*>()) chosen(r->getTemplateArgs(), from->getLocation());
+        else if (r->isExplicitSpecialization()) chosen(r->getTemplateArgs(), r->getLocation());
+        return true;
+    }
+    // Memory without a type yet or any more, for operator delete and new (p) T.
+    void raw(const Expr* e) {
+        while (const auto* c = dyn_cast<CastExpr>(e->IgnoreParens())) raw_.insert(c), e = c->getSubExpr();
+    }
+    // A container that something else than its type names: void*, an integer, std::any.
+    bool VisitCastExpr(CastExpr* c) {
+        const auto k = c->getCastKind();
+        if (raw_.contains(c)) return true;
+        if (const auto* from = dyn_cast<CallExpr>(c->getSubExpr()->IgnoreParenImpCasts()); from && from->getDirectCallee() && from->getDirectCallee()->getOverloadedOperator() == OO_New) return true;
+        if (k != CK_BitCast && k != CK_LValueBitCast && k != CK_LValueToRValueBitCast && k != CK_PointerToIntegral && k != CK_IntegralToPointer && k != CK_ReinterpretMemberPointer) return true;
+        const auto a = keys(c->getSubExpr()->getType()), b = keys(c->getType());
+        if (a != b) for (const auto& some : {a, b}) for (const sym x : some) keyed(x, against::all, "is reached through another type, such as void*", c->getExprLoc());
+        return true;
+    }
+    bool VisitCXXTypeidExpr(CXXTypeidExpr* t) {
+        const QualType q = t->isTypeOperand() ? t->getTypeOperand(f_.ast) : t->getExprOperand()->getType();
+        for (const sym k : keys(q)) keyed(k, against::all, "is looked up by its type", t->getExprLoc());
+        return true;
+    }
+    bool VisitCXXThrowExpr(CXXThrowExpr* t) {
+        if (t->getSubExpr()) for (const sym k : keys(t->getSubExpr()->getType())) keyed(k, against::all, "is thrown, and caught by its type", t->getExprLoc());
+        return true;
+    }
+    bool VisitBinaryOperator(BinaryOperator* b) {
+        tie({{in(b->getLHS()), b->getLHS()->getType()}, {in(b->getRHS()), b->getRHS()->getType()}});
+        return true;
+    }
+    bool VisitConditionalOperator(ConditionalOperator* c) {
+        tie({{in(c->getTrueExpr()), c->getTrueExpr()->getType()}, {in(c->getFalseExpr()), c->getFalseExpr()->getType()}});
+        return true;
+    }
+    bool VisitCallExpr(CallExpr* c) {
+        const auto* d = c->getDirectCallee();
+        std::vector<operand> all;
+        std::vector<const Expr*> args(c->arg_begin(), c->arg_end());
+        if (d && d->getOverloadedOperator() == OO_Delete) for (const auto* a : args) raw(a);
+        if (d && d->getIdentifier() && ::in(d->getName(), {"use_count", "unique"}) && isa<CXXMethodDecl>(d) && cast<CXXMethodDecl>(d)->getParent()->isInStdNamespace()) out_.counts.insert(f_.where(c->getExprLoc()));
+        const Expr* me = nullptr;
+        if (const auto* m = dyn_cast<CXXMemberCallExpr>(c)) me = m->getImplicitObjectArgument();
+        else if (isa<CXXOperatorCallExpr>(c) && isa_and_nonnull<CXXMethodDecl>(d)) me = args[0], args.erase(args.begin());
+        if (!d || f_.foreign(d)) {
+            if (me) all.push_back({in(me), me->getType()});
+            for (const auto* a : args) all.push_back({in(a), a->getType()});
+            tie(all);
+            order(d, me, args, c, c->getExprLoc());
+            if (d) handed_over(d, me, args);
+            if (d) algorithm(c, d);
+            if (d && file::in_ranges(d->getDeclContext())) for (const auto* a : args) into_ranges(a);
+            if (const auto* o = dyn_cast<CXXOperatorCallExpr>(c); o && (o->getOperator() == OO_Star || o->getOperator() == OO_Arrow) && me && is_map(me->getType()) && changes(c)) {
+                const auto parent = f_.ast.getParents(*c);
+                if (parent.empty() || !parent[0].get<VarDecl>()) block(me, true, "changes a copy of the element, because the iterators return copies", c->getExprLoc());
+            }
+        } else overloaded(d, c->getExprLoc()), given(d, me, args, c->getExprLoc());
+        if (d && !f_.foreign(d)) for (std::size_t i = 0; i < args.size() && i < d->getNumParams(); ++i) tie({{of(d->getParamDecl(static_cast<unsigned>(i))), d->getParamDecl(static_cast<unsigned>(i))->getType()}, {in(args[i]), args[i]->getType()}});
+        return true;
+    }
+    bool VisitCXXConstructExpr(CXXConstructExpr* c) {
+        const auto* d = c->getConstructor();
+        std::vector<operand> all;
+        for (unsigned i = 0; i < c->getNumArgs(); ++i) {
+            if (f_.foreign(d)) all.push_back({in(c->getArg(i)), c->getArg(i)->getType()});
+            else if (i < d->getNumParams()) tie({{of(d->getParamDecl(i)), d->getParamDecl(i)->getType()}, {in(c->getArg(i)), c->getArg(i)->getType()}});
+        }
+        if (file::in_ranges(d->getParent())) for (const auto* a : c->arguments()) into_ranges(a);
+        if (f_.foreign(d) && c->getNumArgs() > 1) order(d, nullptr, {c->getArgs(), c->getArgs() + c->getNumArgs()}, nullptr, c->getExprLoc());
+        if (f_.foreign(d) && c->getNumArgs() && d->getParent()->getIdentifier() && d->getParent()->getName() == "any") handed_over(d, nullptr, {c->getArgs(), c->getArgs() + c->getNumArgs()});
+        if (!f_.foreign(d)) overloaded(d, c->getExprLoc()), given(d, nullptr, {c->getArgs(), c->getArgs() + c->getNumArgs()}, c->getExprLoc());
+        if (const auto* t = dyn_cast<CXXTemporaryObjectExpr>(c)) all.push_back({written(t->getTypeSourceInfo()->getTypeLoc()), c->getType()});
+        if (const auto* a = c->getType()->getContainedDeducedType(); a && isa<DeducedTemplateSpecializationType>(a)) deduces(c);
+        tie(all);
+        return true;
+    }
+    bool VisitCXXNewExpr(CXXNewExpr* n) {
+        for (unsigned i = 0; i < n->getNumPlacementArgs(); ++i) raw(n->getPlacementArg(i));
+        if (n->getAllocatedTypeSourceInfo() && n->getAllocatedTypeSourceInfo()->getType()->getContainedDeducedType()) keyed(pair_of(n->getAllocatedType()), against::fast_trees, "copies an element, which would copy references to its two halves", n->getExprLoc());
+        else copied(n->getAllocatedType(), n->getExprLoc());
+        if (const auto* c = f_.container(record(n->getAllocatedType())) ? record(n->getAllocatedType()) : nullptr; c && n->getAllocatedTypeSourceInfo())
+            for (const auto& [s, k] : written(n->getAllocatedTypeSourceInfo()->getTypeLoc())) if (k == key(c)) for (const auto x : {against::fast_trees, against::fast_tables}) out_.obstacles.insert({s, x, f_.text("makes one with new, which the check does not follow"), f_.where(n->getExprLoc())});
+        return true;
+    }
+    bool VisitInitListExpr(InitListExpr* l) {
+        const auto* r = l->getType()->getAsRecordDecl();
+        if (!r) return true;
+        unsigned i = 0;
+        for (const auto* f : r->fields()) {
+            if (i >= l->getNumInits()) break;
+            tie({{of(f), f->getType()}, {in(l->getInit(i)), l->getInit(i)->getType()}});
+            ++i;
+        }
+        return true;
+    }
+    bool VisitCXXForRangeStmt(CXXForRangeStmt* s) {
+        if (const auto* v = s->getLoopVariable(); v && s->getRangeInit()) each_[v] = s->getRangeInit();
+        const auto* c = s->getRangeInit();
+        if (c && f_.container(record(c->getType()))) seen(c, s->getForLoc()), iterates(c, "loop", s->getForLoc());
+        return true;
+    }
+    bool VisitDeclRefExpr(DeclRefExpr* d) {
+        near(d->getLocation(), of(d->getDecl()));
+        uses_[d->getDecl()].push_back(d);
+        return true;
+    }
+    bool VisitMemberExpr(MemberExpr* m) {
+        near(m->getMemberLoc(), of(m->getMemberDecl()));
+        return true;
+    }
+    bool VisitTemplateSpecializationTypeLoc(TemplateSpecializationTypeLoc t) { return VisitTypedefTypeLoc(t); }
+    bool VisitTypedefTypeLoc(TypeLoc t) {
+        if (!t.getType()->isDependentType()) near(t.getBeginLoc(), written(t));
+        return true;
+    }
+
+private:
+    // ---------------------------------------------------------------- types
+
+    static bool is_map(QualType iterator) {
+        const auto* e = record(type_arg(record(iterator), 0));
+        return e && e->getIdentifier() && e->getName() == "pair" && type_arg(e, 0).isConstQualified();
+    }
+    std::string spell(QualType t) { return t.getCanonicalType().getUnqualifiedType().getAsString(f_.policy); }
+    sym key(const CXXRecordDecl* r) {
+        if (const auto kind = f_.container(r)) {
+            const bool hashed = *kind == family::unordered_map || *kind == family::unordered_set, map = *kind == family::ordered_map || *kind == family::unordered_map;
+            return f_.text((hashed ? "h " : "t ") + spell(type_arg(r, 0)) + (map ? ", " + spell(type_arg(r, 1)) : ""));
+        }
+        if (!file::iterator_like(r) || f_.following(QualType(r->getTypeForDecl(), 0)) == file::followed::other) return 0;
+        const QualType e = type_arg(r, 0);
+        const std::string start = r->getName().contains("Node") ? "h " : "t ";
+        const auto* p = record(e);
+        if (p && p->getIdentifier() && p->getName() == "pair" && type_arg(p, 0).isConstQualified()) return f_.text(start + spell(type_arg(p, 0)) + ", " + spell(type_arg(p, 1)));
+        return f_.text(start + spell(e));
+    }
+    std::set<sym> keys(QualType t, int depth = 0) {
+        if (t.isNull() || depth > 5) return {};
+        t = t.getNonReferenceType();
+        while (t->isPointerType() || t->isArrayType()) t = t->isPointerType() ? t->getPointeeType() : QualType(t->getArrayElementTypeNoTypeQual(), 0);
+        const auto* r = record(t);
+        if (!r) return {};
+        const Type* id = t.getCanonicalType().getTypePtr();
+        if (const auto it = keys_.find(id); it != keys_.end()) return it->second;
+        std::set<sym> all;
+        if (const sym k = key(r)) all.insert(k);
+        if (const auto* args = template_args(r))
+            for (const auto& a : args->asArray()) if (a.getKind() == TemplateArgument::Type) all.merge(keys(a.getAsType(), depth + 1));
+        return keys_[id] = all;
+    }
+
+    // ---------------------------------------------------------------- sites
+
+    sym file_name(FileID id) {
+        const auto e = f_.sm.getFileEntryRefForID(id);
+        if (!e) return 0;
+        llvm::SmallString<256> path(e->getName());
+        f_.sm.getFileManager().makeAbsolutePath(path);
+        llvm::sys::path::remove_dots(path, true);
+        return f_.text(path.str().str());
+    }
+    // Where a name starts, counting the std:: in front of it.
+    static unsigned with_scope(llvm::StringRef text, unsigned at) {
+        const auto word = [](char c) { return isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+        const auto skip = [&](unsigned p) { while (p && isspace(static_cast<unsigned char>(text[p - 1]))) --p; return p; };
+        for (;;) {
+            unsigned p = skip(at);
+            if (p < 2 || text.substr(p - 2, 2) != "::") return at;
+            at = p - 2;
+            p = skip(at);
+            unsigned q = p;
+            while (q && word(text[q - 1])) --q;
+            if (q == p || text.substr(q, p - q) != "std") return at; // ::std::map, also after `return`
+            at = q;
+        }
+    }
+    sym site(TemplateSpecializationTypeLoc t, const CXXRecordDecl* r) {
+        const SourceLocation l = t.getTemplateNameLoc();
+        const auto at = f_.sm.getDecomposedLoc(f_.sm.getExpansionLoc(l));
+        const sym name = file_name(at.first);
+        if (!name || f_.in_system_header(l)) return 0;
+        const sym id = f_.text(out_.text[name] + ":" + std::to_string(at.second));
+        const auto [it, added] = out_.sites.try_emplace(id);
+        auto& s = it->second;
+        const QualType k = type_arg(r, 0);
+        const auto* args = template_args(r);
+        const auto kind = f_.container(r);
+        const unsigned order = *kind == family::ordered_map || *kind == family::unordered_map ? 2 : 1;
+        const QualType by = args->size() > order ? type_arg(r, order) : QualType();
+        const auto* b = record(by);
+        const bool plain = k->isIntegerType() || k->isPointerType() || k->isEnumeralType();
+        const bool ordered = b && b->isInStdNamespace() && b->getIdentifier() && b->getName() == "less";
+        const auto* text = record(k);
+        const bool is_text = text && text->isInStdNamespace() && text->getIdentifier() && text->getName() == "basic_string";
+        if (added) s.default_order = s.hashable = s.number = true;
+        s.default_order &= ordered;
+        s.hashable &= plain || is_text;
+        s.number &= (k->isArithmeticType() && f_.ast.getTypeSize(k) >= 32 && f_.ast.getTypeSize(k) <= 64) || numbers(text);
+        if (!added) return id;
+        s.file = name, s.loc = f_.where(l), s.was = f_.text(r->getName().str());
+        s.end = at.second + static_cast<unsigned>(r->getName().size());
+        s.begin = with_scope(f_.sm.getBufferData(at.first), at.second);
+        s.arguments = f_.sm.getFileOffset(f_.sm.getExpansionLoc(t.getLAngleLoc())) + 1;
+        s.written = static_cast<int>(t.getNumArgs());
+        s.fixed = l.isMacroID() || f_.sm.getBufferData(at.first).substr(at.second, r->getName().size()) != r->getName();
+        return id;
+    }
+    static bool numbers(const CXXRecordDecl* pair) {
+        if (!pair || !pair->getIdentifier() || pair->getName() != "pair") return false;
+        const auto small = [](QualType t) { return !t.isNull() && (t->isSpecificBuiltinType(BuiltinType::Int) || t->isSpecificBuiltinType(BuiltinType::UInt) || t->isSpecificBuiltinType(BuiltinType::Float)); };
+        return small(type_arg(pair, 0)) && small(type_arg(pair, 1));
+    }
+
+    // The sites in a type as it is written, also through typedefs.
+    struct walker : RecursiveASTVisitor<walker> {
+        typist& t;
+        found all;
+        explicit walker(typist& x) : t(x) {}
+        bool VisitTemplateSpecializationTypeLoc(TemplateSpecializationTypeLoc l) {
+            const auto* r = l.getType()->isDependentType() ? nullptr : record(l.getType());
+            if (!r || !t.f_.container(r)) return true;
+            if (l.getTypePtr()->isTypeAlias()) return true; // template<class T> using m = std::map<int, T>: the compiler will complain.
+            if (const sym s = t.site(l, r)) all.emplace(s, t.key(r));
+            return true;
+        }
+        bool VisitTypedefTypeLoc(TypedefTypeLoc l) {
+            const auto* d = l.getTypedefNameDecl();
+            if (!t.f_.foreign(d) && d->getTypeSourceInfo()) TraverseTypeLoc(d->getTypeSourceInfo()->getTypeLoc());
+            return true;
+        }
+    };
+    found written(TypeLoc l) {
+        walker w(*this);
+        w.TraverseTypeLoc(l);
+        all_.insert(w.all.begin(), w.all.end());
+        return w.all;
+    }
+    found of(const Decl* d) {
+        if (!d || f_.foreign(d)) return {};
+        if (const auto it = decls_.find(d); it != decls_.end()) return it->second;
+        if (!open_.insert(d).second) return {};
+        found r;
+        if (const auto* b = dyn_cast<BindingDecl>(d)) r = of(b->getDecomposedDecl());
+        else if (const auto* f = dyn_cast<FunctionDecl>(d)) {
+            if (const auto l = f->getFunctionTypeLoc(); l && !f->getReturnType()->isDependentType()) r = written(l.getReturnLoc());
+        } else if (const auto* v = dyn_cast<DeclaratorDecl>(d)) {
+            const auto* t = v->getTypeSourceInfo();
+            const auto* w = dyn_cast<VarDecl>(v);
+            if (t && !t->getType()->getContainedDeducedType()) r = written(t->getTypeLoc());
+            else if (w && w->getInit()) r = in(w->getInit());
+        }
+        open_.erase(d);
+        return decls_[d] = r;
+    }
+    // The sites that decide the types in an expression.
+    found in(const Stmt* e) {
+        found r;
+        const auto put = [&](const found& x) { r.insert(x.begin(), x.end()); };
+        if (!e || isa<LambdaExpr>(e)) return r;
+        if (const auto* d = dyn_cast<DeclRefExpr>(e)) return of(d->getDecl());
+        if (const auto* m = dyn_cast<MemberExpr>(e)) put(of(m->getMemberDecl()));
+        if (const auto* c = dyn_cast<ExplicitCastExpr>(e)) put(written(c->getTypeInfoAsWritten()->getTypeLoc()));
+        if (const auto* c = dyn_cast<CXXTemporaryObjectExpr>(e)) put(written(c->getTypeSourceInfo()->getTypeLoc()));
+        if (const auto* c = dyn_cast<CXXNewExpr>(e); c && c->getAllocatedTypeSourceInfo()) put(written(c->getAllocatedTypeSourceInfo()->getTypeLoc()));
+        for (const auto* c : e->children()) put(in(c));
+        return r;
+    }
+
+    struct operand { found sites; QualType type; };
+    // Values pass between these, so container types that they share are the same type.
+    void tie(const std::vector<operand>& all) {
+        std::map<sym, sym> first;
+        for (const auto& o : all) {
+            if (o.sites.empty()) continue;
+            const auto k = keys(o.type);
+            for (const auto& [s, key] : o.sites) if (k.count(key)) {
+                const auto [it, added] = first.try_emplace(key, s);
+                if (!added && it->second != s) out_.same.emplace(std::min(it->second, s), std::max(it->second, s));
+            }
+        }
+    }
+    void alike(const FunctionDecl* a, const FunctionDecl* b) {
+        tie({{of(a), a->getReturnType()}, {of(b), b->getReturnType()}});
+        for (unsigned i = 0; i < a->getNumParams() && i < b->getNumParams(); ++i) tie({{of(a->getParamDecl(i)), a->getParamDecl(i)->getType()}, {of(b->getParamDecl(i)), b->getParamDecl(i)->getType()}});
+    }
+    void returns(const FunctionDecl* d, const Stmt* s) {
+        if (!s || isa<LambdaExpr>(s)) return;
+        if (const auto* r = dyn_cast<ReturnStmt>(s); r && r->getRetValue()) tie({{of(d), d->getReturnType()}, {in(r->getRetValue()), r->getRetValue()->getType()}});
+        for (const auto* c : s->children()) returns(d, c);
+    }
+    void hold(const ValueDecl* d, const std::string& place) {
+        const QualType t = d->getType();
+        if (t->isReferenceType() || t->isPointerType()) return;
+        const auto* outer = f_.container_in(t);
+        const sym k = outer ? key(outer) : 0;
+        for (const auto& [s, x] : of(d)) out_.holds.emplace(s, f_.text(x == k ? place : place + "[]"));
+        // fastset returns small keys as copies, so changes to a mutable member are lost.
+        const auto shared = [](const CXXRecordDecl* r) { return r->getIdentifier() && ::in(r->getName(), {"shared_ptr", "weak_ptr"}); };
+        if (outer && (inside(type_arg(outer, 0), shared) || inside(type_arg(outer, 1), shared)))
+            for (const auto& [s, x] : of(d)) if (x == k) out_.shares.insert(s);
+        if (outer && inside(type_arg(outer, 0), [](const CXXRecordDecl* r) { return llvm::any_of(r->fields(), [](const FieldDecl* m) { return m->isMutable(); }); }))
+            for (const auto& [s, x] : of(d)) if (x == k) for (const auto y : {against::fast_trees, against::fast_tables}) out_.obstacles.insert({s, y, f_.text("has a key with a mutable member, and the iterators may return copies"), f_.where(d->getLocation())});
+    }
+    // Whether an object of type t is a class that f is true for, or has one inside.
+    template<class F>
+    bool inside(QualType t, F f, int depth = 0) {
+        if (t.isNull() || depth > 9) return false;
+        while (t->isArrayType()) t = QualType(t->getArrayElementTypeNoTypeQual(), 0);
+        const auto* r = record(t);
+        if (!r || !r->hasDefinition()) return false;
+        const auto part = [&](QualType x) { return inside(x, f, depth + 1); };
+        if (f_.foreign(r)) return f(r) || (r->getIdentifier() && ::in(r->getName(), {"pair", "tuple", "optional", "variant", "array", "vector", "deque", "list"}) && file::any_type_arg(r, part));
+        return f(r) || file::parts(r, part);
+    }
+    void near(SourceLocation l, const found& sites) {
+        if (sites.empty() || l.isInvalid()) return;
+        const auto at = f_.sm.getDecomposedLoc(f_.sm.getExpansionLoc(l));
+        const sym line = f_.text(out_.text[file_name(at.first)] + ":" + std::to_string(f_.sm.getLineNumber(at.first, at.second)));
+        for (const auto& [s, k] : sites) out_.near[line].insert(s);
+    }
+
+    // ------------------------------------------- what changes its meaning
+
+    static const Expr* dereferenced(const Expr* e) {
+        const auto* o = star(e);
+        return o ? o->getArg(0) : nullptr;
+    }
+    // e, if it is *it.
+    static const CXXOperatorCallExpr* star(const Expr* e) {
+        for (int i = 0; i < 4; ++i) {
+            e = e->IgnoreParenImpCasts();
+            if (const auto* w = dyn_cast<FullExpr>(e)) e = w->getSubExpr();
+            else if (const auto* c = dyn_cast<CXXConstructExpr>(e); c && c->getNumArgs() == 1) e = c->getArg(0);
+        }
+        const auto* o = dyn_cast<CXXOperatorCallExpr>(e);
+        return o && o->getOperator() == OO_Star && o->getNumArgs() == 1 ? o : nullptr;
+    }
+    // Whether v, or a name for a part of it, is used to write.
+    bool written_to(const VarDecl* v, int depth = 0) {
+        const auto any = [&](const ValueDecl* x) { return llvm::any_of(uses_[x], [&](const Expr* e) { return changes(e, depth); }); };
+        const auto* d = dyn_cast<DecompositionDecl>(v);
+        return any(v) || (d && llvm::any_of(d->bindings(), any));
+    }
+    // Whether the object that e names may be written to where it is used.
+    bool changes(const Expr* e, int depth = 0) {
+        if (depth > 12 || e->getType().isConstQualified()) return false;
+        const auto parents = f_.ast.getParents(*e);
+        if (parents.empty()) return true; // Not known, as in a generic lambda.
+        if (const auto* v = parents[0].get<VarDecl>()) {
+            const QualType t = v->getType();
+            return t->isReferenceType() && !t->getPointeeType().isConstQualified() && written_to(v, depth + 1);
+        }
+        const auto* p = parents[0].get<Expr>();
+        if (!p) return false;
+        if (isa<ParenExpr>(p) || isa<FullExpr>(p) || isa<MaterializeTemporaryExpr>(p)) return changes(p, depth + 1);
+        if (const auto* c = dyn_cast<ImplicitCastExpr>(p)) return c->getCastKind() == CK_LValueToRValue || c->getType().isConstQualified() ? false : changes(p, depth + 1);
+        if (const auto* m = dyn_cast<MemberExpr>(p)) {
+            if (const auto* f = dyn_cast<CXXMethodDecl>(m->getMemberDecl())) return !f->isConst() && !f->isStatic();
+            return changes(p, depth + 1);
+        }
+        if (const auto* b = dyn_cast<BinaryOperator>(p)) return b->isAssignmentOp() && b->getLHS() == e;
+        if (const auto* c = dyn_cast<CXXConstructExpr>(p)) return !c->getConstructor()->isCopyOrMoveConstructor() && !c->getConstructor()->getParamDecl(0)->getType().getNonReferenceType().isConstQualified();
+        if (const auto* o = dyn_cast<CXXOperatorCallExpr>(p)) if (const auto* f = dyn_cast_or_null<CXXMethodDecl>(o->getDirectCallee()); f && o->getArg(0) == e) return !f->isConst() && !(f_.foreign(f) && o->getOperator() == OO_Subscript && !changes(p, depth + 1));
+        return true;
+    }
+    void block(const Expr* iterator, bool hashed, const char* why, SourceLocation l) {
+        const auto k = keys(iterator->getType());
+        for (const auto& [s, key] : in(iterator)) if (k.count(key)) out_.obstacles.insert({s, hashed ? against::fast_tables : against::fast_trees, f_.text(why), f_.where(l)});
+    }
+    // e may show the order of the containers in it.
+    void seen(const Expr* e, SourceLocation l) {
+        const auto sites = in(e);
+        if (const auto* d = dyn_cast<DeclRefExpr>(e->IgnoreParenImpCasts())) if (const auto* a = d->getDecl()->getType()->getContainedDeducedType(); a && isa<DeducedTemplateSpecializationType>(a)) return; // std::set s{1, 2} stays in std.
+        for (const sym k : keys(e->getType())) {
+            bool known = false;
+            for (const auto& [s, key] : sites) if (key == k) out_.uses_order.emplace(s, f_.where(l)), known = true;
+            if (!known) order_of_.emplace(k, f_.where(l)); // Such as a parameter of a template.
+        }
+    }
+    // A use that the fastfast types don't have, or that means something else there.
+    void iterates(const Expr* e, const std::string& what, SourceLocation l) {
+        const auto sites = in(e);
+        const sym w = f_.text(what), at = f_.where(l);
+        for (const sym k : keys(e->getType())) {
+            bool known = false;
+            for (const auto& [s, key] : sites) if (key == k) out_.iterates.emplace(s, w, at), known = true;
+            if (!known) iterates_.emplace(k, w, at);
+        }
+    }
+    void lookups(const Expr* me, const std::string& n, const std::vector<const Expr*>& args, const CallExpr* call, SourceLocation l) {
+        const bool hint = llvm::any_of(args, [](const Expr* a) { return file::iterator_like(record(a->getType())); });
+        if (::in(n, {"insert", "emplace", "insert_or_assign", "try_emplace"})) {
+            if (hint && args.size() != 2) iterates(me, n + " at a hint", l);
+            else if (hint && n != "insert") iterates(me, n + " at a hint", l);
+            else if (hint && !file::iterator_like(record(args[1]->getType()))) iterates(me, n + " at a hint", l);
+            else if (call && !unused(call)) iterates(me, "result of " + n, l);
+        } else if (n == "erase") {
+            if (hint) iterates(me, "erase by iterator", l);
+        } else if (!::in(n, {"contains", "count", "size", "empty", "clear", "operator[]", "at", "reserve", "swap", "operator=", "operator==", "operator!="})) iterates(me, n, l);
+    }
+    // Whether a call shows the order of a container.
+    void order(const FunctionDecl* d, const Expr* me, const std::vector<const Expr*>& args, const CallExpr* call, SourceLocation l) {
+        const std::string n = d ? d->getNameAsString() : "";
+        const auto* own = me ? f_.container_in(me->getType()) : nullptr;
+        if (own && ::in(n, {"begin", "cbegin", "rbegin", "crbegin", "lower_bound", "upper_bound", "equal_range", "key_comp", "value_comp"})) seen(me, l);
+        // The element after the one that was erased.
+        if (own && n == "erase" && call && !call->getType()->isIntegerType() && !unused(call)) seen(me, l);
+        if (own) lookups(me, n, args, call, l);
+        const bool passes = ::in(n, {"move", "forward", "swap", "operator=", "size", "empty", "push_back", "emplace_back"});
+        if (!passes) for (const auto* a : args) if (f_.container(record(a->getType()))) {
+            seen(a, l);
+            if (!own && !::in(n, {"operator==", "operator!="})) iterates(a, "std::" + n, l);
+        }
+        if (me && f_.following(me->getType()) != file::followed::other && ::in(n, {"operator++", "operator--"})) seen(me, l);
+        // A range, or a step from one element to another: s.erase(s.find(a), s.end()), std::next(i).
+        std::vector<const Expr*> iterators;
+        for (const auto* a : args) if (file::iterator_like(record(a->getType()))) iterators.push_back(a);
+        if (::in(n, {"operator==", "operator!=", "swap", "operator=", "make_pair", "make_tuple", "tie", "move", "forward", "addressof"})) return;
+        const bool steps = !me && d && !isa<CXXMethodDecl>(d) && !iterators.empty(); // std::next, std::ranges::next, std::advance
+        const bool object = d && isa<CXXMethodDecl>(d) && d->getOverloadedOperator() == OO_Call && file::in_ranges(cast<CXXMethodDecl>(d)->getParent());
+        if (iterators.size() > 1 || steps || object) for (const auto* a : iterators) seen(a, l);
+    }
+    bool unused(const Expr* e) {
+        const Stmt* child = e;
+        for (int i = 0; i < 5; ++i) {
+            const auto up = f_.ast.getParents(*child);
+            if (up.empty()) return false;
+            const auto* s = up[0].get<Stmt>();
+            if (!s) return false;
+            if (!isa<Expr>(s)) return isa<CompoundStmt>(s) || (isa<IfStmt>(s) && cast<IfStmt>(s)->getCond() != child) || (isa<ForStmt>(s) && cast<ForStmt>(s)->getCond() != child);
+            if (!isa<FullExpr, ParenExpr, CXXBindTemporaryExpr>(s) && !(isa<CastExpr>(s) && cast<CastExpr>(s)->getCastKind() == CK_ToVoid)) return false;
+            child = s;
+        }
+        return false;
+    }
+
+    // ------------------------------------- what else the types take part in
+
+    void keyed(sym k, against types, const char* why, SourceLocation l) { if (k) keyed_.emplace(k, types, f_.text(why), f_.where(l)); }
+    // std::pair<const K, V>: the key of its std::map.
+    sym pair_of(QualType t, bool hashed = false) {
+        const auto* p = t.isNull() ? nullptr : record(t.getNonReferenceType());
+        if (!p || !p->isInStdNamespace() || !p->getIdentifier() || p->getName() != "pair" || !type_arg(p, 0).isConstQualified()) return 0;
+        return f_.text((hashed ? "h " : "t ") + spell(type_arg(p, 0)) + ", " + spell(type_arg(p, 1)));
+    }
+    // Whether t was written in the source, or is what a library type calls it, and not deduced.
+    bool spelled(QualType t) {
+        for (int i = 0; i < 20; ++i) {
+            const Type* x = t.getTypePtr();
+            if (isa<AutoType, DeducedTemplateSpecializationType, SubstTemplateTypeParmType, DecltypeType, TypeOfType, TypeOfExprType>(x)) return false;
+            if (const auto* s = dyn_cast<TemplateSpecializationType>(x)) return !s->isTypeAlias();
+            if (const auto* d = dyn_cast<TypedefType>(x); d && f_.foreign(d->getDecl())) return true;
+            const QualType next = t.getSingleStepDesugaredType(f_.ast);
+            if (next == t) return true;
+            t = next;
+        }
+        return false;
+    }
+    // Something of type t takes a copy of an element. If the type was deduced from
+    // what fastmap's iterators return, it would hold references instead.
+    void copied(QualType t, SourceLocation l) {
+        // std::vector<std::decay_t<...>>
+        if (const auto* s = t->getAs<TemplateSpecializationType>()) for (const auto& a : s->template_arguments()) if (a.getKind() == TemplateArgument::Type && !a.getAsType()->isDependentType()) copied(a.getAsType(), l);
+        if (t->isReferenceType() || !pair_of(t) || spelled(t)) return;
+        keyed(pair_of(t), against::fast_trees, "copies an element, which would copy references to its two halves", l);
+    }
+    // A type is deduced from these: std::optional x = *it, std::make_pair(*it, 1).
+    void deduces(const Expr* e) {
+        if (const auto* w = dyn_cast<FullExpr>(e)) return deduces(w->getSubExpr());
+        if (const auto* i = dyn_cast<ImplicitCastExpr>(e)) return deduces(i->getSubExpr());
+        if (const auto* i = dyn_cast<InitListExpr>(e)) for (const auto* x : i->inits()) deduces(x);
+        if (const auto* i = dyn_cast<CXXStdInitializerListExpr>(e)) return deduces(i->getSubExpr());
+        if (const auto* m = dyn_cast<MaterializeTemporaryExpr>(e)) return deduces(m->getSubExpr());
+        if (const auto* c = dyn_cast<CXXConstructExpr>(e)) for (const auto* a : c->arguments()) deduces(a);
+        if (const auto* c = dyn_cast<CXXFunctionalCastExpr>(e)) return deduces(c->getSubExpr());
+        keyed(pair_of(e->getType()), against::fast_trees, "copies an element, which would copy references to its two halves", e->getExprLoc());
+    }
+    // What the library gets. Its functions deduce types too, and std::any remembers them.
+    void handed_over(const FunctionDecl* d, const Expr* me, const std::vector<const Expr*>& args) {
+        const auto n = d->getNameAsString();
+        const auto* m = dyn_cast<CXXMethodDecl>(d);
+        const bool any = (m && m->getParent()->getIdentifier() && m->getParent()->getName() == "any") || n == "make_any" || n == "any_cast";
+        for (const auto* a : args) {
+            if (any) for (const sym k : keys(a->getType())) keyed(k, against::all, "is put into a std::any, which is read by type", a->getExprLoc());
+            if (any || (!m && !::in(n, {"get", "forward", "move", "as_const", "invoke", "apply", "swap"}))) keyed(pair_of(a->getType()), against::fast_trees, "copies an element, which would copy references to its two halves", a->getExprLoc());
+        }
+        if (n == "any_cast") for (const sym k : keys(d->getReturnType())) keyed(k, against::all, "is read from a std::any by type", d->getLocation());
+        (void)me;
+    }
+    // for (auto&& v : m | std::views::values) v = 1;
+    void into_ranges(const Expr* e) {
+        const auto t = e->getType().getNonReferenceType();
+        const auto* r = record(t);
+        const auto kind = f_.container(r);
+        const bool map = kind ? *kind == family::unordered_map && !t.isConstQualified() : file::iterator_like(r) && is_map(t) && r->getName().contains("Node") && !r->getName().contains("const_iterator");
+        if (map) for (const sym k : keys(t)) keyed(k, against::fast_tables, "may be changed through std::ranges, but the iterators return copies", e->getExprLoc());
+    }
+    // The template arguments that picked a specialisation of the program.
+    void chosen(const TemplateArgumentList& args, SourceLocation l) {
+        for (const auto& a : args.asArray()) if (a.getKind() == TemplateArgument::Type) for (const sym k : keys(a.getAsType())) keyed(k, against::all, "is the reason for the choice of a specialisation", l);
+    }
+    // Whether a type in a template says std::map<...> or the like, also as an argument.
+    bool names_container(QualType t) {
+        const auto* s = t->getAs<TemplateSpecializationType>();
+        if (!s) return false;
+        const auto* c = dyn_cast_or_null<ClassTemplateDecl>(s->getTemplateName().getAsTemplateDecl());
+        if (c && c->isInStdNamespace() && ::in(c->getName(), {"set", "multiset", "map", "multimap", "unordered_set", "unordered_multiset", "unordered_map", "unordered_multimap"})) return true;
+        return llvm::any_of(s->template_arguments(), [&](const TemplateArgument& a) { return a.getKind() == TemplateArgument::Type && names_container(a.getAsType().getNonReferenceType()); });
+    }
+    // template<class K, class V> void show(const std::map<K, V>&), which would lose to another overload.
+    void overloaded(const FunctionDecl* d, SourceLocation l) {
+        const auto* t = d->getPrimaryTemplate();
+        if (!t) return;
+        while (t->getInstantiatedFromMemberTemplate()) t = t->getInstantiatedFromMemberTemplate();
+        const auto* pattern = t->getTemplatedDecl();
+        for (unsigned i = 0; i < pattern->getNumParams() && i < d->getNumParams(); ++i) {
+            QualType p = pattern->getParamDecl(i)->getType().getNonReferenceType();
+            while (p->isPointerType()) p = p->getPointeeType();
+            if (!p->isDependentType() || !names_container(p)) continue;
+            const auto changes = of(d->getParamDecl(i)); // Those that will change with the container.
+            for (const sym k : keys(d->getParamDecl(i)->getType()))
+                if (llvm::none_of(changes, [&](const auto& s) { return s.second == k; })) keyed(k, against::all, "is passed to a template for the containers of std", l);
+        }
+    }
+    // Code that is not among the files was compiled for the types of std.
+    void given(const FunctionDecl* d, const Expr* me, const std::vector<const Expr*>& args, SourceLocation l) {
+        if (d->hasBody() || d->isImplicit() || d->isDefaulted() || d->isPureVirtual()) return;
+        const sym id = f_.text(f_.id(d));
+        const auto all = [&](const found& sites) { for (const auto& [s, k] : sites) out_.given.emplace(id, s, f_.where(l)); };
+        for (const auto* p : d->parameters()) if (!keys(p->getType()).empty()) all(of(p));
+        if (!keys(d->getReturnType()).empty()) all(of(d));
+        for (const auto* a : args) if (!keys(a->getType()).empty()) all(in(a));
+        if (me && !keys(me->getType()).empty()) all(in(me));
+    }
+    // if constexpr (std::is_same_v<T, std::map<int, int>>)
+    void compared() {
+        for (const auto* n : f_.ast.getTranslationUnitDecl()->lookup(&f_.ast.Idents.get("std"))) if (const auto* space = dyn_cast<NamespaceDecl>(n)) for (const char* name : {"is_same", "is_same_v"})
+            for (const auto* d : space->getPrimaryContext()->lookup(&f_.ast.Idents.get(name))) {
+                const auto look = [&](const auto* s) {
+                    const auto& args = s->getTemplateArgs();
+                    const auto l = s->getPointOfInstantiation();
+                    if (args.size() != 2 || l.isInvalid() || f_.in_system_header(l)) return;
+                    if (!keys(args[0].getAsType()).empty() && spell(args[0].getAsType()) == spell(args[1].getAsType())) chosen(args, l);
+                };
+                if (const auto* t = dyn_cast<ClassTemplateDecl>(d)) for (const auto* s : t->specializations()) look(s);
+                if (const auto* t = dyn_cast<VarTemplateDecl>(d)) for (const auto* s : t->specializations()) look(s);
+            }
+    }
+
+    // ----------------------------------------------------------- algorithms
+
+    // std::sort over plain numbers that lie next to each other.
+    void algorithm(const CallExpr* c, const FunctionDecl* d) {
+        const auto* space = dyn_cast<NamespaceDecl>(d->getDeclContext()->getRedeclContext());
+        if (!d->getIdentifier() || !space || !d->isInStdNamespace() || !c->getNumArgs() || space->getName() == "ranges") return;
+        const auto* callee = dyn_cast<DeclRefExpr>(c->getCallee()->IgnoreParenImpCasts());
+        if (!callee || callee->getLocation().isMacroID() || callee->hasExplicitTemplateArgs()) return;
+        int ranges = 0;
+        for (const auto* a : c->arguments()) {
+            QualType t = a->getType().getNonReferenceType();
+            if (const auto* r = record(t)) {
+                if (r->getIdentifier() && in_order(r)) continue;
+                if (!r->getIdentifier() || !::in(r->getName(), {"__normal_iterator", "__wrap_iter"})) { if (file::iterator_like(r)) return; continue; }
+                t = type_arg(r, 0);
+            }
+            if (t.isNull() || !t->isPointerType()) continue;
+            t = t->getPointeeType();
+            if (!t->isArithmeticType() || t->isBooleanType()) return;
+            ++ranges;
+        }
+        if (ranges < 2) return;
+        if (d->getName() == "sort" && c->getNumArgs() == 3 && !in_order(record(c->getArg(2)->getType()))) return;
+        const auto at = f_.sm.getDecomposedLoc(callee->getLocation());
+        const sym name = file_name(at.first);
+        if (name) out_.algorithms.insert({name, with_scope(f_.sm.getBufferData(at.first), at.second), at.second + static_cast<unsigned>(d->getName().size()), f_.text(d->getName().str())});
+    }
+    static bool in_order(const CXXRecordDecl* r) { return r && r->isInStdNamespace() && r->getIdentifier() && ::in(r->getName(), {"less", "greater"}); }
+};
+
+} // namespace
+
+void collect_types(file& f) {
+    typist t(f);
+    t.TraverseDecl(f.ast.getTranslationUnitDecl());
+    t.finish();
+}

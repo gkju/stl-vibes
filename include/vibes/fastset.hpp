@@ -13,6 +13,11 @@ namespace vibes {
 // keys are small and plain (up to 16 bytes, no destructor), the iterator
 // stands for the first key that is not before its own. It looks near its old
 // place first, and searches the whole tree only if its key is not there. With other keys, such as strings, a change ends every iterator.
+//
+// Unlike in std, ++ and -- may call the comparator, on keys already visited too.
+// So do not free or change what it reads during a loop over iterators:
+// `for (auto* p : s) delete p;` is only safe if the comparator does not follow the
+// pointer. Use for_each for that, which never compares while it walks.
 template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
 class fastset : public detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator> {
     using core = detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator>;
@@ -27,6 +32,12 @@ public:
     fastset(I first, I last, const Compare& comp = Compare(), const Allocator& alloc = Allocator()) : core(comp, alloc) { insert(first, last); }
     fastset(std::initializer_list<Key> keys, const Compare& comp = Compare(), const Allocator& alloc = Allocator())
         : fastset(keys.begin(), keys.end(), comp, alloc) {}
+    // Keeps the comparator. Without it, a new container with a default one would be assigned.
+    fastset& operator=(std::initializer_list<Key> keys) {
+        this->clear();
+        insert(keys.begin(), keys.end());
+        return *this;
+    }
 
     std::pair<iterator, bool> insert(const Key& k) { return emplace(k); }
     std::pair<iterator, bool> insert(Key&& k) { return emplace(std::move(k)); }
@@ -34,6 +45,7 @@ public:
     iterator insert(const_iterator, Key&& k) { return emplace(std::move(k)).first; }
     template<detail::bminus::input_iterator I>
     void insert(I first, I last) { for (; first != last; ++first) emplace(*first); }
+    void insert(std::initializer_list<Key> keys) { insert(keys.begin(), keys.end()); } // Without it, {"a", "b"} would be one string.
 
     template<class... Args>
     std::pair<iterator, bool> emplace(Args&&... args) {
@@ -67,24 +79,37 @@ public:
     fastfastset(I first, I last, const Compare& comp = Compare(), const Allocator& alloc = Allocator()) : core(comp, alloc) { insert(first, last); }
     fastfastset(std::initializer_list<Key> keys, const Compare& comp = Compare(), const Allocator& alloc = Allocator())
         : fastfastset(keys.begin(), keys.end(), comp, alloc) {}
+    // Keeps the comparator. Without it, a new container with a default one would be assigned.
+    fastfastset& operator=(std::initializer_list<Key> keys) {
+        this->clear();
+        insert(keys.begin(), keys.end());
+        return *this;
+    }
 
     // Whether k was added.
     bool insert(const Key& k) { cursor c; return this->add(c, k); }
     bool insert(Key&& k) { cursor c; return this->add(c, std::move(k)); }
     template<detail::bminus::input_iterator I>
     void insert(I first, I last) { for (; first != last; ++first) insert(*first); }
+    void insert(std::initializer_list<Key> keys) { insert(keys.begin(), keys.end()); }
     // Whether k was there.
     bool erase(const Key& k) { return this->remove(k) != 0; }
 
     // The searches return something to test and follow, which has no ++.
-    found<const Key> find(const Key& k) const {
+    [[gnu::always_inline]] found<const Key> find(const Key& k) const {
         int p;
         const auto l = this->locate(k, p);
         if (l == detail::bminus::nowhere) return {};
-        return found<const Key>(this->tree_.keys(l)[p]);
+        const Key* const at = this->tree_.keys(l) + p;
+#if defined(__clang__)
+        // Without this, Clang tests the address again after an inlined search. Whatever uses
+        // the result then waits for the search, and not for a branch that the CPU can guess.
+        __builtin_assume(at != nullptr);
+#endif
+        return found<const Key>(*at);
     }
-    found<const Key> lower_bound(const Key& k) const { return at(this->template bound<false>(k)); }
-    found<const Key> upper_bound(const Key& k) const { return at(this->template bound<true>(k)); }
+    [[gnu::always_inline]] found<const Key> lower_bound(const Key& k) const { return at(this->template bound<false>(k)); }
+    [[gnu::always_inline]] found<const Key> upper_bound(const Key& k) const { return at(this->template bound<true>(k)); }
     found<const Key> first() const { cursor c; this->tree_.first(c); return at(c); }
     found<const Key> last() const { cursor c; this->tree_.last(c); return at(c); }
 
@@ -93,7 +118,7 @@ public:
     friend void swap(fastfastset& a, fastfastset& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
 private:
-    found<const Key> at(const cursor& c) const {
+    [[gnu::always_inline]] found<const Key> at(const cursor& c) const {
         if (c.leaf == detail::bminus::nowhere) return {};
         return found<const Key>(this->tree_.key(c));
     }

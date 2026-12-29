@@ -1,5 +1,6 @@
 #pragma once
 
+#include "failure.hpp"
 #include "hash_table.hpp"
 
 #include <limits>
@@ -91,9 +92,11 @@ struct line_of_keys : line_marks<56 / sizeof(Key)> {
     static Key* keys(std::byte* g) noexcept { return reinterpret_cast<Key*>(g); }
     static unsigned match(std::byte* g, std::uint64_t, const Key& k) noexcept {
 #if VIBES_HASH_AVX512
+        // Bits between the cells and bit 16 start clear and are never set.
+        // The comparison has at most 16 bits, so it cannot see a counter.
         const __m512i line = _mm512_load_si512(g);
-        if constexpr (sizeof(Key) == 4) return _mm512_cmpeq_epi32_mask(line, _mm512_set1_epi32(std::bit_cast<int>(k))) & line_of_keys::used(g);
-        else return _mm512_cmpeq_epi64_mask(line, _mm512_set1_epi64(std::bit_cast<long long>(k))) & line_of_keys::used(g);
+        if constexpr (sizeof(Key) == 4) return _mm512_cmpeq_epi32_mask(line, _mm512_set1_epi32(std::bit_cast<int>(k))) & static_cast<unsigned>(line_of_keys::marks(g));
+        else return _mm512_cmpeq_epi64_mask(line, _mm512_set1_epi64(std::bit_cast<long long>(k))) & static_cast<unsigned>(line_of_keys::marks(g));
 #else
         unsigned m = 0;
         for (unsigned i = 0; i < line_of_keys::width; ++i) m |= static_cast<unsigned>(keys(g)[i] == k) << i;
@@ -144,7 +147,8 @@ struct line_of_numbers : line_marks<7> {
     static unsigned match(std::byte* g, std::uint64_t h, const Key&) noexcept {
         const auto part = static_cast<std::uint32_t>(h);
 #if VIBES_HASH_AVX512
-        return _mm256_cmpeq_epi32_mask(_mm256_load_si256(reinterpret_cast<const __m256i*>(g)), _mm256_set1_epi32(static_cast<int>(part))) & used(g);
+        // Bit 7 stays clear and the counters start at bit 16.
+        return _mm256_cmpeq_epi32_mask(_mm256_load_si256(reinterpret_cast<const __m256i*>(g)), _mm256_set1_epi32(static_cast<int>(part))) & static_cast<unsigned>(marks(g));
 #else
         unsigned m = 0;
         for (unsigned i = 0; i < width; ++i) m |= static_cast<unsigned>(hashes(g)[i] == part) << i;
@@ -215,7 +219,11 @@ private:
 
     // A lone group may have room for only some of its cells. Free cells are
     // taken from the front, so the missing ones are never reached.
-    static constexpr std::size_t room(std::size_t n) noexcept { return n <= 3 ? 3 : n <= 7 ? 7 : n <= 14 && width > 15 ? 14 : width; }
+    static constexpr std::size_t room(std::size_t n) noexcept {
+        // Whole-key sets and lines of numbers already pay for every slot.
+        if constexpr (Line::cells_at + width * cell_bytes <= 64) return width;
+        return n <= 3 ? 3 : n <= 7 ? 7 : n <= 14 && width > 15 ? 14 : width;
+    }
     // One group may fill up completely. More groups stay at most 7/8 full, or 3/4 if the line has 7 whole keys.
     // Groups that small overflow more often, and it is searches that end nowhere that then take longer.
     static constexpr bool keys_of_8 = width == 7 && Line::has_keys;
@@ -276,9 +284,12 @@ private:
         std::size_t g = home(h, mask);
         for (std::size_t step = 0;;) {
             std::byte* const at = s + g * stride;
-            if (const unsigned m = ~Line::used(at) & Line::all) [[likely]] {
-                const auto i = static_cast<unsigned>(std::countr_zero(m));
-                Line::use(at, i);
+            auto& marks = Line::marks(at);
+            const unsigned free = ~static_cast<unsigned>(marks) & Line::all;
+            if (free) [[likely]] {
+                const auto i = static_cast<unsigned>(std::countr_zero(free));
+                // The first zero is a cell bit. Carry stops before any counters.
+                marks |= marks + 1;
                 ++head(s).size;
                 return {at, i};
             }
@@ -320,15 +331,15 @@ private:
         lender<A> l{alloc};
         if (depth) l.dir = create_directory(alloc, depth);
         std::size_t done = 0;
-        try {
+        VIBES_TRY {
             for (; done < std::size_t{1} << depth; ++done) {
                 std::byte* s = create(alloc, groups, limit, depth);
                 if (depth) l.dir[done] = s;
                 else one_ = s;
             }
-        } catch (...) {
+        } VIBES_CATCH(...) {
             while (done) drop(alloc, l.dir[--done]);
-            throw;
+            VIBES_THROW_AGAIN;
         }
         if (depth) one_ = l.dir[0];
         dir_ = std::exchange(l.dir, nullptr);
@@ -511,18 +522,18 @@ public:
             lender<A> l{alloc};
             l.dir = create_directory(alloc, o.depth_);
             std::size_t i = 0;
-            try {
+            VIBES_TRY {
                 while (i < std::size_t{1} << o.depth_) {
                     std::byte* const s = copy_segment(alloc, o.dir_[i], groups);
                     for (std::size_t n = o.span(s); n; --n) l.dir[i++] = s;
                 }
-            } catch (...) {
+            } VIBES_CATCH(...) {
                 for (std::size_t j = 0; j < i;) {
                     std::byte* const s = l.dir[j];
                     j += o.span(s);
                     drop(alloc, s);
                 }
-                throw;
+                VIBES_THROW_AGAIN;
             }
             fresh.dir_ = std::exchange(l.dir, nullptr);
             fresh.one_ = fresh.dir_[0];
@@ -532,17 +543,17 @@ public:
         if constexpr (!copies_bytes) {
             // The lines are there already, but no cell is in use yet.
             std::size_t done = 0;
-            try {
+            VIBES_TRY {
                 o.for_each_pair(fresh, [&](spot from, spot to) {
                     ::new (static_cast<void*>(cell_at(to))) cell(static_cast<std::conditional_t<Move, cell&&, const cell&>>(*cell_at(from)));
                     Line::copy(to.g, to.i, from.g, from.i);
                     Line::use(to.g, to.i);
                     ++done;
                 });
-            } catch (...) {
+            } VIBES_CATCH(...) {
                 fresh.size_ = done;
                 fresh.for_each([](spot at) { cell_at(at)->~cell(); });
-                throw;
+                VIBES_THROW_AGAIN;
             }
         }
         fresh.size_ = o.size_;
@@ -659,7 +670,8 @@ public:
         const spot p = at(number);
         return p.i < width && Line::used(p.g) >> p.i & 1;
     }
-    std::size_t first() const noexcept { return size_ ? first_from(0) : npos; }
+    // The first one that is not before from.
+    std::size_t first(std::size_t from) const noexcept { return size_ ? first_from(from >> shift) : npos; }
     std::size_t next(std::size_t number) const noexcept {
         const spot p = at(number);
         if (const unsigned m = Line::used(p.g) >> p.i >> 1) [[likely]] return number + 1 + static_cast<unsigned>(std::countr_zero(m));
@@ -691,7 +703,7 @@ private:
         std::size_t i = group / (mask_ + 1), g = group & mask_;
         while (i < std::size_t{1} << depth_) {
             std::byte* const s = segment_in(i);
-            for (; g <= mask_; ++g)
+            if (head(s).size) for (; g <= mask_; ++g)
                 if (const unsigned m = Line::used(s + g * stride)) return (i * (mask_ + 1) + g) << shift | static_cast<unsigned>(std::countr_zero(m));
             g = 0;
             i += span(s);
@@ -796,7 +808,7 @@ class element_store {
             chunk_room_ = more;
         }
         const std::uint64_t n = count(chunk_count_);
-        if (std::uint64_t{end_} + n > none - 8) throw std::length_error("vibes: too many elements");
+        if (std::uint64_t{end_} + n > none - 8) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
         auto* chunk = static_cast<std::byte*>(hashing::allocate(alloc, n * room + (n + 63) / 64 * 8, align));
         chunks_[chunk_count_] = chunk - n * room;
         std::memset(live(chunk_count_), 0, (n + 63) / 64 * 8);
@@ -840,7 +852,7 @@ public:
         const std::uint64_t i = at - count(c);
         return live(c)[i / 64] >> i % 64 & 1;
     }
-    std::size_t first() const noexcept { return first_from(0); }
+    std::size_t first(std::size_t from) const noexcept { return first_from(from); }
     std::size_t next(std::size_t n) const noexcept { return first_from(n + 1); }
 
     // f(element) in the order of the numbers. If it returns a bool, false stops.
@@ -863,7 +875,7 @@ public:
     template<class A, class Make>
     void copy_all(const A& alloc, const element_store& o, Make make) {
         while (chunk_count_ < o.chunk_count_ && (chunk_count_ == 0 || count(chunk_count_) - (1u << small) < o.end_)) add_chunk(alloc);
-        for (std::size_t n = o.first(); n != npos; n = o.next(n)) {
+        for (std::size_t n = o.first(0); n != npos; n = o.next(n)) {
             const auto i = static_cast<std::uint32_t>(n);
             make(reinterpret_cast<Element*>(raw(i)), o[i]);
             flip(i);
