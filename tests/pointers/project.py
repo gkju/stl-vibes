@@ -174,6 +174,34 @@ def stopped(tmp):
         s.expect("does not stop the build or the test", not (s.work / "switched" / "late").exists())
 
 
+def first_stop_is_lost(tmp):
+    # Python drops an exception in a destructor, also the one of Ctrl-C.
+    code = """import os, signal, sys, time
+sys.path.insert(0, sys.argv[1])
+import switch
+for s in signal.SIGINT, signal.SIGTERM:
+    signal.signal(s, switch.stop)
+class lost:
+    def __del__(self): os.kill(os.getpid(), signal.SIGINT); time.sleep(0.01)
+lost()
+print("goes on", flush=True)
+time.sleep(1.1)
+try:
+    os.kill(os.getpid(), signal.SIGINT)
+    time.sleep(1)
+except KeyboardInterrupt:
+    try:
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(0.1)
+        print("stops once")
+    except KeyboardInterrupt:
+        print("stops twice")
+"""
+    r = subprocess.run([sys.executable, "-B", "-c", code, SWITCH.parent], capture_output=True, text=True)
+    if r.stdout != "goes on\nstops once\n":
+        wrong.append(f"first_stop_is_lost: the second does not stop it, or two at once count twice\n{r.stdout}{r.stderr}")
+
+
 def cmake_fails_afterwards(tmp):
     s = small(tmp, "cmake_fails", **{"CMakeLists.txt": CMAKE + 'file(READ other.cpp text)\nif(text MATCHES "vibes::")\n  message(FATAL_ERROR "Not like this.")\nendif()\n'})
     s.expect("does not fail", s.run() != 0 and "Not like this" in s.output)
@@ -303,7 +331,7 @@ def profile(tmp):
     profile_does_not_pay_off(tmp)
 
 
-tests = [profile, plain, windows_lines, stable_only, one_file_does_not_build, fast_does_not_build, nothing_builds, a_test_fails, edited_afterwards, interrupted, stopped, cmake_fails_afterwards, not_committed, without_cmake, back_with_git, some_cannot_be_written, folder_deleted, folder_in_use, compiled_files]
+tests = [profile, plain, windows_lines, stable_only, one_file_does_not_build, fast_does_not_build, nothing_builds, a_test_fails, edited_afterwards, interrupted, stopped, first_stop_is_lost, cmake_fails_afterwards, not_committed, without_cmake, back_with_git, some_cannot_be_written, folder_deleted, folder_in_use, compiled_files]
 with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(cpu_count()) as pool:
     list(pool.map(lambda t: t(Path(tmp).resolve()), tests))
 print("\n".join(wrong) or f"All {len(tests)} projects end up as expected.")

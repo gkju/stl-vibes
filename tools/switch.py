@@ -69,16 +69,19 @@ def ways_to_stop():
 
 
 class stopping:
-    begun = starting = late = False
+    starting = late = False
+    last = -1.0
 
 
 def stop(*_):
-    """Only the first signal counts. A command that is just being started has to be known
-    first, or nobody could stop it."""
-    if not stopping.begun:
-        stopping.begun, stopping.late = True, stopping.starting
-        if not stopping.starting:
-            raise KeyboardInterrupt
+    """A command that is just being started has to be known first, or nobody could stop it.
+    Signals that come together, as when a terminal closes, count as one. A later one counts
+    again, because Python drops the exception if it happens to run a destructor."""
+    if stopping.starting:
+        stopping.late = True
+    elif time.monotonic() - stopping.last > 1:
+        stopping.last = time.monotonic()
+        raise KeyboardInterrupt
 
 
 @contextlib.contextmanager
@@ -105,6 +108,7 @@ def call(command, **more):
         output = r.communicate()[0]
         return r.returncode, output
     except BaseException:
+        stopping.last = time.monotonic()
         stopping.starting = stopping.late = False
         if r:
             with not_stopped(), contextlib.suppress(ProcessLookupError): # Until none is left.
@@ -112,6 +116,7 @@ def call(command, **more):
                     os.killpg(r.pid, signal.SIGTERM if i == 0 else 0 if i < 50 else signal.SIGKILL)
                     r.poll()
                     time.sleep(0.1)
+        stopping.last = time.monotonic() # Time to get to the undo, if somebody keeps pressing Ctrl-C.
         raise
 
 
@@ -445,10 +450,15 @@ class project:
             return
         if not self.clean:
             say("The compiled files in the project are still those of the switched version. Delete them all before you build again, or give the command for it with --undo --clean.")
-        elif self.run("undo-clean", self.clean, cwd=self.source, shell=True)[0]:
+            return
+        try:
+            cleaned = self.run("undo-clean", self.clean, cwd=self.source, shell=True)[0]
+        except KeyboardInterrupt: # The source files are back already.
+            cleaned = False
+        if cleaned:
             say(f"The compiled files of the switched version are gone too: {self.clean}")
         else:
-            say(f"This failed: {self.clean}\nThe compiled files in the project are still those of the switched version. Delete them all before you build again.")
+            say(f"This failed or was stopped: {self.clean}\nThe compiled files in the project are still those of the switched version. Delete them all before you build again.")
 
     def give_up(self, why):
         """Undoes the switch and stops."""
@@ -722,6 +732,7 @@ def main():
         except failed:
             raise
         except BaseException as e: # Ctrl-C, or something that nobody expected.
+            stopping.last = time.monotonic()
             if not isinstance(e, KeyboardInterrupt):
                 traceback.print_exc()
             if p.started:
