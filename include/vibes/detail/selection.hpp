@@ -138,6 +138,28 @@ constexpr I partition(I first, I last, P pred) {
         if (detail::use_lanes(first, last))
             return first + detail::partition_any(first, static_cast<std::size_t>(last - first), std::move(pred));
     }
+#elif VIBES_NARROW == 32
+    using T = std::iter_value_t<I>;
+    if constexpr (detail::block_predicate<I, P> && detail::can_compress<T>) {
+        if (!std::is_constant_evaluated() && last - first >= 2 * detail::narrow::width<T>) {
+            const auto n = static_cast<std::size_t>(last - first);
+            T* p = std::to_address(first);
+            constexpr auto all = (1u << detail::narrow::width<T>) - 1;
+            if constexpr (detail::bound_comparison<I, P>) {
+                const detail::lane_test<T, P> test(pred);
+                return first + static_cast<std::iter_difference_t<I>>(detail::narrow::partition(p, n, [&]<class... V>(const T* x, V... v) {
+                    if constexpr (sizeof...(v)) return (detail::narrow::lanes_of<T>(test(v)), ...) ^ all;
+                    else return !pred(*x);
+                }));
+            } else {
+                return first + static_cast<std::iter_difference_t<I>>(detail::narrow::partition(p, n, [&]<class... V>(const T* x, V...) {
+                    const auto at = first + static_cast<std::iter_difference_t<I>>(x - p);
+                    if constexpr (sizeof...(V)) return detail::block_mask(at, pred) ^ all;
+                    else return !static_cast<bool>(pred(*at));
+                }));
+            }
+        }
+    }
 #endif
     return std::partition(first, last, pred);
 }
@@ -164,6 +186,13 @@ constexpr void nth_element(I first, I nth, I last, C comp = {}) {
             using order = detail::sorting::order<T, detail::sorting::sorts_down<C, T>>;
             return detail::select_nth<order>(std::to_address(first), last - first, nth - first);
         }
+    }
+#elif VIBES_NARROW == 32
+    using T = std::iter_value_t<I>;
+    if constexpr (detail::narrow::sortable<I> && (detail::sorting::sorts_up<C, T> || detail::sorting::sorts_down<C, T>)) {
+        if (!std::is_constant_evaluated())
+            return detail::narrow::select_nth<detail::narrow::order<T, detail::sorting::sorts_down<C, T>>>(
+                std::to_address(first), static_cast<std::size_t>(last - first), static_cast<std::size_t>(nth - first));
     }
 #endif
     std::nth_element(first, nth, last, comp);

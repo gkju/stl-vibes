@@ -91,6 +91,17 @@ inline constexpr std::ptrdiff_t output_start = 16;
 template<class T>
 inline constexpr std::ptrdiff_t fill_start = 256 / sizeof(T);
 
+// These differ in narrow_algorithms.hpp: whether counting gains from more than what compilers
+// make of a plain loop, from how many elements on searches and extremes do, and up to how
+// many a binary search does.
+template<class T>
+inline constexpr bool counts_lanes = true;
+inline constexpr std::ptrdiff_t search_start = 8;
+template<class T>
+inline constexpr std::ptrdiff_t extremes_start = 8;
+template<class T>
+constexpr bool use_bound(std::ptrdiff_t) { return true; }
+
 // Low 'n' bits, with 1 <= n <= 64.
 inline bits active(std::size_t n) { return ~bits{0} >> (64 - n); }
 
@@ -407,3 +418,11 @@ std::size_t unique_values(const T* p, std::size_t n, T* dest) {
 #endif // VIBES_AVX512
 } // namespace detail
 } // namespace vibes
+
+// Whether find, copy_if and the like have vector versions here.
+#include "narrow_algorithms.hpp"
+#if VIBES_AVX512 || VIBES_NARROW == 32
+#define VIBES_LANES 1
+#else
+#define VIBES_LANES 0
+#endif

@@ -211,5 +211,73 @@ std::size_t partition_blocks(I first, std::size_t n, P& pred) {
     return to;
 }
 
+#elif VIBES_NARROW == 32
+
+// Bit j says whether element j of a vector passes. The loop has the width of a vector, so
+// that the compiler can test all at once.
+template<class I, class P>
+std::uint32_t block_mask(I first, P& pred) {
+    using T = std::iter_value_t<I>;
+    using D = std::iter_difference_t<I>;
+    using flag = std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t>;
+    constexpr int w = narrow::width<T>;
+    alignas(32) flag flags[w];
+#if defined(__GNUC__) && !defined(__clang__)
+    // See the version for AVX-512.
+    if constexpr (std::floating_point<T>) {
+        narrow::store(flags, _mm256_setzero_si256());
+#pragma GCC unroll 1
+        for (int j = 0; j < w; ++j)
+            if (pred(first[static_cast<D>(j)])) flags[j] = ~flag{0};
+    } else {
+#pragma GCC unroll 1
+        for (int j = 0; j < w; ++j) flags[j] = flag{0} - static_cast<bool>(pred(first[static_cast<D>(j)]));
+    }
+#else
+    for (int j = 0; j < w; ++j) flags[j] = flag{0} - static_cast<bool>(pred(first[static_cast<D>(j)]));
+#endif
+    return narrow::lanes_of<T>(narrow::load(flags));
+}
+
+// Count elements of one or two bytes in lanes of their own size, for as long as those last.
+template<class I, class P>
+std::iter_difference_t<I> count_blocks(I first, I last, P& pred) {
+    using D = std::iter_difference_t<I>;
+    using lane = std::conditional_t<sizeof(std::iter_value_t<I>) == 1, std::uint8_t, std::uint16_t>;
+    constexpr D most = sizeof(lane) == 1 ? 224 : 4096;
+    D total = 0;
+    while (first != last) {
+        const D n = std::min(most, last - first);
+        lane hits = 0;
+        for (D i = 0; i != n; ++i) hits = static_cast<lane>(hits + static_cast<bool>(pred(first[i])));
+        total += hits;
+        first += n;
+    }
+    return total;
+}
+
+template<bool Invert, bool InPlace, class I, class P>
+std::size_t filter_to(I first, std::size_t n, std::iter_value_t<I>* dest, P& pred) {
+    using T = std::iter_value_t<I>;
+    using D = std::iter_difference_t<I>;
+    constexpr std::size_t w = narrow::width<T>;
+    const T* p = std::to_address(first);
+    kept_elements<T, InPlace> kept(dest);
+    std::size_t i = 0;
+    for (; n - i >= w; i += w) {
+        const auto keep = block_mask(first + static_cast<D>(i), pred) ^ (Invert ? (1u << w) - 1 : 0);
+        kept.put(narrow::load(p + i), keep);
+    }
+    for (; i != n; ++i) {
+        const bool keep = static_cast<bool>(pred(first[static_cast<D>(i)])) != Invert;
+        kept.put_one(p[i], keep);
+    }
+    return kept.finish();
+}
+template<bool Invert, class I, class P>
+std::size_t filter_blocks(I first, std::size_t n, std::iter_value_t<I>* dest, P& pred) {
+    return dest == std::to_address(first) ? filter_to<Invert, true>(first, n, dest, pred) : filter_to<Invert, false>(first, n, dest, pred);
+}
+
 #endif
 } // namespace vibes::detail
