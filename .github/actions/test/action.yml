@@ -1,0 +1,91 @@
+name: Build and test
+description: Builds some of the tests with CC and CXX, and runs them.
+
+inputs:
+  compiler:
+    description: The name of the job, for the cache
+    required: true
+  tests:
+    description: distribution, ordered, or others for all the rest
+    required: true
+  arch:
+    description: The CPU to build for
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Only some runners have AVX-512. On the others, Intel's emulator runs the tests.
+    # Its licence, the Intel Simplified Software License, allows this as long as it is unmodified.
+    - name: Find a way to run AVX-512
+      if: inputs.arch == 'icelake-server'
+      shell: bash
+      env:
+        # Published on https://www.intel.com/content/www/us/en/download/684897/
+        SDE_URL: https://downloadmirror.intel.com/934942/sde-external-10.17.0-2026-12-02-lin.tar.xz
+        SDE_SHA512: 9c6d0d012648cb50eadb63d9fcb5813ae0d5dd253ac86201618e88742dfe5a30d6d184c8255243cb8a2047d6c36c772f40aa6fca5676c2858c30ef6b667cda43
+      run: |
+        lscpu | grep 'Model name'
+        for flag in avx512{f,bw,cd,dq,vl,ifma,vbmi} avx512_{vbmi2,vnni,bitalg,vpopcntdq} gfni vaes vpclmulqdq; do
+          grep -qw "$flag" /proc/cpuinfo || missing="$missing $flag"
+        done
+        if [ -z "$missing" ]; then echo "Running on the CPU itself"; exit; fi
+        echo "Running in the emulator, because the CPU lacks$missing"
+        curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/sde.tar.xz" "$SDE_URL"
+        echo "$SDE_SHA512  $RUNNER_TEMP/sde.tar.xz" | sha512sum -c -
+        mkdir "$RUNNER_TEMP/sde"
+        tar -xf "$RUNNER_TEMP/sde.tar.xz" -C "$RUNNER_TEMP/sde" --strip-components=1
+        echo "SDE=$RUNNER_TEMP/sde" >> "$GITHUB_ENV"
+        echo "LAUNCHER=$GITHUB_WORKSPACE/.github/emulate.sh" >> "$GITHUB_ENV"
+
+    - name: Find MSVC
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+        cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" && set" | ForEach-Object {
+          if ($_ -match '^(PATH|INCLUDE|LIB|LIBPATH)=(.*)$') { "$($matches[1])=$($matches[2])" >> $env:GITHUB_ENV }
+        }
+
+    # Most changes touch the headers of only some tests. The rest comes from the cache.
+    - name: Install ccache
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update -qq && sudo apt-get install -qq ccache
+        echo "CMAKE_CXX_COMPILER_LAUNCHER=ccache" >> "$GITHUB_ENV"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      if: runner.os == 'Linux'
+      with:
+        path: .ccache
+        key: ${{ inputs.compiler }}-${{ inputs.tests }}-${{ github.run_id }}
+        restore-keys: ${{ inputs.compiler }}-${{ inputs.tests }}-
+
+    - name: Build and test
+      shell: bash
+      env:
+        TESTS: ${{ inputs.tests }}
+        ARCH: ${{ inputs.arch }}
+        CCACHE_DIR: ${{ github.workspace }}/.ccache
+        CCACHE_COMPILERCHECK: content
+        CCACHE_MAXSIZE: 300M
+      run: |
+        shopt -s extglob
+        case "$TESTS" in
+          others) folders=(tests/!(distribution|ordered)/CMakeLists.txt) ;;
+          *) folders=("tests/$TESTS/CMakeLists.txt") ;;
+        esac
+        failed=
+        for folder in "${folders[@]}"; do
+          folder=$(dirname "$folder")
+          build=build/$folder
+          echo "::group::$folder"
+          cmake -S "$folder" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DVIBES_ARCH="$ARCH" -DVIBES_CHECK_SPEED=OFF -DCMAKE_TEST_LAUNCHER="$LAUNCHER" &&
+          time cmake --build "$build" -- -k 0 &&
+          time ctest --test-dir "$build" -j "$(nproc)" --output-on-failure --timeout 2800 || failed="$failed $folder"
+          echo "::endgroup::"
+        done
+        if [ "$RUNNER_OS" = Linux ]; then ccache --show-stats; fi
+        cat "$RUNNER_TEMP/emulator.log" 2>/dev/null || true
+        if [ -n "$failed" ]; then echo "::error::Failed:$failed"; exit 1; fi
