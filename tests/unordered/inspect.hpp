@@ -129,7 +129,7 @@ struct inspect {
         });
         CHECK(!in.allocated() || covered == std::size_t{1} << in.depth_);
         std::size_t walked = 0;
-        for (std::size_t pos = t.first(); pos != npos; pos = t.next(pos)) { CHECK(t.holds(pos)); ++walked; }
+        for (std::size_t pos = t.first().pos; pos != npos; pos = t.next(pos)) { CHECK(t.holds(pos)); ++walked; }
         CHECK(walked == n);
     }
 };

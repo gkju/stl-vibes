@@ -481,6 +481,7 @@ public:
     std::size_t groups() const noexcept { return (mask_ + 1) << depth_; }
     // Not by the address of nowhere: a program and its plugins can each have their own.
     bool allocated() const noexcept { return head(one_).limit != 0; }
+    bool lone_segment() const noexcept { return depth_ == 0; }
     // About how many cells fit before a segment has to grow.
     std::size_t limit() const noexcept {
         if (!depth_) return head(one_).limit;
@@ -708,10 +709,10 @@ public:
     }
     // The first one that is not before from.
     std::size_t first(std::size_t from) const noexcept { return size_ ? first_from(from >> shift) : npos; }
-    // The same if there is only one group.
-    std::size_t first_of_one() const noexcept {
+    // The first of all, unless the first group is empty.
+    spot first_in_first_group() const noexcept {
         const unsigned m = Line::used(one_);
-        return m ? static_cast<std::size_t>(std::countr_zero(m)) : npos;
+        return m ? spot{one_, static_cast<unsigned>(std::countr_zero(m))} : spot();
     }
     // Goes on to the next one if it is in the same segment. Needs both the cell and its number.
     bool step(spot& at, std::size_t& number) const noexcept {

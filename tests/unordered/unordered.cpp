@@ -1137,6 +1137,34 @@ void iterators_after_assignment() {
     }
 }
 
+// Loops over tables of every small size with holes at the start, in the middle and at the end, which
+// is where a loop has to look further than the next cell. The table then changes during the loop.
+template<class Set, class MakeKey>
+void loops_over_holes(MakeKey key) {
+    using K = typename Set::key_type;
+    for (int n = 0; n <= 70; ++n)
+        for (int from = 0; from <= n; from += 1 + n / 7)
+            for (int to = from; to <= n; to += 1 + n / 7) {
+                Set s;
+                for (int i = 0; i < n; ++i) s.insert(key(i));
+                std::vector<K> order;
+                s.for_each([&](const K& k) { order.push_back(k); });
+                for (int i = from; i < to; ++i) s.erase(order[static_cast<std::size_t>(i)]);
+                order.erase(order.begin() + from, order.begin() + to);
+                std::vector<K> seen;
+                for (const K& k : s) seen.push_back(k);
+                CHECK(seen == order);
+                // Every step after an erasure.
+                seen.clear();
+                for (auto it = s.begin(); it != s.end(); ++it) {
+                    seen.push_back(*it);
+                    s.erase(seen.back());
+                    CHECK(*it == seen.back()); // The iterator's own copy.
+                }
+                CHECK(seen == order && s.empty() && s.begin() == s.end());
+            }
+}
+
 // The iterators of a set refer to its keys, for longer than the iterator lives.
 template<class Key>
 void references_from_set_iterators() {
@@ -1421,6 +1449,9 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     failed_iterators();
     single_numbers<vibes::unordered_map<std::uint32_t, int>>();
     single_numbers<vibes::unordered_map<std::uint64_t, long>>();
+    loops_over_holes<vibes::fast_unordered_set<int>>([](int i) { return i; });
+    loops_over_holes<vibes::fast_unordered_set<long long>>([](int i) { return static_cast<long long>(i) << 33; });
+    loops_over_holes<vibes::fast_unordered_set<std::string>>([](int i) { return std::string(static_cast<std::size_t>(i % 20), 'x') + std::to_string(i); });
     references_from_set_iterators<int>();
     references_from_set_iterators<std::string>();
     references_from_iterators<int>();

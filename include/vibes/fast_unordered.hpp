@@ -391,10 +391,21 @@ protected:
 
     // ------------------------------------------- positions, for iterators
 
-    // The number of the element, or of the cell if the elements are inside.
-    std::size_t first() const noexcept {
-        if constexpr (inside)
-            if (index_.groups() == 1) [[likely]] return index_.first_of_one();
+    // Where an iterator is: the number of the element, or of the cell if the elements are inside, and the element.
+    struct landed {
+        std::size_t pos = npos;
+        seen_spot at{};
+    };
+    landed land_at(std::size_t pos) const noexcept { return pos == npos ? landed() : landed{pos, seen_at(pos)}; }
+    [[gnu::always_inline]] landed first() const noexcept {
+        if constexpr (inside) {
+            if (const spot at = index_.first_in_first_group()) [[likely]] return {at.i, at};
+            if (empty()) return {};
+        }
+        return first_further_on();
+    }
+    [[gnu::noinline]] landed first_further_on() const noexcept { return land_at(first_number()); }
+    std::size_t first_number() const noexcept {
         const std::uint64_t now = index_.size() + changes_.n;
         const std::size_t from = first_.then() == now ? first_.at() : 0;
         std::size_t n;
@@ -404,6 +415,8 @@ protected:
         return n;
     }
     std::size_t next(std::size_t pos) const noexcept { if constexpr (inside) return index_.next(pos); else return store_.next(pos); }
+    // Whether step() finds every element that follows, so that there is no need to ask next().
+    bool steps_reach_all() const noexcept { if constexpr (inside) return index_.lone_segment(); else return false; }
     bool holds(std::size_t pos) const noexcept { if constexpr (inside) return index_.holds(pos); else return store_.holds(pos); }
     std::size_t usual(std::size_t pos) const noexcept { if constexpr (inside) return index_.usual(pos); else return pos; }
     seen_spot seen_at(std::size_t pos) const noexcept { if constexpr (inside) return index_.at(pos); else return store_.at(pos); }
@@ -718,7 +731,7 @@ public:
     // erased, a map's iterator throws std::out_of_range, and a set's gives its own copy of the key.
     reference operator*() const {
         if constexpr (!is_map) {
-            if (at_ && changes_ == table_->changes_.n) [[likely]] return table_->key_at(at_);
+            if (sees()) [[likely]] return table_->key_at(at_);
             return seen_or_own(table_, place(), key());
         } else {
             const auto at = here();
@@ -736,24 +749,16 @@ public:
     // If the key was erased, this goes on from where it was. If the table has
     // also grown since, that place is lost and the result is end(). Growth
     // changes the order, so a loop that inserts may skip or repeat elements.
-    lazy_iterator& operator++() {
-        std::size_t pos = pos_;
-        if (changes_ == table_->changes_.n) [[likely]] {
-            auto at = at_;
-            if (at && table_->step(at, pos)) [[likely]] {
-                take(table_->key_at(at)); // First, because it can throw.
-                at_ = at;
-                pos_ = pos;
-                return *this;
-            }
+    [[gnu::always_inline]] lazy_iterator& operator++() {
+        if (sees()) [[likely]] {
+            landed on{pos_, at_};
+            if (table_->step(on.at, on.pos)) [[likely]] sit(on);
+            else if (table_->steps_reach_all()) [[likely]] pos_ = npos;
+            else land(further(table_, pos_));
         } else {
-            pos = place();
-            if (pos == npos) {
-                if ((changes_ ^ table_->changes_.n) >= change_count::one_move) return *this = lazy_iterator();
-                pos = pos_;
-            }
+            land(after_changes(table_, pos_, changes_, key()));
+            changes_ = table_->changes_.n;
         }
-        go(table_->next(pos));
         return *this;
     }
     lazy_iterator operator++(int) { lazy_iterator old = *this; ++*this; return old; }
@@ -770,21 +775,30 @@ private:
     // The iterator is a friend of the table and can use its protected predicate.
     bool same_key(const lazy_iterator& b) const { return table_->equal()(key(), b.key()); }
 
-    lazy_iterator(const Table* t, std::size_t pos) : table_(t) { go(pos); }
+    lazy_iterator(const Table* t, const typename Table::landed& on) : table_(t) {
+        land(on);
+        changes_ = t->changes_.n; // Last, so that GCC sees in a loop that nothing has changed.
+    }
     template<bool C>
     lazy_iterator(const lazy_iterator<Table, C>& o, int) : table_(o.table_), pos_(o.pos_), changes_(o.changes_), at_(o.at_), key_(o.key_) {}
     template<class At>
     lazy_iterator(const Table* t, std::size_t pos, const At& at) : table_(t), pos_(pos), changes_(t->changes_.n), key_(first_copy(t->key_at(at))) {
         if constexpr (std::is_same_v<At, typename Table::seen_spot>) at_ = at;
     }
-    void go(std::size_t pos) {
-        if (pos != npos) {
-            const auto at = table_->seen_at(pos);
-            take(table_->key_at(at)); // First, because it can throw.
-            at_ = at;
-        }
-        pos_ = pos;
-        changes_ = table_->changes_.n;
+    using landed = typename Table::landed;
+    // Whether at_ is still where the element is. If elements aren't in the table, it can also be missing.
+    bool sees() const noexcept { return (Table::inside || at_) && changes_ == table_->changes_.n; }
+    [[gnu::always_inline]] void sit(const landed& on) {
+        take(table_->key_at(on.at)); // First, because it can throw.
+        at_ = on.at;
+        pos_ = on.pos;
+#if defined(__GNUC__)
+        if (on.pos == npos) __builtin_unreachable(); // Or a loop would ask again whether this is the end.
+#endif
+    }
+    [[gnu::always_inline]] void land(const landed& on) {
+        if (on.pos != npos) [[likely]] sit(on);
+        else pos_ = npos;
     }
     void take(const key_type& k) {
         if constexpr (std::is_same_v<key_type, std::string>)
@@ -803,16 +817,33 @@ private:
     // Where the element is now, or npos.
     std::size_t place() const {
         if (changes_ == table_->changes_.n) [[likely]] return pos_;
-        if (table_->holds(pos_) && table_->equal()(table_->key_at(table_->seen_at(pos_)), key())) return table_->usual(pos_);
-        return table_->position_of(key());
+        return place_now(table_, pos_, key());
     }
-    // A call, or GCC would warn that `const auto& k = *s.find(x)` may refer to the iterator's own key.
+    // The rare steps of a loop are calls that get copies of what they need. If they got the address of the
+    // iterator, compilers would keep it in memory, and every step would wait for what the last one wrote.
+    using handed_key = std::conditional_t<plain && sizeof(key_type) <= 16, const key_type, const key_type&>;
+    [[gnu::noinline]] static std::size_t place_now(const Table* t, std::size_t pos, handed_key k) {
+        if (t->holds(pos) && t->equal()(t->key_at(t->seen_at(pos)), k)) return t->usual(pos);
+        return t->position_of(k);
+    }
+    [[gnu::noinline, gnu::pure]] static landed further(const Table* t, std::size_t pos) noexcept { return t->land_at(t->next(pos)); }
+    // The next element if the container may have changed since the iterator last looked.
+    [[gnu::noinline]] static landed after_changes(const Table* t, std::size_t pos, std::uint64_t changes, handed_key k) {
+        if (changes != t->changes_.n) {
+            const std::size_t now = place_now(t, pos, k);
+            if (now != npos) pos = now;
+            else if ((changes ^ t->changes_.n) >= change_count::one_move) return {};
+        }
+        return further(t, pos);
+    }
+    // A call, or GCC would warn that `const auto& k = *s.find(x)` may refer to the iterator's own key. Not marked
+    // as cold, because GCC would then put whole loops where it keeps code that hardly ever runs.
 #if defined(__GNUC__) && !defined(__clang__)
-    [[gnu::noinline, gnu::cold]]
+    [[gnu::noinline]]
 #endif
     static const key_type& seen_or_own(const Table* t, std::size_t pos, const key_type& own) { return pos == npos ? own : t->key_at(t->seen_at(pos)); }
     typename Table::seen_spot here() const {
-        if (at_ && changes_ == table_->changes_.n) [[likely]] return at_;
+        if (sees()) [[likely]] return at_;
         const std::size_t pos = place();
         if (pos == npos) [[unlikely]] ::vibes::detail::fail<std::out_of_range>("vibes: the element was erased");
         return table_->seen_at(pos);
@@ -966,7 +997,7 @@ private:
     }
     // On its own, because GCC builds a result in its place only if a function always returns the same variable.
     iterator erase_seen_at(const Key& k, std::size_t pos) {
-        iterator after(this, this->next(pos)); // First, because it copies a key, which can throw.
+        iterator after(this, this->land_at(this->next(pos))); // First, because it copies a key, which can throw.
         base::erase(k);
         after.changes_ = this->changes_.n;
         return after;
