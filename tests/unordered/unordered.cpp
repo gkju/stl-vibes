@@ -1113,6 +1113,44 @@ struct named {
     friend bool operator==(const named& a, const named& b) noexcept { return a.name == b.name; }
 };
 
+// == of containers with the same elements in another order, or with one that differs in its key or value.
+template<class Map>
+void compared() {
+    using key = typename Map::key_type;
+    const auto text = [](int i) { return std::string(static_cast<std::size_t>(i * 7 % 150), 'k') + std::to_string(i); };
+    const auto make = [&](int i) { if constexpr (std::is_arithmetic_v<key>) return static_cast<key>(i); else return key(text(i)); };
+    for (int n = 0; n < 40; ++n) {
+        Map a, b, erased;
+        for (int i = 0; i < n; ++i) a.emplace(make(i), i);
+        for (int i = n; i-- > 0;) b.emplace(make(i), i);
+        for (int i = -1; i < n; ++i) erased.emplace(i < 0 ? make(1000) : make(i), i);
+        CHECK(!(a == erased) && !(erased == a));
+        erased.erase(make(1000));
+        CHECK(a == b && b == a && a == a && a == erased && erased == a);
+        for (int i = 0; i < n; ++i) {
+            b.at(make(i)) = -1;
+            CHECK(!(a == b) && !(b == a));
+            b.erase(make(i));
+            b.emplace(make(i + 100), i);
+            CHECK(!(a == b) && !(b == a));
+            b.erase(make(i + 100));
+            b.emplace(make(i), i);
+            CHECK(a == b && b == a);
+        }
+    }
+}
+// Keys that the program calls equal still have to be equal with ==, as in std.
+template<template<class, class, class> class Set>
+void compared_with_own_equal() {
+    struct hash { std::size_t operator()(const std::string& s) const { return s.size(); } };
+    struct equal { bool operator()(const std::string& a, const std::string& b) const { return a.size() == b.size(); } };
+    for (std::size_t n = 1; n < 30; ++n) {
+        Set<std::string, hash, equal> a, b, c;
+        for (std::size_t i = 0; i < n; ++i) a.insert(std::string(i, 'a')), b.insert(std::string(i, 'a')), c.insert(std::string(i, i + 1 == n ? 'b' : 'a'));
+        CHECK(a == b && (a == c) == (n == 1));
+    }
+}
+
 // Keys that only convert to the string that the hash takes, or have a hash that isn't the standard's.
 template<template<class, class, class> class Set>
 void not_quite_strings() {
@@ -1185,6 +1223,13 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     texts<vibes::unordered_map<std::u16string_view, int>>();
     texts<vibes::fast_unordered_map<std::string, int>>();
     texts<vibes::fast_unordered_map<std::string_view, int>>();
+    compared<std::unordered_map<std::string, int>>();
+    compared<vibes::unordered_map<std::string, int>>();
+    compared<vibes::unordered_map<std::string, int, std::hash<std::string>, std::equal_to<>>>();
+    compared<vibes::unordered_map<int, int>>();
+    compared<vibes::unordered_map<double, int>>();
+    compared_with_own_equal<std_set>();
+    compared_with_own_equal<stable_set>();
     not_quite_strings<std_set>();
     not_quite_strings<stable_set>();
     not_quite_strings<fast_set>();
