@@ -6,6 +6,7 @@
 #include "detail/selection.hpp"
 #include "detail/bit_vector.hpp"
 #include "detail/extremes.hpp"
+#include "detail/failure.hpp"
 #include "detail/keys.hpp"
 #include "detail/predicate.hpp"
 
@@ -488,7 +489,7 @@ constexpr O transform(I first, I last, O out, F f) {
         }
     }
 #endif
-    for (; first != last; ++first, ++out) *out = f(*first);
+    for (; first != last; ++first, (void)++out) *out = f(*first);
     return out;
 }
 
@@ -509,7 +510,7 @@ constexpr O transform(I first, I last, J second, O out, F f) {
         }
     }
 #endif
-    for (; first != last; ++first, ++second, ++out) *out = f(*first, *second);
+    for (; first != last; ++first, (void)++second, (void)++out) *out = f(*first, *second);
     return out;
 }
 
@@ -723,7 +724,7 @@ constexpr O rotate_copy(I first, I middle, I last, O out) {
 }
 
 template<class I, class J, class C = std::compare_three_way>
-constexpr auto lexicographical_compare_three_way(I a, I ae, J b, J be, C comp = {}) {
+constexpr auto lexicographical_compare_three_way(I a, I ae, J b, J be, C comp = {}) -> decltype(comp(*a, *b)) {
     if constexpr (detail::same_lanes<I, J> && std::same_as<C, std::compare_three_way>) {
         // An unordered pair differs from an equal one, so here NaN does decide.
         using result = decltype(comp(*a, *b));
@@ -779,7 +780,7 @@ constexpr I shift_right(I first, I last, std::iter_difference_t<I> n) {
     return std::shift_right(first, last, n);
 }
 
-// Delegate the host's scheduling and exception rules for explicit policies.
+// The host does the scheduling for explicit policies.
 // Constrain the leading argument so the iterator overloads remain unambiguous.
 #if defined(__cpp_lib_execution)
 #define VIBES_POLICY_OVERLOAD(name) \
@@ -787,7 +788,7 @@ constexpr I shift_right(I first, I last, std::iter_difference_t<I> n) {
         requires std::is_execution_policy_v<std::remove_cvref_t<Policy>> \
     auto name(Policy&& policy, Args&&... args) \
         -> decltype(std::name(std::forward<Policy>(policy), std::forward<Args>(args)...)) { \
-        return std::name(std::forward<Policy>(policy), std::forward<Args>(args)...); \
+        return detail::or_terminate([&]() -> decltype(auto) { return std::name(std::forward<Policy>(policy), std::forward<Args>(args)...); }); \
     }
 
 VIBES_POLICY_OVERLOAD(adjacent_find)

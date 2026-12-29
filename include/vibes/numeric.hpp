@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/failure.hpp"
 #include "detail/scan.hpp"
 
 #if __has_include(<execution>)
@@ -254,7 +255,7 @@ using std::midpoint;
         requires std::is_execution_policy_v<std::remove_cvref_t<Policy>> \
     auto name(Policy&& policy, Args&&... args) \
         -> decltype(std::name(std::forward<Policy>(policy), std::forward<Args>(args)...)) { \
-        return std::name(std::forward<Policy>(policy), std::forward<Args>(args)...); \
+        return detail::or_terminate([&]() -> decltype(auto) { return std::name(std::forward<Policy>(policy), std::forward<Args>(args)...); }); \
     }
 
 VIBES_POLICY_OVERLOAD(adjacent_difference)

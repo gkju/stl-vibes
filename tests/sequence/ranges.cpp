@@ -56,7 +56,31 @@ void extremes() {
     }
 }
 
+// Our kernel has to win against the host's overloads wherever it applies, or calls get slow
+// and nothing else shows it.
+int kernel_calls = 0;
+inline constinit vibes::ranges::impl::algorithm<std::ranges::find, [](auto a, auto b, const auto& x) { ++kernel_calls; return std::find(a, b, x); }> counted{};
+struct with_member { int id; };
+
+void dispatch() {
+    std::vector<int> a{1, 2, 3};
+    const std::vector<int> c = a;
+    const int two = 2;
+    int calls = 0;
+    CHECK(counted(a, 2) == a.begin() + 1 && kernel_calls == ++calls);
+    CHECK(counted(c, two) == c.begin() + 1 && kernel_calls == ++calls);
+    CHECK(counted(a.begin(), a.end(), 2) == a.begin() + 1 && kernel_calls == ++calls);
+    CHECK(*counted(std::span(a), 2) == 2 && kernel_calls == ++calls);
+    // The rest is the host's work.
+    CHECK(counted(a, 2, {}) == a.begin() + 1 && kernel_calls == calls);
+    std::vector<with_member> m{{1}, {2}};
+    CHECK(counted(m, 2, &with_member::id) == m.begin() + 1 && kernel_calls == calls);
+    vibes::ranges::sort(m, {}, &with_member::id);
+    vibes::ranges::sort(a, {});
+}
+
 int main() {
+    dispatch();
     extremes<std::uint8_t>();
     extremes<std::int16_t>();
     extremes<int>();
