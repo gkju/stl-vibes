@@ -686,10 +686,45 @@ public:
             set_root(rest().front = rest().leaves.take(), 0);
         }
     }
+    // Empties a restless container, which keeps its memory. Returns its elements from the last
+    // to the first, each with the next one as its home.
+    link* unlist_all() noexcept requires(pinned) {
+        link* all = nullptr;
+        if (size_ == 0) return all;
+        if (small()) {
+            for (std::size_t i = 0; i < size_; ++i) all = chain(std::exchange(list()[i], no_element()), all);
+            list()[size_] = no_element();
+            size_ = 0;
+            seal();
+        } else {
+            take_apart(root_, height_, all);
+            size_ = 0;
+            height_ = 0;
+            root_ = rest().front = null;
+            keep_root();
+        }
+        return all;
+    }
     handle root() const noexcept { return root_; }
 
 private:
     struct remainder;
+    static link* chain(link* e, link* next) noexcept requires(pinned) {
+        e->home = next;
+        return e;
+    }
+    VIBES_RARE void take_apart(handle n, int h, link*& all) noexcept requires(pinned) {
+        if (h) {
+            inner& in = inner_at(n);
+            for (int i = 0; i <= in.keys.count; ++i) take_apart(in.children[i], h - 1, all);
+            return rest().inners.give(n);
+        }
+        leaf& l = at(n);
+        const int count = l.keys.count;
+        for (int i = 0; i < count; ++i) all = chain(l.items[i], all);
+        l.wipe(0, count);
+        rest().leaves.give(n);
+    }
     template<class Allocator>
     VIBES_OUT_OF_LINE static void release_rest(const Allocator& alloc, remainder& r) noexcept {
         r.leaves.release(alloc);
@@ -1312,35 +1347,37 @@ private:
     // Child c.slot[h] was split. s separates it from right, its second half.
     VIBES_OUT_OF_LINE
     void add_child(const cursor& c, int h, slot s, item e, handle right) noexcept {
-        if (h == height_) {
-            const handle top = rest().inners.take();
-            inner& in = inner_at(top);
-            in.children[0] = root_;
-            set_parent(h, root_, top);
-            ++height_;
-            set_root(top, height_);
-            put_child(top, h, 0, s, e, right);
-            return;
+        // Not recursive, since GCC makes a copy of this for each of the first levels then.
+        for (; h != height_; ++h) {
+            const handle left = c.node[h];
+            inner& l = inner_at(left);
+            const int i = c.slot[h];
+            if (l.keys.count < capacity - 1) return put_child(left, h, i, s, e, right);
+            // 31 children: 16 stay, 15 move, and the separator between them goes up.
+            constexpr int keep = slots / 2, moved = capacity - keep;
+            const handle fresh = rest().inners.take();
+            inner& f = inner_at(fresh);
+            const slot up = l.keys[keep - 1];
+            const item up_item = l.items[keep - 1];
+            f.keys.take(0, l.keys, keep, moved - 1);
+            f.items.take(0, l.items, keep, moved - 1);
+            move_children(f, fresh, 0, l, keep, moved, h);
+            f.keys.count = moved - 1;
+            l.keys.count = keep - 1;
+            l.keys.pad(keep - 1);
+            if (i < keep) put_child(left, h, i, s, e, right);
+            else put_child(fresh, h, i - keep, s, e, right);
+            s = up;
+            e = up_item;
+            right = fresh;
         }
-        const handle left = c.node[h];
-        inner& l = inner_at(left);
-        const int i = c.slot[h];
-        if (l.keys.count < capacity - 1) return put_child(left, h, i, s, e, right);
-        // 31 children: 16 stay, 15 move, and the separator between them goes up.
-        constexpr int keep = slots / 2, moved = capacity - keep;
-        const handle fresh = rest().inners.take();
-        inner& f = inner_at(fresh);
-        const slot up = l.keys[keep - 1];
-        const item up_item = l.items[keep - 1];
-        f.keys.take(0, l.keys, keep, moved - 1);
-        f.items.take(0, l.items, keep, moved - 1);
-        move_children(f, fresh, 0, l, keep, moved, h);
-        f.keys.count = moved - 1;
-        l.keys.count = keep - 1;
-        l.keys.pad(keep - 1);
-        if (i < keep) put_child(left, h, i, s, e, right);
-        else put_child(fresh, h, i - keep, s, e, right);
-        add_child(c, h + 1, up, up_item, fresh);
+        const handle top = rest().inners.take();
+        inner& in = inner_at(top);
+        in.children[0] = root_;
+        set_parent(h, root_, top);
+        ++height_;
+        set_root(top, height_);
+        put_child(top, h, 0, s, e, right);
     }
     void put_child(handle n, int h, int i, slot s, item e, handle right) noexcept {
         inner& in = inner_at(n);

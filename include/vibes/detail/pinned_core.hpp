@@ -840,18 +840,15 @@ protected:
         if (before) tree_.note_change();
         else tree_.release(alloc_);
     }
-    // Inlined into clear(), this would make it eight times as large.
+    // All elements leave the container before the first is destroyed. Erasing one at a time
+    // would put the code that balances a tree into every program that destroys one.
     VIBES_RARE void clear_restless() noexcept {
-        while (!empty()) {
-            cursor c;
-            c.leaf = nullptr;
-            c.pos = static_cast<int>(size()) - 1;
-            if (!tree_.small()) tree_.last(c);
-            const std::uint16_t before = tree_.swap_state(1);
-            link* e = *cell(c);
-            unlist(c);
+        link* e = tree_.unlist_all();
+        note_change();
+        while (e) {
+            auto* next = static_cast<link*>(e->home);
             destroy(e);
-            calm_down(before);
+            e = next;
         }
     }
     void note_change() noexcept { if constexpr (!calm<>) tree_.note_change(); }

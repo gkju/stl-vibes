@@ -413,7 +413,7 @@ struct chain {
     };
     static void run() {
         for (int n : {0, 1, 2, 3, 4, 7, 8, 15, 16, 31, 32, 47, 48, 49, 50, 100, 1000, 5000}) {
-            for (int before : {0, 1, 5, 47, 48, 49, 200}) for (int way = 0; way < 6; ++way) {
+            for (int before : {0, 1, 5, 47, 48, 49, 200, 2000}) for (int way = 0; way < 6; ++way) {
                 map m;
                 all = &m;
                 bottom = {};
