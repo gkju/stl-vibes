@@ -3,6 +3,7 @@
 
 #include "check.hpp"
 #include "input.hpp"
+#include "../nan.hpp"
 
 #include <algorithm>
 #include <array>
@@ -78,18 +79,19 @@ void small_teams() {
 }
 
 template<class T>
-void nan_stays_in_bounds() {
+void nan_loses_no_keys() {
+    using namespace vibes::detail::sorting;
     std::mt19937_64 rng(3);
-    auto a = input<T>(emulated ? 200'000 : 2'000'000, 6, rng);
-    for (auto& x : a) if (rng() % 3 == 0) x = std::numeric_limits<T>::quiet_NaN();
-    a.insert(a.begin(), 16, T(77));
-    a.insert(a.end(), 16, T(77));
-    for (std::size_t threads : {0, 1, 4}) {
-        auto b = a;
-        if (threads) vibes::parallel_sort(b.data() + 16, b.data() + b.size() - 16, std::less<>{}, threads);
-        else vibes::samplesort(b.data() + 16, b.data() + b.size() - 16);
-        for (std::size_t i = 0; i < 16; ++i) CHECK(b[i] == T(77) && b[b.size() - 1 - i] == T(77));
+    for (int i = 0; i < 8; ++i) {
+        const std::size_t n = emulated ? 200'000 : 2'000'000 + i;
+        check_with_nan<T>(n, rng, [](T* a, T* b) { vibes::samplesort(a, b); });
+        check_with_nan<T>(n, rng, [](T* a, T* b) { vibes::parallel_sort(a, b, std::greater<>{}, 4); });
     }
+    // Teams also split short inputs.
+    for (std::size_t n = 1; n < 100 * block<T>; n += 1 + rng() % (5 * block<T>))
+        check_with_nan<T>(n, rng, [](T* a, T* b) {
+            CHECK(std::make_unique<team_sort<order<T, false>, 64>>(a, b - a)->sort(3));
+        });
 }
 #endif
 
@@ -102,7 +104,7 @@ void type_cases() {
     splits_of_every_size<vibes::detail::sorting::order<T, true>>();
     small_teams<vibes::detail::sorting::order<T, false>>();
     small_teams<vibes::detail::sorting::order<T, true>>();
-    if constexpr (std::is_floating_point_v<T>) nan_stays_in_bounds<T>();
+    if constexpr (std::is_floating_point_v<T>) nan_loses_no_keys<T>();
 #endif
 }
 
