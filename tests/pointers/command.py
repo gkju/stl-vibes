@@ -145,6 +145,17 @@ def cmake(folder):
     subprocess.run(["git", "-C", here, "checkout", "-q", "."], check=True)
 
 
+def tests_fail(folder):
+    here, run = project(folder, "tests_fail", "CMakeLists.txt", CMAKE.replace("COMMAND small", "COMMAND missing"))
+    line = r" +0 of 1 tests pass .*\s+"
+    text = lambda words: words.replace(" ", r"\s+")
+    run(0, "switch", says=["! Test the original" + line + text("This test fails without our library too, so it says nothing about the switch: small .could not start. No other test passes"),
+                           "! Test the switched version" + line + text("No test passed before the switch either"), "Switched 3 of 3"])
+    run(0, "undo")
+    run(0, "switch", "--test", "false", says=["! Test the original" + line + text("This test command fails without our library too, so it says nothing about the switch: false"),
+                                              "! Test the switched version" + line + text("This test command also failed before the switch. It prints the same as before")])
+
+
 def make(folder):
     here, run = project(folder, "make", "Makefile", MAKE)
     own = here / "bin" / "own"
@@ -173,7 +184,7 @@ def make(folder):
 
 
 with tempfile.TemporaryDirectory() as t, ThreadPoolExecutor() as pool:
-    for f in [pool.submit(test, Path(t)) for test in (cmake, make, automake)]:
+    for f in [pool.submit(test, Path(t)) for test in (cmake, make, automake, tests_fail)]:
         f.result()
 if wrong:
     sys.exit("\n\n".join(wrong))
