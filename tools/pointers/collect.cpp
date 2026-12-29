@@ -1090,12 +1090,12 @@ private:
     bool keeps(QualType t, QualType of, int depth = 0) {
         const auto* r = record(t);
         if (!r || !r->hasDefinition() || depth > 5) return false;
-        if (f_.foreign(r)) return file::any_type_arg(r, [&](QualType a) { return keeps(a, of, depth + 1); });
+        if (f_.foreign(r)) return refers_to(r, of) || file::any_type_arg(r, [&](QualType a) { return keeps(a, of, depth + 1); });
         if (!r->isAggregate()) return false;
         return file::parts(r, [&](QualType p) {
             if (p->isReferenceType()) return f_.contains(of, p->getPointeeType());
             const auto* m = record(p);
-            return m && !same(p, of) && ((record(of) && f_.carries(p) && !f_.carries(of)) || refers_to(m, of) || keeps(p, of, depth + 1));
+            return m && !same(p, of) && ((record(of) && f_.carries(p) && !f_.carries(of)) || keeps(p, of, depth + 1));
         });
     }
 
