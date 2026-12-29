@@ -25,6 +25,11 @@ struct triangle {
     int a, b, c;
     friend auto operator<=>(const triangle&, const triangle&) = default;
 };
+struct arc { // Can only be made from its numbers.
+    arc(int x, int y) : a(x), b(y) {}
+    int a, b;
+    friend bool operator==(const arc&, const arc&) = default;
+};
 enum class color : unsigned char { red, green, blue };
 
 template<class V>
@@ -152,6 +157,17 @@ void failures() {
         }
         CHECK(faults::live[0] == 0 && faults::live[1] == 0);
     }
+    const std::vector<std::pair<int, std::string>> source = [] {
+        std::vector<std::pair<int, std::string>> all;
+        for (int i = 0; i < 2000; ++i) all.emplace_back(i, std::to_string(i));
+        return all;
+    }();
+    for (int at = 0; at < 12; ++at) { // While a range is copied in.
+        faults::left = at;
+        try { map m(source.begin(), source.end(), faults::allocator<int>(0)); } catch (const std::bad_alloc&) {}
+        faults::left = -1;
+        CHECK(faults::live[0] == 0);
+    }
 }
 
 struct brittle { // Fails while it is made or copied.
@@ -194,6 +210,9 @@ void other_things() {
     bool thrown = false;
     try { m.at(6); } catch (const std::out_of_range&) { thrown = true; }
     CHECK(thrown);
+    vibes::growmap<arc, int> arcs;
+    arcs.try_emplace(arc(1, 2), 3);
+    CHECK(arcs.find(arc(1, 2))->second == 3 && arcs.find(arc(2, 1)) == arcs.end() && (*arcs.begin()).first == arc(1, 2));
     // Numbering, with the size taken before the insertion.
     vibes::growmap<edge, int> number;
     for (int i = 0; i < 100000; ++i) CHECK(number.try_emplace(edge{i / 3, i / 3 + i % 3}, static_cast<int>(number.size())).first->second == i);

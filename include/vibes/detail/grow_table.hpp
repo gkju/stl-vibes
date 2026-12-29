@@ -129,6 +129,7 @@ class grow_table : public map_types<Mapped> {
     // The cells of a line lie behind it. Only a set of short keys has none.
     static constexpr bool has_cells = !std::is_void_v<typename line::cell>;
     using cell = std::conditional_t<has_cells, typename line::cell, char>;
+    static_assert(alignof(cell) <= 64, "Values are aligned to 64 bytes at most. Use vibes::unordered_map for others.");
     static constexpr std::size_t cell_bytes() noexcept { return has_cells ? sizeof(cell) : 0; }
     static constexpr std::size_t stride() noexcept { return 64 + (width * cell_bytes() + 63) / 64 * 64; }
 
@@ -152,7 +153,7 @@ public:
     explicit grow_table(const Allocator& alloc) noexcept : alloc_(alloc) {}
     explicit grow_table(size_type n, const Allocator& alloc = Allocator()) : alloc_(alloc) { reserve(n); }
     template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
-    grow_table(I first, I last, const Allocator& alloc = Allocator()) : alloc_(alloc) { insert(first, last); }
+    grow_table(I first, I last, const Allocator& alloc = Allocator()) : grow_table(alloc) { insert(first, last); } // The destructor runs if that throws.
     grow_table(std::initializer_list<value_type> values, const Allocator& alloc = Allocator()) : grow_table(values.begin(), values.end(), alloc) {}
     grow_table(const grow_table& o) : grow_table(o, alloc_traits::select_on_container_copy_construction(o.alloc_)) {}
     grow_table(const grow_table& o, const std::type_identity_t<Allocator>& alloc) : alloc_(alloc) { copy(o); }
@@ -785,7 +786,7 @@ private:
     template<class, class, class> friend class grow_table;
     template<class, bool> friend class grow_iterator;
 
-    grow_iterator(const Table* t, spot s) noexcept : table_(t), at_(s), seen_(t->state_.limit), key_(s ? Table::key_at(s) : key_type()) {}
+    grow_iterator(const Table* t, spot s) noexcept : table_(t), at_(s), seen_(t->state_.limit), key_(s ? Table::key_at(s) : plain::some_key<key_type>()) {}
     grow_iterator(const Table* t, spot s, const key_type& k) noexcept : table_(t), at_(s), seen_(t->state_.limit), key_(k) {}
     spot place() const noexcept {
         if (seen_ == table_->state_.limit) [[likely]] return at_;
@@ -796,7 +797,7 @@ private:
     const Table* table_ = nullptr;
     spot at_;
     std::size_t seen_ = 0;
-    key_type key_{};
+    key_type key_ = plain::some_key<key_type>();
 };
 
 } // namespace vibes::detail::growing

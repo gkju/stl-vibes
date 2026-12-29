@@ -34,6 +34,13 @@ constexpr bool usable() {
     else return false;
 }
 
+// For iterators that point nowhere. Many structs can only be made from their numbers.
+template<class K>
+K some_key() noexcept {
+    if constexpr (record<K> && !std::is_default_constructible_v<K>) return std::bit_cast<K>(std::array<unsigned char, sizeof(K)>());
+    else return K();
+}
+
 // Numbers that are close stay close, also around zero.
 template<number K>
 std::uint64_t to_word(K k) noexcept {

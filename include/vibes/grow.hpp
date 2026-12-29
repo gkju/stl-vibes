@@ -16,7 +16,8 @@ namespace vibes {
 // their order, that is several times faster than any table that scatters them.
 //
 // Insertions can move all elements. What get(), at() and operator[] return is good until
-// the next insertion. Iterators stay usable and find their element again. *it is a copy of
+// the next insertion. Iterators stay usable and find their element again, but only in the
+// container they come from: swapping it or moving from it ends them. *it is a copy of
 // the key, and for a map a pair of that and a reference to the value. The order of a walk is
 // unspecified.
 template<class Key, class Allocator = std::allocator<Key>>
