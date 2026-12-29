@@ -12,6 +12,8 @@ Twenty-three well-known algorithms, each written once with ordinary STL containe
 
 ## Results
 
+These results are from an older run, published on 27 December 2026 with commit b9f0e72, while the averages in the [main README](../../README.md#results) come from a newer one, at commit ff42d03.
+
 Speed relative to std, large inputs first, then small. Above 1 is faster. Each cell is GCC / Clang.
 
 | Program | std ms | EASTL | vibes | fast | std ms, small | EASTL | vibes | fast |

@@ -15,7 +15,7 @@ C++20 · headers only · nothing to install · Apache 2.0 · **[experimental](#s
 
 ## Try it
 
-**See it on your machine.** This counts the words of a generated text and sorts them by frequency, first with `std::unordered_map` and `std::sort`, then with ours, and prints the seconds each one takes. On our Zen 5 it gains about 1.4×, less than the average of our 23 classic programs.
+**See it on your machine.** This counts the words of a generated text and sorts them by frequency, first with `std::unordered_map` and `std::sort`, then with ours, and prints the seconds each one takes. On a Ryzen 9 9950X3D (Zen 5) with GCC 15.2, ours is about 1.9× as fast.
 
 ```sh
 git clone https://github.com/gkju/stl-vibes
