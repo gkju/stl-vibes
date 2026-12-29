@@ -9,6 +9,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <tuple>
 
@@ -60,9 +61,9 @@ public:
 // time in proportion to the elements, however many were erased.
 template<class Element>
 struct block {
-    std::uint64_t live, full;
     block *next, *prev;           // All blocks, oldest first.
     block *open_next, *open_prev; // Blocks with room.
+    std::uint64_t live, full;     // Close to the first element, which is often on the same cache line.
 
     static constexpr std::size_t align = std::max(alignof(Element), std::size_t{16});
     static constexpr std::size_t header() noexcept { return (sizeof(block) + align - 1) / align * align; }
@@ -78,10 +79,10 @@ class arena {
     using block = hashing::block<Element>;
     static constexpr std::size_t most = std::clamp<std::size_t>(32 * 1024 / sizeof(Element), 1, 64);
 
-    block* first_ = nullptr;
     block* last_ = nullptr;
     block* open_ = nullptr;
     block* spare_ = nullptr; // One emptied block, so that erase and insert in turn do not allocate.
+    block* first_ = nullptr; // Last, since a search among a few elements needs it and the members that follow the arena.
 
     friend struct inspect;
 
@@ -148,7 +149,7 @@ private:
         if (!b) {
             const std::size_t n = std::min(most, wanted);
             b = static_cast<block*>(hashing::allocate(alloc, block::header() + n * sizeof(Element), block::align));
-            ::new (static_cast<void*>(b)) block{0, ~std::uint64_t{0} >> (64 - n), nullptr, nullptr, nullptr, nullptr};
+            ::new (static_cast<void*>(b)) block{nullptr, nullptr, nullptr, nullptr, 0, ~std::uint64_t{0} >> (64 - n)};
         }
         open(b);
     }
@@ -194,6 +195,7 @@ private:
         place_ = static_cast<std::size_t>(std::countr_zero(b->live));
         at_ = b->at(place_);
     }
+    stable_iterator(block* b, std::size_t place) noexcept : at_(b->at(place)), block_(b), place_(place) {}
     explicit stable_iterator(located<Element> e) noexcept : at_(e.get()), block_(block::of(e)), place_(e.place()) {}
     located<Element> get() const noexcept { return {at_, place_}; }
 
@@ -351,7 +353,37 @@ public:
     const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
     bool contains(const Key& k) const {
         if constexpr (keeps_keys) return index_.template lookup_key<false>(hash_with(hash_, k), k);
-        else return look_up(k).get();
+        else return find_key<const_iterator>(k) != const_iterator();
+    }
+    // Count each query that is present, including repeated keys.
+    size_type count_present(std::span<const Key> keys) const {
+        size_type total = 0;
+        if constexpr (keeps_keys) {
+            constexpr std::size_t distance = 32;
+            // Half a MiB of key lines. With fewer, looking ahead gains nothing.
+            constexpr std::size_t large = 8192;
+            if (keys.size() >= distance * 2 && index_.groups() >= large) {
+                // Keep one home line in flight per hash. Compute each hash once
+                // and consume the saved ones in order, even after the last prefetch.
+                std::uint64_t hashes[distance];
+                for (std::size_t i = 0; i < distance; ++i) {
+                    hashes[i] = hash_with(hash_, keys[i]);
+                    index_.prefetch_home(hashes[i]);
+                }
+                std::size_t i = 0;
+                for (; i < keys.size() - distance; ++i) {
+                    const auto h = hash_with(hash_, keys[i + distance]);
+                    index_.prefetch_home(h);
+                    const auto saved = std::exchange(hashes[i % distance], h);
+                    total += index_.template lookup_key<false>(saved, keys[i]);
+                }
+                for (; i < keys.size(); ++i)
+                    total += index_.template lookup_key<false>(hashes[i % distance], keys[i]);
+                return total;
+            }
+        }
+        for (const auto& k : keys) total += contains(k);
+        return total;
     }
     size_type count(const Key& k) const { return contains(k); }
     std::pair<iterator, iterator> equal_range(const Key& k) { return just(find(k)); }
@@ -445,8 +477,9 @@ public:
             auto* cell = index_.remove_key(hash_with(std::as_const(hash_), k), k);
             if (!cell) return 0;
             destroy_element(*cell);
-        } else if (few()) {
-            const place_of e = look_for(k);
+        } else if (index_.allocated() && standard_text_hash<Hash> ? size() <= 20 && long_text(k) : few()) {
+            // Not look_up(), because after an erasure the elements are rarely side by side.
+            const place_of e = only_keys ? look_through_keys(k) : look_for(k);
             if (!e.get()) return 0;
             remove(e);
         } else {
@@ -475,9 +508,15 @@ public:
 
     friend bool operator==(const stable_table& a, const stable_table& b) {
         if (a.size() != b.size()) return false;
-        for (const value_type& v : a) {
-            const const_iterator it = b.find(types::key_of(v));
-            if (it == b.end() || !(*it == v)) return false;
+        for (const_iterator x = a.begin(); x != a.end(); ++x) {
+            const const_iterator it = b.find_same(*x.at_);
+            if (it == b.end()) return false;
+            // The search has compared the keys with ==, unless the program chose something else.
+            if constexpr (!only_keys) {
+                if (!(*it == *x)) return false;
+            } else if constexpr (is_map) {
+                if (!(it->second == x->second)) return false;
+            }
         }
         return true;
     }
@@ -647,7 +686,12 @@ private:
     // The element with this key, or a place without one.
     template<class Q>
     place_of look_up(const Q& q) const {
-        if (few()) return look_for(q);
+        if (only_keys && standard_text_hash<Hash> && size() < 2) {
+            const auto [b, i] = single();
+            return b && equal_(q, types::key_of(b->at(i)->value)) ? place_of(b->at(i), i) : place_of();
+        }
+        if (only_keys && standard_text_hash<Hash> ? size() <= most_few : few()) return look_for(q);
+        if (size() <= 20 && long_text(q)) return look_by_key(q); // As std does. The hash alone would take longer.
         return look_up(q, hash_with(hash_, q));
     }
     template<class Q>
@@ -655,8 +699,8 @@ private:
         const std::size_t pos = search(q, h);
         return pos == npos ? place_of() : *index_.cell(pos);
     }
-    // Comparing with every key takes less time than hashing one, if there are only a few and the table
-    // doesn't have them side by side. If the hash is needed anyway, a table is used once there is one.
+    // Going through all elements takes less time than using a table, if there are only a few and the table
+    // doesn't have their keys side by side. If the hash is needed anyway, a table is used once there is one.
     bool few() const noexcept {
         if constexpr (keeps_keys) return false;
         else return index_.size() <= most_few && index_.groups() == 1 && (only_keys || !index_.allocated());
@@ -671,29 +715,75 @@ private:
         return {};
     }
     template<class Q>
+    place_of look_through_keys(const Q& q) const {
+        return look_through([&](const element& x) { return static_cast<bool>(equal_(q, types::key_of(x.value))); });
+    }
+    template<class Q>
     place_of look_for(const Q& q) const {
-        if constexpr (only_keys) return look_through([&](const element& x) { return static_cast<bool>(equal_(types::key_of(x.value), q)); });
-        else return index_.size() ? look_for(q, hash_with(hash_, q)) : place_of();
+        if (!index_.size()) return {};
+        if (only_keys) return look_by_key(q);
+        return look_for(q, hash_with(hash_, q));
+    }
+    // The block of the only element and its place there, or no block if there is no element. Usually the place is the
+    // first, and guessing so lets the CPU load the element before it has loaded live.
+    std::pair<block*, std::size_t> single() const noexcept {
+        block* b = arena_.first();
+        std::size_t i = 0;
+        if (b && !(b->live & 1)) [[unlikely]] i = static_cast<std::size_t>(std::countr_zero(b->live));
+        return {b, i};
+    }
+    // Comparing long texts mostly ends at the length or the first bytes. Hashing reads all of them.
+    template<class Q>
+    static bool long_text([[maybe_unused]] const Q& q) noexcept {
+        if constexpr (only_keys && standard_text_hash<Hash>) return q.size() > 128;
+        else return false;
+    }
+    // Whether all elements are in the first places of one block, as they are until something is erased.
+    bool side_by_side() const noexcept {
+        const block* b = arena_.first();
+        return size() < 64 && b && b->live == (std::uint64_t{1} << size()) - 1;
+    }
+    template<class Q>
+    place_of look_by_key(const Q& q) const {
+        if (standard_text_hash<Hash> && side_by_side()) [[likely]] {
+            element* e = arena_.first()->at(0);
+            for (std::size_t i = 0, n = size(); i != n; ++i, ++e)
+                if (equal_(q, types::key_of(e->value))) return {e, i};
+            return {};
+        }
+        return look_through_keys(q);
     }
     // The same for a key whose hash is known.
     template<class Q>
     place_of look_for(const Q& q, std::uint64_t h) const {
+        if constexpr (saves_hash && standard_text_hash<Hash>)
+            if (side_by_side()) [[likely]] {
+                // Which element matches is hard to guess, so all hashes are compared without a branch.
+                element* const first = arena_.first()->at(0);
+                std::uint64_t same = first->hash == h;
+                if constexpr (most_few <= 4) { // Compilers would turn a loop into vector code that never pays.
+                    if (size() > 1) same |= std::uint64_t{first[1].hash == h} << 1;
+                    if (size() > 2) same |= std::uint64_t{first[2].hash == h} << 2;
+                    if (size() > 3) same |= std::uint64_t{first[3].hash == h} << 3;
+                } else for (std::size_t i = 1, n = size(); i < n; ++i) same |= std::uint64_t{first[i].hash == h} << i;
+                for (; same; same &= same - 1) {
+                    const auto i = static_cast<std::size_t>(std::countr_zero(same));
+                    if (equal_(types::key_of(first[i].value), q)) [[likely]] return {first + i, i};
+                }
+                return {};
+            }
         return look_through([&](const element& x) {
             if constexpr (saves_hash) return x.hash == h && equal_(types::key_of(x.value), q);
             else return equal_(types::key_of(x.value), q) && hash_of(&x) == h;
         });
     }
-    // Looks for a key that is to be added, and sets h if link() will need it. If elements save their hashes, comparing
-    // those first is quicker.
+    // Looks for a key that is to be added, and sets h if link() will need it.
     place_of look_before_adding(const Key& k, std::uint64_t& h) const {
-        if constexpr (saves_hash || !only_keys) {
-            h = hash_with(hash_, k);
-            return look_for(k, h);
-        } else {
-            const place_of e = look_for(k);
-            if (!e.get() && (!most_unplaced || index_.allocated())) h = hash_with(hash_, k);
-            return e;
-        }
+        // The hash of a text is quick, comparing hashes takes no branches, and a new element needs its hash anyway.
+        const bool by_key = only_keys && (!standard_text_hash<Hash> || size() < 2 || long_text(k));
+        if (by_key) if (const place_of e = look_by_key(k); e.get()) return e;
+        if (saves_hash || !by_key || !most_unplaced || index_.allocated()) h = hash_with(hash_, k);
+        return by_key ? place_of() : look_for(k, h);
     }
     template<class F>
     void for_each(F f) const {
@@ -712,14 +802,28 @@ private:
         });
     }
     template<class It>
+#if defined(_MSC_VER) && !defined(__clang__)
+    __forceinline
+#endif
     It find_key(const Key& k) const {
         if constexpr (keeps_keys) {
             auto* p = index_.template lookup_key<true>(hash_with(hash_, k), k);
             return p ? It(*p) : It();
         } else {
+            if (only_keys && size() < 2) {
+                const auto [b, i] = single();
+                return b && equal_(k, types::key_of(b->at(i)->value)) ? It(b, i) : It();
+            }
             const place_of e = look_up(k);
             return e.get() ? It(e) : It();
         }
+    }
+    // An element of another container of this type. A text has the same hash there.
+    const_iterator find_same(const element& x) const {
+        const Key& k = types::key_of(x.value);
+        if constexpr (saves_hash && standard_text_hash<Hash>)
+            if (size() > 1) return to(size() <= most_few ? look_for(k, x.hash) : look_up(k, x.hash));
+        return find(k);
     }
     static iterator to(place_of e) noexcept { return e.get() ? iterator(e) : iterator(); }
     place_of existing(const Key& k) const {

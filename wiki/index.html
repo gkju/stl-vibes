@@ -3239,6 +3239,7 @@ auto&amp; e = *it;                                     // does not compile, *it 
 <li><strong>Most searches end in the first group</strong>, because a full group remembers which kinds of keys had to go elsewhere.</li>
 <li><strong>Counting makes erasing exact.</strong> Erasing a key takes it out of the counters again. A bit can't be taken back, because another key may need it. A table with bits has to be rebuilt after many erasures, and ours used to double its memory then.</li>
 <li><strong>The hash is mixed once more</strong> by a multiplication, because <code>std::hash</code> of an integer is often the integer itself.</li>
+<li><strong>Strings have a hash of our own.</strong> The one behind <code>std::hash</code> is a function in the compiled library and takes longer than the search. Ours is inline and gives other values, but nobody sees them: <code>hash_function()</code> still returns <code>std::hash</code>. With your own hash function, the tables use yours.</li>
 </ul>
 <p>In <code>unordered</code>, the groups of tags and the bits started from <a href="https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html">Boost's <code>unordered_flat_map</code></a>. Comparing whole integer keys and keeping the elements in separate blocks are additions. Counting the keys that went past a full group is also how <a href="https://engineering.fb.com/2019/04/25/developer-tools/f14/">F14</a> does it, with one counter for each group.</p>
 <h2 id="how-fast-the-hash-tables-are">How fast the hash tables are</h2>
@@ -3906,7 +3907,7 @@ Against Boost">Memory after replacing everything</td>
 <ul>
 <li>Small elements move when the table grows, and it is up to the types which ones those are. What <code>get</code>, <code>at</code> and <code>operator[]</code> give you is good until the next insertion, erasure or <code>reserve</code>.</li>
 <li><code>*it</code> copies the element, and <code>it-&gt;second</code> copies the value. Use <code>get</code> for large values.</li>
-<li>Each <code>fast</code> iterator holds a copy of its key. With long strings, every <code>find</code>, <code>insert</code> and <code>++</code> may allocate.</li>
+<li>Each <code>fast</code> iterator holds a copy of its key. With strings of more than 15 characters, every <code>find</code>, <code>insert</code> and <code>++</code> may allocate, so <code>find</code> in a container with a few of them takes several times as long as in <code>std</code>. <code>contains</code>, <code>get</code>, <code>at</code> and <code>operator[]</code> copy nothing. A loop copies every key twice, once into the iterator and once into the element that <code>*it</code> returns. <code>it-&gt;second</code> and <code>it.key()</code> save the second copy, and <code>for_each</code> saves both.</li>
 <li>There are no buckets. <code>bucket_count()</code> is the number of elements the table has room for, and <code>bucket(key)</code> and iterators over one bucket don't exist.</li>
 <li><code>begin()</code> skips over empty cells, so repeatedly erasing the first element of a big table is slow. <code>unordered</code> doesn't have this problem.</li>
 </ul>
@@ -3932,6 +3933,12 @@ Against Boost">Memory after replacing everything</td>
 </tr>
 </thead>
 <tbody>
+<tr>
+<td data-l="
+
+File"><code>include/vibes/detail/text_hash.hpp</code></td>
+<td data-l="What is in it">The hash for strings</td>
+</tr>
 <tr>
 <td data-l="
 
@@ -3999,6 +4006,7 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 <li>Blocks with room are on a second list, and only the first of those may be empty.</li>
 <li><code>bucket_count()</code> is exactly the number of elements at which an undisturbed table grows, so that the standard's formula, <code>max_load_factor() * bucket_count()</code>, is right.</li>
 <li>Equal keys should have equal hashes, but some programs call almost equal keys equal. <code>std</code> compares hashes first and keeps such keys apart. So we compare the hash as well, unless the key is a number or a string and both functions are the standard's (<code>keys_suffice</code>). Looking at <code>std::hash</code> alone isn't enough, because programs may specialise it for their own types.</li>
+<li>Among up to 20 elements, a string of more than 128 characters is compared with every key and not hashed, table or not. Comparing mostly ends at the length or the first characters, but hashing reads all of them. libstdc++ does the same.</li>
 <li>Without a table, <code>index_</code> has no memory and just counts the elements. The first insertion past <code>VIBES_MOST_WITHOUT_HASH</code> puts all of them in a table, which stays until the container is destroyed or assigned.</li>
 <li>Erasures can lower that limit, so the table may be rebuilt or even grow while the formula says it can't. Iterators over one bucket must survive that. They go through the bucket in the order of the elements' addresses, and remember how buckets were numbered when they were made.</li>
 <li>A pointer in the table also holds the element's number in its block, in its top 6 bits, which x86-64 doesn't use for addresses. The two together give the address of the block. So erasing changes the block without reading the element first, and elements need no room for the number. On other processors, the number is stored next to the pointer.</li>
@@ -4006,6 +4014,8 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 </ul>
 <p><strong>The table of <code>fast</code> and <code>fastfast</code></strong></p>
 <ul>
+<li>With a single group, no operation needs a hash except looking for a tag. So up to 4 strings, or up to 20 if the one looked for has more than 128 characters, are compared directly, as in <code>unordered</code>. For the long ones, the lengths and the last 8 bytes come first, because many start the same.</li>
+<li>The first table has room for 4 elements if it uses tags, and for 3 otherwise.</li>
 <li>The hash is 64 bits after mixing. In its lower 32 bits, the top ones pick the segment and the bottom ones the home group, and bits 14 to 21 pick the counter. The top 16 bits of all 64 are the tag.</li>
 <li>All segments have the same number of groups, a power of two. Only a table with a single segment changes that number, by doubling.</li>
 <li>Each full group that a key went past has counted it, in the counter of its kind. A counter has 3 bits. Once it reaches 7 it stays there, which costs some searches a step and nothing else.</li>

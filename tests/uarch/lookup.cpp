@@ -103,7 +103,37 @@ struct collide {
     std::size_t operator()(int) const noexcept { return 0; }
 };
 
+// A sparse index still exercises the large-table path. Force overflows
+// and repeat keys across the ends of the prefetch window.
+void batched_hash_lookup() {
+    struct counted_collision {
+        std::size_t* calls;
+        std::size_t operator()(int) const noexcept {
+            ++*calls;
+            return 0;
+        }
+    };
+    std::size_t calls = 0;
+    vibes::unordered_map<int, int, counted_collision> t(0, counted_collision{&calls});
+    t.reserve(200000);
+    for (int k = 0; k < 48; ++k) t.try_emplace(k, k);
+    for (int k = 0; k < 48; k += 3) t.erase(k);
+    std::array<int, 132> keys{};
+    for (int i = 0; i < 132; ++i) keys[i] = i % 53;
+    std::size_t hits = 0;
+    for (std::size_t n = 0; n < keys.size(); ++n) {
+        calls = 0;
+        CHECK(t.count_present(std::span<const int>(keys).subspan(1, n)) == hits);
+        CHECK(calls == n);
+        if (n + 1 < keys.size()) {
+            const int key = keys[n + 1];
+            hits += key < 48 && key % 3 != 0;
+        }
+    }
+}
+
 int main() {
+    batched_hash_lookup();
     exercise<vibes::fastset<std::uint32_t>, std::uint32_t>();
     exercise<vibes::fastmap<std::uint64_t, std::uint64_t>, std::uint64_t>();
     unsorted_leaves<vibes::fastwriteset<std::uint32_t>, std::uint32_t>();
@@ -121,4 +151,6 @@ int main() {
     vibes::fastset<std::string> strings{"test", "yes"};
     std::array<std::string, 4> probes{"yes", "no", "test", "test"};
     CHECK(strings.count_present(probes) == 3);
+    const vibes::unordered_set<std::string> tagged{"test", "yes"};
+    CHECK(tagged.count_present(probes) == 3);
 }

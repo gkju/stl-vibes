@@ -125,7 +125,7 @@ If the answer is "can be", then no pointer, reference or iterator to an element 
 
 - **The tool reads the whole program.** Every source file that touches the container is in `compile_commands.json` and compiles. If a file has errors, everything it may use is "may". If a function without source gets a container, or a pointer to an element, that container is "may". A library that is linked with the program and calls its functions without being told of them is not seen.
 - **Code without source keeps to its interface.** It calls functions of the program only if it was given a pointer to them, and reaches only objects that it was given or that are global.
-- **The standard library does what the standard says.** Its headers are read like other code. Compiled functions such as `memcpy` and `printf` are on a list of those that keep no pointer. An allocator, comparison or hash function of your own is read like any code.
+- **The standard library does what the standard says.** Its headers are read like other code. Compiled functions such as `memcpy` and `printf` are on a list of those that keep no pointer. An allocator, comparison or hash function of your own is read like any code. Calls that the library makes out of sight, such as those of a stream to your buffer, or of a pool to your memory resource, are covered case by case, so a rare one may be missing. It is a good check to run the tests of the switched program with AddressSanitizer.
 - **The program is valid C++** before the switch. A pointer hidden from the type system, for example written to a file and read back, is not tracked. Casts to integers and `void*` are, and lead to "may".
 - **Clang sees what your compiler sees.** Code that only another compiler or another `#ifdef` branch builds is not read. If you build several configurations, check each one.
 
@@ -139,7 +139,7 @@ The tool does not run the program. It assumes that every branch can be taken and
 
 It is a program too, and may have mistakes. These tests look for them, and the first two run in `ctest`:
 
-- 393 small programs, most of which keep a pointer in a way that is hard to follow. Each is switched, built with `VIBES_CHECK_POINTERS` and AddressSanitizer, run, and compared with the original.
+- 403 small programs, most of which keep a pointer in a way that is hard to follow. Each is switched, built with `VIBES_CHECK_POINTERS` and AddressSanitizer, run, and compared with the original.
 - Random programs that keep, pass and drop pointers in many ways, tested in the same way: `tests/pointers/random_programs.py <element-pointers> --count 1000`.
 - The [real programs](#real-programs) below.
 

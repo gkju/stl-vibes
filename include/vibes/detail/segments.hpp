@@ -212,17 +212,21 @@ private:
         return dir_[slot(h)];
     }
     std::byte* segment_in(std::size_t slot) const noexcept { return depth_ ? dir_[slot] : one_; }
+    // The directory slot of a group number. The number of groups in a segment is a power of two.
+    std::size_t slot_of(std::size_t group) const noexcept { return group >> std::bit_width(mask_); }
     // The number of directory slots that share the segment.
     std::size_t span(std::byte* s) const noexcept { return std::size_t{1} << (depth_ - head(s).depth); }
 
     // -------------------------------------------------------- sizes
 
+    // Four, because elements move at the next one, and a table with so few costs hardly more than its line.
+    static constexpr std::size_t few = Line::has_keys ? 3 : 4;
     // A lone group may have room for only some of its cells. Free cells are
     // taken from the front, so the missing ones are never reached.
     static constexpr std::size_t room(std::size_t n) noexcept {
         // Whole-key sets and lines of numbers already pay for every slot.
         if constexpr (Line::cells_at + width * cell_bytes <= 64) return width;
-        return n <= 3 ? 3 : n <= 7 ? 7 : n <= 14 && width > 15 ? 14 : width;
+        return n <= few ? few : n <= 7 ? 7 : n <= 14 && width > 15 ? 14 : width;
     }
     // One group may fill up completely. More groups stay at most 7/8 full, or 3/4 if the line has 7 whole keys.
     // Groups that small overflow more often, and it is searches that end nowhere that then take longer.
@@ -587,6 +591,31 @@ public:
         return find_further<Key>(h, k, same);
     }
 
+    // Whether there is only one group. Then no operation needs a hash, except to find a cell by its line.
+    bool lone() const noexcept { return !(mask_ | depth_); }
+    // Goes through the cells of the only group and asks same(cell) about each.
+    template<class Same>
+    spot find_in_only(const Same& same) const {
+        const unsigned used = Line::used(one_);
+        if (used == (1u << size_) - 1) [[likely]] { // As long as nothing was erased.
+            for (unsigned i = 0, n = static_cast<unsigned>(size_); i != n; ++i)
+                if (same(spot{one_, i})) return {one_, i};
+            return {};
+        }
+        for (unsigned m = used; m; m &= m - 1) {
+            const spot at{one_, static_cast<unsigned>(std::countr_zero(m))};
+            if (same(at)) return at;
+        }
+        return {};
+    }
+    // The only cell. Usually it is the first, and guessing so lets the CPU load it before it has loaded the line.
+    spot single() const noexcept {
+        unsigned i = 0;
+        const unsigned used = Line::used(one_);
+        if (!(used & 1)) [[unlikely]] i = static_cast<unsigned>(std::countr_zero(used));
+        return {one_, i};
+    }
+
     // Whether a whole key is here. Whether the group was passed is easy to
     // guess, and whether it has the key is not, so only the former is a branch.
     template<class Key>
@@ -658,12 +687,12 @@ public:
     // Numbers mean something else after growth.
     std::size_t number(spot at, std::uint64_t h) const noexcept {
         std::byte* const s = segment(h);
-        const std::size_t i = slot(h) & ~(span(s) - 1);
+        const std::size_t i = depth_ ? slot(h) & ~(span(s) - 1) : 0;
         return (i * (mask_ + 1) + static_cast<std::size_t>(at.g - s) / stride) << shift | at.i;
     }
     spot at(std::size_t number) const noexcept {
         const std::size_t g = number >> shift;
-        return {segment_in(g / (mask_ + 1)) + (g & mask_) * stride, static_cast<unsigned>(number & ((1u << shift) - 1))};
+        return {segment_in(slot_of(g)) + (g & mask_) * stride, static_cast<unsigned>(number & ((1u << shift) - 1))};
     }
     bool holds(std::size_t number) const noexcept {
         if (number >> shift >= groups()) return false;
@@ -676,7 +705,7 @@ public:
         const spot p = at(number);
         if (const unsigned m = Line::used(p.g) >> p.i >> 1) [[likely]] return number + 1 + static_cast<unsigned>(std::countr_zero(m));
         // Several directory slots may share a segment. Go on from the first one after them.
-        const std::size_t g = number >> shift, i = g / (mask_ + 1), n = span(segment_in(i));
+        const std::size_t g = number >> shift, i = slot_of(g), n = span(segment_in(i));
         return first_from((g & mask_) != mask_ ? (i & ~(n - 1)) * (mask_ + 1) + (g & mask_) + 1 : ((i & ~(n - 1)) + n) * (mask_ + 1));
     }
 
@@ -700,7 +729,7 @@ private:
     }
 
     std::size_t first_from(std::size_t group) const noexcept {
-        std::size_t i = group / (mask_ + 1), g = group & mask_;
+        std::size_t i = slot_of(group), g = group & mask_;
         while (i < std::size_t{1} << depth_) {
             std::byte* const s = segment_in(i);
             if (head(s).size) for (; g <= mask_; ++g)

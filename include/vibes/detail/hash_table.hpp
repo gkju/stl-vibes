@@ -1,5 +1,7 @@
 #pragma once
 
+#include "text_hash.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <climits>
@@ -46,7 +48,7 @@ namespace vibes::detail::hashing {
 
 struct inspect; // Defined by the tests.
 
-// With at most this many keys that are not plain numbers, a search compares them all and hashes nothing.
+// With at most this many keys that are not plain numbers, a search goes through all of them, with or without a hash.
 #ifndef VIBES_MOST_WITHOUT_HASH
 #define VIBES_MOST_WITHOUT_HASH 4
 #endif
@@ -86,11 +88,34 @@ inline std::uint64_t mix(std::uint64_t h) noexcept {
 #endif
 }
 
+// The standard library hashes these strings by their bytes, in a function that
+// is not inline. Nobody can replace it, so the tables may use a faster one.
+// Strings of other types have no hash in the standard, and programs bring their own.
+template<class C>
+inline constexpr bool standard_letter = std::is_same_v<C, char> || std::is_same_v<C, wchar_t> || std::is_same_v<C, char8_t> || std::is_same_v<C, char16_t> || std::is_same_v<C, char32_t>;
+template<class Hash>
+inline constexpr bool standard_text_hash = false;
+#if VIBES_WIDE_PRODUCT
+template<class C>
+inline constexpr bool standard_text_hash<std::hash<std::basic_string<C, std::char_traits<C>, std::allocator<C>>>> = standard_letter<C>;
+template<class C>
+inline constexpr bool standard_text_hash<std::hash<std::basic_string_view<C, std::char_traits<C>>>> = standard_letter<C>;
+
+// The key may be anything that converts to the string that the hash takes.
+template<class Text>
+std::uint64_t hash_text(const std::hash<Text>&, const std::type_identity_t<Text>& text) noexcept {
+    return hash_bytes(text.data(), text.size() * sizeof(typename Text::value_type));
+}
+#endif
+
 template<class Hash, class Q>
 std::uint64_t hash_with(const Hash& hash, const Q& q) noexcept(noexcept(hash(q))) {
-    const auto h = static_cast<std::uint64_t>(hash(q));
-    if constexpr (requires { typename Hash::is_avalanching; }) return h;
-    else return mix(h);
+#if VIBES_WIDE_PRODUCT
+    if constexpr (standard_text_hash<Hash>) return hash_text(hash, q);
+    else
+#endif
+    if constexpr (requires { typename Hash::is_avalanching; }) return static_cast<std::uint64_t>(hash(q));
+    else return mix(static_cast<std::uint64_t>(hash(q)));
 }
 
 template<class T>
@@ -154,8 +179,10 @@ template<std::size_t Align>
 std::byte* no_groups() noexcept { return const_cast<std::byte*>(nothing<Align>); }
 
 inline void prefetch([[maybe_unused]] const void* p) noexcept {
-#if defined(__GNUC__)
+#if defined(__GNUC__) || defined(__clang__)
     __builtin_prefetch(p);
+#elif VIBES_HASH_AVX512 || VIBES_HASH_SSE2
+    _mm_prefetch(static_cast<const char*>(p), _MM_HINT_T0);
 #endif
 }
 
@@ -450,6 +477,10 @@ public:
     // For plain keys, whether k is here, or the address of its cell. Neither
     // packs a position.
     template<bool Value, class Key>
+#if defined(_MSC_VER) && !defined(__clang__)
+    // Otherwise MSVC can call this once per key in a membership loop.
+    __forceinline
+#endif
     auto lookup_key(std::uint64_t h, const Key& k) const noexcept {
         const probe p(h);
         std::size_t g = home(h);

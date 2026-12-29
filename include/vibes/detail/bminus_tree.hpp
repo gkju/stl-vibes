@@ -38,6 +38,14 @@
 #endif
 namespace vibes::detail::bminus {
 
+inline void prefetch_line([[maybe_unused]] const void* p) noexcept {
+#if defined(__GNUC__) || defined(__clang__)
+    __builtin_prefetch(p);
+#elif VIBES_BMINUS_AVX512
+    _mm_prefetch(static_cast<const char*>(p), _MM_HINT_T0);
+#endif
+}
+
 // A position, with the way down to it. Level 0 is the parent of the leaf.
 template<class Handle>
 struct path {
@@ -193,7 +201,7 @@ public:
                 const handle n = nodes[i] = in.children[rank_number<false>(in.keys, keys[i])];
                 const Key* next = to_leaf ? at(n).keys.at : inner_at(n).keys.at;
                 const int cells = to_leaf ? leaf_capacity + 1 : slots;
-                for (int j = 0; j < cells; j += 64 / static_cast<int>(sizeof(Key))) __builtin_prefetch(next + j);
+                for (int j = 0; j < cells; j += 64 / static_cast<int>(sizeof(Key))) prefetch_line(next + j);
             };
             while (keys.size() >= fewest && height_ > 0) {
                 const int batch = static_cast<int>(std::min(most, keys.size()));
@@ -494,6 +502,10 @@ public:
     void prepare(const Allocator& alloc, const cursor& c) {
         if (root_ == null) return reserve_leaf(alloc);
         if (!full(c.leaf)) [[likely]] return moves_soon(alloc);
+        prepare_split(alloc, c);
+    }
+    template<class Allocator>
+    VIBES_OUT_OF_LINE void prepare_split(const Allocator& alloc, const cursor& c) {
         reserve_leaf(alloc);
         int h = 0;
         while (h < height_ && inner_at(c.node[h]).keys.count == capacity - 1) ++h;
@@ -519,6 +531,12 @@ public:
         }
     }
 
+    // Lists an element of a pinned container. A named type, so that all callers share the
+    // code for splitting a leaf.
+    struct hang {
+        link* e;
+        void operator()(leaf& l, int p, handle h) const noexcept { Layout::put(l, p, h, e); }
+    };
     // Add an element at c. fill(leaf, pos, handle) writes it into a free place.
     // Returns whether the path in c still holds. Leaf and position always do.
     template<class Fill>
@@ -532,18 +550,26 @@ public:
             at(root_).keys.count = 1;
             return true;
         }
-        const auto add = [&](handle i, int p) {
-            leaf& l = at(i);
-            Layout::open(l, p);
-            fill(l, p, i);
-            ++l.keys.count;
-            c.leaf = i;
-            c.pos = p;
-        };
         if (!full(c.leaf)) [[likely]] {
-            add(c.leaf, c.pos);
+            add_here(c, c.leaf, c.pos, fill);
             return true;
         }
+        split(c, fill);
+        return false;
+    }
+
+private:
+    template<class Fill>
+    void add_here(cursor& c, handle i, int p, Fill& fill) noexcept {
+        leaf& l = at(i);
+        Layout::open(l, p);
+        fill(l, p, i);
+        ++l.keys.count;
+        c.leaf = i;
+        c.pos = p;
+    }
+    template<class Fill>
+    VIBES_OUT_OF_LINE void split(cursor& c, Fill& fill) noexcept {
         // Halve the leaf, except that ascending input leaves full leaves behind.
         const handle left = c.leaf, right = rest().leaves.take();
         const bool ascending = c.pos == leaf_capacity && in_last_leaf(c);
@@ -551,13 +577,14 @@ public:
         const bool goes_left = c.pos < middle;
         const int keep = ascending ? leaf_capacity : goes_left ? middle - 1 : middle;
         shift(right, 0, left, keep, leaf_capacity - keep);
-        if (goes_left) add(left, c.pos);
-        else add(right, c.pos - keep);
+        if (goes_left) add_here(c, left, c.pos, fill);
+        else add_here(c, right, c.pos - keep, fill);
         // What pointed at the old leaf as the last one below it now means the right half.
         if constexpr (Layout::items_are_leaves) set_separator(c, 0, c.slot[0], right);
         add_child(c, 0, last_slot(left), last_item(left), right);
-        return false;
     }
+
+public:
 
     // ----------------------------------------------------------- erasing
 
@@ -628,10 +655,7 @@ public:
             if (!small()) {
                 blocks = rest().more.blocks;
                 room = rest().more.room;
-                rest().leaves.release(alloc);
-                rest().inners.release(alloc);
-                rest().more.elements.release(alloc);
-                remainder_block(rest_).deallocate(alloc);
+                release_rest(alloc);
             }
             while (blocks) {
                 const int before = few::room_before(blocks);
@@ -641,13 +665,20 @@ public:
                 room = before;
             }
         } else if (small()) few::deallocate(alloc, nodes_, room_);
-        else {
-            rest().leaves.release(alloc);
-            rest().inners.release(alloc);
-            remainder_block(rest_).deallocate(alloc);
-        }
+        else release_rest(alloc);
         forget();
     }
+
+private:
+    template<class Allocator>
+    VIBES_OUT_OF_LINE void release_rest(const Allocator& alloc) noexcept {
+        rest().leaves.release(alloc);
+        rest().inners.release(alloc);
+        if constexpr (pinned) rest().more.elements.release(alloc);
+        remainder_block(rest_).deallocate(alloc);
+    }
+
+public:
 
     // ------------------------------------------------- without a tree
 
@@ -683,7 +714,9 @@ public:
     }
     // Whether k is there. Otherwise p is where it belongs, for an insertion.
     template<class Compare>
-    bool find_few(int& p, const Key& k, const Compare& comp) const {
+    bool find_few(int& p, const Key& k, const Compare& comp) const { return find_few_here(p, k, comp); }
+    template<class Compare>
+    [[gnu::always_inline]] bool find_few_here(int& p, const Key& k, const Compare& comp) const {
         const int n = static_cast<int>(size_);
         p = 0;
         if (n == 0) return false;
@@ -709,7 +742,7 @@ public:
             const auto* codes = few_slots();
             p = find_some<few::limit>(codes, n, code); // The first of those with the same prefix.
             return find_text<false>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
-        } else return find_few(p, k, comp);
+        } else return find_few_here(p, k, comp); // Clang doesn't inline find_few, which costs over 1 ns.
         return p < n;
     }
 
@@ -779,7 +812,7 @@ public:
     }
     // Turn the small form into a tree.
     template<class Allocator>
-    void plant(const Allocator& alloc) {
+    VIBES_OUT_OF_LINE void plant(const Allocator& alloc) {
         auto block = raw_block<alignof(std::max_align_t)>::allocate(alloc, sizeof(remainder));
         auto* r = ::new (static_cast<void*>(block.start)) remainder;
         if (size_) {
@@ -808,7 +841,7 @@ public:
                 cursor c;
                 for (int i = 0; i < n; ++i) {
                     c.pos += last(c);
-                    insert(c, [&](leaf& l, int p, handle h) { Layout::put(l, p, h, from[i]); });
+                    insert(c, hang{from[i]});
                     from[i] = no_element();
                 }
                 return;
@@ -1097,7 +1130,7 @@ private:
     }
     void fetch(const hint& t) const noexcept requires(lazy) {
         const auto lines = [](const void* p, std::size_t bytes) {
-            for (std::size_t i = 0; i < bytes; i += 64) __builtin_prefetch(static_cast<const char*>(p) + i);
+            for (std::size_t i = 0; i < bytes; i += 64) prefetch_line(static_cast<const char*>(p) + i);
         };
         if (t.height == 1) lines(&inner_at(t.node), sizeof(inner));
         else if (t.height == 0) lines(&at(t.node).keys, sizeof(at(t.node).keys));
@@ -1165,6 +1198,7 @@ private:
     // ---------------------------------------------------------- growing
 
     // Child c.slot[h] was split. s separates it from right, its second half.
+    VIBES_OUT_OF_LINE
     void add_child(const cursor& c, int h, slot s, item e, handle right) noexcept {
         if (h == height_) {
             const handle top = rest().inners.take();
@@ -1230,6 +1264,7 @@ private:
     // The leaf in c is less than half full. Merge it with a neighbour under the
     // same parent, or share evenly if both do not fit in one. c keeps following
     // its element, but its path is no longer right.
+    VIBES_OUT_OF_LINE
     void balance_leaf(cursor& c) noexcept {
         inner& in = inner_at(c.node[0]);
         const int i = c.slot[0] < in.keys.count ? c.slot[0] : c.slot[0] - 1;
@@ -1276,6 +1311,7 @@ private:
     }
 
     // The node at level h - 1 lost a child. The same for inner nodes.
+    VIBES_OUT_OF_LINE
     void balance_inner(const cursor& c, int h) noexcept {
         const handle low = c.node[h - 1];
         inner& in = inner_at(low);
