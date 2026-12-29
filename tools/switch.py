@@ -68,8 +68,17 @@ def ways_to_stop():
     return [s for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP) if signal.getsignal(s) != signal.SIG_IGN]
 
 
+class stopping:
+    begun = starting = late = False
+
+
 def stop(*_):
-    raise KeyboardInterrupt
+    """Only the first signal counts. A command that is just being started has to be known
+    first, or nobody could stop it."""
+    if not stopping.begun:
+        stopping.begun, stopping.late = True, stopping.starting
+        if not stopping.starting:
+            raise KeyboardInterrupt
 
 
 @contextlib.contextmanager
@@ -86,17 +95,24 @@ def not_stopped():
 def call(command, **more):
     """Runs a command and returns its exit code and output. If this script is stopped, so is
     all that the command started. A make that goes on would write files after the undo."""
-    with subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True, **more) as r:
-        try:
-            output = r.communicate()[0]
-            return r.returncode, output
-        except BaseException:
+    r = None
+    try:
+        stopping.starting = True
+        r = subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True, **more)
+        stopping.starting = False
+        if stopping.late:
+            raise KeyboardInterrupt
+        output = r.communicate()[0]
+        return r.returncode, output
+    except BaseException:
+        stopping.starting = stopping.late = False
+        if r:
             with not_stopped(), contextlib.suppress(ProcessLookupError): # Until none is left.
                 for i in range(100):
                     os.killpg(r.pid, signal.SIGTERM if i == 0 else 0 if i < 50 else signal.SIGKILL)
                     r.poll()
                     time.sleep(0.1)
-            raise
+        raise
 
 
 def say(text):
