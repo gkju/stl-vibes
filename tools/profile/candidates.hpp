@@ -21,8 +21,8 @@ struct timing {
     double outside = 0;     // Share of keys in the tree, at the end of the largest container.
 };
 
-inline constexpr const char* types[] = {"std", "eastl", "vibes", "fast", "uniform<>", "uniform<fit>", "quantiles<>", "quantiles<fit>", "dense<>", "dense<fit>", "hash", "fast hash"};
-enum type_id { std_, eastl_, vibes_, fast_, uniform_, uniform_fit, quantiles_, quantiles_fit, dense_, dense_fit, hash_, fast_hash_, type_count };
+inline constexpr const char* types[] = {"std", "eastl", "vibes", "fast", "uniform<>", "uniform<fit>", "quantiles<>", "quantiles<fit>", "dense<>", "dense<fit>", "hash", "fast hash", "lazy", "small", "grow"};
+enum type_id { std_, eastl_, vibes_, fast_, uniform_, uniform_fit, quantiles_, quantiles_fit, dense_, dense_fit, hash_, fast_hash_, lazy_, small_, grow_, type_count };
 
 // Calls that depend on the order of the keys. A walk may not, but a recording can't tell.
 constexpr bool uses_order(call c) { return c == call::bound || c == call::begin || c == call::last || c == call::forward || c == call::back; }

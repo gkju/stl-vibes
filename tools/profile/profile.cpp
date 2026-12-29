@@ -368,6 +368,28 @@ int unordered(const std::vector<timing>& t, int best) {
 }
 std::string unordered_name(int id, bool map) { return std::string(id == fast_hash_ ? "fast_" : "") + "unordered_" + (map ? "map" : "set"); }
 
+// A type that gives up something more, if it is clearly faster than all that a tool may choose by itself. One run
+// can't prove that a program can do without, so this is only a suggestion.
+struct suggestion {
+    int id = -1;
+    std::string name, header, price;
+};
+suggestion relaxed(const std::vector<timing>& t, int best, bool map) {
+    suggestion s;
+    double limit = std::min(t[static_cast<std::size_t>(best)].ns, t[static_cast<std::size_t>(tree_of(t))].ns);
+    for (const int id : {hash_, fast_hash_}) if (t[static_cast<std::size_t>(id)].ns > 0) limit = std::min(limit, t[static_cast<std::size_t>(id)].ns);
+    limit *= 0.9;
+    for (const int id : {lazy_, small_, grow_}) if (const double ns = t[static_cast<std::size_t>(id)].ns; ns > 0 && ns < limit) {
+        s.id = id;
+        limit = ns;
+    }
+    const std::string what = map ? "map" : "set";
+    if (s.id == lazy_) s = {s.id, "vibes::lazy" + what, "vibes/fast" + what + ".hpp", "reading it can move elements, and walking it soon after changes is slower"};
+    if (s.id == small_) s = {s.id, "vibes::small" + what, "vibes/small.hpp", "no order, and every change ends all iterators and references"};
+    if (s.id == grow_) s = {s.id, "vibes::grow" + what, "vibes/grow.hpp", "no order, and nothing can be erased"};
+    return s;
+}
+
 // Whether a name is a place in the source, such as bank.cpp:12, which the recorder writes for
 // a container without a name. Names in tuned.hpp can have colons too, as in bank::accounts.
 bool is_place(const std::string& name) {
@@ -466,6 +488,9 @@ std::string as_json(const site& s, const profile& p, const std::vector<timing>& 
     if (const int id = unordered(t, best); id >= 0) // Only right if the program never needs the order, which one run can't prove.
         o << ",\n     \"if_order_is_never_needed\": {\"pick\": " << quoted("vibes::" + unordered_name(id, map)) << ", \"header\": " << (id == hash_ ? "\"vibes/unordered.hpp\"" : "\"vibes/fast_unordered.hpp\"")
           << ", \"speed_over_std\": " << t[std_].ns / t[static_cast<std::size_t>(id)].ns << "}";
+    if (const suggestion x = relaxed(t, best, map); x.id >= 0)
+        o << ",\n     \"if_less_is_enough\": {\"pick\": " << quoted(x.name) << ", \"header\": " << quoted(x.header) << ", \"price\": " << quoted(x.price)
+          << ", \"speed_over_std\": " << t[std_].ns / t[static_cast<std::size_t>(x.id)].ns << "}";
     return o.str() + "}";
 }
 
@@ -565,6 +590,8 @@ int main(int argc, char** argv) try {
         if (d == "void") std::printf("  -> keep the tree, %s is the faster one with %.2f times the speed of std\n", tree_of(t) == vibes_ ? "vibes" : "fast", t[std_].ns / t[static_cast<std::size_t>(tree_of(t))].ns);
         else std::printf("  -> %s, %.2f times the speed of the faster tree and %.2f of std\n", d.c_str(), t[static_cast<std::size_t>(tree_of(t))].ns / t[static_cast<std::size_t>(best)].ns, t[std_].ns / t[static_cast<std::size_t>(best)].ns);
         if (const int id = unordered(t, best); id >= 0) std::printf("  -> vibes::%s if the program never needs the order of the keys, %.2f times the speed of std\n", unordered_name(id, s->mapped_bytes != 0).c_str(), t[std_].ns / t[static_cast<std::size_t>(id)].ns);
+        if (const suggestion x = relaxed(t, best, s->mapped_bytes != 0); x.id >= 0)
+            std::printf("  -> %s if the program can do with less (%s), %.2f times the speed of std\n", x.name.c_str(), x.price.c_str(), t[std_].ns / t[static_cast<std::size_t>(x.id)].ns);
         if (!test.empty()) for (const site& o : other.sites) if (o.name == s->name && o.kind == s->kind && o.mapped_bytes == s->mapped_bytes) {
             t = replay(other, o, f, rounds);
             print("other run");

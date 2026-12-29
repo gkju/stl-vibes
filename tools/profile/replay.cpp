@@ -5,8 +5,10 @@
 #include <vibes/fast_unordered.hpp>
 #include <vibes/fastmap.hpp>
 #include <vibes/fastset.hpp>
+#include <vibes/grow.hpp>
 #include <vibes/map.hpp>
 #include <vibes/set.hpp>
+#include <vibes/small.hpp>
 #include <vibes/unordered.hpp>
 #ifdef WITH_EASTL
 #include <EASTL/map.h>
@@ -64,7 +66,7 @@ result run(const recording& r, const site& s, const std::vector<std::vector<K>>&
                 break;
             }
             case call::erase:
-                hits += set.erase(*k++);
+                if constexpr (requires { set.erase(*k); }) hits += set.erase(*k++);
                 at = set.end();
                 break;
             case call::find:
@@ -112,6 +114,9 @@ struct types_for {
     using fast_t = vibes::fastmap<K, T>;
     using hash_t = vibes::unordered_map<K, T>;
     using fast_hash_t = vibes::fast_unordered_map<K, T>;
+    using lazy_t = vibes::lazymap<K, T>;
+    using small_t = vibes::smallmap<K, T>;
+    using grow_t = vibes::growmap<K, T>;
 #ifdef WITH_EASTL
     using eastl_t = eastl::map<K, T>;
 #endif
@@ -124,6 +129,8 @@ struct types_for<K, void> {
     using fast_t = vibes::fastset<K>;
     using hash_t = vibes::unordered_set<K>;
     using fast_hash_t = vibes::fast_unordered_set<K>;
+    using lazy_t = vibes::lazyset<K>;
+    using grow_t = vibes::growset<K>;
 #ifdef WITH_EASTL
     using eastl_t = eastl::set<K>;
 #endif
@@ -140,11 +147,13 @@ std::vector<timing> time_all(const recording& r, const site& s, const fit& f, in
     std::vector<std::vector<K>> keys;
     std::size_t count = 0;
     [[maybe_unused]] bool ordered = false; // Whether a hash container can't answer some call.
+    bool erases = false;
     for (const auto c : s.containers) {
         auto& to = keys.emplace_back();
         for (const entry& e : r.containers[c].calls) {
             if (trace::has_key(e.what)) to.push_back(code::from(static_cast<bits>(e.key)));
             ordered |= uses_order(e.what);
+            erases |= e.what == call::erase;
         }
         count += r.containers[c].calls.size();
     }
@@ -168,6 +177,7 @@ std::vector<timing> time_all(const recording& r, const site& s, const fit& f, in
 #endif
         one(std::type_identity<typename t::vibes_t>(), vibes_);
         one(std::type_identity<typename t::fast_t>(), fast_);
+        one(std::type_identity<typename t::lazy_t>(), lazy_);
         one(std::type_identity<typename t::template fitted<dist::uniform<>>>(), uniform_);
         one(std::type_identity<typename t::template fitted<measured_uniform>>(), uniform_fit);
         one(std::type_identity<typename t::template fitted<dist::quantiles<>>>(), quantiles_);
@@ -176,9 +186,11 @@ std::vector<timing> time_all(const recording& r, const site& s, const fit& f, in
             one(std::type_identity<typename t::template fitted<dist::dense<>>>(), dense_);
             if (f.dense) one(std::type_identity<typename t::template fitted<measured_dense>>(), dense_fit);
         }
+        if (!ordered && !erases) one(std::type_identity<typename t::grow_t>(), grow_);
         if constexpr (std::is_arithmetic_v<K>) if (!ordered) { // Pairs have no std::hash.
             one(std::type_identity<typename t::hash_t>(), hash_);
             one(std::type_identity<typename t::fast_hash_t>(), fast_hash_);
+            if constexpr (requires { typename t::small_t; }) one(std::type_identity<typename t::small_t>(), small_);
         }
     }
     return all;
