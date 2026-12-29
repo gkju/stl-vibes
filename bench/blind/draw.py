@@ -3,6 +3,7 @@
 
     draw.py lists DIR            download the package lists, check Ubuntu's signature, write frame.csv
     draw.py next DIR             visit packages in the drawn order up to at least the next ten that need a decision
+    draw.py uses DIR             how often each candidate names the STL in its source, next to its profile, in uses.csv
     draw.py decide DIR PACKAGE yes|no A|B|- REASON
 """
 import argparse, collections, concurrent.futures, csv, functools, gzip, hashlib, json, lzma, os, pathlib, re, shutil, subprocess, sys, tarfile, urllib.parse, urllib.request
@@ -33,6 +34,17 @@ TESTS = {'cmake': re.compile(r'\b(add_test|gtest_discover_tests|gtest_add_tests|
 BENCH_NAME = re.compile(r'bench|(?<![a-z])(perf|perftests?|performance|speedtests?)(?![a-z])', re.I)
 BENCH_CODE = re.compile(r'\bmain\s*\(|\bBENCHMARK|\bQBENCHMARK|\bQTEST')
 GRAPHICAL = re.compile(r'^(libqt\d*(gui|widgets|quick|qml)|qt\d-.*|libgtk|libx11|libxcb|libsdl|libwayland|libgl1|libopengl|libegl|libwx|libfltk|libkf\d*(widgets|xmlgui|windowsystem))')
+
+
+# Packages of the extension are skipped below this many uses of the STL parts of the filter in 1,000 lines of C++.
+USES_NEEDED = .5
+CONTAINERS = 'map|set|multimap|multiset|unordered_map|unordered_set|unordered_multimap|unordered_multiset|priority_queue'
+FUNCTIONS = ('sort|stable_sort|inplace_stable_sort|partial_sort|nth_element|push_heap|pop_heap|make_heap|sort_heap|find|count|min_element|max_element|'
+             'lower_bound|upper_bound|binary_search|accumulate|unique|reverse')
+USE = re.compile(rf'\bstd::(?:(?:{CONTAINERS})\s*<|(?:ranges::)?(?:{FUNCTIONS})\s*\()'.encode())
+BARE_USE = re.compile(rf'(?<![\w:.>])(?:{CONTAINERS})\s*<'.encode()) # In projects that import names of std.
+IMPORT = re.compile(rf'\busing\s+(?:namespace\s+std\b|std::(?:{CONTAINERS})\b)'.encode())
+NOT_PRODUCT = re.compile(r'(unit)?_?(auto)?tests?|testing|examples?|benchmarks?', re.I)
 
 
 def stanzas(path):
@@ -89,6 +101,15 @@ def code_lines(root):
             count[kind] += sum(1 for line in path.open('rb') if line.strip())
     count['c++' if count['c++'] >= count['.c'] else '.c'] += count.pop('header', 0)
     return count
+
+
+def stl_uses(root, lines):
+    """How often the project's C++ code, without tests, examples and benchmarks, names the STL parts of the filter, in 1,000 lines."""
+    texts = [path.read_bytes() for path in own_files(root) if path.suffix in CXX | {'.h'} and not any(NOT_PRODUCT.fullmatch(part) for part in path.relative_to(root).parts[:-1])]
+    found = sum(len(USE.findall(text)) for text in texts)
+    if any(IMPORT.search(text) for text in texts):
+        found += sum(len(BARE_USE.findall(text)) for text in texts)
+    return 1000 * found / max(1, lines)
 
 
 def own_files(root):
@@ -150,7 +171,7 @@ def fetch(source, folder):
     return root
 
 
-def examine(source, work, excluded):
+def examine(source, work, excluded, extension):
     """The row of one package, without condition 4. An empty verdict means that condition 5 needs a decision."""
     package = source['Package']
     row = {'package': package, 'version': source['Version'], 'section': source['Section'], 'upstream': upstream(source)}
@@ -164,6 +185,8 @@ def examine(source, work, excluded):
         return row | {'verdict': 'no', 'reason': 'size or share of C++'}
     if not has_tests(root):
         return row | {'verdict': 'no', 'reason': 'no tests'}
+    if extension and (uses := stl_uses(root, lines['c++'])) < USES_NEEDED:
+        return row | {'verdict': 'no', 'reason': f'{uses:.2f} uses of the STL in 1,000 lines'}
     bench, tools = benchmarks(root), programs(work / 'lists').get(package, [])
     if not bench and not tools:
         return row | {'verdict': 'no', 'reason': 'no benchmark and no command-line program'}
@@ -179,7 +202,7 @@ def save(table, rows):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('step', choices=['lists', 'next', 'decide'])
+    parser.add_argument('step', choices=['lists', 'next', 'uses', 'decide'])
     parser.add_argument('work', type=pathlib.Path)
     parser.add_argument('decision', nargs='*')
     parser.add_argument('--table', type=pathlib.Path, default=pathlib.Path(__file__).with_name('drawn.csv'))
@@ -207,6 +230,17 @@ def main():
         return
 
     rows = list(csv.DictReader(args.table.open())) if args.table.exists() else []
+    if args.step == 'uses':
+        with pathlib.Path(__file__).with_name('uses.csv').open('w', newline='') as file:
+            writer = csv.writer(file, lineterminator='\n')
+            writer.writerow(['package', 'uses_in_1000_lines', 'would_be_skipped', 'stl_share', 'passes'])
+            for row in rows:
+                if row['verdict'] == 'yes':
+                    uses, state = stl_uses(args.work / 'projects' / row['package'] / 'source', int(row['cxx_lines'])), args.work / 'state' / f"{row['package']}.json"
+                    profile = json.loads(state.read_text()).get('profile') if state.exists() else None
+                    writer.writerow([row['package'], f'{uses:.2f}', 'yes' if uses < USES_NEEDED else 'no', profile['average'].get('stl_share', '') if profile else '',
+                                     '' if not profile else 'no' if profile['fails'] else 'yes'])
+        return
     if args.step == 'decide':
         package, verdict, workload, *reason = args.decision
         row = next((row for row in rows if row['package'] == package and not row['verdict']), None)
@@ -217,6 +251,7 @@ def main():
         seed = json.load(urllib.request.urlopen(BEACON))['signature']
         # The popularity list changes every day, so the frame that was committed before the seed existed is what counts.
         known, order = {(s['Package'], s['Version']): s for s in frame(lists, EXTENSION_RANKED)}, []
+        frame_ = {tuple(row) for row in csv.reader(FRAME.open())}
         for path in [FRAME, *([EXTENSION] if args.extend else [])]:
             order += sorted((known[tuple(row)] for row in csv.reader(path.open())), key=lambda s: hashlib.sha256(f"{seed}:{s['Package']}".encode()).digest())
         excluded = re.compile('|'.join(line for line in pathlib.Path(__file__).with_name('exclude.txt').read_text().split('\n') if line and line[0] != '#'))
@@ -226,7 +261,7 @@ def main():
         with concurrent.futures.ProcessPoolExecutor(4) as pool:
             while sum(not row['verdict'] for row in rows) < BATCH and taken.total() < WANTED and len(rows) < len(order):
                 some = order[len(rows):len(rows) + 16]
-                for row in pool.map(examine, some, [args.work] * len(some), [excluded] * len(some)):
+                for row in pool.map(examine, some, [args.work] * len(some), [excluded] * len(some), [(s['Package'], s['Version']) not in frame_ for s in some]):
                     if not row['verdict'] and taken[row['upstream']] >= PER_UPSTREAM:
                         row |= {'verdict': 'no', 'reason': 'enough candidates of this upstream'}
                     rows.append({'visited': len(rows) + 1} | row)

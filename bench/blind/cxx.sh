@@ -12,4 +12,10 @@ if [[ $name == *++ && -n $STUDY_CXX20 ]]; then
     esac
 fi
 [[ $name == *++ && -d /study/vibes ]] && add+=(-isystem /study/vibes)
+# Many compilers at once can need more memory than there is, so a new one waits while less than 10 GB are free, for ten minutes at most.
+for ((i = 0; i < 300; i++)); do
+    while read -r key kb _; do [[ $key == MemAvailable: ]] && break; done < /proc/meminfo
+    ((kb > 10000000)) && break
+    sleep 2
+done
 exec "/usr/bin/$name" "$@" "${add[@]}"

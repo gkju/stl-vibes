@@ -316,8 +316,8 @@ def all_dependencies(study, package, version):
 # Building
 
 def jobs():
-    """Few, because one compiler can take 5 GB, and a paused build keeps its memory."""
-    return 3
+    """More than three only while nobody measures and there is memory for them. cxx.sh waits if it runs short later."""
+    return 3 if lock_users(BENCH_LOCK)[0] or memory()[0]['available_mb'] < 20480 else 12
 
 
 def build_system(study, package, build):
@@ -656,9 +656,17 @@ class Beside:
 class Alone:
     """Both locks, on a machine that does nothing else."""
     def __enter__(self):
-        self.files = open(BENCH_LOCK, 'a'), open(BUILD_LOCK, 'a')
-        for file in self.files: # In this order, as everyone does.
-            fcntl.flock(file, fcntl.LOCK_EX)
+        while True: # The bench lock is not kept from others while a build goes on.
+            while quiet_time():
+                time.sleep(10)
+            self.files = open(BENCH_LOCK, 'a'), open(BUILD_LOCK, 'a')
+            fcntl.flock(self.files[0], fcntl.LOCK_EX)
+            try:
+                fcntl.flock(self.files[1], fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                self.__exit__()
+                time.sleep(random.uniform(5, 10))
         wait_until_quiet()
 
     def __exit__(self, *_):

@@ -37,7 +37,7 @@ Either must run without a network, a display, special hardware, administrator ri
 
 ## The filter
 
-A faster set or sort cannot speed up a program that waits for the disk or never uses one. So each candidate's workload is profiled, in the order of the draw, and **the first 40 candidates that pass are the study**. If fewer than 40 of the frame pass, the draw goes on with the packages ranked 5,001 to 12,000 ([`extension.csv`](extension.csv), without the pilot), in the order of the same seed and under the same conditions. It stops at 40 projects or 200 candidates, whichever comes first, and the study is what passed by then. Results are given for the frame alone and with the extension.
+A faster set or sort cannot speed up a program that waits for the disk or never uses one. So each candidate's workload is profiled, in the order of the draw, and **the first 40 candidates that pass are the study**. If fewer than 40 of the frame pass, the draw goes on with the packages ranked 5,001 to 12,000 ([`extension.csv`](extension.csv), without the pilot), in the order of the same seed and under the same conditions. It stops at 40 projects or 200 candidates, whichever comes first, and the study is what passed by then. Results of the frame and of the extension are given separately.
 
 **Only the unchanged program built with `std` is profiled.** Neither this library nor a switched build is used to decide, and no result of either is known at that point.
 
@@ -56,6 +56,15 @@ A faster set or sort cannot speed up a program that waits for the disk or never 
 - A candidate whose original does not build, needs packages that Ubuntu does not have, takes more than two hours of processor time to build, or has no workload that runs, cannot be profiled and does not pass.
 
 **Everything that is filtered out is published** with its profile or the reason why there is none. How many candidates pass is a result of its own: it says how much software the main result speaks for.
+
+**The skip rule of the extension.** Most of the first candidates turned out to use the STL hardly at all, and building them only to find that out takes hours. So a package of the extension is passed over without being built if its own C++ code, without tests, examples and benchmarks, names the STL parts of **d** fewer than 0.5 times in 1,000 lines (`stl_uses` in `draw.py`). A script decides, `drawn.csv` lists every package that is passed over with its number, and [`uses.csv`](uses.csv) shows what the rule would have done with the candidates of the frame, above all whether it would have lost one that passes.
+
+**Two groups, two questions.** They are always reported apart and never pooled.
+
+- *The frame*, 65 candidates without the skip rule, answers how much popular C++ software can gain. All 65 are counted and shown, and the share that passes the filter is given as prominently as the speedups.
+- *The extension* only answers how much programs gain that lean on the STL. It says nothing about how common they are.
+
+The measured STL share of every candidate is published, also where it is near zero.
 
 **Check on the filter.** Of the profiled candidates that do not pass, the first two that fail a, b or c, and the first four that fail only d, are switched, tested and timed like the study, and reported next to it.
 
@@ -164,3 +173,4 @@ Also reported for each build: peak memory, size of the project's programs and li
 - **29 December 2026, before any candidate was profiled, switched or timed:** several candidates are profiled at once, to save time, with a second profile on a quiet machine where the first is not clear. The conditions of the filter are unchanged.
 - **29 December 2026, before any candidate was profiled, switched or timed:** the benchmark of opencc is not built with the options of its Ubuntu package, the only ones that work. By the rule for this case its command-line program is used instead. That was missing from its workload.
 - **29 December 2026, after 22 candidates had been profiled and before anything was switched or timed:** the profiles were thrown away and made again, because `stacks.py` had a mistake. It looked up the functions of every process with the addresses of the first one, so the STL was not recognised in workloads that start their program more than once. None of the 22 had passed. The start of `timer.py` itself was counted as well and no longer is.
+- **29 December 2026, with 27 of the 65 candidates profiled, none of which passed, and before any package of the extension was looked at or anything was switched or timed:** the skip rule of the extension was added, with its threshold. Results of the frame and the extension are no longer pooled. The rules for the frame are unchanged. Its remaining candidates are built in the order of how much they use the STL instead of the drawn order, which changes nothing in the result because all of them are needed.
