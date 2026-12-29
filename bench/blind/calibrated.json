@@ -5167,5 +5167,50 @@
     ]
    ]
   }
+ ],
+ "bamtools": [
+  {
+   "folder": "/study/build/src",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "bamtools",
+   "commands": [
+    [
+     "/study/build/src/bamtools",
+     "sort",
+     "-in",
+     "/study/inputs/big.bam",
+     "-out",
+     "/study/scratch/out.bam"
+    ]
+   ]
+  },
+  {
+   "folder": "/study/build/src",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "bamtools #2",
+   "commands": [
+    [
+     "/study/build/src/bamtools",
+     "filter",
+     "-mapQuality",
+     ">=30",
+     "-in",
+     "/study/inputs/big.bam",
+     "-out",
+     "/study/scratch/out.bam"
+    ]
+   ],
+   "repeat": 3
+  }
  ]
 }

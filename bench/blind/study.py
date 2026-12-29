@@ -80,7 +80,7 @@ def install(study, layer, below, command):
 
 
 BENCH_LOCK, BUILD_LOCK = '/tmp/stl-vibes-bench.lock', '/tmp/stl-vibes-build.lock'
-SLICE, LONGEST, FEW, ALL = 150, 270, {27, 29, 31}, set(range(os.cpu_count()))
+SLICE, LONGEST, FEW, ALL = 285, 270, {27, 29, 31}, set(range(os.cpu_count()))
 PROFILE_CPUS = [2, 4, 6, 8] # One of the two threads of a core each.
 
 
@@ -201,6 +201,9 @@ def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limi
     argv += ['--tmp-overlay', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--dir', '/study/home',
              '--overlay-src', source, '--overlay', study.folder(*place, 'written'), study.folder(*place, '.work'), '/study/src',
              '--bind', study.folder(*place, 'out'), '/study/build', '--ro-bind', HERE / 'timer.py', '/study/timer.py']
+    if 'STUDY_JOBSERVER' in os.environ: # Made by pool.py, for the builds that run at once.
+        argv += ['--bind', os.environ['STUDY_JOBSERVER'], '/study/jobs']
+        env = env | {'MAKEFLAGS': '-j12 --jobserver-auth=fifo:/study/jobs'}
     for name in ('gcc', 'g++', 'cc', 'c++'):
         argv += ['--ro-bind', HERE / 'cxx.sh', f'/study/cc/{name}']
     if build.split('-')[0] in SWITCHES:
@@ -211,6 +214,8 @@ def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limi
                 'CC': 'gcc', 'CXX': 'g++', 'STUDY_FLAGS': TARGETS[build.split('-')[1]] + (' -g' if build.startswith('original') else ''), 'STUDY_CXX20': '' if build.startswith('original') else '1'} | env
     argv += ['--clearenv', *(x for item in settings.items() for x in ('--setenv', *item)), *map(str, binds), '--bind', spent, '/study/spent', '--chdir', '/study/build',
              'bash', '-c', f"trap 'times > /study/spent' EXIT\n{command}"] # bwrap does not pass on the time of what it ran.
+    if 'STUDY_JOBSERVER' in os.environ and limit: # Also counts the time that pool.py lets it stand still.
+        limit *= 8
     left = time_left()
     limited = left < (limit or math.inf)
     if limited:
@@ -366,13 +371,16 @@ def packaged_options(study, package, build):
 
 def compile_build(study, package, build, options):
     place = study.work / 'builds' / package / build
-    shutil.rmtree(place, ignore_errors=True)
-    study.folder('builds', package, build)
-    log = place / 'log'
-    if not configure(study, package, build, options, log):
-        return {'result': 'does not configure'}
+    log, begun = place / 'log', place / 'begun'
+    if not (begun.exists() and json.loads(begun.read_text()) == options): # A build that was stopped at the end of a time slot goes on where it was.
+        shutil.rmtree(place, ignore_errors=True)
+        study.folder('builds', package, build)
+        if not configure(study, package, build, options, log):
+            return {'result': 'does not configure'}
+        begun.write_text(json.dumps(options))
     targets = ' '.join(['all', *specification(package).get('targets', [])])
-    done = sandbox(study, package, build, f'ninja -j{jobs()} {targets}', log=log, limit=BUILD_LIMIT, pause=True, env=study.state(package).get('environment', {}))
+    done = sandbox(study, package, build, f"ninja {'' if 'STUDY_JOBSERVER' in os.environ else f'-j{jobs()}'} {targets}", log=log, limit=BUILD_LIMIT, pause=True, env=study.state(package).get('environment', {}))
+    begun.unlink()
     result = 'too large' if done.returncode == 124 or done.cpu > BUILD_LIMIT else 'ok' if done.returncode == 0 else 'does not compile'
     return {'result': result, 'build_cpu_s': round(done.cpu, 1)} | ({'size': installed_size(study, package, build)} if result == 'ok' else {})
 
@@ -419,9 +427,9 @@ def candidate(study, package, version):
         else:
             options = specification(package).get('options', [])
             place = study.work / 'builds' / package / build
-            shutil.rmtree(place, ignore_errors=True)
-            study.folder('builds', package, build)
-            if configure(study, package, build, options, place / 'log'):
+            if (begun := place / 'begun').exists():
+                options = json.loads(begun.read_text())
+            elif shutil.rmtree(place, ignore_errors=True) or study.folder('builds', package, build) and configure(study, package, build, options, place / 'log'):
                 options = list(dict.fromkeys(options + features(study, package, build)))
         outcome = compile_build(study, package, build, options)
         study.record(package, attempt=attempt, options=options, builds={build: outcome})
@@ -637,6 +645,8 @@ def jobs_of_fields(study, package, spec, program):
                 continue
             if job['measure'] == 'wall' and facts['wall'] < WANTED:
                 one['repeat'] = math.ceil(WANTED / facts['wall'])
+            if same := sum(job['name'].split(' #')[0] == one['name'] for job in jobs):
+                one['name'] += f' #{same + 1}'
             jobs.append(one)
             taken += 1
             if taken == part.get('count', 1):
@@ -913,7 +923,7 @@ def main():
         turn.take()
         return make_root(study) if args.step == 'root' else make_tool(study, *args.rest)
     global taking_turns
-    taking_turns = True
+    taking_turns = 'STUDY_JOBSERVER' not in os.environ # pool.py has the lock for its children.
     for package in args.rest:
         if time_left() < 60:
             return print('stopped before', package)
