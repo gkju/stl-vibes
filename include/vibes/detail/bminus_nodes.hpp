@@ -92,6 +92,11 @@ template<class... T> constexpr bool order_is_fixed<std::tuple<T...>> = (order_is
 // Copying needs no destructor and cannot throw.
 template<class K>
 constexpr bool plain = std::is_trivially_copy_constructible_v<K> && std::is_trivially_destructible_v<K>;
+// Whether a comparator likely reads nothing but the key itself.
+template<class K>
+constexpr bool keys_at_hand = plain<K> && sizeof(K) <= 16 && !std::is_pointer_v<K>;
+template<class Char, class Traits>
+constexpr bool keys_at_hand<std::basic_string_view<Char, Traits>> = false;
 
 template<class K, class C>
 consteval guide pick_guide(std::size_t largest_copy) {
@@ -527,7 +532,8 @@ int rank_prefix(const guides<std::uint64_t, true, D>& g, std::uint64_t q) noexce
     return rank_number<false>(g, q);
 }
 
-// The same through a comparator, over positions [lo, hi) of a node.
+// The same through a comparator, over positions [lo, hi) of a node. Each step guesses, so
+// that the next key is on its way from memory before this comparison is done.
 template<bool Inclusive, class Q, class Compare, class At>
 int rank_compare(int lo, int hi, const Q& q, const Compare& comp, At at) {
     int n = hi - lo;
@@ -536,29 +542,42 @@ int rank_compare(int lo, int hi, const Q& q, const Compare& comp, At at) {
         bool before;
         if constexpr (Inclusive) before = !comp(q, at(lo + middle));
         else before = comp(at(lo + middle), q);
-        if (before) { lo += middle + 1; n -= middle + 1; }
-        else n = middle;
+        if (before) {
+#if defined(__clang__)
+            // Otherwise Clang makes this conditional moves, which wait for each comparison.
+            if constexpr (!std::is_pointer_v<std::remove_cvref_t<decltype(at(0))>>) asm volatile("");
+#endif
+            lo += middle + 1;
+            n -= middle + 1;
+        } else n = middle;
     }
     return lo;
 }
-// The same for small containers. Up to four keys are compared from the front. Programs
-// often look for the same few keys again, and then the CPU guesses the outcomes right.
-// With more keys, no step branches on its own, and how many steps there are depends only
-// on the size: wrong guesses would cost too much when the keys are random. In a tree,
-// guessing is better, because it starts to load the next key from memory early.
+// The same for small containers and for nodes that contain the keys. Up to four keys are
+// compared from the front. Programs often look for the same few keys again, and then the CPU
+// guesses the outcomes right. With more keys, no step branches on its own, and how many steps
+// there are depends only on the size: wrong guesses would cost too much when the keys are random.
 template<bool Inclusive, class Q, class Compare, class At>
 int rank_compare_few(int lo, int hi, const Q& q, const Compare& comp, At at) {
     if (hi - lo <= 4) {
         while (lo < hi && (Inclusive ? !comp(q, at(lo)) : comp(at(lo), q))) ++lo;
         return lo;
     }
+    // Clang makes a branch of the step if it knows that before is 0 or 1. That is as good
+    // when the comparison has to load the keys from elsewhere.
+#if defined(__clang__)
+    constexpr bool hide = keys_at_hand<std::remove_cvref_t<decltype(at(0))>>;
+#else
+    constexpr bool hide = false;
+#endif
     int n = hi - lo + 1; // Possible answers.
     while (n > 1) {
         const int middle = n / 2;
         bool before;
         if constexpr (Inclusive) before = !comp(q, at(lo + middle - 1));
         else before = comp(at(lo + middle - 1), q);
-        lo += middle & -static_cast<int>(before);
+        const int step = -static_cast<int>(before);
+        lo += middle & (hide ? one_by_one(step) : step);
         n -= middle;
     }
     return lo;

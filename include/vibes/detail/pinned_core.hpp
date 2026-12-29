@@ -290,7 +290,7 @@ public:
     pinned_core(std::initializer_list<value_type> values, const Allocator& alloc) : pinned_core(values, Compare(), alloc) {}
 
     pinned_core(const pinned_core& o)
-        : pinned_core(o.comp_, alloc_traits::select_on_container_copy_construction(o.alloc_)) { append_copy(o); }
+        : pinned_core(o.comp_, alloc_traits::select_on_container_copy_construction(o.alloc_)) { if (!o.empty()) append_copy(o); }
     pinned_core(const pinned_core& o, const std::type_identity_t<Allocator>& alloc) : pinned_core(o.comp_, alloc) { append_copy(o); }
 
     pinned_core(pinned_core&& o) noexcept(std::is_nothrow_copy_constructible_v<Compare>) : comp_(o.comp_), alloc_(std::move(o.alloc_)) { steal(o); }
@@ -298,7 +298,7 @@ public:
         if (same_alloc(o)) steal(o);
         else append_move(o);
     }
-    ~pinned_core() { clear(); }
+    ~pinned_core() { if (tree_.has_memory()) clear(); }
 
     pinned_core& operator=(const pinned_core& o) {
         if (this == std::addressof(o)) return *this;
@@ -586,7 +586,7 @@ protected:
     template<class It>
     [[gnu::always_inline]] It find_key(const Key& k) const {
         if constexpr (tree::quick) return look_up<It>(k);
-        else return called_look_up<It>(k);
+        else return empty() ? It(tree_.end_link()) : called_look_up<It>(k);
     }
     template<class It>
     It called_look_up(const Key& k) const { return look_up<It>(k); }
@@ -600,13 +600,17 @@ protected:
     template<class It, bool Inclusive, class Q>
     [[gnu::always_inline]] It bound(const Q& q) const {
         if constexpr (tree::quick) return bound_here<It, Inclusive>(q);
-        else return called_bound<It, Inclusive>(q);
+        else return empty() ? It(tree_.end_link()) : called_bound<It, Inclusive>(q);
     }
     template<class It, bool Inclusive, class Q>
     It called_bound(const Q& q) const { return bound_here<It, Inclusive>(q); }
     template<class It, bool Inclusive, class Q>
     [[gnu::always_inline]] It bound_here(const Q& q) const {
-        if (tree_.small()) return few_at<It>(tree_.template rank_few<Inclusive>(q, comp_));
+        if (tree_.small()) {
+            if (size() > 1) [[likely]] return few_at<It>(tree_.template rank_few<Inclusive>(q, comp_));
+            if (empty() || tree_.template only_before<Inclusive>(q, comp_)) return It(tree_.end_link());
+            return It(tree_.list());
+        }
         // For narrow keys the way down is about as short as a call. GCC inlines it by itself.
         if constexpr (sizeof(Key) < 4) return bound_down<It, Inclusive>(q);
         else return bound_in_tree<It, Inclusive>(q);
