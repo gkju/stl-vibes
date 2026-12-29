@@ -682,7 +682,11 @@ public:
     // The element is already constructed. Keep group and slot separate
     // so that writing the cell needs no second group address calculation.
     template<class Key, class Cell>
-    void place(std::uint64_t h, const Key& k, Cell value) noexcept {
+    void place(std::uint64_t h, const Key& k, Cell value) noexcept { place_here(h, k, value); }
+    // The same, always inlined, for loops. As a call, it would write size_ in memory, and GCC then reads
+    // several members at once after each call, which waits until that write has reached the cache.
+    template<class Key, class Cell>
+    [[gnu::always_inline]] void place_here(std::uint64_t h, const Key& k, Cell value) noexcept {
         const probe p(h);
         std::size_t g = home(h);
         for (std::size_t step = 0;;) {

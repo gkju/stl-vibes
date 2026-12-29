@@ -1559,7 +1559,7 @@ private:
             if (!index_.allocated()) for_each([&](place_of e) { place(fresh.table, e, hash_of(e.get()), types::key_of(e->value)); });
             else index_.for_each([&](std::size_t pos) {
                 const Key& k = index_.key(pos);
-                place(fresh.table, *index_.cell(pos), hash_with(hash_, k), k);
+                fresh.table.place_here(hash_with(hash_, k), k, *index_.cell(pos));
             });
         } else if (most_unplaced && !index_.allocated() && fresh.table.groups() == 1) {
             // The first few elements get their table. No key is there yet, so nothing has to be searched.
