@@ -1046,8 +1046,9 @@ private:
     // An element of another container of this type. A text has the same hash there.
     const_iterator find_same(const element& x) const {
         const Key& k = types::key_of(x.value);
-        if constexpr (saves_hash && standard_text_hash<Hash>)
-            if (size() > 1) return to(size() <= most_few ? look_for(k, x.hash) : look_up(k, x.hash));
+        // Two hash functions without any state are the same one, so the hash in x is right here too.
+        if constexpr (saves_hash && (standard_text_hash<Hash> || std::is_empty_v<Hash>))
+            if (!only_keys || size() > 1) return to(size() <= most_few ? look_for(k, x.hash) : look_up(k, x.hash));
         return find(k);
     }
     static iterator to(place_of e) noexcept { return e.get() ? iterator(e) : iterator(); }
