@@ -40,7 +40,7 @@ sudo apt install cmake ninja-build g++ clang-18 libclang-18-dev llvm-18-dev   # 
 python3 stl-vibes/tools/switch.py path/to/project
 ```
 
-This builds a CMake or Ninja project, checks every `std` container in it, changes the source in place, builds it again and runs its tests before and after. It needs no LLM and no tokens. Where it can prove that no pointer to an element is used after the container may have changed, it picks a `fast` type. Where it isn't sure, it picks a type that keeps elements in place, as `std` does, or leaves `std` there. If the build or a test fails, the original files come back, and `--undo` brings them back at any time. [How to use it](tools/README.md)
+This builds a CMake or Ninja project, checks every `std` container in it, changes the source in place, builds it again and runs its tests before and after. It needs no LLM and no tokens. Where it finds no pointer, reference or iterator that is used after the container may have changed, it picks a `fast` type. It can miss a use, so run your program's tests afterwards. Where it isn't sure, it picks a type that keeps elements in place, as `std` does, or leaves `std` there. If the build or a test fails, the original files come back, and `--undo` brings them back at any time. [How to use it](tools/README.md)
 
 ## Why use it
 
@@ -57,7 +57,7 @@ Each container comes in three versions. The first keeps the guarantees of `std`,
 | | Pointers and references to elements | Iterators |
 | --- | --- | --- |
 | `vibes::set`, `map`, `unordered_*` | Valid until the element is erased, as in `std` | As in `std` |
-| `fastset`, `fastmap`, `fast_unordered_*` | Valid only until the container next changes, because elements move | They remember their key and look for it again after a change. In `fastset` and `fastmap` this works for plain keys of up to 16 bytes. With other keys, such as strings, every change ends them. A set's iterator gives a copy of the key |
+| `fastset`, `fastmap`, `fast_unordered_*` | Valid only until the container next changes, because elements move | They remember their key and look for it again after a change. In `fastset` and `fastmap` this works for plain keys of up to 16 bytes. With other keys, such as strings, every change ends them. Those of `fastset` and `fast_unordered_*` give a copy of the element, so change a value in `fast_unordered_map` with `m[key]` |
 | `fastfastset`, `fastfastmap`, `fastfast_unordered_*` | Valid only until the container next changes | None. `for_each` visits the elements |
 
 The [ordered](wiki/bminus.md) and [hash](wiki/our-hash-tables.md) pages have the full rules.
@@ -70,15 +70,16 @@ Our headline numbers follow these rules:
 - **An ordered container is relaxed only where the code allows it.** A [checker](tools/README.md) built on Clang reads the program and looks for pointers, references and iterators that are used after a change. We use a relaxed type only where it finds none, and only if the program's output stays the same. The checker can miss a use, for example in code that it doesn't read, so it is strong evidence but not a proof.
 - **Chosen on one input, timed on another.** The choice is made on training inputs, and stays fixed when we time.
 - **Both averages.** Next to the headline number we give the average with only the types that keep the guarantees of `std`.
+- **The [one command](#switch-a-whole-project) is not what the table shows.** It also picks relaxed hash tables where it finds them safe. We timed its result separately on inputs of bedtools, HiGHS and Ninja, with one link order. It ran between 0.93× (Ninja's manifest parser) and 1.79× (one HiGHS input).
 
 | Speed relative to `std`, higher is better | 11 real programs | 23 classic programs |
 | --- | --: | --: |
 | Only versions that keep the guarantees of `std` | 1.13× | 1.76× |
-| Best version of each ordered container, hash containers that keep the guarantees of `std` | 1.12× | 1.81× |
+| Best version of the ordered containers for each program, hash containers that keep the guarantees of `std` | 1.12× | 1.81× |
 
-The real programs are open-source ones such as Assimp and HiGHS, timed as a whole. The classic programs are short textbook ones that spend most of their time in containers and sorts, so they gain more.
+The real programs are open-source ones such as Assimp and HiGHS, timed as a whole. The [classic programs](bench/classic/README.md) are short textbook ones that spend most of their time in containers and sorts, so they gain more. They range from 1.00× to 5.20×. Without the two that gain most, their averages are 1.60× and 1.65×.
 
-For the real programs, the two rows differ only in bedtools. The relaxed type was faster there on the training inputs, but not on the timed ones.
+For the real programs, the two rows differ only in bedtools. The relaxed type was faster there on the training inputs, but slightly slower on average on the timed ones.
 
 <details>
 <summary>Each real program, and how we timed them</summary>
@@ -101,11 +102,11 @@ With only the versions that keep the guarantees of `std`:
 
 - **Largest loss:** `bedtools merge` runs at 0.95×, and at 0.94× with the relaxed type.
 - **Averages:** the geometric mean over the inputs of a program, then over the programs, so every program counts the same.
-- **Small differences can come from code layout.** Where the linker puts a function can change the time by several percent. So for the real programs we take the median of up to five link orders. The classic programs have one, so differences of a few percent there may mean nothing.
-- **Machine:** one core of a Ryzen 9 9950X3D with 32 MB of L3 cache, under WSL, with GCC 15.2 and `-O3 -march=znver5`.
+- **Small differences can come from code layout.** Where the linker puts a function can change the time by several percent. So we take the median of five link orders for eight of the real programs. fastBPE, OpenFst, Clipper2 and the classic programs have one, so differences of a few percent there may mean nothing.
+- **Machine:** one core of a Ryzen 9 9950X3D with 32 MB of L3 cache, under WSL, with GCC 15.2 and `-O3 -march=znver5`. Gmsh also has `-ffp-contract=off`, in both versions.
 - **Version:** the library at commit ff42d03. Changes merged after it are not in these numbers.
 - **Only the types change, with three exceptions:**
-  - Assimp got one `reserve(64)`. It has an equality that calls some vertices equal although their hashes differ, which the standard forbids. Without the `reserve`, our smallest tables find one more match than `std`, and the output has one vertex fewer in 435,698.
+  - Assimp got one `reserve(64)`. It has an equality that calls some vertices equal although their hashes differ, which the standard forbids. Without the `reserve`, our smallest tables found one more match than `std` at that commit, and the output had one vertex fewer in 435,698. They now compare the hashes as well.
   - OpenFst is built without exceptions, so two `throw` statements in our library were changed to call the function that `std` calls there. The library now compiles without exceptions as it is.
   - Gmsh keeps the hash containers of `std`, because its mesh depends on the order in which they are walked.
 
