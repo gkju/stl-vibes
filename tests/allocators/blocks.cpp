@@ -29,7 +29,7 @@ constexpr bool sizes() {
     }
     for (std::size_t n = memory::huge_page; n < 9 * memory::huge_page; n += 12345) {
         const std::size_t m = memory::mapped_size(n);
-        if (m < n || m - n >= memory::huge_page / 4 + 4096 || m % 4096) return false;
+        if (m < n || m - n >= memory::huge_page / 4 + 65536 || m % 65536) return false;
     }
     return true;
 }
@@ -118,6 +118,55 @@ void short_threads() {
     if (!VIBES_PLAIN_ALLOCATORS) CHECK(total() - after_first <= 256 * 1024);
 }
 
+// Threads that only free. They have few blocks when they end, and hand them over too.
+void threads_that_only_free() {
+    std::size_t after_first = 0;
+    for (int i = 0; i < 300; ++i) {
+        std::vector<char*> all;
+        for (int j = 0; j < 100; ++j) all.push_back(bytes().allocate(300));
+        std::thread([&] { for (char* p : all) bytes().deallocate(p, 300); }).join();
+        if (i == 10) after_first = total();
+    }
+    if (!VIBES_PLAIN_ALLOCATORS) CHECK(total() - after_first <= 256 * 1024);
+}
+
+// A thread that takes and frees blocks in turns goes to the central lists once, not each
+// time, whatever others have left there and however many blocks it has itself.
+void in_turns() {
+    if (VIBES_PLAIN_ALLOCATORS) return;
+    constexpr std::size_t n = 700;
+    constexpr unsigned kind = memory::kind_of(n);
+    const auto next_batch = [] {
+        const std::lock_guard hold(pool::central().lock);
+        return pool::central().batches[kind];
+    };
+    const auto changes = [&] {
+        int c = 0;
+        for (int i = 0; i < 20; ++i) {
+            const auto before = next_batch();
+            char* const p = bytes().allocate(n);
+            c += next_batch() != before;
+            bytes().deallocate(p, n);
+        }
+        return c;
+    };
+    std::vector<char*> all;
+    for (unsigned i = 0; i < 6 * pool::enough(kind); ++i) all.push_back(bytes().allocate(n));
+    std::thread([&] { for (char* p : all) bytes().deallocate(p, n); }).join();
+    std::thread([&] {
+        std::vector<char*> mine;
+        for (unsigned have = 0; have < 3 * pool::enough(kind); ++have) {
+            CHECK(changes() <= 1);
+            mine.push_back(bytes().allocate(n));
+        }
+        while (!mine.empty()) {
+            bytes().deallocate(mine.back(), n);
+            mine.pop_back();
+            CHECK(changes() <= 1);
+        }
+    }).join();
+}
+
 struct alignas(64) line { char c[64]; };
 void aligned() {
     std::vector<line*> all;
@@ -153,6 +202,8 @@ int main() {
     for (auto& t : threads) t.join();
     hand_over();
     short_threads();
+    threads_that_only_free();
+    in_turns();
     aligned();
 #if !VIBES_PLAIN_ALLOCATORS && !defined(WITHOUT_TOO_LARGE) // The sanitizers end the program there.
     too_large<vibes::pool_allocator<long>>();

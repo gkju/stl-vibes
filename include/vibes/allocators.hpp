@@ -55,9 +55,10 @@ namespace detail::memory {
 inline constexpr std::size_t huge_page = std::size_t{2} << 20;
 
 // Whole huge pages, unless that would leave more than a quarter of the last one unused.
+// 64 KB is a multiple of the small pages of every system.
 constexpr std::size_t mapped_size(std::size_t bytes) noexcept {
     const std::size_t whole = (bytes + huge_page - 1) / huge_page * huge_page;
-    return whole - bytes <= huge_page / 4 ? whole : (bytes + 4095) / 4096 * 4096;
+    return whole - bytes <= huge_page / 4 ? whole : (bytes + 65535) / 65536 * 65536;
 }
 
 // Memory that starts at a huge page. Linux is asked to use huge pages for it, which
@@ -106,14 +107,15 @@ constexpr std::size_t size_of(unsigned kind) noexcept {
 // Free blocks of a few sizes, for each thread. They are cut from larger pieces, so
 // they need no header and lie close together. A thread that has many free blocks of
 // one size passes them on through the central lists, where the others look first when
-// they have none. Memory is kept for the next container and not given back.
+// they have none. It has two lists of each size, so that a full or an empty one doesn't
+// send it to the lock each time when it takes and frees blocks in turns. Memory is kept for the next container and not given back.
 struct pool {
     static constexpr std::size_t most = VIBES_POOL_MOST_BYTES;
     static constexpr unsigned kinds = kind_of(most) + 1;
     static_assert(most >= 64 && most <= 64 * 1024 && size_of(kinds - 1) == most);
 
     static constexpr std::size_t chunk = 64 * 1024; // What a thread cuts blocks from.
-    // How many free blocks a thread keeps before it passes them on.
+    // How many free blocks a list has before a thread starts another one.
     static constexpr std::uint32_t enough(unsigned kind) noexcept { return static_cast<std::uint32_t>(chunk / size_of(kind)); }
 
     struct block {
@@ -122,12 +124,13 @@ struct pool {
     };
     struct list {
         block* first;
-        std::uint32_t count;
+        std::uint32_t room; // For so many more. 0 at first, so that the first block to come takes the slow path.
     };
     // Plain data, so that it can be used until the thread ends, also by the destructors of
     // other thread_local and static objects.
     struct local {
         list lists[kinds];
+        block* spare[kinds]; // Full lists.
         std::byte* at;
         std::size_t left;
         bool ended; // Everything has been handed over, and new blocks go straight to the others.
@@ -161,15 +164,20 @@ struct pool {
         ~farewell() {
             center& c = central();
             const std::lock_guard hold(c.lock);
-            for (unsigned k = 1; k < kinds; ++k) if (block* const b = mine.lists[k].first) {
-                b->next_batch = std::exchange(c.batches[k], b);
+            for (unsigned k = 1; k < kinds; ++k) {
+                for (block* const b : {mine.lists[k].first, mine.spare[k]}) if (b) b->next_batch = std::exchange(c.batches[k], b);
                 mine.lists[k] = {};
+                mine.spare[k] = nullptr;
             }
             cut_up(c);
             mine.ended = true;
         }
         void here() const noexcept {}
     };
+    static void wait_for_end() {
+        static thread_local farewell at_end;
+        at_end.here();
+    }
 
     static std::byte* cut(std::size_t size) noexcept {
         mine.left -= size;
@@ -184,22 +192,18 @@ struct pool {
     }
     [[gnu::noinline]] static void* get_slowly(unsigned kind) {
         const std::size_t size = size_of(kind);
-        if (mine.left >= size) return cut(size);
-        if (!mine.ended) {
-            static thread_local farewell at_end;
-            at_end.here();
+        if (block* const b = std::exchange(mine.spare[kind], nullptr)) {
+            mine.lists[kind] = {b->next, 1};
+            return b;
         }
+        if (mine.left >= size) return cut(size);
+        if (!mine.ended) wait_for_end();
         center& c = central();
         const std::lock_guard hold(c.lock);
         if (block* const b = c.batches[kind]) {
             c.batches[kind] = b->next_batch;
-            if (mine.ended) { // One block, and the others stay.
-                if (b->next) c.batches[kind] = ::new (static_cast<void*>(b->next)) block{b->next->next, c.batches[kind]};
-            } else {
-                std::uint32_t n = 0;
-                for (const block* i = b->next; i; i = i->next) ++n;
-                mine.lists[kind] = {b->next, n};
-            }
+            if (!mine.ended) mine.lists[kind] = {b->next, 1};
+            else if (b->next) c.batches[kind] = ::new (static_cast<void*>(b->next)) block{b->next->next, c.batches[kind]}; // One block, and the others stay.
             return b;
         }
         std::byte* const fresh = c.new_chunk();
@@ -210,12 +214,20 @@ struct pool {
         if (mine.ended) cut_up(c);
         return b;
     }
-    [[gnu::noinline]] static void pass_on(unsigned kind) noexcept {
-        list& l = mine.lists[kind];
+    // The list is full, or this is the first block of this kind that the thread frees.
+    [[gnu::noinline]] static void put_slowly(void* p, unsigned kind) noexcept {
+        block* pass_on = ::new (p) block{nullptr, nullptr};
+        if (!mine.ended) {
+            wait_for_end(); // It may never have asked for a block.
+            list& l = mine.lists[kind];
+            const list full = std::exchange(l, {pass_on, enough(kind) - 1});
+            if (!full.first) return;
+            pass_on = std::exchange(mine.spare[kind], full.first);
+            if (!pass_on) return;
+        }
         center& c = central();
         const std::lock_guard hold(c.lock);
-        l.first->next_batch = std::exchange(c.batches[kind], l.first);
-        l = {};
+        pass_on->next_batch = std::exchange(c.batches[kind], pass_on);
     }
 
     static void* get(std::size_t bytes) {
@@ -224,14 +236,15 @@ struct pool {
         block* const b = l.first;
         if (!b) [[unlikely]] return get_slowly(kind);
         l.first = b->next;
-        --l.count;
+        ++l.room;
         return b;
     }
     static void put(void* p, std::size_t bytes) noexcept {
         const unsigned kind = kind_of(bytes);
         list& l = mine.lists[kind];
+        if (!l.room) [[unlikely]] return put_slowly(p, kind);
+        --l.room;
         l.first = ::new (p) block{l.first, nullptr};
-        if (++l.count >= enough(kind) || mine.ended) [[unlikely]] pass_on(kind);
     }
 };
 
