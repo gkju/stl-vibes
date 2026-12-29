@@ -192,14 +192,14 @@ def run(argv, limit, input=None, pause=False, **more):
             process.communicate()
 
 
-def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limit=None, log=None, input=None, pause=False):
+def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limit=None, log=None, input=None, pause=False, discard=False):
     """Runs a command in the folders of a build, as /study/src and /study/build whatever the build, so that no path differs."""
     place, source = ('builds', package, build), source_of(study, package, build)
     argv = ['bwrap', '--unshare-all', '--die-with-parent', '--uid', '1000', '--gid', '1000']
     for layer in ('base', 'packages', *layers, f'deps/{package}'):
         argv += ['--overlay-src', study.work / 'layers' / layer]
     argv += ['--tmp-overlay', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--dir', '/study/home',
-             '--overlay-src', source, '--overlay', study.folder(*place, 'written'), study.folder(*place, '.work'), '/study/src',
+             '--overlay-src', source, *(['--overlay-src', study.folder(*place, 'written'), '--tmp-overlay'] if discard else ['--overlay', study.folder(*place, 'written'), study.folder(*place, '.work')]), '/study/src',
              '--bind', study.folder(*place, 'out'), '/study/build', '--ro-bind', HERE / 'timer.py', '/study/timer.py']
     if 'STUDY_JOBSERVER' in os.environ: # Made by pool.py, for the builds that run at once.
         argv += ['--bind', os.environ['STUDY_JOBSERVER'], '/study/jobs']
@@ -400,7 +400,7 @@ def test(study, package, build):
     system, out = build_system(study, package, build), study.work / 'builds' / package / build / 'out'
     for _ in range(3):
         if system == 'cmake':
-            command, report = f"ctest -j4 --timeout 300 --output-junit /study/build/study-tests.xml {shlex.join(specification(package).get('tests', []))}", out / 'study-tests.xml'
+            command, report = f"ctest -j4 --timeout {2400 if 'STUDY_JOBSERVER' in os.environ else 300} --output-junit /study/build/study-tests.xml {shlex.join(specification(package).get('tests', []))}", out / 'study-tests.xml'
         else:
             command, report = f'meson test --no-rebuild --num-processes 4', out / 'meson-logs' / 'testlog.junit.xml'
         report.unlink(missing_ok=True)
@@ -533,7 +533,7 @@ def switch(study, package):
 # The workload
 
 INPUT_LIMIT, LONG, SHORT, WANTED = 100 << 20, 120, 1, 2
-FIELD_LONG, FIELD_TRIES = 20, 12
+FIELD_LONG, FIELD_TRIES = 10, 12
 
 
 def inputs_folder(study, package):
@@ -542,7 +542,7 @@ def inputs_folder(study, package):
 
 def try_job(study, package, job, limit=None):
     """Runs a job once in the original build."""
-    output = study.folder('profiles') / 'calibrate.out'
+    output = study.folder('profiles') / f'calibrate-{package}.out'
     output.write_text('')
     done = sandbox(study, package, 'original-v3', 'python3 -I /study/timer.py', input=json.dumps(job | {'padding': 0}), limit=limit or LONG + 30,
                    binds=inputs_folder(study, package) + ['--bind', output, '/study/output'])
@@ -640,11 +640,11 @@ def jobs_of_fields(study, package, spec, program):
             facts = try_job(study, package, one, limit=LONG if not name else FIELD_LONG + 5)
             if facts and facts['failed'] and facts['status'] in [code << 8 for code in part.get('statuses', [])]: # SAT solvers answer with their exit status.
                 one['status'], facts['failed'] = facts['status'], 0
-            if not facts or facts['failed'] or name and facts['wall'] > FIELD_LONG:
+            if not facts or facts['failed'] or name and facts['cpu'] > FIELD_LONG: # Not the wall time, which goes on while pool.py waits for its turn.
                 dropped.append(f"{one['name']}: {'takes too long' if not facts or not facts['failed'] else 'does not run'}")
                 continue
-            if job['measure'] == 'wall' and facts['wall'] < WANTED:
-                one['repeat'] = math.ceil(WANTED / facts['wall'])
+            if job['measure'] == 'wall' and facts['cpu'] < WANTED:
+                one['repeat'] = math.ceil(WANTED / max(facts['cpu'], .001))
             if same := sum(job['name'].split(' #')[0] == one['name'] for job in jobs):
                 one['name'] += f' #{same + 1}'
             jobs.append(one)
@@ -663,8 +663,10 @@ def calibrate(study, package):
         found, more = jobs_of(study, package, spec['fallback'])
         dropped += more
     path = HERE / 'calibrated.json'
-    known = json.loads(path.read_text()) if path.exists() else {}
-    path.write_text(json.dumps(known | {package: found}, indent=1) + '\n')
+    with open(study.work / 'calibrated.lock', 'a') as file: # Several projects may be at this point at once.
+        fcntl.flock(file, fcntl.LOCK_EX)
+        known = json.loads(path.read_text()) if path.exists() else {}
+        path.write_text(json.dumps(known | {package: found}, indent=1) + '\n')
     study.record(package, dropped=dropped)
     print(package, [(job['name'], len(job['commands']), job.get('repeat', 1)) for job in found], dropped, flush=True)
 
@@ -930,7 +932,13 @@ def main():
     for package in args.rest:
         if time_left() < 60:
             return print('stopped before', package)
-        candidate(study, package, versions[package]) if args.step == 'candidate' else {'calibrate': calibrate, 'baseline': baseline, 'switch': switch}[args.step](study, package)
+        if args.step == 'candidate':
+            candidate(study, package, versions[package])
+            if specification(package).get('kind') == 'C':
+                calibrate(study, package)
+            turn.give()
+            continue
+        {'calibrate': calibrate, 'baseline': baseline, 'switch': switch}[args.step](study, package)
         turn.give()
 
 

@@ -36,10 +36,16 @@ It is written down and committed before the project is profiled, and not changed
 
 Each project is profiled as in the first study, on the unchanged build with `std`. **Every project that spends at least 10% of its cycles in the STL parts named there is switched, tested and timed.** The others are reported with their share and not timed, because replacing the STL could make them at most 1.11 times as fast. The conditions on the kernel, waiting and memory bandwidth are reported and remove nothing.
 
-Builds, switching, outcomes, timing, the two targets `x86-64-v3` and `znver5` and the treatment of means are those of the [first study](README.md#the-builds), with one version of the tool and the library for all. A project without tests of its own is checked by the output of its workload.
+Builds, switching, outcomes, timing, the two targets `x86-64-v3` and `znver5` and the treatment of means are those of the [first study](README.md#the-builds), with one version of the tool and the library for all, that of commit `61e7db00c4755b0cf7155d09a074fd3004d4297e172757cca94c825393535d9e`. Several programs are timed at once, each on a core of its own, as [`batch.py`](batch.py) describes, if the check of that method in this repository's own benchmarks passes. Otherwise they are timed one at a time. A project without tests of its own is checked by the output of its workload.
 
 Every report gives the number of projects listed, how many reach 10%, all results including those that got slower or could not be switched, and says that the fields were chosen because they lean on containers.
 
 ## Changes
 
 29 December 2026, before any project of the list was built or profiled: the limit for one input went from two minutes to 20 seconds, so that ten rounds of seven builds fit into a night, and the three largest inputs are used instead of up to three that a person picks.
+
+29 December 2026, after one project (BamTools) had been profiled and before anything was switched or timed:
+
+- The version of the tool and the library is a newer one than in the plan of the first study (`3fd6f4712866f2e920a76f99bd1480c570e61f37`). The tool took exponential time on some call chains, did not build some programs that use `std::visit`, and used too much memory. The library got quicker small maps and text keys meanwhile. None of that was done because of a project of this list.
+- The limit for one input went from 20 to 10 seconds of processor time. BamTools' inputs were below that already.
+- Timings of several programs at once are new, see above. Whatever the check says is written down here before the first timing.
