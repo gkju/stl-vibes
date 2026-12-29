@@ -20,15 +20,39 @@ C++20 · headers only · nothing to install · Apache 2.0 · **[experimental](#s
 ### Speed up a whole project
 
 ```sh
-git clone https://github.com/gkju/stl-vibes
-# Ubuntu 24.04. On 26.04, 21 instead of 18
-sudo apt install cmake ninja-build g++ clang-18 libclang-18-dev llvm-18-dev
-python3 stl-vibes/tools/switch.py path/to/project
+# Ubuntu 26.04. On 24.04, 18 instead of 21
+sudo apt install git pipx cmake ninja-build g++ clang-21 libclang-21-dev llvm-21-dev
+pipx install git+https://github.com/gkju/stl-vibes
+pipx ensurepath    # once, and then open a new terminal
+
+cd path/to/project
+stl-vibes check    # shows what would change, and changes nothing
+stl-vibes switch   # changes the containers and sorts in your source
+stl-vibes undo     # puts the original files back
 ```
 
-This builds a CMake or Ninja project, runs its tests, changes the containers and sorts in the source, builds it again and repeats the tests. If the build or a test fails, the original files come back, and `--undo` brings them back at any time. [How to use it](tools/README.md)
+On [bedtools](https://github.com/arq5x/bedtools2), `check` ends like this:
 
-A checker built on Clang follows every pointer, reference and iterator to an element. Where none is used after the container may have changed, the container gets a `fast` type. Where it isn't sure, elements stay in place as in `std`, or `std` stays. It can miss a use, so run your own tests afterwards.
+```
+Can switch 62 of 62 containers and 21 algorithm calls, in 35 files
+
+    56 fast        51 fastmap, 5 fastset
+     6 standard    4 map, 2 multimap  (elements stay in place, as in std)
+     0 left in std
+
+Why these are not fast
+  Two lookups with [] in one expression
+    chromToId                                         bedpeToBam.cpp:168
+  …
+
+Nothing was changed.
+```
+
+`stl-vibes why chromToId` then shows the lines of code behind it.
+
+`switch` builds the project and runs its tests before and after the change. If the new version doesn't build, or a test fails that passed before, the original files come back by themselves. It works with CMake, Makefiles and Ninja. The first run also builds the checker, which takes about a minute. [All commands](tools/README.md)
+
+The checker is built on Clang and follows every pointer, reference and iterator to an element. Where none is used after the container may have changed, the container gets a `fast` type. Where it isn't sure, elements stay in place as in `std`, or `std` stays. It can miss a use, so run your own tests afterwards.
 
 <details>
 <summary>Without touching the source, for one build</summary>
@@ -36,7 +60,7 @@ A checker built on Clang follows every pointer, reference and iterator to an ele
 This makes `std::map`, `std::set`, `std::sort` and others ours in one build folder:
 
 ```sh
-python3 stl-vibes/tools/drop-in/drop_in.py cmake -S path/to/project -B build-vibes
+stl-vibes wrap cmake -S . -B build-vibes
 cmake --build build-vibes
 ```
 
@@ -46,7 +70,7 @@ It works with CMake, Ninja and Make, and only uses types that keep elements in p
 
 ### Use it in your code
 
-Point the compiler at `include` and change the names:
+Clone this repository, point the compiler at its `include` folder, and change the names:
 
 ```diff
 -#include <algorithm>
@@ -62,6 +86,7 @@ Point the compiler at `include` and change the names:
 ```
 
 ```sh
+git clone https://github.com/gkju/stl-vibes
 g++ -std=c++20 -O3 -march=native -Istl-vibes/include app.cpp -o app
 ```
 
@@ -112,7 +137,7 @@ In `bedtools intersect` it replaced one map by a bitset for the hot keys, with a
 One command records a run of your program, picks the types and switches the project:
 
 ```sh
-python3 stl-vibes/tools/switch.py path/to/project --profile '{build}/myprogram typical-input.txt'
+stl-vibes pogo -- myprogram typical-input.txt
 ```
 
 [What it does](tools/README.md#pogo-types-made-for-your-data), and [how to choose types by hand](wiki/profiled-sets.md#how-to-use-it)
