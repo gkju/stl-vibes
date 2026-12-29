@@ -1,0 +1,37 @@
+{
+ "librime": [
+  {
+   "name": "rime_deployer",
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "commands": [
+    [
+     "/study/build/bin/rime_deployer",
+     "--build",
+     "/study/scratch/user",
+     "/study/src/data/minimal",
+     "/study/scratch/build"
+    ]
+   ]
+  }
+ ],
+ "rocs": [
+  {
+   "name": "QualityBenchmark",
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "commands": [
+    [
+     "/study/build/bin/QualityBenchmark"
+    ]
+   ],
+   "repeat": 2
+  }
+ ],
+ "qt6-grpc": []
+}

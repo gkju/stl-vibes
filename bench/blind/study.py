@@ -15,7 +15,7 @@
 Third-party code runs only in the sandbox: no network, no home folder, no access outside DIR.
 """
 import argparse, fcntl, json, math, os, pathlib, random, re, shlex, shutil, statistics, subprocess, sys, tempfile, time
-import csv, datetime, resource, xml.etree.ElementTree
+import csv, datetime, xml.etree.ElementTree
 
 HERE = pathlib.Path(__file__).resolve().parent
 BASE = 'https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-base-26.04-base-amd64.tar.gz'
@@ -27,8 +27,8 @@ TARGETS = {'v3': '-march=x86-64-v3', 'zn5': '-march=znver5'}
 SWITCHES = {'compliant': ['--stable-only'], 'relaxed': []}
 BUILDS = ['original-v3'] + [f'{source}-{target}' for source in ('cxx20', *SWITCHES) for target in TARGETS]
 BUILD_LIMIT, TOOL_LIMIT, TEST_LIMIT = 2 * 3600, 3600, 1800
-FEATURE = re.compile(r'(BUILD|ENABLE|WITH|RUN).*(TEST|BENCH)|(TEST|BENCH)\w*(BUILD|ENABLE)|(^|_)(TESTS?|TESTING|UNIT_?TESTS|BENCHMARKS?|BENCH)$', re.I)
-NOT_FEATURE = re.compile(r'COVERAGE|FUZZ|INSTALL|PYTHON|VALGRIND|SANITI|DISABLE|(^|_)NO_|SKIP|GPU|CUDA|EXTERNAL|SYSTEM|MANUAL|NETWORK|ONLINE', re.I)
+FEATURE = re.compile(r'(BUILD|ENABLE|WITH|RUN).*((?<!LA)TEST|BENCH)|(TEST|BENCH)\w*(BUILD|ENABLE)|(^|_)(TESTS?|TESTING|UNIT_?TESTS|BENCHMARKS?|BENCH)$', re.I)
+NOT_FEATURE = re.compile(r'COVERAGE|FUZZ|INSTALL|PYTHON|VALGRIND|SANITI|DISABLE|(^|_)NO_|SKIP|GPU|CUDA|EXTERNAL|SYSTEM|MANUAL|NETWORK|ONLINE|MINIMAL|ONLY|BATCHED|ANDROID|WASM', re.I)
 
 
 class Study:
@@ -85,14 +85,16 @@ def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limi
         argv += ['--ro-bind', HERE / 'cxx.sh', f'/study/cc/{name}']
     if build.split('-')[0] in SWITCHES:
         argv += ['--ro-bind', study.work / 'tool' / 'include', '/study/vibes']
+    spent = study.folder(*place) / 'spent'
+    spent.write_text('')
     settings = {'PATH': '/study/cc:/usr/bin:/usr/sbin', 'HOME': '/study/home', 'LC_ALL': 'C.UTF-8', 'QT_QPA_PLATFORM': 'offscreen',
                 'CC': 'gcc', 'CXX': 'g++', 'STUDY_FLAGS': TARGETS[build.split('-')[1]] + (' -g' if build.startswith('original') else ''), 'STUDY_CXX20': '' if build.startswith('original') else '1'} | env
-    argv += ['--clearenv', *(x for item in settings.items() for x in ('--setenv', *item)), *map(str, binds), '--chdir', '/study/build', 'bash', '-c', command]
+    argv += ['--clearenv', *(x for item in settings.items() for x in ('--setenv', *item)), *map(str, binds), '--bind', spent, '/study/spent', '--chdir', '/study/build',
+             'bash', '-c', f"trap 'times > /study/spent' EXIT\n{command}"] # bwrap does not pass on the time of what it ran.
     left = time_left()
     limited = left < (limit or math.inf)
     if limited:
         limit = left
-    before = resource.getrusage(resource.RUSAGE_CHILDREN)
     try:
         if log:
             with open(log, 'a') as file:
@@ -103,8 +105,7 @@ def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limi
         if limited:
             sys.exit(f'{package} {build}: stopped at the end of the time slot, to be repeated')
         done = subprocess.CompletedProcess(argv, 124, '', 'time limit')
-    after = resource.getrusage(resource.RUSAGE_CHILDREN)
-    done.cpu = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+    done.cpu = sum(60 * int(m) + float(x) for m, x in re.findall(r'(\d+)m([\d.]+)s', spent.read_text()))
     return done
 
 
@@ -474,8 +475,9 @@ def bandwidth_of_loop(study, cpu):
 def profile(study, package, cpu=12):
     """Runs each program of the workload three times: to load its files, to count, and to sample."""
     build, rows = 'original-v3', []
-    with open('/tmp/stl-vibes-bench.lock', 'a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with open('/tmp/stl-vibes-bench.lock', 'a') as lock, open('/tmp/stl-vibes-build.lock', 'a') as builds_lock:
+        fcntl.flock(lock, fcntl.LOCK_EX) # In this order, as everyone does.
+        fcntl.flock(builds_lock, fcntl.LOCK_EX)
         wait_until_quiet()
         for job in workload(package):
             request = json.dumps(job | {'padding': 0})
@@ -527,7 +529,7 @@ def cache_group(study):
 
 
 def wait_until_quiet(limit=.5):
-    for _ in range(150):
+    for _ in range(40):
         start, busy = time.monotonic(), cpu_seconds()
         time.sleep(.5)
         if (cpu_seconds() - busy) / (time.monotonic() - start) <= limit:
@@ -589,8 +591,9 @@ def time_package(study, package, rounds):
     state, jobs_ = study.state(package), workload(package)
     builds = [(build, '') for build in BUILDS if state['builds'].get(build, {}).get('result') == 'ok'] + [('cxx20-v3', '-again'), ('cxx20-zn5', '-again')]
     rng, rows = random.Random(package), []
-    with open('/tmp/stl-vibes-bench.lock', 'a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with open('/tmp/stl-vibes-bench.lock', 'a') as lock, open('/tmp/stl-vibes-build.lock', 'a') as builds_lock:
+        fcntl.flock(lock, fcntl.LOCK_EX) # In this order, as everyone does.
+        fcntl.flock(builds_lock, fcntl.LOCK_EX)
         wait_until_quiet()
         for job in jobs_:
             if job.get('threads', 1) == 1:
