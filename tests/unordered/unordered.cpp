@@ -1315,6 +1315,22 @@ void failed_iterators() {
         until_it_works(s, i, false, [&] { CHECK(i % 2 ? s.insert(k).second : s.emplace(k).second); });
         CHECK(m.at(k) == text);
     }
+    // A key that is there. Its value must stay as it was if the call throws.
+    for (int i = 0; i < 200; ++i)
+        for (int copies = 0;; ++copies) {
+            const rationed k(i);
+            const std::string now = text + std::to_string(i);
+            rationed::copies = copies;
+            bool worked = true;
+            try {
+                if (i % 2) CHECK(!m.insert_or_assign(k, now).second);
+                else CHECK((*m.insert_or_assign(m.cend(), k, now)).second == now);
+            } catch (const std::bad_alloc&) { worked = false; }
+            rationed::copies = -1;
+            CHECK(m.at(k) == (worked ? now : text) && m.size() == 200);
+            if (worked) break;
+            ++failures;
+        }
     for (int i = 0; i < 200; ++i) {
         const auto in_map = m.find(rationed(i));
         const auto in_set = s.find(rationed(i));

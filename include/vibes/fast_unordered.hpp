@@ -939,9 +939,9 @@ public:
     template<class... Args> requires is_map
     [[gnu::always_inline]] std::pair<iterator, bool> try_emplace(Key&& k, Args&&... args) { return at_new(this->put(std::move(k), std::forward<Args>(args)...)); }
     template<class M> requires is_map
-    [[gnu::always_inline]] std::pair<iterator, bool> insert_or_assign(const Key& k, M&& m) { return at_new(this->put_or_assign(k, std::forward<M>(m))); }
+    [[gnu::always_inline]] std::pair<iterator, bool> insert_or_assign(const Key& k, M&& m) { return assigned<std::pair<iterator, bool>>(k, std::forward<M>(m)); }
     template<class M> requires is_map
-    [[gnu::always_inline]] std::pair<iterator, bool> insert_or_assign(Key&& k, M&& m) { return at_new(this->put_or_assign(std::move(k), std::forward<M>(m))); }
+    [[gnu::always_inline]] std::pair<iterator, bool> insert_or_assign(Key&& k, M&& m) { return assigned<std::pair<iterator, bool>>(std::move(k), std::forward<M>(m)); }
 
     // With a hint, which a hash table has no use for.
     iterator insert(const const_iterator&, const value_type& v) { return seen_now(this->put_value(v)); }
@@ -955,9 +955,9 @@ public:
     template<class... Args> requires is_map
     iterator try_emplace(const const_iterator&, Key&& k, Args&&... args) { return seen_now(this->put(std::move(k), std::forward<Args>(args)...)); }
     template<class M> requires is_map
-    iterator insert_or_assign(const const_iterator&, const Key& k, M&& m) { return seen_now(this->put_or_assign(k, std::forward<M>(m))); }
+    iterator insert_or_assign(const const_iterator&, const Key& k, M&& m) { return assigned<iterator>(k, std::forward<M>(m)); }
     template<class M> requires is_map
-    iterator insert_or_assign(const const_iterator&, Key&& k, M&& m) { return seen_now(this->put_or_assign(std::move(k), std::forward<M>(m))); }
+    iterator insert_or_assign(const const_iterator&, Key&& k, M&& m) { return assigned<iterator>(std::move(k), std::forward<M>(m)); }
 
     using base::erase;
     // Returns the element after it. Does nothing if it is already gone.
@@ -1039,6 +1039,25 @@ private:
     [[gnu::always_inline]] R handed(const typename base::placed& at) {
         if (copies_quietly(at)) [[likely]] return made_new<R>(at);
         return made_or_undone<R>(at);
+    }
+    // An old element takes its value after the iterator is there, for the same reason.
+    // A function of its own, because GCC would copy the result once more if there were another return.
+    template<class R, class M>
+#if defined(__GNUC__)
+    [[gnu::noinline]]
+#endif
+    R made_then_assigned(const typename base::placed& at, M&& m) {
+        R made = made_new<R>(at);
+        this->value_at(at.first) = std::forward<M>(m);
+        return made;
+    }
+    template<class R, class K, class M>
+    [[gnu::always_inline]] R assigned(K&& k, M&& m) {
+        const auto at = this->put(std::forward<K>(k), std::forward<M>(m));
+        if (at.second) return handed<R>(at);
+        if (!copies_quietly(at)) [[unlikely]] return made_then_assigned<R>(at, std::forward<M>(m));
+        this->value_at(at.first) = std::forward<M>(m);
+        return made_new<R>(at);
     }
     [[gnu::always_inline]] std::pair<iterator, bool> at_new(const typename base::placed& at) { return handed<std::pair<iterator, bool>>(at); }
     [[gnu::always_inline]] iterator seen_now(const typename base::placed& at) { return handed<iterator>(at); }
