@@ -149,8 +149,8 @@ struct std::hash<byte_text> {
     }
 };
 
-// All of these are equal, but their hashes differ. The standard forbids that, but std compares hashes first and keeps
-// such keys apart, so we must too.
+// All of these are equal, but their hashes differ. The standard forbids that, but some programs do it. libstdc++ keeps
+// such keys apart if it saves their hashes, and we always do if ours are saved.
 struct alike {
     int id;
     explicit alike(int i) : id(i) {}
