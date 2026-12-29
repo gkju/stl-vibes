@@ -404,6 +404,7 @@ protected:
     }
     std::size_t next(std::size_t pos) const noexcept { if constexpr (inside) return index_.next(pos); else return store_.next(pos); }
     bool holds(std::size_t pos) const noexcept { if constexpr (inside) return index_.holds(pos); else return store_.holds(pos); }
+    std::size_t usual(std::size_t pos) const noexcept { if constexpr (inside) return index_.usual(pos); else return pos; }
     seen_spot seen_at(std::size_t pos) const noexcept { if constexpr (inside) return index_.at(pos); else return store_.at(pos); }
     // Goes on to the next element if that is close by.
     bool step(seen_spot& at, std::size_t& pos) const noexcept { if constexpr (inside) return index_.step(at, pos); else return store_.step(at, pos); }
@@ -772,7 +773,7 @@ private:
     // Where the element is now, or npos.
     std::size_t place() const {
         if (changes_ == table_->changes_.n) [[likely]] return pos_;
-        if (table_->holds(pos_) && table_->equal()(table_->key_at(table_->seen_at(pos_)), key())) return pos_;
+        if (table_->holds(pos_) && table_->equal()(table_->key_at(table_->seen_at(pos_)), key())) return table_->usual(pos_);
         return table_->position_of(key());
     }
     typename Table::seen_spot here() const {

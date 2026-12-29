@@ -1223,6 +1223,29 @@ void waiting_iterators(MakeKey key) {
     }
 }
 
+// An assignment can leave an iterator with a number that leads to its element in another way than a new search does.
+// It must still meet the iterators from new searches.
+void iterators_after_assignment() {
+    using map = vibes::fast_unordered_map<int, int>;
+    map b;
+    for (int n = 1; n < 6000; ++n) {
+        const std::size_t room = b.capacity();
+        b[n] = n;
+        if (b.capacity() == room) continue; // Now some parts of a larger table have just split, and others not yet.
+        map a;
+        a.reserve(static_cast<std::size_t>(n) * 11 / 10);
+        for (int i = 1; i <= n; ++i) a[i] = i;
+        std::vector<map::iterator> held;
+        for (int i = 1; i <= n; ++i) held.push_back(a.find(i));
+        a = b;
+        for (auto& it : held) {
+            CHECK(it == a.find(it.key()));
+            ++it;
+            for (int steps = 0; steps < 3 && it != a.end(); ++steps, ++it) CHECK(it == a.find(it.key()));
+        }
+    }
+}
+
 // If the key can't be copied, a step leaves the iterator at the element where it was.
 struct costly {
     int value;
@@ -1332,6 +1355,7 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     texts<vibes::fastfast_unordered_map<std::string, int>>();
     texts<vibes::fastfast_unordered_map<std::wstring, roomy>>();
     failed_steps();
+    iterators_after_assignment();
     waiting_iterators<vibes::fast_unordered_map<int, int>>([](int i) { return i; });
     waiting_iterators<vibes::fast_unordered_map<long long, roomy>>([](int i) { return static_cast<long long>(i) << 33; });
     waiting_iterators<vibes::fast_unordered_map<std::string, int>>([](int i) { return std::string(static_cast<std::size_t>(i % 20), 'x') + std::to_string(i); });

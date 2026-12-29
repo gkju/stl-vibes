@@ -699,6 +699,12 @@ public:
         const spot p = at(number);
         return p.i < width && Line::used(p.g) >> p.i & 1;
     }
+    // The number that number() gives this cell. After growth, one from before can lead to it through a later slot
+    // of the same segment.
+    std::size_t usual(std::size_t number) const noexcept {
+        const std::size_t i = slot_of(number >> shift);
+        return number - ((i & (span(segment_in(i)) - 1)) * (mask_ + 1) << shift);
+    }
     // The first one that is not before from.
     std::size_t first(std::size_t from) const noexcept { return size_ ? first_from(from >> shift) : npos; }
     // The same if there is only one group.
