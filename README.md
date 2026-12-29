@@ -15,7 +15,7 @@ C++20 · headers only · nothing to install · Apache 2.0 · **[experimental](#s
 
 ## Try it
 
-**See it on your machine.** This counts the words of a generated text and sorts them by frequency, first with `std::unordered_map` and `std::sort`, then with ours, and prints the seconds each one takes. On our Zen 5 it gains 1.39×, less than the average of our 23 classic programs.
+**See it on your machine.** This counts the words of a generated text and sorts them by frequency, first with `std::unordered_map` and `std::sort`, then with ours, and prints the seconds each one takes. On our Zen 5 it gains about 1.4×, less than the average of our 23 classic programs.
 
 ```sh
 git clone https://github.com/gkju/stl-vibes
@@ -101,7 +101,7 @@ A compiler's profile-guided optimisation arranges code by what a program did in 
 
 ![bedtools intersect takes 32.2 ms with std and PGO, 32.7 ms with stl-vibes and PGO, and 26.9 ms with pogo++](bench/images/pogo.png)
 
-In `bedtools intersect` it replaced one map by a bitset for the hot keys, with a tree for the rest. All three builds use the compiler's PGO. So does the average of 1.11× in the picture, which compares `std` with PGO and stl-vibes with PGO. Without PGO it is the 1.12× from the top of this page. It found something to change in 1 of our 11 projects, so expect it to help where numbers follow a pattern, and not elsewhere. It never swaps an ordered container for a hash table by itself.
+In `bedtools intersect` it replaced one map by a bitset for the hot keys, with a tree for the rest. All three builds use the compiler's PGO. So does the average of 1.11× in the picture, which compares `std` with PGO and stl-vibes with PGO. Without PGO it is the 1.12× from the top of this page. pogo++ found something to change in 1 of our 11 projects, so expect it to help where numbers follow a pattern, and not elsewhere. It never swaps an ordered container for a hash table by itself.
 
 One command records a run of your program, picks the types and switches the project:
 
