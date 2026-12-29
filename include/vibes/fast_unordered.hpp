@@ -109,6 +109,9 @@ protected:
     using spot = typename index::spot;
     struct no_store {};
     using store = std::conditional_t<inside, no_store, element_store<element>>;
+    // Right where an element is. Good until something is erased or moves.
+    static auto which_spot() { if constexpr (inside) return spot(); else return typename store::spot(); }
+    using seen_spot = decltype(which_spot());
     using alloc_traits = std::allocator_traits<Allocator>;
     // A stand-in for void, so that signatures below stay valid for sets.
     using mapped = std::conditional_t<is_map, Mapped, char>;
@@ -280,6 +283,8 @@ protected:
     }
     static const Key& key_at(const element& e) noexcept { return e.key; }
     static mapped& value_at(element& e) noexcept requires is_map { return e.value; }
+    static const Key& key_at(const seen_spot& at) noexcept requires (!inside) { return at.e->key; }
+    static mapped& value_at(const seen_spot& at) noexcept requires (!inside && is_map) { return at.e->value; }
 
     // f(spot) or f(element) for every element, in the order of the memory.
     template<class F>
@@ -387,6 +392,8 @@ protected:
 
     // The number of the element, or of the cell if the elements are inside.
     std::size_t first() const noexcept {
+        if constexpr (inside)
+            if (index_.groups() == 1) [[likely]] return index_.first_of_one();
         const std::uint64_t now = index_.size() + changes_.n;
         const std::size_t from = first_.then() == now ? first_.at() : 0;
         std::size_t n;
@@ -397,10 +404,9 @@ protected:
     }
     std::size_t next(std::size_t pos) const noexcept { if constexpr (inside) return index_.next(pos); else return store_.next(pos); }
     bool holds(std::size_t pos) const noexcept { if constexpr (inside) return index_.holds(pos); else return store_.holds(pos); }
-    decltype(auto) seen_at(std::size_t pos) const noexcept {
-        if constexpr (inside) return index_.at(pos);
-        else return store_[static_cast<std::uint32_t>(pos)];
-    }
+    seen_spot seen_at(std::size_t pos) const noexcept { if constexpr (inside) return index_.at(pos); else return store_.at(pos); }
+    // Goes on to the next element if that is close by.
+    bool step(seen_spot& at, std::size_t& pos) const noexcept { if constexpr (inside) return index_.step(at, pos); else return store_.step(at, pos); }
     std::size_t position(spot at, std::uint64_t h) const noexcept {
         if constexpr (inside) return index_.number(at, h);
         else return *index::cell_at(at);
@@ -693,18 +699,14 @@ public:
     reference operator*() const {
         if constexpr (!is_map) return first_copy(key());
         else {
-            if constexpr (std::is_same_v<key_type, std::string>)
-                if (changes_ == table_->changes_.n) [[likely]] {
-                    // The string here has just been written, so reading the same one in the table takes less time.
-                    decltype(auto) at = table_->seen_at(pos_);
-                    return reference(first_copy(table_->key_at(at)), table_->value_at(at));
-                }
-            return reference(key(), table_->value_at(table_->seen_at(current())));
+            // The key here has just been written, so reading the same one in the table takes less time.
+            if (at_ && changes_ == table_->changes_.n) [[likely]] return reference(first_copy(table_->key_at(at_)), table_->value_at(at_));
+            return reference(first_copy(key()), table_->value_at(here()));
         }
     }
     pointer operator->() const {
         if constexpr (!is_map) return std::addressof(key());
-        else return arrow{key(), table_->value_at(table_->seen_at(current()))};
+        else return arrow{key(), table_->value_at(here())};
     }
 
     // If the key was erased, this goes on from where it was. If the table has
@@ -712,7 +714,15 @@ public:
     // changes the order, so a loop that inserts may skip or repeat elements.
     lazy_iterator& operator++() {
         std::size_t pos = pos_;
-        if (changes_ != table_->changes_.n) [[unlikely]] {
+        if (changes_ == table_->changes_.n) [[likely]] {
+            auto at = at_;
+            if (at && table_->step(at, pos)) [[likely]] {
+                take(table_->key_at(at)); // First, because it can throw.
+                at_ = at;
+                pos_ = pos;
+                return *this;
+            }
+        } else {
             pos = place();
             if (pos == npos) {
                 if ((changes_ ^ table_->changes_.n) >= change_count::one_move) return *this = lazy_iterator();
@@ -739,9 +749,15 @@ private:
 
     lazy_iterator(const Table* t, std::size_t pos) : table_(t) { go(pos); }
     template<class At>
-    lazy_iterator(const Table* t, std::size_t pos, const At& at) : table_(t), pos_(pos), changes_(t->changes_.n), key_(first_copy(t->key_at(at))) {}
+    lazy_iterator(const Table* t, std::size_t pos, const At& at) : table_(t), pos_(pos), changes_(t->changes_.n), key_(first_copy(t->key_at(at))) {
+        if constexpr (std::is_same_v<At, typename Table::seen_spot>) at_ = at;
+    }
     void go(std::size_t pos) {
-        if (pos != npos) take(table_->key_at(table_->seen_at(pos))); // First, because it can throw.
+        if (pos != npos) {
+            const auto at = table_->seen_at(pos);
+            take(table_->key_at(at)); // First, because it can throw.
+            at_ = at;
+        }
         pos_ = pos;
         changes_ = table_->changes_.n;
     }
@@ -759,10 +775,11 @@ private:
         if (table_->holds(pos_) && table_->equal()(table_->key_at(table_->seen_at(pos_)), key())) return pos_;
         return table_->position_of(key());
     }
-    std::size_t current() const {
+    typename Table::seen_spot here() const {
+        if (at_ && changes_ == table_->changes_.n) [[likely]] return at_;
         const std::size_t pos = place();
         if (pos == npos) [[unlikely]] ::vibes::detail::fail<std::out_of_range>("vibes: the element was erased");
-        return pos;
+        return table_->seen_at(pos);
     }
 
     // Lets the key be made right where it is kept.
@@ -780,6 +797,7 @@ private:
     const Table* table_ = nullptr;
     std::size_t pos_ = npos;
     std::uint64_t changes_ = 0;
+    typename Table::seen_spot at_{}; // The element, while the count is the same. May be missing.
     std::conditional_t<plain, key_type, std::optional<key_type>> key_{};
 };
 

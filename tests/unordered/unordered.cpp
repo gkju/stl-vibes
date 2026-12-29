@@ -1191,6 +1191,38 @@ void made_from_anything() {
     CHECK(s.size() == 26);
 }
 
+// An iterator that has waited for a while goes on to the same element as one from a new search, and a loop sees
+// every element once, whatever the gaps between them.
+template<class M, class MakeKey>
+void waiting_iterators(MakeKey key) {
+    std::mt19937_64 rng(11);
+    for (const int most : {3, 40, 700, 9000}) {
+        M m;
+        std::map<typename M::key_type, int> model;
+        for (int round = 0; round < 300; ++round) {
+            const auto k = key(static_cast<int>(rng() % static_cast<unsigned>(most)));
+            m.try_emplace(k, 1), model.try_emplace(k);
+            const auto waits = m.find(k);
+            for (int changes = static_cast<int>(rng() % 6); changes--;) {
+                const auto other = key(static_cast<int>(rng() % static_cast<unsigned>(most)));
+                if (other == k) continue;
+                if (rng() % 3) m.try_emplace(other, 1), model.try_emplace(other);
+                else m.erase(other), model.erase(other);
+            }
+            auto a = waits, b = m.find(k);
+            CHECK(a == b && a.key() == k && (*a).first == k && a->first == k);
+            CHECK(++a == ++b && (a == m.end() || (a.key() == b.key() && (*a).first == b->first)));
+            if (round % 50 == 0) for (int i = 0; i < most / 8; ++i) {
+                const auto more = key(static_cast<int>(rng() % static_cast<unsigned>(most)));
+                m.try_emplace(more, 1), model.try_emplace(more);
+            }
+        }
+        std::size_t seen = 0;
+        for (const auto& e : m) seen += model.erase(e.first);
+        CHECK(seen == m.size() && model.empty());
+    }
+}
+
 // If the key can't be copied, a step leaves the iterator at the element where it was.
 struct costly {
     int value;
@@ -1300,6 +1332,9 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     texts<vibes::fastfast_unordered_map<std::string, int>>();
     texts<vibes::fastfast_unordered_map<std::wstring, roomy>>();
     failed_steps();
+    waiting_iterators<vibes::fast_unordered_map<int, int>>([](int i) { return i; });
+    waiting_iterators<vibes::fast_unordered_map<long long, roomy>>([](int i) { return static_cast<long long>(i) << 33; });
+    waiting_iterators<vibes::fast_unordered_map<std::string, int>>([](int i) { return std::string(static_cast<std::size_t>(i % 20), 'x') + std::to_string(i); });
     made_from_anything<std_set, std::any>();
     made_from_anything<std_set, any_number>();
     made_from_anything<stable_set, std::any>();

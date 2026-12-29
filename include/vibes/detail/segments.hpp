@@ -701,6 +701,31 @@ public:
     }
     // The first one that is not before from.
     std::size_t first(std::size_t from) const noexcept { return size_ ? first_from(from >> shift) : npos; }
+    // The same if there is only one group.
+    std::size_t first_of_one() const noexcept {
+        const unsigned m = Line::used(one_);
+        return m ? static_cast<std::size_t>(std::countr_zero(m)) : npos;
+    }
+    // Goes on to the next one if it is in the same segment. Needs both the cell and its number.
+    bool step(spot& at, std::size_t& number) const noexcept {
+        if (const unsigned m = Line::used(at.g) >> at.i >> 1) [[likely]] {
+            const unsigned on = 1 + static_cast<unsigned>(std::countr_zero(m));
+            at.i += on;
+            number += on;
+            return true;
+        }
+        std::byte* s = at.g;
+        for (std::size_t g = number >> shift; (g & mask_) != mask_;) {
+            ++g;
+            s += stride;
+            if (const unsigned m = Line::used(s)) [[likely]] {
+                at = {s, static_cast<unsigned>(std::countr_zero(m))};
+                number = g << shift | at.i;
+                return true;
+            }
+        }
+        return false;
+    }
     std::size_t next(std::size_t number) const noexcept {
         const spot p = at(number);
         if (const unsigned m = Line::used(p.g) >> p.i >> 1) [[likely]] return number + 1 + static_cast<unsigned>(std::countr_zero(m));
@@ -883,6 +908,30 @@ public:
     }
     std::size_t first(std::size_t from) const noexcept { return first_from(from); }
     std::size_t next(std::size_t n) const noexcept { return first_from(n + 1); }
+
+    // An element, its word of bits, and its bit there.
+    struct spot {
+        Element* e = nullptr;
+        const std::uint64_t* word = nullptr;
+        unsigned i = 0;
+        explicit operator bool() const noexcept { return e != nullptr; }
+    };
+    spot at(std::size_t n) const noexcept {
+        const std::uint64_t at = n + (1u << small);
+        const unsigned c = which(at);
+        const std::uint64_t i = at - count(c);
+        return {reinterpret_cast<Element*>(chunks_[c] + at * room), live(c) + i / 64, static_cast<unsigned>(i % 64)};
+    }
+    // Goes on to the next element if its bit is in the same word. Needs both the spot and the number.
+    static bool step(spot& at, std::size_t& n) noexcept {
+        const std::uint64_t m = *at.word >> at.i >> 1;
+        if (!m) return false;
+        const unsigned on = 1 + static_cast<unsigned>(std::countr_zero(m));
+        at.e = reinterpret_cast<Element*>(reinterpret_cast<std::byte*>(at.e) + on * room);
+        at.i += on;
+        n += on;
+        return true;
+    }
 
     // f(element) in the order of the numbers. If it returns a bool, false stops.
     template<class F>
