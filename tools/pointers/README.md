@@ -139,7 +139,7 @@ The tool does not run the program. It assumes that every branch can be taken and
 
 It is a program too, and may have mistakes. These tests look for them, and the first two run in `ctest`:
 
-- 392 small programs, most of which keep a pointer in a way that is hard to follow. Each is switched, built with `VIBES_CHECK_POINTERS` and AddressSanitizer, run, and compared with the original.
+- 400 small programs, most of which keep a pointer in a way that is hard to follow. Each is switched, built with `VIBES_CHECK_POINTERS` and AddressSanitizer, run, and compared with the original.
 - Random programs that keep, pass and drop pointers in many ways, tested in the same way: `tests/pointers/random_programs.py <element-pointers> --count 1000`.
 - The [real programs](#real-programs) below.
 

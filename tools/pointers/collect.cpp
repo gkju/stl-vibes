@@ -27,6 +27,7 @@ std::string end_of(file& f, const CXXRecordDecl* r) { return "~:" + f.id(r); }  
 std::string start_of(file& f, const Decl* d) { return "=:" + f.id(d); }             // An initialiser or default argument.
 constexpr const char* any_function = "*";          // One that the program took the address of or gave away.
 constexpr const char* any_cleanup = "*~";          // One that a std::function or std::shared_ptr calls at its end.
+constexpr const char* any_override = "*v";         // One that overrides a virtual function of the standard library.
 std::string any_of_type(file& f, const FunctionProtoType* t) {
     std::string s = "*:" + t->getReturnType().getCanonicalType().getAsString(f.policy) + "(";
     for (const auto p : t->param_types()) s += p.getCanonicalType().getUnqualifiedType().getAsString(f.policy) + ",";
@@ -60,6 +61,7 @@ struct world {
         for (const auto* r : e.destroys) f.out.overriders.emplace_back(t, f.text(end_of(f, r)));
         if (e.indirect && to != any_function) f.out.overriders.emplace_back(t, f.text(any_function));
         if (e.cleans_up && to != any_cleanup) f.out.overriders.emplace_back(t, f.text(any_cleanup));
+        if (e.overridden && to != any_override) f.out.overriders.emplace_back(t, f.text(any_override));
         for (const auto* g : e.later) kept(g, any_function);
         for (const auto* g : e.cleanup) kept(g, any_cleanup);
         if (e.changes.empty()) return;
@@ -1019,6 +1021,7 @@ private:
         const auto& e = effect_of(x, d, args, me);
         for (const auto* g : e.calls) if (f_.carries(g->getReturnType())) add(r, call_result(x, g));
         if (e.indirect) add(r, call_result(x, any_function));
+        if (e.overridden) add(r, call_result(x, any_override));
         return r;
     }
 
@@ -1485,18 +1488,31 @@ private:
     void changed(const places& of, const std::string& how, SourceLocation l, const std::vector<live_loan>& live, bool moves = false) {
         for (const auto& p : of) if (p.key) to_.changes.push_back({.of = p, .moves = moves, .how = f_.text(how), .loc = f_.where(l), .live = live});
     }
+    // Whether no stream, error or such can be in something of type t, or where it leads.
+    bool plain(QualType t, int depth = 0) {
+        t = t.getNonReferenceType();
+        while (t->isPointerType() || t->isArrayType()) t = t->isPointerType() ? t->getPointeeType() : QualType(t->getArrayElementTypeNoTypeQual(), 0);
+        if (t->isArithmeticType() || t->isEnumeralType()) return true;
+        const auto* r = record(t);
+        if (!r || depth > 8 || !r->isInStdNamespace() || !r->getIdentifier()) return false;
+        const bool known = f_.container(r) || f_.following(t) != file::followed::other || in(r->getName(), {"basic_string", "basic_string_view", "vector", "array", "deque", "list", "pair", "tuple", "optional", "allocator", "char_traits", "less", "greater", "equal_to", "hash", "__normal_iterator"});
+        return known && !file::any_type_arg(r, [&](QualType a) { return !plain(a, depth + 1); });
+    }
     // Calls that the source does not show: x may do e. The functions of the program
-    // get something out of `during`, which is needed until the end.
-    void apply(const effects& e, const void* x, const std::string& how, SourceLocation l, const loans& during, const std::vector<live_loan>& live, const CXXRecordDecl* own, const std::vector<place>& busy = {}) {
+    // get something out of `during`, which is needed until the end. If only some of it
+    // can be the object that a virtual function is called on, that is `selves`.
+    void apply(const effects& e, const void* x, const std::string& how, SourceLocation l, const loans& during, const std::vector<live_loan>& live, const CXXRecordDecl* own, const std::vector<place>& busy = {}, const loans* selves = nullptr) {
         if (e.none()) return;
         const auto inside = [&] {
             auto r = live;
             need(r, during, "", f_.where(l));
             return r;
         }();
-        auto handed = during;
-        add(handed, follow(during));
-        handed = both(handed);
+        const auto reached = [&](loans r) {
+            add(r, follow(loans(r)));
+            return both(r);
+        };
+        const auto handed = reached(during);
         const auto call = [&](const std::string& callee, const void* key, std::size_t args) {
             auto& c = to_.calls[static_cast<std::size_t>(site(x, key))];
             c.callee = f_.text(callee), c.loc = f_.where(l), c.outside = true, c.busy = busy;
@@ -1510,6 +1526,10 @@ private:
         for (const auto* r : e.destroys) call(end_of(f_, r), r, 1);
         if (e.indirect) call(any_function, any_function, 9);
         if (e.cleans_up) call(any_cleanup, any_cleanup, 1);
+        if (e.overridden) {
+            call(any_override, any_override, 9);
+            if (selves) to_.calls[static_cast<std::size_t>(site(x, any_override))].args[0].held = reached(*selves);
+        }
         for (const auto& [r, moves] : e.changes) if (r != own) {
             const place p = make((moves ? "i:" : "t:") + f_.canon(r));
             f_.describe(p, "a container", f_.ast.getTypeDeclType(r), {}, false);
@@ -1632,19 +1652,26 @@ private:
         for (const auto* a : args) if (const auto* p = dyn_cast<CXXDefaultArgExpr>(a)) starting(p, p->getParam(), live());
 
         if (d && (f_.foreign(d) || own)) {
-            loans during;
+            loans during, selves;
             for (const auto* a : args) {
-                add(during, value_or_content(a, s));
-                if (!a->isPRValue()) add(during, itself(location(a, s)));
+                auto r = value_or_content(a, s);
+                if (!a->isPRValue()) add(r, itself(location(a, s)));
+                add(during, r);
+                if (!plain(a->getType())) add(selves, r);
             }
-            if (me && f_.carries(me->getType().getNonReferenceType())) add(during, value_or_content(me, s));
-            if (me) add(during, itself(of_self(me, s))); // handlers[i](): the function that runs is an element.
+            if (me) {
+                auto r = itself(of_self(me, s)); // handlers[i](): the function that runs is an element.
+                if (f_.carries(me->getType().getNonReferenceType())) add(r, value_or_content(me, s));
+                add(during, r);
+                if (!plain(me->getType())) add(selves, r);
+            }
             const auto& e = w_.others.of(d);
-            if (!e.calls.empty() || e.indirect) {
+            if (!e.calls.empty() || e.indirect || e.overridden) {
                 if (own) add(during, elements(which(me), false, false, spelled(own), x->getExprLoc()));
                 for (const auto* a : args) if (f_.container_in(a->getType()) && !a->getType()->isPointerType()) add(during, elements(which(a), false, false, d->getNameAsString(), x->getExprLoc()));
             }
             const auto n = d->getIdentifier() ? d->getName() : "";
+            if (n == "register_callback") f_.out.overriders.emplace_back(f_.text(any_override), f_.text(any_function)); // Streams call it.
             if (!own) {
                 for (std::size_t k = 0; k < args.size(); ++k) {
                     const QualType t = args[k]->getType();
@@ -1657,7 +1684,7 @@ private:
                 }
                 for (std::size_t k = 0; k < args.size(); ++k) keep_alias(args[k], k < d->getNumParams() ? d->getParamDecl(static_cast<unsigned>(k))->getType() : QualType());
             }
-            apply(effect_of(x, d, args, me), x, d->getNameAsString(), x->getExprLoc(), during, live(), own ? record(record_type(own)) : nullptr, own && !own->isConst() ? which(me) : std::vector<place>{});
+            apply(effect_of(x, d, args, me), x, d->getNameAsString(), x->getExprLoc(), during, live(), own ? record(record_type(own)) : nullptr, own && !own->isConst() ? which(me) : std::vector<place>{}, &selves);
             if (e.opaque) {
                 escaped(during, d->getQualifiedNameAsString() + ", whose source is not there,", x->getExprLoc());
                 for (const auto* a : args) if (f_.container_in(a->getType())) for (const auto& p : which(a)) f_.out.doubts.emplace_back(p.key, f_.text("is passed to " + d->getQualifiedNameAsString() + ", whose source is not there"), f_.where(x->getExprLoc()));
@@ -1717,11 +1744,12 @@ private:
         for (const auto* k : e.later) {
             const auto& o = w_.others.of(k);
             all.calls.insert(o.calls.begin(), o.calls.end());
-            all.indirect |= o.indirect;
+            all.indirect |= o.indirect, all.overridden |= o.overridden;
         }
         direct(all, args, nullptr);
         for (const auto* g : all.calls) start(f_.id(g));
         if (all.indirect) start(any_function);
+        if (all.overridden) start(any_override);
         if (in(name, {"signal", "sigaction"})) start("*:void(int,)"), start("*:void(int,siginfo_t *,void *,)");
     }
     // An unknown function that the library calls is often one of the arguments.
@@ -1745,7 +1773,7 @@ private:
                 const auto& o = w_.others.of(g);
                 e.calls.insert(o.calls.begin(), o.calls.end());
                 e.changes.insert(o.changes.begin(), o.changes.end());
-                e.indirect |= o.indirect;
+                e.indirect |= o.indirect, e.overridden |= o.overridden;
             }
         }
     }
@@ -1892,15 +1920,23 @@ public:
         for (const auto* o : m->overridden_methods()) {
             if (!f_.foreign(o)) f_.out.overriders.emplace_back(f_.text(f_.id(o)), id);
             else if (!o->getParent()->isInStdNamespace() || isa<CXXDestructorDecl>(o)) w_.given_away(m); // The library may call it at any time.
-            else f_.out.overriders.emplace_back(f_.text(any_function), id);
+            else for (const char* to : {any_function, any_override}) f_.out.overriders.emplace_back(f_.text(to), id);
             overrides(o, id);
         }
+    }
+    bool VisitCXXThrowExpr(CXXThrowExpr* t) { // A std::exception_ptr may end it.
+        if (const auto* r = t->getSubExpr() ? record(t->getSubExpr()->getType()) : nullptr; r && !f_.foreign(r)) f_.out.overriders.emplace_back(f_.text(any_cleanup), f_.text(end_of(f_, r)));
+        return true;
+    }
+    bool replaces_std(const CXXMethodDecl* m) {
+        return llvm::any_of(m->overridden_methods(), [&](const CXXMethodDecl* o) { return f_.foreign(o) || replaces_std(o); });
     }
     // What happens at the end of an object, whether or not its class has a destructor.
     bool VisitCXXRecordDecl(CXXRecordDecl* r) {
         if (!r->isThisDeclarationADefinition() || r->isDependentContext() || r->isInvalidDecl() || f_.foreign(r)) return true;
         const sym id = f_.text(end_of(f_, r));
         for (const auto& b : r->bases()) if (const auto* o = record(b.getType()); o && !f_.foreign(o)) f_.out.overriders.emplace_back(f_.text(end_of(f_, o)), id);
+        if (const auto* d = r->getDestructor(); d && replaces_std(d)) f_.out.overriders.emplace_back(f_.text(any_override), id);
         if (r->hasTrivialDestructor() || !done_.insert(id).second) return true;
         auto& to = f_.out.functions[id];
         to.name = f_.text("the end of a " + r->getNameAsString());
@@ -1918,6 +1954,7 @@ public:
             for (const auto* g : e.calls) call(f_.id(g), "");
             if (e.indirect) call(any_function, "");
             if (e.cleans_up) call(any_cleanup, "");
+            if (e.overridden) call(any_override, "");
         };
         for (const auto* x : r->fields()) part(x->getType(), std::string("P0") + member + x->getNameAsString());
         for (const auto& b : r->bases()) part(b.getType(), "P0");

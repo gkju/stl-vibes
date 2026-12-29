@@ -104,7 +104,7 @@ std::string order::library(const FunctionDecl* d, const std::vector<const Expr*>
     if (llvm::StringRef(name).contains("locale") || llvm::StringRef(name).contains("facet")) return "calls " + name;
     if (name == "bit_cast" && f_.carries(d->getReturnType())) return "makes a pointer from something else";
     const auto& e = others_.of(d);
-    if (e.opaque || e.indirect || e.threads) return "calls " + name + ", which may call anything";
+    if (e.opaque || e.indirect || e.overridden || e.threads) return "calls " + name + ", which may call anything";
     if (pointing_) {
         // These hand pointers on, or compare them, but don't look at what is there.
         const auto op = d->getOverloadedOperator();
@@ -185,7 +185,7 @@ std::string order::comparison(const CXXRecordDecl* r, QualType key, int depth) {
         // std::less<> is shared by containers with different keys.
         if (takes_any() && llvm::none_of(d->parameters(), [&](const ParmVarDecl* p) { return f_.ast.hasSameUnqualifiedType(p->getType().getNonReferenceType(), key); })) continue;
         const auto& e = others_.of(d);
-        if (e.opaque || e.indirect || e.threads) return "may call anything";
+        if (e.opaque || e.indirect || e.overridden || e.threads) return "may call anything";
         for (const auto* g : e.calls) if (auto why = function(g); !why.empty()) return why;
     }
     for (const auto& b : r->bases()) {
