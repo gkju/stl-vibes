@@ -101,6 +101,8 @@ def outcome(work, package, kind, target):
     state, build = state_of(work, package), f'{kind}-{target}'
     builds, switched = state.get('builds', {}), state.get('switched', {}).get(kind)
     row = {'package': package, 'kind': kind, 'target': target}
+    if f'cxx20-{target}' not in builds:
+        return row | {'outcome': 'to do'}
     if builds.get(f'cxx20-{target}', {}).get('result') != 'ok':
         return row | {'outcome': 'not C++20'}
     if not switched:

@@ -762,7 +762,10 @@ def profile(study, package, cpu, turn):
     average = {name: round(statistics.fmean(row[name] for row in good), 3) for name in FILTER} if good else {}
     failed = [name for name, enough in FILTER.items() if good and not enough(average[name])] if good else ['workload']
     # Other work on the machine can only make these two look worse, so a candidate is never kept because of it, and is not dropped because of it either.
-    again = turn is beside and good and (average['busy'] < FILTER_AGAIN['busy'] or average['bandwidth'] > FILTER_AGAIN['bandwidth'])
+    fields = specification(package).get('kind') == 'C' # Of the second study, where only the STL share counts.
+    if fields and good:
+        failed = [name for name in failed if name == 'stl_share']
+    again = turn is beside and good and not fields and (average['busy'] < FILTER_AGAIN['busy'] or average['bandwidth'] > FILTER_AGAIN['bandwidth'])
     study.record(package, **{'profile_beside' if again else 'profile': {'programs': rows, 'average': average, 'fails': failed, 'alone': turn is not beside}})
     if again:
         print(package, average, 'again, alone', flush=True)
