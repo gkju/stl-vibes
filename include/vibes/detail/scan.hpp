@@ -107,6 +107,26 @@ __m512i shift_in(__m512i x, __m512i prev) {
     else return _mm512_alignr_epi8(x, _mm512_alignr_epi32(x, prev, 12), 16 - bytes);
 }
 
+// Keep each element that differs from the one before it. That one comes from the
+// register, because memory may just have been written, and a load that overlaps a
+// recent masked store has to wait for it.
+template<class T>
+std::size_t unique_values(const T* p, std::size_t n, T* dest) {
+    auto prev = _mm512_setzero_si512();
+    std::size_t written = 0;
+    const auto block = [&](std::size_t i, __m512i x, bits live) {
+        const auto keep = live & (~matches<T>(x, shift_in<1, T>(x, prev)) | (i == 0));
+        prev = x;
+        // Until the first duplicate everything is in place already.
+        if (keep && (keep != live || dest + written != p + i)) compress(dest + written, keep, x);
+        written += std::popcount(keep);
+    };
+    std::size_t i = 0;
+    for (; n - i >= width<T>; i += width<T>) block(i, _mm512_loadu_si512(p + i), active(width<T>));
+    if (i != n) block(i, load_tail(p + i, active(n - i)), active(n - i));
+    return written;
+}
+
 template<class T>
 void differences(const T* a, T* out, std::size_t n) {
     auto prev = _mm512_setzero_si512();
@@ -165,15 +185,17 @@ void prefix_scan(const T* a, T* out, std::size_t n, T init) {
 // regroup and reorder. Four vectors' worth of plain variables, combined lane by
 // lane, turn into vector operations if the term and the operation allow it.
 template<class T, class Op, class Term>
+#if defined(__clang__) // inlined, it slows down the caller's loop for short inputs
+[[gnu::noinline]]
+#endif
 T reduce_lanes(std::size_t n, T init, Op& op, Term term) {
     constexpr auto lanes = 4 * width<T>;
     alignas(64) T acc[lanes];
-    // Without the pragmas both compilers may unroll the inner loops completely
-    // first, and then gather the pieces into vectors of mixed width.
+    // Keep four independent vector updates visible after vectorization.
 #if defined(__clang__)
-#define VIBES_KEEP_LOOP _Pragma("clang loop unroll(disable) interleave(disable)")
+#define VIBES_KEEP_LOOP _Pragma("clang loop interleave_count(4) unroll(disable)")
 #elif defined(__GNUC__)
-#define VIBES_KEEP_LOOP _Pragma("GCC unroll 1")
+#define VIBES_KEEP_LOOP _Pragma("GCC unroll 4")
 #else
 #define VIBES_KEEP_LOOP
 #endif
@@ -185,8 +207,12 @@ T reduce_lanes(std::size_t n, T init, Op& op, Term term) {
         for (std::size_t j = 0; j < lanes; ++j) acc[j] = op(acc[j], term(i + j));
     }
 #undef VIBES_KEEP_LOOP
-    for (auto half = lanes / 2; half; half /= 2)
-        for (std::size_t j = 0; j < half; ++j) acc[j] = op(acc[j], acc[j + half]);
+    // Keep the same pairs and evaluation order, with a fixed trip count per level.
+    const auto fold = [&]<std::size_t Half>(auto& self) -> void {
+        for (std::size_t j = 0; j < Half; ++j) acc[j] = op(acc[j], acc[j + Half]);
+        if constexpr (Half > 1) self.template operator()<Half / 2>(self);
+    };
+    fold.template operator()<lanes / 2>(fold);
     init = op(init, acc[0]);
     for (; i < n; ++i) init = op(init, term(i));
     return init;

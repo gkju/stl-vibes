@@ -65,9 +65,21 @@ __m512i extreme_lanes(const T* p, std::size_t n, __m512i a) {
 }
 
 template<bool Max, class T>
+T extreme_value(const T* p, std::size_t n) {
+    const auto start = broadcast(p[0]);
+    const auto lanes = n < width<T> ? improve<Max, T>(start, load_up_to(p, n, start)) : extreme_lanes<Max>(p, n, start);
+    return first_lane<T>(spread_extreme<Max, T>(lanes));
+}
+
+template<bool Max, class T>
 std::pair<T, T> extreme_values(const T* p, std::size_t n) {
     constexpr auto w = width<T>;
     const auto start = broadcast(p[0]);
+    if (n < w) {
+        const auto v = load_up_to(p, n, start);
+        return {first_lane<T>(spread_extreme<Max, T>(improve<Max, T>(start, v))),
+                first_lane<T>(spread_extreme<!Max, T>(improve<!Max, T>(start, v)))};
+    }
     // The last vector first, so a partial one needs no padding value.
     const auto last = _mm512_loadu_si512(p + n - w);
     auto x = improve<Max, T>(start, last), y = improve<!Max, T>(start, last);
@@ -157,6 +169,24 @@ __m512i short_extreme(const T* p, std::size_t n) {
 template<bool Max, class T>
 std::size_t extreme_index(const T* p, std::size_t n) {
     if (!is_number(p[0])) return 0;
+    constexpr auto w = width<T>;
+    if (n <= w) {
+        // Padding repeats the first value, so it cannot be the first match.
+        const auto start = broadcast(p[0]);
+        const auto x = load_up_to(p, n, start);
+        auto best = x;
+        if constexpr (std::floating_point<T>) best = improve<Max, T>(start, x);
+        return std::countr_zero(matches<T>(x, spread_extreme<Max, T>(best)));
+    }
+    if (n <= 2 * w && n <= 64) {
+        // Overlap is harmless. Shift the second mask back to its actual offset.
+        const auto x = _mm512_loadu_si512(p);
+        const auto y = _mm512_loadu_si512(p + n - w);
+        auto best = x;
+        if constexpr (std::floating_point<T>) best = improve<Max, T>(broadcast(p[0]), x);
+        const auto value = spread_extreme<Max, T>(improve<Max, T>(best, y));
+        return std::countr_zero(matches<T>(x, value) | (matches<T>(y, value) << (n - w)));
+    }
     if (n <= 64) return std::countr_zero(short_matches(p, n, short_extreme<Max>(p, n)));
     if (n >= 2 * extreme_block<T>) return extreme_index_long<Max>(p, n);
     return position(p, n, spread_extreme<Max, T>(extreme_lanes<Max>(p, n, broadcast(p[0]))));
@@ -164,6 +194,12 @@ std::size_t extreme_index(const T* p, std::size_t n) {
 
 template<bool Down, class T>
 std::pair<std::size_t, std::size_t> extreme_indices_short(const T* p, std::size_t n) {
+    if (n <= width<T>) {
+        const auto start = broadcast(p[0]), x = load_up_to(p, n, start);
+        const auto lo = matches<T>(x, spread_extreme<Down, T>(improve<Down, T>(start, x)));
+        const auto hi = matches<T>(x, spread_extreme<!Down, T>(improve<!Down, T>(start, x))) & active(n);
+        return {std::countr_zero(lo), 63 - std::countl_zero(hi)};
+    }
     const auto lo = short_matches(p, n, short_extreme<Down>(p, n));
     const auto hi = short_matches(p, n, short_extreme<!Down>(p, n));
     return {std::countr_zero(lo), 63 - std::countl_zero(hi)};

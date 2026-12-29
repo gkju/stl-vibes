@@ -188,6 +188,11 @@ std::size_t scan(const T* p, std::size_t n, P pred) {
             const auto hits = compare(_mm512_loadu_si512(p));
             if (hits) return std::countr_zero(hits);
             if (n == width<T>) return n;
+            if (n <= 2 * width<T>) {
+                const auto live = active(n - width<T>);
+                const auto rest = compare(load_tail(p + width<T>, live)) & live;
+                return rest ? width<T> + std::countr_zero(rest) : n;
+            }
             const auto hit = std::memchr(p + width<T>, pred.value, n - width<T>);
             return hit ? static_cast<const T*>(hit) - p : n;
         }
@@ -239,13 +244,17 @@ template<class T, class P>
 void replace_matches(T* p, std::size_t n, P pred, T replacement) {
     const auto compare = compare_to<T>(pred);
     const auto value = broadcast(replacement);
-    std::size_t i = 0;
-    for (; n - i >= width<T>; i += width<T>)
-        masked_store(p + i, compare(_mm512_loadu_si512(p + i)), value);
-    if (i != n) {
-        const auto live = active(n - i);
-        masked_store(p + i, live & compare(load_tail(p + i, live)), value);
+    constexpr auto w = width<T>;
+    if (n < w) {
+        const auto live = active(n);
+        return masked_store(p, live & compare(load_tail(p, live)), value);
     }
+    // The last vector overlaps the one before. Read it first, because a load
+    // right after a masked store to the same bytes has to wait.
+    const auto last = compare(_mm512_loadu_si512(p + n - w));
+    for (std::size_t i = 0; n - i > w; i += w)
+        masked_store(p + i, compare(_mm512_loadu_si512(p + i)), value);
+    masked_store(p + n - w, last, value);
 }
 
 // Byte and word compression require VBMI2 in addition to AVX-512BW.
@@ -262,7 +271,12 @@ inline constexpr bool can_compress =
 template<class T>
 void compress(T* dest, bits keep, __m512i v) {
     static_assert(can_compress<T>);
+    // BZHI also handles a full 64-byte block without a special case.
+#if defined(__BMI2__) && (defined(__x86_64__) || defined(_M_X64))
+    const auto count = _bzhi_u64(~bits{0}, static_cast<unsigned>(std::popcount(keep)));
+#else
     const auto count = active(static_cast<std::size_t>(std::popcount(keep)));
+#endif
     if constexpr (sizeof(T) == 4) v = _mm512_maskz_compress_epi32(static_cast<__mmask16>(keep), v);
     else if constexpr (sizeof(T) == 8) v = _mm512_maskz_compress_epi64(static_cast<__mmask8>(keep), v);
 #ifdef __AVX512VBMI2__
@@ -340,16 +354,6 @@ template<bool Invert, class T, class P>
 std::size_t compact(const T* p, std::size_t n, T* dest, P pred) {
     return pack<Invert>(p, n, dest, [compare = compare_to<T>(pred)](__m512i x, std::size_t, bits) {
         return compare(x);
-    });
-}
-
-template<class T>
-std::size_t unique_values(const T* p, std::size_t n, T* dest) {
-    // The first value always survives. Each subsequent lane compares with its
-    // original predecessor, including the first lane across a block boundary.
-    dest[0] = p[0];
-    return 1 + pack<true>(p + 1, n - 1, dest + 1, [p](__m512i x, std::size_t i, bits live) {
-        return matches<T>(x, load_tail(p + i, live));
     });
 }
 

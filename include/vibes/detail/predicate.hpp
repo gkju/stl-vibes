@@ -7,7 +7,8 @@
 // vectorise the predicate alone, so the predicate runs over one block at a time
 // and leaves a flag per element. The flags become a mask, and the mask drives the
 // same compression as the known comparisons. Each element is still tested once
-// and in order.
+// and in order. The kernels own a copy of the predicate: GCC does not vectorise
+// a predicate like low < x && x < high if it has to read 'high' through a reference.
 namespace vibes::detail {
 
 template<class I, class P>
@@ -50,20 +51,67 @@ bits block_mask(I first, P& pred) {
     else return _mm512_test_epi64_mask(v, v);
 }
 
-// The same for the first n elements, less than a vector. The answers stay in a
-// register, because a wide load would have to wait for narrow stores to retire.
+// Whether the end of a range pays off in chunks. If the predicate does not vectorise,
+// the wide load of the flags has to wait for their narrow stores. With GCC only bytes
+// gain more from the chunks than that costs.
+#if defined(__clang__)
+template<class T>
+inline constexpr bool chunked_tails = true;
+#else
+template<class T>
+inline constexpr bool chunked_tails = sizeof(T) == 1;
+#endif
+
+// The same for N elements that fill 8, 16 or 32 bytes.
+template<std::size_t N, class I, class P>
+bits chunk_mask(I first, P& pred) {
+    using T = std::iter_value_t<I>;
+    const auto test = [&](std::size_t j) {
+        return static_cast<bool>(pred(first[static_cast<std::iter_difference_t<I>>(j)]));
+    };
+    alignas(32) flag<T> flags[N]{};
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC unroll 1
+#endif
+    for (std::size_t j = 0; j < N; ++j) flags[j] = static_cast<flag<T>>(0 - test(j));
+    __m256i v;
+    if constexpr (N * sizeof(T) == 32) v = _mm256_load_si256(reinterpret_cast<const __m256i*>(flags));
+    else if constexpr (N * sizeof(T) == 16) v = _mm256_zextsi128_si256(_mm_load_si128(reinterpret_cast<const __m128i*>(flags)));
+    else v = _mm256_zextsi128_si256(_mm_loadl_epi64(reinterpret_cast<const __m128i*>(flags)));
+    if constexpr (sizeof(T) == 1) return static_cast<std::uint32_t>(_mm256_movemask_epi8(v));
+    else if constexpr (sizeof(T) == 2) return _mm256_movepi16_mask(v);
+    else return static_cast<bits>(_mm256_movemask_ps(_mm256_castsi256_ps(v)));
+}
+
+// The same for the first n elements, less than a vector. Whole chunks of eight and
+// more give the compiler something to vectorise. The answers of the others stay in
+// a register, because a wide load would have to wait for narrow stores to retire.
 template<class I, class P>
 bits block_mask(I first, P& pred, std::size_t n) {
+    using T = std::iter_value_t<I>;
     bits mask = 0;
-    for (std::size_t j = 0; j < n; ++j)
-        mask |= bits{static_cast<bool>(pred(first[static_cast<std::iter_difference_t<I>>(j)]))} << j;
-    return mask;
+    const auto rest = [&](std::size_t j) {
+        for (; j < n; ++j)
+            mask |= bits{static_cast<bool>(pred(first[static_cast<std::iter_difference_t<I>>(j)]))} << j;
+        return mask;
+    };
+    if (!chunked_tails<T> || n < 8) return rest(0);
+    std::size_t j = 0;
+    const auto chunk = [&]<std::size_t N>(std::integral_constant<std::size_t, N>) {
+        if (!(n & N)) return;
+        mask |= chunk_mask<N>(first + static_cast<std::iter_difference_t<I>>(j), pred) << j;
+        j += N;
+    };
+    if constexpr (width<T> > 32) chunk(std::integral_constant<std::size_t, 32>{});
+    if constexpr (width<T> > 16) chunk(std::integral_constant<std::size_t, 16>{});
+    if constexpr (width<T> > 8) chunk(std::integral_constant<std::size_t, 8>{});
+    return rest(j);
 }
 
 // Count at the width of the elements, where a plain loop would widen every
 // answer to the width of the result.
 template<class I, class P>
-std::iter_difference_t<I> count_blocks(I first, I last, P& pred) {
+std::iter_difference_t<I> count_blocks(I first, I last, P pred) {
     using T = std::iter_value_t<I>;
     using D = std::iter_difference_t<I>;
     D total = 0;
@@ -83,7 +131,7 @@ std::iter_difference_t<I> count_blocks(I first, I last, P& pred) {
 // Keep the elements whose answer differs from Invert. For removal in place the
 // output starts at the input, and never passes it.
 template<bool Invert, class I, class P>
-std::size_t filter_blocks(I first, std::size_t n, std::iter_value_t<I>* dest, P& pred) {
+std::size_t filter_blocks(I first, std::size_t n, std::iter_value_t<I>* dest, P pred) {
     using T = std::iter_value_t<I>;
     using D = std::iter_difference_t<I>;
     const T* p = std::to_address(first);
@@ -114,7 +162,7 @@ std::size_t filter_blocks(I first, std::size_t n, std::iter_value_t<I>* dest, P&
 
 // Send accepted elements to 'yes' and the others to 'no', both in order.
 template<class I, class P>
-std::size_t split_blocks(I first, std::size_t n, std::iter_value_t<I>* yes, std::iter_value_t<I>* no, P& pred) {
+std::size_t split_blocks(I first, std::size_t n, std::iter_value_t<I>* yes, std::iter_value_t<I>* no, P pred) {
     using T = std::iter_value_t<I>;
     using D = std::iter_difference_t<I>;
     const T* p = std::to_address(first);
@@ -141,7 +189,7 @@ std::size_t split_blocks(I first, std::size_t n, std::iter_value_t<I>* yes, std:
 // Partition up to two vectors in place. Both fit in registers, so nothing is lost
 // by writing over them, and the order is kept.
 template<class I, class P>
-std::size_t partition_short(I first, std::size_t n, P& pred) {
+std::size_t partition_short(I first, std::size_t n, P pred) {
     using T = std::iter_value_t<I>;
     constexpr auto w = width<T>;
     T* p = std::to_address(first);
@@ -168,7 +216,7 @@ std::size_t partition_short(I first, std::size_t n, P& pred) {
 // so both ends can then take whatever the predicate sends there. An exception from the
 // predicate leaves up to two vectors of elements lost and as many repeated.
 template<class I, class P>
-std::size_t partition_blocks(I first, std::size_t n, P& pred) {
+std::size_t partition_blocks(I first, std::size_t n, P pred) {
     using T = std::iter_value_t<I>;
     using D = std::iter_difference_t<I>;
     constexpr auto w = width<T>;

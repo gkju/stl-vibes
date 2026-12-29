@@ -66,7 +66,7 @@ flock /tmp/stl-vibes-bench.lock ./wider --ops copy_if_half,lower_bound --sizes 7
 
 The factors for filters, `partition` and `lower_bound` below are against loops with a branch. Branch-free loops are much faster than those on random data.
 
-Speedup over the fastest of `std`, the plain loop and EASTL 3.27.01 on a Ryzen 9 9950X3D, as geometric means over 8-bit, 32-bit and 64-bit integers, `float` and `double` (8-bit integers, `int` and `float` in the last column). Each cell shows Clang 21.1.8 / GCC 13.2 as native Windows programs pinned to a core with the 96 MiB L3. The 32 MiB group gave nearly the same ratios. On Linux, where the core group is not known, GCC 15.2 came within 15% of the GCC 13.2 ratios or did better, in the three columns measured there. One run, medians of 9 samples (5 for the last column).
+Speedup over the fastest of `std`, the plain loop and EASTL 3.27.01 on a Ryzen 9 9950X3D, as geometric means over 8-bit, 32-bit and 64-bit integers, `float` and `double` (8-bit integers, `int` and `float` in the last column). Each cell shows Clang 21.1.8 / GCC 13.2 as native Windows programs pinned to a core with the 96 MiB L3. The 32 MiB group gave nearly the same ratios. On Linux, where the core group is not known, GCC 15.2 came within 15% of the GCC 13.2 ratios or did better, in the three columns measured there. One run, medians of 9 samples (5 for the last column). The first two columns are from before short inputs were sped up.
 
 | Operation | 8 to 24 | 63 to 100 | 1,000 to 32,768 | 1 to 4 million |
 | --- | --- | --- | --- | --- |
@@ -84,14 +84,33 @@ Speedup over the fastest of `std`, the plain loop and EASTL 3.27.01 on a Ryzen 9
 
 The large factors for filters and `lower_bound` come from branches that a predictor cannot learn. Where it can, as in the row that keeps 1%, the gain is smaller. `transform`, `replace`, `reverse_copy`, `iota` and `inner_product` match the compilers' own loops on long ranges.
 
+### Short inputs
+
+[These timings](results/9950x3d-short.csv) cover 52 operations on 1 to 100 elements of six types, 5,225 cases with each compiler, before and after the short paths were sped up. We count a case as slower than `std` if it takes over 10% and over 0.15 ns longer in both runs.
+
+| | GCC 15.2 | Clang 21.1.8 |
+| --- | --- | --- |
+| Slower than `std`, before | 421 | 553 |
+| Slower than `std`, after | 339 | 460 |
+| Mean speedup over `std`, before | 1.63 | 1.75 |
+| Mean speedup over `std`, after | 1.70 | 1.83 |
+
+Each number in the file is the better of two runs, and each run is a median of 5 samples of 0.1 ms. The means are geometric, over all cases. The program ran in WSL on one core, probably of the group with the 32 MiB L3, while other programs used two to four of the 32 threads. Single cases still vary by up to 2 times where a branch on random data decides.
+
 ### Where the alternatives are faster
 
-- **Up to 7 elements** many operations are slower, usually by less than 1 ns.
-- **8 elements of 8 bits**: filters, `partition` and `minmax_element` take up to 2.3 times as long. With Clang so do `max` and `min_element` at 8 to 24 elements of some types, at up to 3.5 times.
-- **`find` when the first element matches** takes 0.3 to 1.8 ns longer.
-- **`count_if` on 8-bit elements with a predicate that does not vectorise**: up to 53% slower from 100 elements on.
-- **`reduce` with a lambda on 63 to 100 floating-point elements**: up to twice as long with GCC.
-- **`find_first_of` with 8 needles in 8 or 16 bytes**: up to 2.5 times as long.
+Up to 100 elements, from the [short-input timings](results/9950x3d-short.csv):
+
+- **Up to 7 elements** many operations are slower, mostly by less than 1 ns. Filters whose predicate keeps about half of the elements can take 2 to 5 times as long there.
+- **Filters on 8 to 17 elements of 8 or 16 bits**, where a branch is easy to predict: up to 1.7 times as long.
+- **Filters on bytes with a predicate that does not vectorise**: up to 3 times as long at 8 to 24 elements with GCC. With a range check on bytes the same code is up to 8 times as fast as before.
+- **`find` when the first element matches** takes up to 0.9 ns longer.
+- **`find_first_of` with 8 needles in up to 9 bytes**: up to 4.5 times as long with Clang.
+- **`count_if` on 8-bit and 16-bit elements with a predicate that does not vectorise**: up to 1.5 times as long.
+- **`rotate`**: up to 1.7 ns longer below 16 elements, mostly with Clang, and up to 3.6 ns at 24 and 48 elements of some types with GCC.
+
+And on longer ones:
+
 - **Filters on floating point with a predicate that does not vectorise** are no faster than `std` with GCC 15.2.
 - **`set_difference`** takes the standard path when compiled for Zen 4, so the GCC 13.2 build gains nothing.
 

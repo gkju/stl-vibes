@@ -4,6 +4,7 @@
 
 #include <array>
 #include <functional>
+#include <limits>
 
 #if VIBES_AVX512
 namespace vibes::detail {
@@ -109,23 +110,53 @@ void transform_blocks(const T* a, const T* b, T* out, std::size_t n) {
     }
 }
 
+// Whether counting up from 'first' stays among integers that T holds exactly.
+// Then adding a vector's width at once gives the same numbers as adding ones.
+template<std::floating_point T>
+bool counts_exactly(T first, std::ptrdiff_t n) {
+    constexpr auto limit = std::int64_t{1} << std::numeric_limits<T>::digits;
+    return first > static_cast<T>(-limit) && first < static_cast<T>(limit) &&
+           static_cast<T>(static_cast<std::int64_t>(first)) == first && n <= limit - static_cast<std::int64_t>(first);
+}
+
 template<bool Increment, class T>
 void generate_blocks(T* out, std::size_t n, T first) {
+    const auto add = [](__m512i a, __m512i b) { return binary_lanes<T, std::plus<>>(a, b); };
     auto x = broadcast(first);
     if constexpr (Increment) {
         alignas(64) static constexpr auto offsets = [] {
             std::array<T, width<T>> v{};
             for (std::size_t j = 0; j < v.size(); ++j) v[j] = static_cast<T>(j);
+            if constexpr (std::floating_point<T>) v[0] = -T{0}; // keeps a first value of -0
             return v;
         }();
-        x = add_lanes<T>(x, _mm512_load_si512(offsets.data()));
+        x = add(x, _mm512_load_si512(offsets.data()));
     }
     std::size_t i = 0;
     for (; n - i >= width<T>; i += width<T>) {
         _mm512_storeu_si512(out + i, x);
-        if constexpr (Increment) x = add_lanes<T>(x, broadcast(static_cast<T>(width<T>)));
+        if constexpr (Increment) x = add(x, broadcast(static_cast<T>(width<T>)));
     }
     if (i != n) masked_store(out + i, active(n - i), x);
+}
+
+// Set the shorter part aside, if it is short enough, and move the longer one once.
+// Not inlined, because the buffer would cost every caller an aligned stack frame.
+template<class T>
+[[gnu::noinline]] bool rotate_with_buffer(T* p, std::size_t left, std::size_t right) {
+    alignas(64) std::byte aside[1024];
+    const auto l = left * sizeof(T), r = right * sizeof(T);
+    if (std::min(l, r) > sizeof(aside)) return false;
+    if (l <= r) {
+        std::memcpy(aside, p, l);
+        std::memmove(p, p + left, r);
+        std::memcpy(p + right, aside, l);
+    } else {
+        std::memcpy(aside, p + left, r);
+        std::memmove(p + right, p, l);
+        std::memcpy(p, aside, r);
+    }
+    return true;
 }
 
 template<class T>

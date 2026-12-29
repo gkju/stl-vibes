@@ -16,6 +16,9 @@ namespace vibes {
 namespace detail {
 template<class I, class T, class F>
 concept integer_sum = integer_range<I> && std::integral<T> &&
+#ifdef __clang__ // Clang's own loop is faster, unless it has to widen
+    (sizeof(T) > sizeof(std::iter_value_t<I>) || sizeof(T) < 4) &&
+#endif
     std::same_as<T, std::remove_cv_t<T>> && !std::same_as<T, bool> &&
     sizeof(T) >= sizeof(std::iter_value_t<I>) && sizeof(T) <= 8 &&
     (std::same_as<F, std::plus<>> || std::same_as<F, std::plus<T>>);
@@ -27,6 +30,11 @@ constexpr void iota(I first, I last, T value) {
 #if VIBES_AVX512
     if constexpr (detail::integer_range<I> && std::same_as<T, std::iter_value_t<I>>) {
         if (detail::use_lanes(first, last)) {
+            detail::generate_blocks<true>(std::to_address(first), last - first, value);
+            return;
+        }
+    } else if constexpr (detail::real_range<I> && std::same_as<T, std::iter_value_t<I>>) {
+        if (detail::use_lanes(first, last) && detail::counts_exactly(value, last - first)) {
             detail::generate_blocks<true>(std::to_address(first), last - first, value);
             return;
         }
@@ -70,6 +78,9 @@ constexpr T reduce(I first, I last, T init = {}, Op op = {}) {
     if constexpr (detail::integer_sum<I, T, Op> && std::same_as<T, std::iter_value_t<I>>) {
         if (detail::use_blocks(first, last))
             return detail::accumulate_integer(std::to_address(first), last - first, init);
+    } else if constexpr (detail::integer_range<I> && std::same_as<T, std::iter_value_t<I>> &&
+                         detail::standard_op<Op, std::plus, T>) {
+        return vibes::accumulate(first, last, init, op);
     }
     if constexpr (detail::integer_range<I> && detail::word<T> && std::same_as<T, std::iter_value_t<I>> &&
                   detail::bit_operation<T, Op>) {

@@ -96,22 +96,23 @@ inline constexpr impl::algorithm<std::ranges::minmax_element,
     }> minmax_element{};
 
 // The values themselves. Which of several equal elements it is shows only in the
-// sign of a zero, so integers need no position.
+// sign of a zero, so nothing else needs a position. A leading NaN is the answer,
+// as for the elements.
 namespace impl {
 template<int Part, class I>
 constexpr auto extremes(I a, I b) {
     using T = std::iter_value_t<I>;
 #if VIBES_AVX512
-    if constexpr (std::integral<T>) {
-        if (detail::use_blocks(a, b)) {
+    if constexpr (detail::lane_range<I>) {
+        if (detail::use_lanes(a, b)) {
             const auto* p = std::to_address(a);
             const auto n = static_cast<std::size_t>(b - a);
             if constexpr (Part == 2) {
                 const auto [lo, hi] = detail::extreme_values<false>(p, n);
-                return std::ranges::minmax_result<T>{lo, hi};
+                if (std::integral<T> || (lo != T{0} && hi != T{0})) return std::ranges::minmax_result<T>{lo, hi};
             } else {
-                const auto best = detail::extreme_lanes<Part == 1, T>(p, n, detail::broadcast(*p));
-                return detail::first_lane<T>(detail::spread_extreme<Part == 1, T>(best));
+                const auto best = detail::extreme_value<Part == 1>(p, n);
+                if (std::integral<T> || best != T{0}) return best;
             }
         }
     }
