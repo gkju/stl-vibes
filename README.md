@@ -1,6 +1,6 @@
 A microarchitecture-tuned, vectorised reimplementation of selected C++ STL algorithms and data structures. With pogo++, which picks data structures from a recorded profile of your program.
 
-**stl-vibes is a deterministic and general way to speed up a lot of C++ software.** The goal is that programs adopt it automatically, without an LLM, and that the same input always gives the same result. The effort goes into the library and its tools once, not into rewriting each program. For now you replace a standard type or function with ours by changing its name.
+**stl-vibes is a deterministic and general way to speed up a lot of C++ software.** The goal is that programs adopt it automatically, without an LLM, and that the same input always gives the same result. The effort goes into the library and its tools once, not into rewriting each program. [One command](#switch-a-whole-project) switches a CMake or Ninja project. You can also replace a single type or function by changing its name.
 
 It is a convenient, plug-and-play package, meant as a drop-in improvement for the STL. It brings together known techniques from published work and adds some improvements of its own. It is not an improvement over state-of-the-art specialised algorithms. Those may be as fast or faster, and so may code rewritten around the right data structure.
 
@@ -32,6 +32,15 @@ g++ -std=c++20 -O3 -march=native -Istl-vibes/include example.cpp -o example
 ```
 
 For questions and bug reports, open an issue or write to root@gkju.dev.
+
+## Switch a whole project
+
+```sh
+sudo apt install cmake ninja-build g++ clang-18 libclang-18-dev llvm-18-dev   # Ubuntu 24.04. On 26.04, 21 instead of 18
+python3 stl-vibes/tools/switch.py path/to/project
+```
+
+This builds a CMake or Ninja project, checks every `std` container in it, changes the source in place, builds it again and runs its tests before and after. It needs no LLM and no tokens. Where it can prove that no pointer to an element is used after the container may have changed, it picks a `fast` type. Where it isn't sure, it picks a type that keeps elements in place, as `std` does, or leaves `std` there. If the build or a test fails, the original files come back, and `--undo` brings them back at any time. [How to use it](tools/README.md)
 
 ## Why use it
 
@@ -117,9 +126,9 @@ They need C++20, and use AVX-512 if there is any. They are for numbers that foll
 cmake -S tests/distribution -B build -G Ninja && cmake --build build && ctest --test-dir build -j8
 ```
 
-## Switch an existing program
+## The tool that checks and switches
 
-[element-pointers](tools/pointers/README.md) replaces `std` containers and sorts by ours. The `fast` containers move their elements, so it first follows every pointer, reference and iterator to an element, and only uses a `fast` type if none is used after the container may have changed. The others get the types that follow the standard. It then compiles the result and takes back what does not compile. It is built on Clang.
+The [one command](tools/README.md) above uses [element-pointers](tools/pointers/README.md), which you can also run by itself. It replaces `std` containers and sorts by ours. The `fast` containers move their elements, so it first follows every pointer, reference and iterator to an element, and only uses a `fast` type if none is used after the container may have changed. The others get the types that follow the standard. It then compiles the result and takes back what does not compile. It is built on Clang.
 
 ```sh
 cmake -S tools/pointers -B build/pointers -G Ninja && cmake --build build/pointers
