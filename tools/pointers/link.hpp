@@ -30,6 +30,7 @@ struct report {
     std::set<finding> maybe;    // The same, if two names mean the same container; or a pointer is kept.
     std::set<finding> searches; // Iterators used after a change. The fast types allow it.
     std::set<finding> copies;   // Pointers to what the fast type's iterators return, which may be a copy.
+    std::set<finding> outlived; // Such copies that are used after a change. A hash table's iterators return references.
     std::set<std::pair<sym, sym>> doubts;   // Why nothing can be proved, and where.
     std::set<std::pair<sym, sym>> std_only;
 };

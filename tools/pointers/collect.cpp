@@ -1412,8 +1412,6 @@ private:
         // Parts of the same expression that are ready before x and read after it.
         const auto ready = [&](const Expr* e, bool unordered) {
             if (e == nullptr) return;
-            const auto* it = dereferenced(e);
-            if (it && f_.following(it->getType()) == file::followed::copy) return;
             loans l = passed(e, s);
             if (unordered) if (const auto* c = dyn_cast<ImplicitCastExpr>(e->IgnoreParens()); c && c->getCastKind() == CK_LValueToRValue) add(l, location(c->getSubExpr(), s));
             need(r, l, "", f_.where(e->getBeginLoc()));

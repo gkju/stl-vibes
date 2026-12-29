@@ -2238,7 +2238,7 @@ int main() {
     printf("%d %zu\n", x, other.size());
 }
 
-//# uset_ref_kept: check, fast
+//# uset_ref_kept: fast, fast
 struct holder {
     const int* p = nullptr;
     void set(const int& x) { p = &x; }
@@ -3673,7 +3673,7 @@ int main() {
     printf("%d\n", (int)w.expired());
 }
 
-//# more_it_key_shared: check
+//# more_it_key_shared: fast
 int main() {
     std::unordered_set<std::shared_ptr<int>> m;
     m.insert(std::make_shared<int>(3));
@@ -4978,4 +4978,130 @@ int main() {
     printf("%zu %zu %d\n", s.size(), t.size(), t.find(5)->id);
     for (auto& o : s) delete o.p;
     for (auto& o : t) delete o.p;
+}
+
+//# table_key_over_change: stable
+int main() {
+    std::unordered_set<int> s{1, 2, 3};
+    const int& k = *s.find(2); // The iterator would find its key again, but k does not move along.
+    for (int i = 10; i < 2000; ++i) s.insert(i);
+    printf("%d\n", k);
+}
+
+//# table_text_over_change: stable
+int main() {
+    std::unordered_map<std::string, int> m{{"one", 1}};
+    const std::string& k = m.find("one")->first;
+    for (int i = 10; i < 2000; ++i) m[std::to_string(i)] = i;
+    printf("%s\n", k.c_str());
+}
+
+//# table_value_over_change: stable
+int main() {
+    std::unordered_map<int, long> m{{1, 1}};
+    long& v = m.find(1)->second;
+    fill(m);
+    v = 7;
+    printf("%ld\n", m[1]);
+}
+
+//# table_half_over_change: stable
+int main() {
+    std::unordered_map<int, long> m{{1, 1}};
+    auto&& [k, v] = *m.begin();
+    fill(m);
+    v = 7;
+    printf("%d %ld\n", k, m[1]);
+}
+
+//# table_insert_in_loop: stable
+int main() {
+    std::unordered_map<int, long> m{{1, 1}};
+    m.reserve(5000);
+    for (auto& [k, v] : m) {
+        if (k != 1) break;
+        fill(m);
+        v = 7;
+    }
+    printf("%ld\n", m[1]);
+}
+
+//# table_key_returned: stable
+const std::string& name(const std::unordered_set<std::string>& s) { return *s.find("a name that is rather long"); }
+int main() {
+    std::unordered_set<std::string> s{"a name that is rather long"};
+    const std::string& k = name(s);
+    for (int i = 10; i < 2000; ++i) s.insert(std::to_string(i));
+    printf("%s\n", k.c_str());
+}
+
+//# table_key_outlives_iterator: fast, fast
+const std::string& name(const std::unordered_set<std::string>& s) { return *s.find("a name that is rather long"); }
+const std::string& name(const std::unordered_map<std::string, int>& m) { return m.find("a name that is rather long")->first; }
+int main() {
+    std::unordered_set<std::string> s{"a name that is rather long"};
+    std::unordered_map<std::string, int> m{{"a name that is rather long", 1}};
+    printf("%s %s\n", name(s).c_str(), name(m).c_str());
+}
+
+//# table_iterator_reads_again: fast
+int main() {
+    std::unordered_map<int, long> m{{1, 1}};
+    const auto it = m.find(1);
+    fill(m);
+    it->second += 6;
+    printf("%d %ld\n", it->first, m[1]);
+}
+
+//# table_writes_through: fast
+int main() {
+    std::unordered_map<int, long> m{{1, 2}, {3, 4}};
+    for (auto& p : m) p.second *= 7;
+    for (auto& [k, v] : m) v += k;
+    for (auto&& p : m) ++p.second;
+    for (auto it = m.begin(); it != m.end(); ++it) (*it).second *= 2, it->second += 1;
+    std::for_each(m.begin(), m.end(), [](auto&& p) { p.second += 100; });
+    printf("%ld %ld\n", m[1], m[3]);
+}
+
+//# table_copies: fast
+int main() {
+    std::unordered_map<int, long> m{{1, 2}, {3, 4}};
+    long n = 0;
+    for (auto p : m) p.second *= 2, n += p.second;
+    auto p = *m.find(1);
+    p.second = 50;
+    printf("%ld %ld\n", n, p.second);
+    const std::pair<const int, long> q = *m.find(3);
+    fill(m);
+    printf("%ld %ld\n", q.second, m[1]);
+}
+
+//# table_erase_by_own_key: fast, fast
+int main() {
+    std::unordered_set<std::string> s;
+    std::unordered_map<std::string, int> m;
+    for (int i = 0; i < 300; ++i) s.insert(std::to_string(i)), m[std::to_string(i)] = i;
+    while (s.size() > 7) s.erase(*s.begin());
+    while (m.size() > 7) m.erase(m.begin()->first);
+    printf("%zu %zu\n", s.size(), m.size());
+}
+
+//# picked_table_key: fast --pick
+int main() {
+    std::set<int> s{1, 2, 3};
+    const int& k = *s.find(2); // A copy with fastset, but not with a hash table.
+    for (int i = 10; i < 2000; ++i) s.insert(i);
+    printf("%d\n", k);
+}
+
+//# picked_table_argument: fast --pick
+int grow(std::set<int>& s) {
+    for (int i = 10; i < 2000; ++i) s.insert(i);
+    return 1;
+}
+int sum(const int& a, int b) { return a + b; }
+int main() {
+    std::set<int> s{1, 2, 3};
+    printf("%d\n", sum(*s.find(2), grow(s)));
 }

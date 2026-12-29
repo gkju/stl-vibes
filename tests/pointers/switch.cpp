@@ -88,16 +88,30 @@ int changes_a_key() {
     for (const auto& c : s) n += c.uses;
     return n;
 }
-// The fast table's iterators return copies.
 int table_through_iterators() {
-    std::unordered_map<int, int> m{{1, 2}, {3, 4}}; // becomes: unordered_map
+    std::unordered_map<int, int> m{{1, 2}, {3, 4}}; // becomes: fast_unordered_map
     for (auto& p : m) p.second = 7;
-    return m[1] + m[3];
+    for (auto p : m) p.second = 8; // Only copies.
+    return m.at(1) + m.at(3);
 }
 int table() {
     std::unordered_map<int, int> m; // becomes: fast_unordered_map
     for (int i = 0; i < 50; ++i) m[i % 7] += i;
     return m[3];
+}
+int table_reference() {
+    std::unordered_map<int, int> m{{1, 2}}; // becomes: unordered_map
+    int& a = m.find(1)->second;
+    for (int i = 2; i < 100; ++i) m[i] = i;
+    a = 5;
+    return m[1];
+}
+// A set for which a hash table would do, if its iterators returned copies like fastset's.
+int smallest() {
+    std::set<int> s{1}; // becomes: fastset
+    const int& a = *s.find(1);
+    for (int i = 2; i < 100; ++i) s.insert(i);
+    return a;
 }
 int several() {
     std::multiset<int> s{1, 1, 2}; // becomes: multiset|std
@@ -164,6 +178,7 @@ int main() {
     printf("%d %d %d %ld\n", distinct(v), until(v), largest(v), kept());
     printf("%d %d %d\n", changes_a_copy(), reads_a_copy(), changes_a_key());
     printf("%d %d %d %d %d\n", table_through_iterators(), table(), several(), handles(), not_spelled_out());
+    printf("%d %d\n", table_reference(), smallest());
     registry r;
     printf("%d %d %d %d %d\n", macro(), r.get(1), on_the_heap(), nested(), same_type());
     std::sort(v.begin(), v.end()); // vibes::sort
