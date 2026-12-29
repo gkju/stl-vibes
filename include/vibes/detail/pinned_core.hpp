@@ -625,6 +625,15 @@ protected:
     // The called_ ones leave it to the compiler whether to inline them.
     [[gnu::always_inline]] bool has(const Key& k) const {
         int p;
+#if (VIBES_BMINUS_AVX512 || VIBES_NARROW) && !defined(__clang__)
+        // GCC would compute the answer from the last comparison of the texts. After a branch,
+        // the CPU goes on with its guess and need not wait until it has read the element.
+        // Clang makes a branch by itself, and would wait with this.
+        if constexpr (layout::leaf_guide == guide::prefix) {
+            if (tree_.small() ? !tree_.lookup_few(p, k, comp_) : !tree_.lookup(k, comp_, p)) return false;
+            return one_by_one(true);
+        }
+#endif
         if (tree_.small()) return tree_.lookup_few(p, k, comp_);
         return tree_.lookup(k, comp_, p) != nullptr;
     }
