@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bminus_tree.hpp"
+#include "guides.hpp"
 
 #include <compare>
 #include <concepts>
@@ -35,6 +36,12 @@ struct pinned_value<Key, void> {
 };
 
 template<class Key, class Mapped> using value_of = typename pinned_value<Key, Mapped>::type;
+
+// Whether containers with these elements can be compared with <.
+template<class T>
+concept has_less = std::three_way_comparable<T> || requires(const T& a, const T& b) { { a < b } -> std::convertible_to<bool>; };
+template<class Key, class Mapped>
+concept ordered_values = has_less<Key> && (std::is_void_v<Mapped> || has_less<Mapped>);
 
 template<class Key, class Mapped, class Compare>
 struct pinned_layout {
@@ -296,13 +303,21 @@ public:
     pinned_core(std::initializer_list<value_type> values, const Compare& comp = Compare(), const Allocator& alloc = Allocator())
         : pinned_core(values.begin(), values.end(), comp, alloc) {}
     pinned_core(std::initializer_list<value_type> values, const Allocator& alloc) : pinned_core(values, Compare(), alloc) {}
+#if VIBES_CPP23_RANGES
+    template<elements_of<value_type> R>
+    pinned_core(std::from_range_t, R&& r, const Compare& comp = Compare(), const Allocator& alloc = Allocator())
+        : pinned_core(comp, alloc) { insert_range(std::forward<R>(r)); }
+    template<elements_of<value_type> R>
+    pinned_core(std::from_range_t, R&& r, const Allocator& alloc) : pinned_core(std::from_range, std::forward<R>(r), Compare(), alloc) {}
+#endif
 
     pinned_core(const pinned_core& o)
         : pinned_core(o.comp_, alloc_traits::select_on_container_copy_construction(o.alloc_)) { append_copy(o); }
     pinned_core(const pinned_core& o, const std::type_identity_t<Allocator>& alloc) : pinned_core(o.comp_, alloc) { append_copy(o); }
 
     pinned_core(pinned_core&& o) noexcept(std::is_nothrow_copy_constructible_v<Compare>) : comp_(o.comp_), alloc_(std::move(o.alloc_)), tree_(std::move(o.tree_)) {}
-    pinned_core(pinned_core&& o, const std::type_identity_t<Allocator>& alloc) : pinned_core(o.comp_, alloc) {
+    pinned_core(pinned_core&& o, const std::type_identity_t<Allocator>& alloc)
+        noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_copy_constructible_v<Compare>) : pinned_core(o.comp_, alloc) {
         if (same_alloc(o)) steal(o);
         else append_move(o);
     }
@@ -316,7 +331,8 @@ public:
         append_copy(o);
         return *this;
     }
-    pinned_core& operator=(pinned_core&& o) noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_move_assignable_v<Compare>) {
+    pinned_core& operator=(pinned_core&& o) noexcept((alloc_traits::is_always_equal::value || alloc_traits::propagate_on_container_move_assignment::value) &&
+                                                     std::is_nothrow_move_assignable_v<Compare>) {
         if (this == std::addressof(o)) return *this;
         clear();
         comp_ = std::move(o.comp_);
@@ -350,7 +366,9 @@ public:
 
     [[nodiscard]] bool empty() const noexcept { return tree_.empty(); }
     size_type size() const noexcept { return tree_.size(); }
-    size_type max_size() const noexcept { return static_cast<size_type>(std::numeric_limits<difference_type>::max()) / sizeof(element); }
+    size_type max_size() const noexcept {
+        return std::min<size_type>(alloc_traits::max_size(alloc_), static_cast<size_type>(std::numeric_limits<difference_type>::max()) / sizeof(element));
+    }
 
     // ------------------------------------------------------- lookup
 
@@ -420,6 +438,13 @@ public:
         for (; first != last; ++first) emplace_hint(end(), *first);
     }
     void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
+#if VIBES_CPP23_RANGES
+    template<elements_of<value_type> R>
+    void insert_range(R&& r) {
+        if constexpr (std::ranges::common_range<R> && input_iterator<std::ranges::iterator_t<R>>) insert(std::ranges::begin(r), std::ranges::end(r));
+        else for (auto&& v : r) emplace_hint(end(), std::forward<decltype(v)>(v));
+    }
+#endif
 
     template<class... Args>
     inserted emplace(Args&&... args) { return result(emplace_at(anywhere(), std::forward<Args>(args)...)); }
@@ -500,7 +525,8 @@ public:
         tree_.release(alloc_);
     }
 
-    void swap(pinned_core& o) noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_swappable_v<Compare>) {
+    // Allocators don't throw when they are swapped, and unequal ones that stay behind are not allowed.
+    void swap(pinned_core& o) noexcept(std::is_nothrow_swappable_v<Compare>) {
         using std::swap;
         if constexpr (alloc_traits::propagate_on_container_swap::value) swap(alloc_, o.alloc_);
         swap(comp_, o.comp_);
@@ -510,7 +536,7 @@ public:
     friend bool operator==(const pinned_core& a, const pinned_core& b) {
         return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin());
     }
-    friend auto operator<=>(const pinned_core& a, const pinned_core& b) {
+    friend auto operator<=>(const pinned_core& a, const pinned_core& b) requires ordered_values<Key, Mapped> {
         const auto by = []<class T>(const T& x, const T& y) {
             if constexpr (std::three_way_comparable<T>) return x <=> y;
             else return x < y ? std::weak_ordering::less : y < x ? std::weak_ordering::greater : std::weak_ordering::equivalent;

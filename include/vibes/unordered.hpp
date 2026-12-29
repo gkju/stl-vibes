@@ -1,6 +1,7 @@
 #pragma once
 
 #include "detail/failure.hpp"
+#include "detail/guides.hpp"
 #include "detail/hash_table.hpp"
 #include "detail/quiet.hpp"
 
@@ -10,6 +11,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <memory_resource>
 #include <span>
 #include <stdexcept>
 #include <tuple>
@@ -361,7 +363,8 @@ public:
     // ------------------------------------------------- construction
 
     stable_table() noexcept(std::is_nothrow_default_constructible_v<Hash> && std::is_nothrow_default_constructible_v<Equal> &&
-                            std::is_nothrow_default_constructible_v<Allocator>) = default;
+                            std::is_nothrow_default_constructible_v<Allocator>)
+        requires std::is_default_constructible_v<Hash> && std::is_default_constructible_v<Equal> && std::is_default_constructible_v<Allocator> = default;
     explicit stable_table(size_type buckets, const Hash& hash = Hash(), const Equal& equal = Equal(), const Allocator& alloc = Allocator())
         : hash_(hash), equal_(equal), alloc_(alloc) { if (buckets) rehash(buckets); }
     stable_table(size_type buckets, const Allocator& alloc) : stable_table(buckets, Hash(), Equal(), alloc) {}
@@ -380,6 +383,21 @@ public:
     stable_table(std::initializer_list<value_type> values, size_type buckets, const Allocator& alloc) : stable_table(values, buckets, Hash(), Equal(), alloc) {}
     stable_table(std::initializer_list<value_type> values, size_type buckets, const Hash& hash, const Allocator& alloc)
         : stable_table(values, buckets, hash, Equal(), alloc) {}
+    template<input_iterator I>
+    stable_table(I first, I last, const Allocator& alloc) : stable_table(first, last, 0, Hash(), Equal(), alloc) {}
+    stable_table(std::initializer_list<value_type> values, const Allocator& alloc) : stable_table(values, 0, Hash(), Equal(), alloc) {}
+#if VIBES_CPP23_RANGES
+    template<elements_of<value_type> R>
+    stable_table(std::from_range_t, R&& r, size_type buckets = 0, const Hash& hash = Hash(), const Equal& equal = Equal(), const Allocator& alloc = Allocator())
+        : stable_table(buckets, hash, equal, alloc) { insert_range(std::forward<R>(r)); }
+    template<elements_of<value_type> R>
+    stable_table(std::from_range_t, R&& r, size_type buckets, const Allocator& alloc) : stable_table(std::from_range, std::forward<R>(r), buckets, Hash(), Equal(), alloc) {}
+    template<elements_of<value_type> R>
+    stable_table(std::from_range_t, R&& r, size_type buckets, const Hash& hash, const Allocator& alloc)
+        : stable_table(std::from_range, std::forward<R>(r), buckets, hash, Equal(), alloc) {}
+    template<elements_of<value_type> R>
+    stable_table(std::from_range_t, R&& r, const Allocator& alloc) : stable_table(std::from_range, std::forward<R>(r), 0, Hash(), Equal(), alloc) {}
+#endif
 
     stable_table(const stable_table& o)
         : stable_table(0, o.hash_, o.equal_, alloc_traits::select_on_container_copy_construction(o.alloc_)) { copy_elements(o); }
@@ -387,7 +405,8 @@ public:
 
     stable_table(stable_table&& o) noexcept(std::is_nothrow_copy_constructible_v<Hash> && std::is_nothrow_copy_constructible_v<Equal>)
         : hash_(o.hash_), equal_(o.equal_), alloc_(std::move(o.alloc_)) { steal(o); }
-    stable_table(stable_table&& o, const std::type_identity_t<Allocator>& alloc) : stable_table(0, o.hash_, o.equal_, alloc) {
+    stable_table(stable_table&& o, const std::type_identity_t<Allocator>& alloc)
+        noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_copy_constructible_v<Hash> && std::is_nothrow_copy_constructible_v<Equal>) : stable_table(0, o.hash_, o.equal_, alloc) {
         if (same_alloc(o)) steal(o);
         else move_elements(o);
     }
@@ -408,7 +427,8 @@ public:
         copy_elements(o);
         return *this;
     }
-    stable_table& operator=(stable_table&& o) noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_move_assignable_v<Hash> &&
+    stable_table& operator=(stable_table&& o) noexcept((alloc_traits::is_always_equal::value || alloc_traits::propagate_on_container_move_assignment::value) &&
+                                                       std::is_nothrow_move_assignable_v<Hash> &&
                                                        std::is_nothrow_move_assignable_v<Equal>) {
         if (this == std::addressof(o)) return *this;
         constexpr bool new_alloc = alloc_traits::propagate_on_container_move_assignment::value;
@@ -450,7 +470,9 @@ public:
 
     [[nodiscard]] bool empty() const noexcept { return index_.size() == 0; }
     size_type size() const noexcept { return index_.size(); }
-    size_type max_size() const noexcept { return static_cast<size_type>(std::numeric_limits<difference_type>::max()) / (sizeof(element) + 2 * sizeof(void*)); }
+    size_type max_size() const noexcept {
+        return std::min<size_type>(alloc_traits::max_size(alloc_), static_cast<size_type>(std::numeric_limits<difference_type>::max()) / (sizeof(element) + 2 * sizeof(void*)));
+    }
 
     // ------------------------------------------------------- lookup
 
@@ -525,6 +547,13 @@ public:
         for (; first != last; ++first) emplace(*first);
     }
     void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
+#if VIBES_CPP23_RANGES
+    template<elements_of<value_type> R>
+    void insert_range(R&& r) {
+        if constexpr (std::ranges::common_range<R> && input_iterator<std::ranges::iterator_t<R>>) insert(std::ranges::begin(r), std::ranges::end(r));
+        else for (auto&& v : r) emplace(std::forward<decltype(v)>(v));
+    }
+#endif
 
     template<class... Args>
     std::pair<iterator, bool> emplace(Args&&... args) {
@@ -616,7 +645,8 @@ public:
         index_.forget_all();
     }
 
-    void swap(stable_table& o) noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_swappable_v<Hash> && std::is_nothrow_swappable_v<Equal>) {
+    // Allocators don't throw when they are swapped, and unequal ones that stay behind are not allowed.
+    void swap(stable_table& o) noexcept(std::is_nothrow_swappable_v<Hash> && std::is_nothrow_swappable_v<Equal>) {
         using std::swap;
         if constexpr (alloc_traits::propagate_on_container_swap::value) swap(alloc_, o.alloc_);
         swap(hash_, o.hash_);
@@ -627,15 +657,6 @@ public:
     friend void swap(stable_table& a, stable_table& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
     friend bool operator==(const stable_table& a, const stable_table& b) { return a.equals(b); }
-    template<class Pred>
-    friend size_type erase_if(stable_table& t, Pred pred) {
-        const size_type before = t.size();
-        for (auto it = t.begin(); it != t.end();) {
-            if (pred(*it)) it = t.erase(it);
-            else ++it;
-        }
-        return before - t.size();
-    }
 
     // ------------------------------------------------------ buckets
 
@@ -1300,17 +1321,26 @@ private:
 
     arena<element> arena_;
     index index_;
-    [[no_unique_address]] Hash hash_;
-    [[no_unique_address]] Equal equal_;
-    [[no_unique_address]] Allocator alloc_;
+    // Values even for types whose default constructor does nothing, such as pointers to functions.
+    [[no_unique_address]] Hash hash_ = Hash();
+    [[no_unique_address]] Equal equal_ = Equal();
+    [[no_unique_address]] Allocator alloc_ = Allocator();
 };
+
+template<class T, class Pred>
+std::size_t erase_where(T& t, Pred& pred) {
+    const std::size_t before = t.size();
+    for (auto it = t.begin(); it != t.end();) {
+        if (pred(*it)) it = t.erase(it);
+        else ++it;
+    }
+    return before - t.size();
+}
 
 } // namespace detail::hashing
 
-// std::unordered_set and std::unordered_map as C++11 describes them, plus the
-// later members that need no node handles: contains, try_emplace,
-// insert_or_assign, erase_if and lookups with other key types. There is no
-// extract, merge or node_type.
+// std::unordered_set and std::unordered_map as of C++23, but without
+// extract, merge and node_type.
 //
 // References, pointers and iterators stay valid until their element is erased.
 // Unlike in std, that includes iterators across a rehash. Local iterators
@@ -1324,10 +1354,113 @@ private:
 // Hash functions and comparisons must not change the table. While an element is being made or
 // erased, nothing may swap the table, move it away or move elements into it, but m = map() works.
 template<class Key, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>, class Allocator = std::allocator<Key>>
-using unordered_set = detail::hashing::stable_table<Key, void, Hash, Equal, Allocator>;
+class unordered_set : public detail::hashing::stable_table<Key, void, Hash, Equal, Allocator> {
+    using core = detail::hashing::stable_table<Key, void, Hash, Equal, Allocator>;
 
-template<class Key, class Mapped, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>,
-         class Allocator = std::allocator<std::pair<const Key, Mapped>>>
-using unordered_map = detail::hashing::stable_table<Key, Mapped, Hash, Equal, Allocator>;
+public:
+    using core::core;
+    unordered_set() = default;
+    unordered_set(const unordered_set&) = default;
+    unordered_set(unordered_set&&) = default;
+    unordered_set(const unordered_set& o, const std::type_identity_t<Allocator>& alloc) : core(o, alloc) {}
+    unordered_set(unordered_set&& o, const std::type_identity_t<Allocator>& alloc) noexcept(std::is_nothrow_constructible_v<core, core, const Allocator&>) : core(std::move(o), alloc) {}
+    unordered_set& operator=(const unordered_set&) = default;
+    unordered_set& operator=(unordered_set&&) = default;
+    unordered_set& operator=(std::initializer_list<typename core::value_type> values) {
+        core::operator=(values);
+        return *this;
+    }
+
+    void swap(unordered_set& o) noexcept(noexcept(std::declval<core&>().swap(o))) { core::swap(o); }
+    friend void swap(unordered_set& a, unordered_set& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
+};
+
+template<detail::guides::iterator I, detail::guides::hash H = std::hash<detail::guides::element_t<I>>, detail::guides::not_allocator E = std::equal_to<detail::guides::element_t<I>>, detail::guides::allocator A = std::allocator<detail::guides::element_t<I>>>
+unordered_set(I, I, std::size_t = 0, H = H(), E = E(), A = A()) -> unordered_set<detail::guides::element_t<I>, H, E, A>;
+template<detail::guides::iterator I, detail::guides::allocator A>
+unordered_set(I, I, std::size_t, A) -> unordered_set<detail::guides::element_t<I>, std::hash<detail::guides::element_t<I>>, std::equal_to<detail::guides::element_t<I>>, A>;
+template<detail::guides::iterator I, detail::guides::allocator A>
+unordered_set(I, I, A) -> unordered_set<detail::guides::element_t<I>, std::hash<detail::guides::element_t<I>>, std::equal_to<detail::guides::element_t<I>>, A>;
+template<detail::guides::iterator I, detail::guides::hash H, detail::guides::allocator A>
+unordered_set(I, I, std::size_t, H, A) -> unordered_set<detail::guides::element_t<I>, H, std::equal_to<detail::guides::element_t<I>>, A>;
+template<class K, detail::guides::hash H = std::hash<K>, detail::guides::not_allocator E = std::equal_to<K>, detail::guides::allocator A = std::allocator<K>>
+unordered_set(std::initializer_list<K>, std::size_t = 0, H = H(), E = E(), A = A()) -> unordered_set<K, H, E, A>;
+template<class K, detail::guides::allocator A>
+unordered_set(std::initializer_list<K>, std::size_t, A) -> unordered_set<K, std::hash<K>, std::equal_to<K>, A>;
+template<class K, detail::guides::allocator A>
+unordered_set(std::initializer_list<K>, A) -> unordered_set<K, std::hash<K>, std::equal_to<K>, A>;
+template<class K, detail::guides::hash H, detail::guides::allocator A>
+unordered_set(std::initializer_list<K>, std::size_t, H, A) -> unordered_set<K, H, std::equal_to<K>, A>;
+#if VIBES_CPP23_RANGES
+template<std::ranges::input_range R, detail::guides::hash H = std::hash<std::ranges::range_value_t<R>>, detail::guides::not_allocator E = std::equal_to<std::ranges::range_value_t<R>>, detail::guides::allocator A = std::allocator<std::ranges::range_value_t<R>>>
+unordered_set(std::from_range_t, R&&, std::size_t = 0, H = H(), E = E(), A = A()) -> unordered_set<std::ranges::range_value_t<R>, H, E, A>;
+template<std::ranges::input_range R, detail::guides::allocator A>
+unordered_set(std::from_range_t, R&&, std::size_t, A) -> unordered_set<std::ranges::range_value_t<R>, std::hash<std::ranges::range_value_t<R>>, std::equal_to<std::ranges::range_value_t<R>>, A>;
+template<std::ranges::input_range R, detail::guides::allocator A>
+unordered_set(std::from_range_t, R&&, A) -> unordered_set<std::ranges::range_value_t<R>, std::hash<std::ranges::range_value_t<R>>, std::equal_to<std::ranges::range_value_t<R>>, A>;
+template<std::ranges::input_range R, detail::guides::hash H, detail::guides::allocator A>
+unordered_set(std::from_range_t, R&&, std::size_t, H, A) -> unordered_set<std::ranges::range_value_t<R>, H, std::equal_to<std::ranges::range_value_t<R>>, A>;
+#endif
+
+template<class Key, class Mapped, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>, class Allocator = std::allocator<std::pair<const Key, Mapped>>>
+class unordered_map : public detail::hashing::stable_table<Key, Mapped, Hash, Equal, Allocator> {
+    using core = detail::hashing::stable_table<Key, Mapped, Hash, Equal, Allocator>;
+
+public:
+    using core::core;
+    unordered_map() = default;
+    unordered_map(const unordered_map&) = default;
+    unordered_map(unordered_map&&) = default;
+    unordered_map(const unordered_map& o, const std::type_identity_t<Allocator>& alloc) : core(o, alloc) {}
+    unordered_map(unordered_map&& o, const std::type_identity_t<Allocator>& alloc) noexcept(std::is_nothrow_constructible_v<core, core, const Allocator&>) : core(std::move(o), alloc) {}
+    unordered_map& operator=(const unordered_map&) = default;
+    unordered_map& operator=(unordered_map&&) = default;
+    unordered_map& operator=(std::initializer_list<typename core::value_type> values) {
+        core::operator=(values);
+        return *this;
+    }
+
+    void swap(unordered_map& o) noexcept(noexcept(std::declval<core&>().swap(o))) { core::swap(o); }
+    friend void swap(unordered_map& a, unordered_map& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
+};
+
+template<detail::guides::iterator I, detail::guides::hash H = std::hash<detail::guides::key_of<I>>, detail::guides::not_allocator E = std::equal_to<detail::guides::key_of<I>>, detail::guides::allocator A = std::allocator<detail::guides::pair_of<I>>>
+unordered_map(I, I, std::size_t = 0, H = H(), E = E(), A = A()) -> unordered_map<detail::guides::key_of<I>, detail::guides::mapped_of<I>, H, E, A>;
+template<detail::guides::iterator I, detail::guides::allocator A>
+unordered_map(I, I, std::size_t, A) -> unordered_map<detail::guides::key_of<I>, detail::guides::mapped_of<I>, std::hash<detail::guides::key_of<I>>, std::equal_to<detail::guides::key_of<I>>, A>;
+template<detail::guides::iterator I, detail::guides::allocator A>
+unordered_map(I, I, A) -> unordered_map<detail::guides::key_of<I>, detail::guides::mapped_of<I>, std::hash<detail::guides::key_of<I>>, std::equal_to<detail::guides::key_of<I>>, A>;
+template<detail::guides::iterator I, detail::guides::hash H, detail::guides::allocator A>
+unordered_map(I, I, std::size_t, H, A) -> unordered_map<detail::guides::key_of<I>, detail::guides::mapped_of<I>, H, std::equal_to<detail::guides::key_of<I>>, A>;
+template<class K, class T, detail::guides::hash H = std::hash<std::remove_const_t<K>>, detail::guides::not_allocator E = std::equal_to<std::remove_const_t<K>>, detail::guides::allocator A = std::allocator<std::pair<const K, T>>>
+unordered_map(std::initializer_list<std::pair<K, T>>, std::size_t = 0, H = H(), E = E(), A = A()) -> unordered_map<std::remove_const_t<K>, T, H, E, A>;
+template<class K, class T, detail::guides::allocator A>
+unordered_map(std::initializer_list<std::pair<K, T>>, std::size_t, A) -> unordered_map<std::remove_const_t<K>, T, std::hash<std::remove_const_t<K>>, std::equal_to<std::remove_const_t<K>>, A>;
+template<class K, class T, detail::guides::allocator A>
+unordered_map(std::initializer_list<std::pair<K, T>>, A) -> unordered_map<std::remove_const_t<K>, T, std::hash<std::remove_const_t<K>>, std::equal_to<std::remove_const_t<K>>, A>;
+template<class K, class T, detail::guides::hash H, detail::guides::allocator A>
+unordered_map(std::initializer_list<std::pair<K, T>>, std::size_t, H, A) -> unordered_map<std::remove_const_t<K>, T, H, std::equal_to<std::remove_const_t<K>>, A>;
+#if VIBES_CPP23_RANGES
+template<std::ranges::input_range R, detail::guides::hash H = std::hash<detail::guides::range_key<R>>, detail::guides::not_allocator E = std::equal_to<detail::guides::range_key<R>>, detail::guides::allocator A = std::allocator<detail::guides::range_pair<R>>>
+unordered_map(std::from_range_t, R&&, std::size_t = 0, H = H(), E = E(), A = A()) -> unordered_map<detail::guides::range_key<R>, detail::guides::range_mapped<R>, H, E, A>;
+template<std::ranges::input_range R, detail::guides::allocator A>
+unordered_map(std::from_range_t, R&&, std::size_t, A) -> unordered_map<detail::guides::range_key<R>, detail::guides::range_mapped<R>, std::hash<detail::guides::range_key<R>>, std::equal_to<detail::guides::range_key<R>>, A>;
+template<std::ranges::input_range R, detail::guides::allocator A>
+unordered_map(std::from_range_t, R&&, A) -> unordered_map<detail::guides::range_key<R>, detail::guides::range_mapped<R>, std::hash<detail::guides::range_key<R>>, std::equal_to<detail::guides::range_key<R>>, A>;
+template<std::ranges::input_range R, detail::guides::hash H, detail::guides::allocator A>
+unordered_map(std::from_range_t, R&&, std::size_t, H, A) -> unordered_map<detail::guides::range_key<R>, detail::guides::range_mapped<R>, H, std::equal_to<detail::guides::range_key<R>>, A>;
+#endif
+
+template<class K, class H, class E, class A, class P>
+std::size_t erase_if(unordered_set<K, H, E, A>& s, P pred) { return detail::hashing::erase_where(s, pred); }
+template<class K, class T, class H, class E, class A, class P>
+std::size_t erase_if(unordered_map<K, T, H, E, A>& m, P pred) { return detail::hashing::erase_where(m, pred); }
+
+namespace pmr {
+template<class Key, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>>
+using unordered_set = vibes::unordered_set<Key, Hash, Equal, std::pmr::polymorphic_allocator<Key>>;
+template<class Key, class Mapped, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>>
+using unordered_map = vibes::unordered_map<Key, Mapped, Hash, Equal, std::pmr::polymorphic_allocator<std::pair<const Key, Mapped>>>;
+} // namespace pmr
 
 } // namespace vibes

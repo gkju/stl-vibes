@@ -74,8 +74,8 @@ enum class direction { unknown, up, down };
 
 template<class C, class K>
 constexpr direction direction_of =
-    std::is_same_v<C, std::less<K>> || std::is_same_v<C, std::less<>> || std::is_same_v<C, std::ranges::less> ? direction::up
-    : std::is_same_v<C, std::greater<K>> || std::is_same_v<C, std::greater<>> || std::is_same_v<C, std::ranges::greater> ? direction::down
+    std::is_same_v<C, std::less<K>> || std::is_same_v<C, std::less<const K>> || std::is_same_v<C, std::less<>> || std::is_same_v<C, std::ranges::less> ? direction::up
+    : std::is_same_v<C, std::greater<K>> || std::is_same_v<C, std::greater<const K>> || std::is_same_v<C, std::greater<>> || std::is_same_v<C, std::ranges::greater> ? direction::down
     : direction::unknown;
 
 template<class K> constexpr bool is_text = false;

@@ -3,22 +3,24 @@
 #include "detail/failure.hpp"
 #include "detail/pinned_core.hpp"
 
+#include <memory_resource>
 #include <stdexcept>
 
 namespace vibes {
 
-// std::map as of C++11, plus try_emplace, insert_or_assign, contains,
-// transparent lookup and erase_if, on a B- tree. Elements never move:
-// references, pointers and iterators stay valid until their element is erased.
-// There is no extract, merge or node_type. Erased memory is reused, and returned
-// to the allocator by clear() and the destructor. While an element is made or
+// std::map as of C++23, on a B- tree. Elements never move: references, pointers
+// and iterators stay valid until their element is erased. Erased memory is reused,
+// and returned to the allocator by clear() and the destructor. There is no
+// extract, merge or node_type. Mapped types may be incomplete where the
+// map is declared, keys may not. While an element is made or
 // erased, its own code may insert, erase, clear or look up in the same map, but not
 // swap or move it.
 template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
-class map : public detail::bminus::pinned_core<Key, T, Compare, Allocator> {
-    using core = detail::bminus::pinned_core<Key, T, Compare, Allocator>;
+class map : public detail::bminus::pinned_core<std::remove_const_t<Key>, T, Compare, Allocator> {
+    using core = detail::bminus::pinned_core<std::remove_const_t<Key>, T, Compare, Allocator>;
 
 public:
+    using key_type = Key; // Some programs write map<const K, T>, though std doesn't ask for that.
     using mapped_type = T;
     using typename core::value_type;
     using typename core::iterator;
@@ -26,6 +28,7 @@ public:
 
     class value_compare {
         friend class map;
+    protected:
         Compare comp;
         explicit value_compare(Compare c) : comp(std::move(c)) {}
     public:
@@ -40,7 +43,7 @@ public:
     map(const map&) = default;
     map(map&&) = default;
     map(const map& o, const std::type_identity_t<Allocator>& alloc) : core(o, alloc) {}
-    map(map&& o, const std::type_identity_t<Allocator>& alloc) : core(std::move(o), alloc) {}
+    map(map&& o, const std::type_identity_t<Allocator>& alloc) noexcept(std::is_nothrow_constructible_v<core, core, const Allocator&>) : core(std::move(o), alloc) {}
     map& operator=(const map&) = default;
     map& operator=(map&&) = default;
     map& operator=(std::initializer_list<value_type> values) {
@@ -78,6 +81,7 @@ public:
     template<class M>
     iterator insert_or_assign(const_iterator hint, Key&& k, M&& m) { return assign_at(this->near(hint), std::move(k), std::forward<M>(m)).first; }
 
+    void swap(map& o) noexcept(noexcept(std::declval<core&>().swap(o))) { core::swap(o); }
     friend void swap(map& a, map& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
 private:
@@ -97,26 +101,36 @@ private:
     }
 };
 
-template<detail::bminus::input_iterator I, class V = typename std::iterator_traits<I>::value_type, class K = std::remove_const_t<typename V::first_type>,
-         class T = typename V::second_type, class C = std::less<K>, class A = std::allocator<std::pair<const K, T>>>
-    requires(!requires { typename C::value_type; })
-map(I, I, C = C(), A = A()) -> map<K, T, C, A>;
-template<class K, class T, class C = std::less<K>, class A = std::allocator<std::pair<const K, T>>>
-    requires(!requires { typename C::value_type; })
+template<detail::guides::iterator I, detail::guides::not_allocator C = std::less<detail::guides::key_of<I>>, detail::guides::allocator A = std::allocator<detail::guides::pair_of<I>>>
+map(I, I, C = C(), A = A()) -> map<detail::guides::key_of<I>, detail::guides::mapped_of<I>, C, A>;
+template<class K, class T, detail::guides::not_allocator C = std::less<std::remove_const_t<K>>, detail::guides::allocator A = std::allocator<std::pair<const K, T>>>
 map(std::initializer_list<std::pair<K, T>>, C = C(), A = A()) -> map<std::remove_const_t<K>, T, C, A>;
+template<detail::guides::iterator I, detail::guides::allocator A>
+map(I, I, A) -> map<detail::guides::key_of<I>, detail::guides::mapped_of<I>, std::less<detail::guides::key_of<I>>, A>;
+template<class K, class T, detail::guides::allocator A>
+map(std::initializer_list<std::pair<K, T>>, A) -> map<std::remove_const_t<K>, T, std::less<std::remove_const_t<K>>, A>;
+#if VIBES_CPP23_RANGES
+template<std::ranges::input_range R, detail::guides::not_allocator C = std::less<detail::guides::range_key<R>>,
+         detail::guides::allocator A = std::allocator<detail::guides::range_pair<R>>>
+map(std::from_range_t, R&&, C = C(), A = A()) -> map<detail::guides::range_key<R>, detail::guides::range_mapped<R>, C, A>;
+template<std::ranges::input_range R, detail::guides::allocator A>
+map(std::from_range_t, R&&, A) -> map<detail::guides::range_key<R>, detail::guides::range_mapped<R>, std::less<detail::guides::range_key<R>>, A>;
+#endif
 
 // std::multimap in the same way. Equal keys lie next to each other, in the order
 // in which they were added, and count(k) reads only the nodes they are in.
 template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
-class multimap : public detail::bminus::pinned_core<Key, T, Compare, Allocator, true> {
-    using core = detail::bminus::pinned_core<Key, T, Compare, Allocator, true>;
+class multimap : public detail::bminus::pinned_core<std::remove_const_t<Key>, T, Compare, Allocator, true> {
+    using core = detail::bminus::pinned_core<std::remove_const_t<Key>, T, Compare, Allocator, true>;
 
 public:
+    using key_type = Key;
     using mapped_type = T;
     using typename core::value_type;
 
     class value_compare {
         friend class multimap;
+    protected:
         Compare comp;
         explicit value_compare(Compare c) : comp(std::move(c)) {}
     public:
@@ -131,7 +145,7 @@ public:
     multimap(const multimap&) = default;
     multimap(multimap&&) = default;
     multimap(const multimap& o, const std::type_identity_t<Allocator>& alloc) : core(o, alloc) {}
-    multimap(multimap&& o, const std::type_identity_t<Allocator>& alloc) : core(std::move(o), alloc) {}
+    multimap(multimap&& o, const std::type_identity_t<Allocator>& alloc) noexcept(std::is_nothrow_constructible_v<core, core, const Allocator&>) : core(std::move(o), alloc) {}
     multimap& operator=(const multimap&) = default;
     multimap& operator=(multimap&&) = default;
     multimap& operator=(std::initializer_list<value_type> values) {
@@ -141,20 +155,36 @@ public:
     }
 
     value_compare value_comp() const { return value_compare(this->key_comp()); }
+    void swap(multimap& o) noexcept(noexcept(std::declval<core&>().swap(o))) { core::swap(o); }
     friend void swap(multimap& a, multimap& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 };
 
-template<detail::bminus::input_iterator I, class V = typename std::iterator_traits<I>::value_type, class K = std::remove_const_t<typename V::first_type>,
-         class T = typename V::second_type, class C = std::less<K>, class A = std::allocator<std::pair<const K, T>>>
-    requires(!requires { typename C::value_type; })
-multimap(I, I, C = C(), A = A()) -> multimap<K, T, C, A>;
-template<class K, class T, class C = std::less<K>, class A = std::allocator<std::pair<const K, T>>>
-    requires(!requires { typename C::value_type; })
+template<detail::guides::iterator I, detail::guides::not_allocator C = std::less<detail::guides::key_of<I>>, detail::guides::allocator A = std::allocator<detail::guides::pair_of<I>>>
+multimap(I, I, C = C(), A = A()) -> multimap<detail::guides::key_of<I>, detail::guides::mapped_of<I>, C, A>;
+template<class K, class T, detail::guides::not_allocator C = std::less<std::remove_const_t<K>>, detail::guides::allocator A = std::allocator<std::pair<const K, T>>>
 multimap(std::initializer_list<std::pair<K, T>>, C = C(), A = A()) -> multimap<std::remove_const_t<K>, T, C, A>;
+template<detail::guides::iterator I, detail::guides::allocator A>
+multimap(I, I, A) -> multimap<detail::guides::key_of<I>, detail::guides::mapped_of<I>, std::less<detail::guides::key_of<I>>, A>;
+template<class K, class T, detail::guides::allocator A>
+multimap(std::initializer_list<std::pair<K, T>>, A) -> multimap<std::remove_const_t<K>, T, std::less<std::remove_const_t<K>>, A>;
+#if VIBES_CPP23_RANGES
+template<std::ranges::input_range R, detail::guides::not_allocator C = std::less<detail::guides::range_key<R>>,
+         detail::guides::allocator A = std::allocator<detail::guides::range_pair<R>>>
+multimap(std::from_range_t, R&&, C = C(), A = A()) -> multimap<detail::guides::range_key<R>, detail::guides::range_mapped<R>, C, A>;
+template<std::ranges::input_range R, detail::guides::allocator A>
+multimap(std::from_range_t, R&&, A) -> multimap<detail::guides::range_key<R>, detail::guides::range_mapped<R>, std::less<detail::guides::range_key<R>>, A>;
+#endif
 
 template<class K, class T, class C, class A, class P>
 std::size_t erase_if(map<K, T, C, A>& m, P pred) { return detail::bminus::erase_where(m, pred); }
 template<class K, class T, class C, class A, class P>
 std::size_t erase_if(multimap<K, T, C, A>& m, P pred) { return detail::bminus::erase_where(m, pred); }
+
+namespace pmr {
+template<class Key, class T, class Compare = std::less<Key>>
+using map = vibes::map<Key, T, Compare, std::pmr::polymorphic_allocator<std::pair<const Key, T>>>;
+template<class Key, class T, class Compare = std::less<Key>>
+using multimap = vibes::multimap<Key, T, Compare, std::pmr::polymorphic_allocator<std::pair<const Key, T>>>;
+} // namespace pmr
 
 } // namespace vibes
