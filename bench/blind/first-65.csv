@@ -1,0 +1,66 @@
+package,uses_in_1000_lines,result,busy,kernel,bandwidth,stl_share,parts
+libgav1,0.05,"fails busy, kernel, stl_share (beside other work only)",0.893,0.515,0.046,0.001,range=0.001
+cpuinfo,0.00,no workload runs,,,,,
+kitemmodels,0.05,fails stl_share,0.919,0.194,0.031,0.0,
+kmime,0.28,fails stl_share,0.943,0.0,0.009,0.01,ordered=0.010
+kf6-kitemmodels,0.05,"fails kernel, stl_share",0.93,0.381,0.039,0.0,
+kiconthemes,0.14,"fails kernel, stl_share",0.915,0.395,0.012,0.0,
+kf6-kcodecs,0.27,fails stl_share,0.934,0.004,0.011,0.055,range=0.055
+volk,0.08,fails stl_share,0.933,0.002,0.004,0.0,
+apt,4.30,"fails kernel, stl_share",0.905,0.554,0.039,0.025,unordered=0.022 sort=0.003
+simdjson,0.03,no workload runs,,,,,
+libtorrent-rasterbar,1.62,no workload runs,,,,,
+opencc,2.32,fails stl_share,0.925,0.169,0.065,0.0,
+opensubdiv,0.07,fails stl_share,0.928,0.2,0.057,0.002,range=0.002
+zxing-cpp,0.71,fails stl_share,0.91,0.207,0.024,0.039,range=0.036 unordered=0.002 ordered=0.001 sort=0.000
+xsimd,0.10,fails stl_share,0.927,0.002,0.001,0.0,
+qt6-5compat,0.11,fails stl_share,0.94,0.002,0.001,0.0,
+gpsbabel,0.11,fails stl_share,0.938,0.161,0.025,0.0,
+qca2,0.14,"fails busy, kernel, stl_share (beside other work only)",0.725,0.374,0.031,0.002,ordered=0.002
+libsigc++-3.0,0.00,original does not configure,,,,,
+embree,0.34,original does not compile,,,,,
+rnp,0.27,fails stl_share,0.924,0.116,0.01,0.0,
+libsigc++-2.0,0.00,original does not configure,,,,,
+kconfig,0.09,"fails kernel, stl_share",0.906,0.513,0.024,0.0,
+libpodofo,0.87,"fails kernel, stl_share",0.921,0.579,0.032,0.025,ordered=0.025
+clucene-core,0.11,"fails busy, stl_share (beside other work only)",0.848,0.224,0.033,0.001,ordered=0.001
+kdevelop,0.31,fails stl_share,0.935,0.126,0.046,0.006,range=0.004 sort=0.002
+onetbb,0.07,original does not compile,,,,,
+spdlog,0.63,no workload runs,,,,,
+libheif,0.70,fails stl_share,0.944,0.035,0.009,0.0,ordered=0.000
+avogadrolibs,1.44,fails kernel,0.92,0.567,0.048,0.126,ordered=0.126
+kcodecs,0.16,fails stl_share,0.931,0.0,0.011,0.0,
+openvdb,0.66,not tried,,,,,
+cjs,0.40,not tried,,,,,
+imath,0.00,not tried,,,,,
+kdsoap,0.08,not tried,,,,,
+zfp,0.00,not tried,,,,,
+gjs,0.41,not tried,,,,,
+uchardet,0.00,not tried,,,,,
+qt6-svg,0.09,not tried,,,,,
+libime,2.35,not tried,,,,,
+qt6-imageformats,0.00,not tried,,,,,
+snappy,0.31,not tried,,,,,
+marisa,0.12,not tried,,,,,
+graphite2,0.00,not tried,,,,,
+proj,0.59,not tried,,,,,
+charls,0.00,not tried,,,,,
+harfbuzz,0.01,not tried,,,,,
+gdcm,0.74,not tried,,,,,
+kio,0.35,not tried,,,,,
+galera-4,0.45,not tried,,,,,
+log4cplus,1.26,not tried,,,,,
+qt6-positioning,0.08,not tried,,,,,
+qt6-3d,0.37,not tried,,,,,
+exiv2,0.57,not tried,,,,,
+pthreadpool,0.00,not tried,,,,,
+libopenshot,1.41,not tried,,,,,
+lib2geom,1.37,not tried,,,,,
+jpeg-xl,0.56,not tried,,,,,
+openexr,0.24,not tried,,,,,
+simdutf,0.04,not tried,,,,,
+chromaprint,0.46,not tried,,,,,
+tomlplusplus,0.12,not tried,,,,,
+openjph,0.00,not tried,,,,,
+adios2,1.85,not tried,,,,,
+gnuradio,0.32,not tried,,,,,
