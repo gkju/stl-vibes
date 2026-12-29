@@ -719,15 +719,16 @@ protected:
     }
 
     // Nothing here changes the container until every allocation, construction
-    // and comparison that can throw has succeeded.
+    // and comparison that can throw has succeeded. 'find' goes on by reference: Clang copies
+    // a hint with a load that is wider than the stores just before it, and that load stalls.
     template<class Find, class... Args>
-    std::pair<iterator, bool> insert_at(Find find, const Key& k, Args&&... args) {
+    std::pair<iterator, bool> insert_at(Find&& find, const Key& k, Args&&... args) {
         cursor c;
         if (find(c, k)) return {here(c), false};
         return add<false>(c, find, std::forward<Args>(args)...);
     }
     template<class Find, class... Args>
-    std::pair<iterator, bool> emplace_at(Find find, Args&&... args) {
+    std::pair<iterator, bool> emplace_at(Find&& find, Args&&... args) {
         // When the arguments contain the key, look before constructing anything.
         if constexpr (has_key<Key, is_map, std::remove_cvref_t<Args>...>) {
             return insert_at(find, key_in(args...), std::forward<Args>(args)...);
