@@ -28,11 +28,11 @@ With only the versions that keep the guarantees of `std`:
 
 | Program | Speed relative to `std` | Lowest and highest input |
 | --- | --: | --: |
-| fastBPE | 1.54× | 1.54× to 1.54× |
+| fastBPE | 1.54× | 1.53× to 1.54× |
 | SymEngine | 1.25× | 0.98× to 1.48× |
 | Assimp | 1.24× | 1.23× to 1.25× |
 | HiGHS | 1.14× | 1.00× to 1.81× |
-| OpenFst | 1.11× | 1.08× to 1.18× |
+| OpenFst | 1.11× | 1.08× to 1.17× |
 | Draco | 1.09× | 1.01× to 1.17× |
 | Cppcheck | 1.04× | one input |
 | Gmsh | 1.03× | 1.00× to 1.08× |

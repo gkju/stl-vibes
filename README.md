@@ -15,14 +15,14 @@ C++20 · headers only · nothing to install · Apache 2.0 · **[experimental](#s
 
 ## Try it
 
-**See it on your machine.** This builds Dijkstra's algorithm twice from the same source, with `std::set` and with `vibes::set`, and prints the seconds each one takes. Its gain is below the average of our 23 classic programs.
+**See it on your machine.** This counts the words of a generated text and sorts them by frequency, first with `std::unordered_map` and `std::sort`, then with ours, and prints the seconds each one takes. On our Zen 5 it gains 1.39×, less than the average of our 23 classic programs.
 
 ```sh
 git clone https://github.com/gkju/stl-vibes
 for lib in 0 2; do   # 0 is std, 2 is stl-vibes
   g++ -std=c++20 -O3 -march=native -Istl-vibes/include -DLIBRARY=$lib \
-    stl-vibes/bench/classic/dijkstra.cpp -o dijkstra$lib
-  ./dijkstra$lib 300000 1
+    stl-vibes/bench/classic/word_frequency.cpp -o words$lib
+  ./words$lib 2000000 1
 done
 ```
 
@@ -101,7 +101,7 @@ A compiler's profile-guided optimisation arranges code by what a program did in 
 
 ![bedtools intersect takes 32.2 ms with std and PGO, 32.7 ms with stl-vibes and PGO, and 26.9 ms with pogo++](bench/images/pogo.png)
 
-In `bedtools intersect` it replaced one map by a bitset for the hot keys, with a tree for the rest. All three builds use the compiler's PGO. It found something to change in 1 of our 11 projects, so expect it to help where numbers follow a pattern, and not elsewhere. It never swaps an ordered container for a hash table by itself.
+In `bedtools intersect` it replaced one map by a bitset for the hot keys, with a tree for the rest. All three builds use the compiler's PGO. So does the average of 1.11× in the picture, which compares `std` with PGO and stl-vibes with PGO. Without PGO it is the 1.12× from the top of this page. It found something to change in 1 of our 11 projects, so expect it to help where numbers follow a pattern, and not elsewhere. It never swaps an ordered container for a hash table by itself.
 
 One command records a run of your program, picks the types and switches the project:
 
@@ -121,7 +121,7 @@ python3 stl-vibes/tools/switch.py path/to/project --profile '{build}/myprogram t
 | Best version of the ordered containers for each program, as in the pictures | 1.12× | 1.81× |
 
 - **How the best version is chosen:** only where our checker finds it safe, on training inputs, and then timed on others. Hash containers always keep the guarantees of `std`, and an ordered container stays ordered.
-- **What gains most:** the [classic programs](bench/classic/README.md) are short textbook ones that spend most of their time in containers and sorts. They range from 1.00× to 5.20×. Without the two that gain most, their averages are 1.60× and 1.65×.
+- **What gains most:** the [classic programs](bench/classic/README.md) are short textbook ones that spend most of their time in containers and sorts. They range from 1.00× to 5.20×. Without the two that gain most, their averages are 1.60× and 1.65×. Dijkstra's algorithm uses a set in both versions, though a `priority_queue` is the usual choice. Without it the averages are 1.78× and 1.83×.
 - **What loses most:** `bedtools merge` runs at 0.94× and `bedtools closest` at 0.96×. The other losses are 2% or less.
 - **The one command** makes its own choices, so its results differ. On inputs of bedtools, HiGHS and Ninja it ran between 0.93× (Ninja's manifest parser) and 1.79× (one HiGHS input).
 - **Conditions:** one core of a Ryzen 9 9950X3D, GCC 15.2, `-O3 -march=znver5`, the library at commit ff42d03. Three of the projects needed a small exception. [How we measure, and all exceptions](bench/README.md)
@@ -139,7 +139,7 @@ This is a drop-in improvement for the STL, not for state-of-the-art specialised 
 | AVX-512 F, BW and VL | All vector code. DQ, VBMI, VBMI2 and VP2INTERSECT are used too where they help |
 | Only AVX2 or SSE2 | The same results. The trees and flat tables remain, and the hash tables use SSE2. Sorts and most algorithms go to the standard library or plain loops. We have hardly any timings of this |
 
-**Planned:** AVX2 versions of the vector code, AVX10.2, and the AVX-512 extensions of Zen 5 that we don't use yet. After that, dense linear algebra such as BLAS, and ports to Rust, Node.js and Go. The [roadmap](ROADMAP.md) has the details.
+**Planned:** AVX2 versions of the vector code, AVX10.2, the AVX-512 extensions of Zen 5 that we don't use yet, and a vectorised `priority_queue`. After that, dense linear algebra such as BLAS, and ports to Rust, Node.js and Go. The [roadmap](ROADMAP.md) has the details.
 
 For questions and bug reports, open an issue or write to root@gkju.dev.
 

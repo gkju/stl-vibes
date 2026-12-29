@@ -94,7 +94,7 @@ Peak is the most elements held in containers at once, small then large input. It
 | [closest_pair](closest_pair.cpp) | `set`, `sort` | 20, 104 | KACTL |
 | [intervals](intervals.cpp) | `set` | 438, 805,817 | KACTL, changed |
 | [longest_increasing](longest_increasing.cpp) | `set` | 68, 3,429 | TheAlgorithms |
-| [dijkstra](dijkstra.cpp) | `set` | 643, 184,591 | Wikipedia description |
+| [dijkstra](dijkstra.cpp) | `set` in both versions. A `priority_queue` is the usual choice | 643, 184,591 | Wikipedia description |
 | [window_median](window_median.cpp) | `set` | 126, 1,002 | TheAlgorithms, changed |
 | [manhattan_mst](manhattan_mst.cpp) | `map`, `sort` | 76, 1,027 | KACTL |
 | [word_index](word_index.cpp) | `map` | 401, 35,331 | Textbook exercise |
