@@ -1374,7 +1374,7 @@ private:
             if (!has_room()) {
                 const bool no_table = most_unplaced && !index_.allocated();
                 rebuild(no_table ? std::max(index::cells_for(size() + 1), index::width) : index_.cells_for_one_more());
-                if (no_table) h = hash_with(hash_, k); // Nobody needed it so far.
+                if constexpr (!saves_hash) if (no_table) h = hash_with(hash_, k); // Nobody needed it so far.
             }
             if (std_allocator<Allocator> || !(index_.state() & 2)) return {place_of(), h};
             index_.set_state(1); // The allocator may have changed the container.
@@ -1518,6 +1518,9 @@ private:
                 const Key& k = index_.key(pos);
                 place(fresh.table, *index_.cell(pos), hash_with(hash_, k), k);
             });
+        } else if (most_unplaced && !index_.allocated() && fresh.table.groups() == 1) {
+            // The first few elements get their table. No key is there yet, so nothing has to be searched.
+            fresh.table.fill([&](auto put) { for_each([&](place_of e) { put(hash_of(e.get()), e); }); });
         } else {
             for_each_hashed(fresh.table, [&](place_of e, std::uint64_t h) { place(fresh.table, e, h, types::key_of(e->value)); });
         }
