@@ -28,9 +28,11 @@ import platform
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -60,6 +62,15 @@ class failed(Exception):
     pass
 
 
+def ways_to_stop():
+    """Ctrl-C, kill, and closing the terminal, unless the caller ignores them, as nohup does."""
+    return [s for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP) if signal.getsignal(s) != signal.SIG_IGN]
+
+
+def stop(*_):
+    raise KeyboardInterrupt
+
+
 def say(text):
     print(text, flush=True)
 
@@ -78,6 +89,7 @@ class project:
         self.work = (o.work or self.source.with_name(self.source.name + "-vibes")).resolve()
         self.state_file = self.work / "state.json"
         self.used = self.work / "launcher-used"
+        self.started = False
         self.other, self.clean = bool(o.build), o.clean
         if o.undo and (state := self.state()):
             self.other, self.clean = state["in_place"], o.clean or state["clean"]
@@ -112,6 +124,7 @@ class project:
                 raise failed(f"{self.work} belongs to another project, {state['project']}. Choose another folder with --work.")
         self.work.mkdir(parents=True, exist_ok=True)
         self.write_state({})
+        self.started = True
 
     def run(self, name, command, cwd=None, env=None, shell=False):
         """Runs a command with its output in a log, and tells whether it worked."""
@@ -201,6 +214,8 @@ class project:
         ok, log = self.run(f"{which}-configure", [
             "cmake", "-S", self.source, "-B", folder, *generator, "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
             f"-DCMAKE_CXX_COMPILER_LAUNCHER={self.work / 'launcher'}", "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF", *self.o.cmake])
+        if not ok and which != "original":
+            self.give_up(f"CMake could not configure the {which} version, {{back}}:\n{log_end(log)}\nThe whole log is {log}.")
         if not ok:
             raise failed(f"CMake could not configure the project:\n{log_end(log)}\nThe whole log is {log}. CMake options go after --.")
         targets = [x for t in self.o.target for x in ("--target", t)]
@@ -350,11 +365,20 @@ class project:
         before, files = self.work / "before", state["files"]
         if files is None: # The switch did not finish.
             files = {str(f.relative_to(before)): None for f in before.rglob("*") if f.is_file()}
+            files = {n: None for n in files if not unfinished(before / n, self.source / n)}
         return {n: sha for n, sha in files.items() if not same(before / n, self.source / n)} # git may have put them back.
 
     def undo(self):
         """Puts back every file that is still as the tool left it. Returns how many, those
-        with other changes, and those that it could not write."""
+        with other changes, and those that it could not write. Nothing can stop it halfway."""
+        stops = {s: signal.signal(s, signal.SIG_IGN) for s in ways_to_stop()}
+        try:
+            return self.put_back()
+        finally:
+            for s, was in stops.items():
+                signal.signal(s, was)
+
+    def put_back(self):
         files = self.still_switched()
         changed, errors = [], []
         for name, sha in files.items():
@@ -398,6 +422,14 @@ class project:
 def same(a, b):
     try:
         return a.read_bytes() == b.read_bytes()
+    except OSError:
+        return False
+
+
+def unfinished(copy, source):
+    """Whether the tool was stopped while it copied this file. Then it had not changed it yet."""
+    try:
+        return len(a := copy.read_bytes()) < len(b := source.read_bytes()) and b.startswith(a)
     except OSError:
         return False
 
@@ -472,8 +504,8 @@ def choose(p, tool, commands):
     step(f"Recording {p.o.profile}")
     try:
         found = p.record("recording", profiler)
-    except (failed, KeyboardInterrupt) as e:
-        p.give_up(f"{str(e) or 'Stopped'}\nThe project is not switched, {{back}}.")
+    except failed as e:
+        p.give_up(f"{e}\nThe project is not switched, {{back}}.")
     _, changed, errors = p.undo()
     if changed or errors:
         p.give_up("The files changed while the program was recorded, {back}.")
@@ -541,6 +573,8 @@ def switch(p):
     files, text, _ = change(p, tool, commands, "switched", leave, more)
     if not files:
         say("    Nothing to switch.")
+        if o.profile:
+            p.clean_up()
         return True
     if o.profile:
         now = named(p, files)
@@ -641,7 +675,18 @@ def main():
             if left:
                 sys.exit(left + f"The originals are in {p.work / 'before'}.")
             return
-        switch(p)
+        for s in ways_to_stop():
+            signal.signal(s, stop)
+        try:
+            switch(p)
+        except failed:
+            raise
+        except BaseException as e: # Ctrl-C, or something that nobody expected.
+            if not isinstance(e, KeyboardInterrupt):
+                traceback.print_exc()
+            if p.started:
+                p.give_up("Stopped, {back}.")
+            raise failed("Stopped. Nothing was changed.")
     except failed as e:
         sys.exit(f"\n{e}")
 

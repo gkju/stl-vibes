@@ -5,11 +5,14 @@ does not build, gives up when a test fails, and puts every file back as it was.
 """
 
 import argparse
+import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from os import cpu_count
 from pathlib import Path
@@ -155,6 +158,25 @@ def interrupted(tmp):
     s.undo()
 
 
+def stopped(tmp):
+    # With Ctrl-C while the switched version is built, and while it is tested.
+    for name, slow in ("stopped_build", 'if(CMAKE_BINARY_DIR MATCHES "/switched$")\n  add_custom_target(slow ALL COMMAND touch started COMMAND sleep 60)\nendif()\n'), ("stopped_test", 'if(CMAKE_BINARY_DIR MATCHES "/switched$")\n  add_test(NAME slow COMMAND sh -c "touch started; sleep 60")\nendif()\n'):
+        s = small(tmp, name, **{"CMakeLists.txt": CMAKE + slow})
+        r = subprocess.Popen([sys.executable, SWITCH, s.folder, "--tool", o.tool, "--", f"-DCMAKE_CXX_COMPILER={s.compiler}"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        while r.poll() is None and not (s.work / "switched" / "started").exists():
+            time.sleep(0.05)
+        s.expect("is not switched yet", s.state() != s.before)
+        os.killpg(r.pid, signal.SIGINT)
+        s.output = r.communicate()[0]
+        s.expect("does not bring back the same files", r.returncode != 0 and "the original files are back" in s.output and s.state() == s.before)
+
+
+def cmake_fails_afterwards(tmp):
+    s = small(tmp, "cmake_fails", **{"CMakeLists.txt": CMAKE + 'file(READ other.cpp text)\nif(text MATCHES "vibes::")\n  message(FATAL_ERROR "Not like this.")\nendif()\n'})
+    s.expect("does not fail", s.run() != 0 and "Not like this" in s.output)
+    s.expect("does not bring back the same files", s.state() == s.before)
+
+
 def not_committed(tmp):
     s = small(tmp, "not_committed")
     (s.folder / "main.cpp").write_text(FILES["main.cpp"] + "// Mine.\n")
@@ -278,7 +300,7 @@ def profile(tmp):
     profile_does_not_pay_off(tmp)
 
 
-tests = [profile, plain, windows_lines, stable_only, one_file_does_not_build, fast_does_not_build, nothing_builds, a_test_fails, edited_afterwards, interrupted, not_committed, without_cmake, back_with_git, some_cannot_be_written, folder_deleted, folder_in_use, compiled_files]
+tests = [profile, plain, windows_lines, stable_only, one_file_does_not_build, fast_does_not_build, nothing_builds, a_test_fails, edited_afterwards, interrupted, stopped, cmake_fails_afterwards, not_committed, without_cmake, back_with_git, some_cannot_be_written, folder_deleted, folder_in_use, compiled_files]
 with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(cpu_count()) as pool:
     list(pool.map(lambda t: t(Path(tmp).resolve()), tests))
 print("\n".join(wrong) or f"All {len(tests)} projects end up as expected.")
