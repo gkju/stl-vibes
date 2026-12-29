@@ -4,6 +4,7 @@
 
 #include <cassert>
 #include <concepts>
+#include <cstdlib>
 #include <initializer_list>
 
 // What fastset, fastmap, fastfastset and fastfastmap share. Keys and mapped
@@ -250,7 +251,13 @@ protected:
         if constexpr (!is_map && tree::exact && !tree::lazy) {
             const Key wanted = k;
             const index l = lookup(wanted, p);
-            if (l != nowhere && tree_.keys(l)[p] != wanted) __builtin_trap();
+            if (l != nowhere && tree_.keys(l)[p] != wanted) {
+#if defined(__GNUC__) || defined(__clang__)
+                __builtin_trap();
+#else
+                std::abort();
+#endif
+            }
             return l;
         } else return lookup(k, p);
     }
@@ -573,7 +580,11 @@ public:
         if constexpr (!short_step) return step();
         if (version_ == core_->version_) [[likely]] {
             if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] {
+#if defined(__GNUC__) || defined(__clang__)
                 if (leaf_ == nowhere) __builtin_unreachable(); // Or GCC asks in every step.
+#elif defined(_MSC_VER)
+                __assume(leaf_ != nowhere);
+#endif
                 ++pos_;
                 if constexpr (remembers) key_ = here();
                 return *this;

@@ -661,12 +661,15 @@ public:
     friend bool operator==(const lazy_iterator& a, const lazy_iterator& b) {
         if (a.pos_ == npos || b.pos_ == npos) return a.pos_ == b.pos_;
         if (a.changes_ == b.changes_) return a.pos_ == b.pos_;
-        return a.table_->equal()(a.key(), b.key());
+        return a.same_key(b);
     }
 
 private:
     template<class, class, class, class, class> friend class fast_table;
     static constexpr bool plain = std::is_trivially_copyable_v<key_type> && std::is_default_constructible_v<key_type>;
+
+    // The iterator is a friend of the table and can use its protected predicate.
+    bool same_key(const lazy_iterator& b) const { return table_->equal()(key(), b.key()); }
 
     lazy_iterator(const Table* t, std::size_t pos) : table_(t) { go(pos); }
     void go(std::size_t pos) {
@@ -697,9 +700,6 @@ class fast_table : public flat_table<Key, Mapped, Hash, Equal, Allocator> {
     using base = flat_table<Key, Mapped, Hash, Equal, Allocator>;
     using base::is_map;
     friend class lazy_iterator<fast_table>;
-
-    template<class Q>
-    static constexpr bool other_key = base::template other_key<Q>;
 
 public:
     using typename base::value_type;
@@ -737,9 +737,9 @@ public:
     iterator cend() const { return end(); }
 
     iterator find(const Key& k) const { return iterator(this, this->position_of(k)); }
-    template<class Q> requires other_key<Q> iterator find(const Q& q) const { return iterator(this, this->position_of(q)); }
+    template<class Q> requires (base::template other_key<Q>) iterator find(const Q& q) const { return iterator(this, this->position_of(q)); }
     std::pair<iterator, iterator> equal_range(const Key& k) const { return just(find(k)); }
-    template<class Q> requires other_key<Q> std::pair<iterator, iterator> equal_range(const Q& q) const { return just(find(q)); }
+    template<class Q> requires (base::template other_key<Q>) std::pair<iterator, iterator> equal_range(const Q& q) const { return just(find(q)); }
 
     std::pair<iterator, bool> insert(const value_type& v) { return at_new(this->put_value(v)); }
     std::pair<iterator, bool> insert(value_type&& v) { return at_new(this->put_value(std::move(v))); }

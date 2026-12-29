@@ -9,6 +9,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <tuple>
 
@@ -352,6 +353,36 @@ public:
     bool contains(const Key& k) const {
         if constexpr (keeps_keys) return index_.template lookup_key<false>(hash_with(hash_, k), k);
         else return look_up(k).get();
+    }
+    // Count each query that is present, including repeated keys.
+    size_type count_present(std::span<const Key> keys) const {
+        size_type total = 0;
+        if constexpr (keeps_keys) {
+            constexpr std::size_t distance = 32;
+            // Half a MiB of key lines. With fewer, looking ahead gains nothing.
+            constexpr std::size_t large = 8192;
+            if (keys.size() >= distance * 2 && index_.groups() >= large) {
+                // Keep one home line in flight per hash. Compute each hash once
+                // and consume the saved ones in order, even after the last prefetch.
+                std::uint64_t hashes[distance];
+                for (std::size_t i = 0; i < distance; ++i) {
+                    hashes[i] = hash_with(hash_, keys[i]);
+                    index_.prefetch_home(hashes[i]);
+                }
+                std::size_t i = 0;
+                for (; i < keys.size() - distance; ++i) {
+                    const auto h = hash_with(hash_, keys[i + distance]);
+                    index_.prefetch_home(h);
+                    const auto saved = std::exchange(hashes[i % distance], h);
+                    total += index_.template lookup_key<false>(saved, keys[i]);
+                }
+                for (; i < keys.size(); ++i)
+                    total += index_.template lookup_key<false>(hashes[i % distance], keys[i]);
+                return total;
+            }
+        }
+        for (const auto& k : keys) total += contains(k);
+        return total;
     }
     size_type count(const Key& k) const { return contains(k); }
     std::pair<iterator, iterator> equal_range(const Key& k) { return just(find(k)); }
@@ -712,6 +743,9 @@ private:
         });
     }
     template<class It>
+#if defined(_MSC_VER) && !defined(__clang__)
+    __forceinline
+#endif
     It find_key(const Key& k) const {
         if constexpr (keeps_keys) {
             auto* p = index_.template lookup_key<true>(hash_with(hash_, k), k);
