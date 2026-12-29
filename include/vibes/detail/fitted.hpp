@@ -37,7 +37,7 @@ public:
     using reference = std::conditional_t<is_map, std::pair<const Key, std::conditional_t<Const, const Mapped&, Mapped&>>, Key>;
     using difference_type = std::ptrdiff_t;
     using iterator_concept = std::bidirectional_iterator_tag;
-    using iterator_category = std::input_iterator_tag;
+    using iterator_category = std::bidirectional_iterator_tag; // See the iterator in inline_core.hpp.
     struct pointer {
         reference value;
         std::remove_reference_t<reference>* operator->() noexcept { return std::addressof(value); }

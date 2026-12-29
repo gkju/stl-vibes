@@ -3,6 +3,7 @@
 #include <vibes/distmap.hpp>
 #include <vibes/distset.hpp>
 
+#include "../ordered/backwards.hpp"
 #include "shapes.hpp"
 
 #include <cstdio>
@@ -238,11 +239,23 @@ void every_shape() {
     }
 }
 
+template<class Dist>
+void backwards() {
+    for (const int n : {0, 1, 7, 100, 1000}) {
+        std::set<int> keys;
+        std::map<int, std::string> values;
+        for (int i = 0; i < n; ++i) keys.insert(i * 3), values.emplace(i * 5, std::to_string(i));
+        CHECK(walks_backwards(vibes::distset<int, Dist>(keys.begin(), keys.end()), keys));
+        CHECK(walks_backwards(vibes::distmap<int, std::string, Dist>(values.begin(), values.end()), values));
+    }
+}
+
 } // namespace
 
 int main() {
     namespace dist = vibes::dist;
     settles<std::conditional_t<VIBES_TEST_PART == 3, dist::dense<>, std::conditional_t<VIBES_TEST_PART == 2, dist::quantiles<>, dist::uniform<>>>>();
+    backwards<std::conditional_t<VIBES_TEST_PART == 3, dist::dense<>, std::conditional_t<VIBES_TEST_PART == 2, dist::quantiles<>, dist::uniform<>>>>();
 #if VIBES_TEST_PART == 0
     every_shape<std::uint32_t, dist::uniform<>>();
     every_shape<int, dist::uniform<0, 100000, 1000>>();

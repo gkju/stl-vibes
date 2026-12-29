@@ -549,7 +549,9 @@ public:
                                          std::conditional_t<remembers, Key, const Key&&>>;
     using difference_type = std::ptrdiff_t;
     using iterator_concept = std::bidirectional_iterator_tag;
-    using iterator_category = std::input_iterator_tag; // Older algorithms expect real references from the others.
+    // C++17 allows only an input iterator here, as *it is no reference to an element. But then std::prev
+    // and std::advance step forward even from the end, without a word. No algorithm is known to need the reference.
+    using iterator_category = std::bidirectional_iterator_tag;
     struct pointer {
         reference value;
         std::remove_reference_t<reference>* operator->() noexcept { return std::addressof(value); }

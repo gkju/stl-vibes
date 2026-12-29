@@ -3,6 +3,7 @@
 #include <vibes/fastmap.hpp>
 #include <vibes/fastset.hpp>
 
+#include "backwards.hpp"
 #include "keys.hpp"
 
 #include <functional>
@@ -381,6 +382,18 @@ void assign_lists(const C& by) {
     assign_list<vibes::fastbuffermap<int, int, C>>(by, c, d);
 }
 
+void backwards() {
+    for (const int n : {0, 1, 7, 40, 63, 64, 1000}) {
+        std::set<int> few;
+        std::set<std::string, std::greater<>> words;
+        std::map<int, std::string> values;
+        for (int i = 0; i < n; ++i) few.insert(i * 3), words.insert(std::to_string(i * 77)), values.emplace(i * 5, std::to_string(i));
+        CHECK(walks_backwards(vibes::fastset<int>(few.begin(), few.end()), few));
+        CHECK(walks_backwards(vibes::fastset<std::string, std::greater<>>(words.begin(), words.end()), words));
+        CHECK(walks_backwards(vibes::fastmap<int, std::string>(values.begin(), values.end()), values));
+    }
+}
+
 void element_requirements() {
     vibes::fastfastmap<int, std::unique_ptr<int>> m;
     for (int i = 0; i < 1000; ++i) CHECK(m.try_emplace(i * 7 % 1000, std::make_unique<int>(i)));
@@ -490,6 +503,7 @@ int main() {
         maps<int, std::less<int>, vibes::fastwritemap<int, std::string>>(5);
         assign_lists(directed(-1));
         assign_lists(&downwards);
+        backwards();
         element_requirements();
         first_bytes();
         short_texts<vibes::fastset, std::less<>>();
