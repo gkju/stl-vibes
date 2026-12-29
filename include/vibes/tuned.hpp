@@ -1,5 +1,6 @@
 #pragma once
 
+#include "allocators.hpp"
 #include "distmap.hpp"
 #include "distset.hpp"
 #include "fastmap.hpp"
@@ -16,7 +17,8 @@
 // - As it is, this is a fastset, and tuned_map a fastmap.
 // - Compiled with -DVIBES_RECORD, it records what the program does (record.hpp).
 // - Compiled with -include choices.hpp, a file that tools/profile writes from the
-//   recording, it is a distset with the distribution that was found under this name.
+//   recording, it is a distset with the distribution that was found under this name,
+//   and has the allocator that was fastest.
 namespace vibes {
 
 template<std::size_t N>
@@ -26,7 +28,9 @@ struct site_name {
 };
 
 // Specialised by the file that tools/profile writes. distribution is one of
-// vibes::dist, or void to keep the tree.
+// vibes::dist, or void to keep the tree. It can also have an allocator, which
+// containers with one of their own ignore:
+//   template<class T> using allocator = vibes::pool_allocator<T>;
 template<site_name Name>
 struct choice { using distribution = void; };
 
@@ -43,6 +47,12 @@ struct named_recorder : recorded<Tree> {
 };
 #endif
 
+// The allocator that was chosen, or else A.
+template<class Choice, class A> struct chosen_allocator { using type = A; };
+template<class Choice, class T> requires requires { typename Choice::template allocator<T>; }
+struct chosen_allocator<Choice, std::allocator<T>> { using type = typename Choice::template allocator<T>; };
+template<site_name Name, class A> using allocator_for = typename chosen_allocator<choice<Name>, A>::type;
+
 template<site_name Name, class Tree, class Fitted>
 struct tuned {
 #ifdef VIBES_RECORD
@@ -57,10 +67,10 @@ template<class D> using or_uniform = std::conditional_t<std::is_void_v<D>, dist:
 } // namespace detail
 
 template<site_name Name, class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
-using tuned_set = typename detail::tuned<Name, fastset<Key, Compare, Allocator>,
-                                         distset<Key, detail::or_uniform<typename choice<Name>::distribution>, Compare, Allocator>>::type;
+using tuned_set = typename detail::tuned<Name, fastset<Key, Compare, detail::allocator_for<Name, Allocator>>,
+                                         distset<Key, detail::or_uniform<typename choice<Name>::distribution>, Compare, detail::allocator_for<Name, Allocator>>>::type;
 template<site_name Name, class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
-using tuned_map = typename detail::tuned<Name, fastmap<Key, T, Compare, Allocator>,
-                                         distmap<Key, T, detail::or_uniform<typename choice<Name>::distribution>, Compare, Allocator>>::type;
+using tuned_map = typename detail::tuned<Name, fastmap<Key, T, Compare, detail::allocator_for<Name, Allocator>>,
+                                         distmap<Key, T, detail::or_uniform<typename choice<Name>::distribution>, Compare, detail::allocator_for<Name, Allocator>>>::type;
 
 } // namespace vibes

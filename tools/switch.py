@@ -349,10 +349,11 @@ class project:
         # Not with --header, which leaves out the containers in a class, such as a::b.
         text = "// Written by tools/switch.py from a recording. Include it first in every C++ file, with -include.\n#pragma once\n#include <vibes/tuned.hpp>\n\n"
         for i, (name, s) in enumerate(sites.items()):
-            if s["distribution"]:
+            if s["distribution"] or s.get("allocator"):
                 table = re.search(r"struct (\w+)", s["definitions"])
                 unique = lambda t: re.sub(rf"\b{table[1]}\b", f"{table[1]}_{i}", t) if table else t
-                text += unique(s["definitions"]) + f'template<> struct vibes::choice<"{name}"> {{ using distribution = {unique(s["distribution"])}; }};\n'
+                text += unique(s["definitions"]) + f'template<> struct vibes::choice<"{name}"> {{ using distribution = {unique(s["distribution"] or "void")};' + (
+                    f" template<class T> using allocator = {s['allocator']}<T>;" if s.get("allocator") else "") + " };\n"
         (self.work / "choices.hpp").write_text(text)
         return sites
 
@@ -553,9 +554,9 @@ def choose(p, tool, commands):
     better = {}
     for name, s in found.items():
         hashed = s.get("if_order_is_never_needed")
-        if s["pick"].startswith("vibes::dist") or hashed:
+        if s["pick"].startswith("vibes::dist") or s.get("allocator") or hashed:
             better[name] = s
-            pick = f"{s['pick']} with {s['distribution']}" if s["distribution"] else s["pick"]
+            pick = " and ".join([f"{s['pick']} with {s['distribution']}" if s["distribution"] else s["pick"], *([s["allocator"]] if s.get("allocator") else [])])
             say(f"    {places.get(name, '?')}: {name}: {hashed['pick'] if hashed else pick}, {(hashed or s)['speed_over_std']:.2f} times the speed of std in the replay")
     return better, places, leave
 

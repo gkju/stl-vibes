@@ -310,16 +310,17 @@ fit fit_of(const profile& p) {
     return f;
 }
 
-std::vector<timing> replay_all(const recording& r, const site& s, const fit& f, int rounds) {
-    if (s.kind == "f32") return replay_as<float>(r, s, f, rounds);
-    if (s.kind == "f64") return replay_as<double>(r, s, f, rounds);
-    if (s.kind.starts_with("f32,")) return replay_as<float_pair>(r, s, f, rounds); // Whatever the second half is, its order is the same.
-    if (s.kind == "i32,i32") return replay_as<int_pair>(r, s, f, rounds);
-    if (s.key_bytes == 4) return s.kind[0] == 'i' ? replay_as<int>(r, s, f, rounds) : replay_as<unsigned>(r, s, f, rounds);
-    return s.kind == "i64" ? replay_as<long>(r, s, f, rounds) : replay_as<unsigned long>(r, s, f, rounds);
+// Calls what with the type of the keys.
+auto with_key(const site& s, auto what) {
+    if (s.kind == "f32") return what(std::type_identity<float>());
+    if (s.kind == "f64") return what(std::type_identity<double>());
+    if (s.kind.starts_with("f32,")) return what(std::type_identity<float_pair>()); // Whatever the second half is, its order is the same.
+    if (s.kind == "i32,i32") return what(std::type_identity<int_pair>());
+    if (s.key_bytes == 4) return s.kind[0] == 'i' ? what(std::type_identity<int>()) : what(std::type_identity<unsigned>());
+    return s.kind == "i64" ? what(std::type_identity<long>()) : what(std::type_identity<unsigned long>());
 }
 std::vector<timing> replay(const recording& r, const site& s, const fit& f, int rounds) {
-    auto t = replay_all(r, s, f, rounds);
+    auto t = with_key(s, [&]<class K>(std::type_identity<K>) { return replay_as<K>(r, s, f, rounds); });
     // Addresses are different in every run, so fixed ranges and tables are worth nothing.
     if (s.kind == "ptr") for (const int id : {uniform_fit, quantiles_fit, dense_fit}) t[static_cast<std::size_t>(id)].ns = 0;
     // Pairs of other types are replayed as one whole number, but are not dense as such.
@@ -342,6 +343,29 @@ int choose(const std::vector<timing>& t) {
         limit = t[static_cast<std::size_t>(id)].ns;
     }
     return best;
+}
+
+// The allocator for the type that was chosen, or for the fast tree if none was.
+struct memory_choice {
+    std::vector<memory_timing> t;
+    int id = 0; // 0 keeps operator new.
+    double gain() const { return t.empty() ? 1 : t[0].ns / t[static_cast<std::size_t>(id)].ns; }
+    std::string source() const { return id ? std::string("vibes::") + t[static_cast<std::size_t>(id)].allocator + "_allocator" : ""; }
+};
+// It has to be clearly faster, and may need a quarter more memory at most.
+memory_choice choose_memory(const recording& r, const site& s, const fit& f, const std::vector<timing>& t, int best, int rounds) {
+    memory_choice m;
+    if (s.order == trace::order::hashed) return m;
+    m.t = with_key(s, [&]<class K>(std::type_identity<K>) { return replay_memory_as<K>(r, s, f, best, rounds); });
+    // A choice makes a fast tree, so it has to beat the other one too.
+    double limit = 0.9 * m.t[0].ns * (best == fast_ ? std::min(1.0, t[vibes_].ns / t[fast_].ns) : 1);
+    for (int id = 1; id < 3; ++id) {
+        const auto& x = m.t[static_cast<std::size_t>(id)];
+        if (x.ns == 0 || x.ns >= limit || static_cast<double>(x.bytes) > 1.25 * static_cast<double>(m.t[0].bytes)) continue;
+        m.id = id;
+        limit = x.ns;
+    }
+    return m;
 }
 
 // The faster hash container, if it is clearly faster than the choice above. -1 if there is none.
@@ -407,7 +431,7 @@ std::string quoted(const std::string& s) {
     }
     return q + '"';
 }
-std::string as_json(const site& s, const profile& p, const std::vector<timing>& t, const fit& f) {
+std::string as_json(const site& s, const profile& p, const std::vector<timing>& t, const fit& f, const memory_choice& m) {
     std::ostringstream o;
     const auto field = [&](const char* name, const auto& v) { o << ",\n     " << quoted(name) << ": " << v; };
     const auto yes = [](bool b) { return b ? "true" : "false"; };
@@ -440,13 +464,20 @@ std::string as_json(const site& s, const profile& p, const std::vector<timing>& 
     const int best = choose(t), tree = tree_of(t);
     const auto [d, table] = source(s, f, best, identifier(s.name));
     const bool plain = d == "void";
-    const std::string what = std::string(plain ? tree == fast_ ? "fast" : "" : "dist") + (map ? "map" : "set");
+    const std::string what = std::string(plain ? tree == fast_ || m.id ? "fast" : "" : "dist") + (map ? "map" : "set");
     field("pick", quoted("vibes::" + what));
     field("header", quoted("vibes/" + what + ".hpp"));
     field("distribution", plain ? "null" : quoted(d));
     field("definitions", quoted(plain ? "" : table));
     field("speed_over_std", t[std_].ns / t[static_cast<std::size_t>(plain ? tree : best)].ns);
     field("speed_over_tree", t[static_cast<std::size_t>(tree)].ns / t[static_cast<std::size_t>(plain ? tree : best)].ns);
+    field("allocator", m.id ? quoted(m.source()) : "null");
+    if (!m.t.empty()) {
+        o << ",\n     \"allocators\": {";
+        comma = "";
+        for (const auto& x : m.t) if (x.ns) { o << comma << quoted(x.allocator) << ": {\"ns_per_call\": " << x.ns << ", \"bytes\": " << x.bytes << "}"; comma = ", "; }
+        o << "}";
+    }
     if (const int id = unordered(t, best); id >= 0) // Only right if the program never needs the order, which one run can't prove.
         o << ",\n     \"if_order_is_never_needed\": {\"pick\": " << quoted("vibes::" + unordered_name(id, map)) << ", \"header\": " << (id == hash_ ? "\"vibes/unordered.hpp\"" : "\"vibes/fast_unordered.hpp\"")
           << ", \"speed_over_std\": " << t[std_].ns / t[static_cast<std::size_t>(id)].ns << "}";
@@ -509,8 +540,8 @@ int main(int argc, char** argv) try {
                     percent(call::insert) + percent(call::load), hit(call::insert), percent(call::erase), hit(call::erase), percent(call::find), hit(call::find),
                     percent(call::bound), percent(call::begin), static_cast<double>(p.steps) / static_cast<double>(p.total));
         if (!p.uses_order() && s->order != trace::order::hashed) std::puts("  The order of the keys is never used, so a hash container would also do.");
-        if (!fits(*s)) { std::puts("  No distribution can be used with this key type or comparator."); note(as_json(*s, p, {}, {})); continue; }
-        if (p.inserted.empty()) { note(as_json(*s, p, {}, {})); continue; }
+        if (!fits(*s)) { std::puts("  No distribution can be used with this key type or comparator."); note(as_json(*s, p, {}, {}, {})); continue; }
+        if (p.inserted.empty()) { note(as_json(*s, p, {}, {}, {})); continue; }
         std::printf("  %-10s %14s %14s %14s %14s %14s %14s %14s\n", "", "least", "1%", "25%", "50%", "75%", "99%", "most");
         print_quantiles(*s, "inserted", p.inserted);
         if (!p.looked_up.empty()) print_quantiles(*s, "looked up", p.looked_up);
@@ -530,12 +561,13 @@ int main(int argc, char** argv) try {
             std::printf("  dense range %s to %s: %.0f%% of the keys, %.0f%% of the lookups\n", show(*s, f.lo).c_str(), show(*s, f.hi).c_str(), 100 * f.keys, 100 * f.lookups);
         }
         if (p.hot > 0.1) std::printf("  %.0f%% of the lookups go to the 1%% most wanted keys\n", 100 * p.hot);
-        if (r.sample > 1 || other.sample > 1) { note(as_json(*s, p, {}, {})); continue; }
+        if (r.sample > 1 || other.sample > 1) { note(as_json(*s, p, {}, {}, {})); continue; }
 
         const fit f = fit_of(p);
         auto t = replay(r, *s, f, rounds);
         const int best = choose(t);
-        note(as_json(*s, p, t, f));
+        const auto memory = choose_memory(r, *s, f, t, best, rounds);
+        note(as_json(*s, p, t, f, memory));
         const auto print = [&](const char* what) {
             std::printf("  %-10s", what);
             for (const timing& x : t) if (x.ns) std::printf(" %s %.1f", x.type, x.ns);
@@ -547,6 +579,12 @@ int main(int argc, char** argv) try {
         const auto [d, table] = source(*s, f, best, name);
         if (d == "void") std::printf("  -> keep the tree, %s is the faster one with %.2f times the speed of std\n", tree_of(t) == vibes_ ? "vibes" : "fast", t[std_].ns / t[static_cast<std::size_t>(tree_of(t))].ns);
         else std::printf("  -> %s, %.2f times the speed of the faster tree and %.2f of std\n", d.c_str(), t[static_cast<std::size_t>(tree_of(t))].ns / t[static_cast<std::size_t>(best)].ns, t[std_].ns / t[static_cast<std::size_t>(best)].ns);
+        if (memory.t.size() && (memory.t[1].ns || memory.t[2].ns)) {
+            std::printf("  allocator ");
+            for (const auto& x : memory.t) if (x.ns) std::printf(" %s %.1f (%.1f MB)", x.allocator, x.ns, static_cast<double>(x.bytes) / 1e6);
+            std::puts("  (ns a call, with all containers alive as long as in the program)");
+            if (memory.id) std::printf("  -> %s, %.2f times the speed of operator new\n", memory.source().c_str(), memory.gain());
+        }
         if (const int id = unordered(t, best); id >= 0) std::printf("  -> vibes::%s if the program never needs the order of the keys, %.2f times the speed of std\n", unordered_name(id, s->mapped_bytes != 0).c_str(), t[std_].ns / t[static_cast<std::size_t>(id)].ns);
         if (!test.empty()) for (const site& o : other.sites) if (o.name == s->name && o.kind == s->kind && o.mapped_bytes == s->mapped_bytes) {
             t = replay(other, o, f, rounds);
@@ -560,7 +598,7 @@ int main(int argc, char** argv) try {
         if (mixed) { std::printf("  This name is also used with other keys or another order, so the header keeps the tree. Give each its own name.\n"); continue; }
         if (!named.insert(s->name).second) continue; // The same keys with other values. The one with more calls counts.
         tables += table;
-        choices += "template<> struct vibes::choice<\"" + s->name + "\"> { using distribution = " + d + "; };\n";
+        choices += "template<> struct vibes::choice<\"" + s->name + "\"> { using distribution = " + d + ";" + (memory.id ? " template<class T> using allocator = " + memory.source() + "<T>;" : "") + " };\n";
     }
     if (!header.empty()) {
         std::ofstream out(header);

@@ -88,6 +88,31 @@ vibes::dense_map<int, float> c;                                 // whole numbers
 
 </details>
 
+## Where the memory comes from
+
+**In short:** Many small containers can gain from a pool, and a few huge ones from large pages. pogo++ tries both and writes the winner down, if there is one.
+
+| | `pool_allocator` | `huge_allocator` |
+|---|---|---|
+| Good for | Thousands of containers with a few elements each | Containers of 2 MB and more |
+| What it does | Cuts small blocks from larger pieces and keeps the free ones for the next container | Asks Linux for pages of 2 MB instead of 4 KB |
+| What gets faster | Destroying up to 3.7×. Filling between 0.8× and 1.4× | Filling up to 1.35×, lookups up to 1.15× |
+| What it costs | Up to twice the memory while many containers grow in step. The pool keeps it | Next to nothing where Linux has no large pages to give |
+| What it needs | Nothing | An ordinary Linux kernel, no settings and no special rights |
+
+The recording says when each container came and went. The replay keeps them alive just as long, because an allocator is only as good as the memory it can use again. A pick has to be at least 10% faster and may need a quarter more memory at most. Containers that already have an allocator of their own keep it.
+
+Both also work without a recording, with our containers or those of `std`:
+
+```cpp
+#include <vibes/pooled.hpp>
+#include <vibes/huge.hpp>
+vibes::pooled::fastmap<int, int> neighbours;   // or vibes::fastmap<..., vibes::pool_allocator<...>>
+vibes::huge::map<int, int> index;
+```
+
+**If you decide how the whole program is started, try this first.** With glibc 2.35 or newer, the environment variable `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` gives every container large pages without changing any code. In our tests that was as good as `huge_allocator`. For many small containers, loading mimalloc in place of `malloc` is as good as our pool and needs less memory. The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/allocators/README.md) compare them.
+
 ## How fast the fitted sets are
 
 **In short:** With uniform keys, finding one is up to 4 times as fast as in `fastset`, and inserting twice as fast. Dense whole numbers gain more, a bell curve less. With keys in random clusters most things are up to 15% slower, and walking through all of them takes twice as long.
@@ -185,9 +210,12 @@ pogo++ replays the recorded calls on each candidate, and fits the layout of a co
 | `include/vibes/detail/rest_tree.hpp` | The tree for keys that don't fit |
 | `include/vibes/detail/fitted.hpp` | Iterators and the rest of the interface |
 | `include/vibes/record.hpp`, `tuned.hpp` | The recorder, and the types with a name |
+| `include/vibes/allocators.hpp`, `pooled.hpp`, `huge.hpp` | The two allocators, and all containers with them |
 | `tools/profile/` | The part of pogo++ that reads a trace and picks |
 | `tests/distribution/` | Random calls replayed against `std::set`, mostly with the wrong distribution, allocations that fail, damaged traces, and the whole loop from recording to rebuilding |
+| `tests/allocators/` | Both allocators alone and in every container, with several threads |
 | `bench/distribution/` | The measurements above, and more |
+| `bench/allocators/` | Whole lives of containers with different allocators |
 
 ```sh
 cmake -S tests/distribution -B build -G Ninja && cmake --build build && ctest --test-dir build -j8

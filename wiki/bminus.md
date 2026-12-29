@@ -610,7 +610,7 @@ Add `-DVIBES_SANITIZE=ON` for the sanitizers. The tests replay random operations
 <details>
 <summary>What is left to do or decide</summary>
 
-- **Other layouts.** 64 keys per node instead of 32 was about as good in a first test of an earlier version: a little better for lookups in large sets, worse for erasing and for old iterators. Implicit layouts, huge pages and prefetching are untested.
+- **Other layouts.** 64 keys per node instead of 32 was about as good in a first test of an earlier version: a little better for lookups in large sets, worse for erasing and for old iterators. Implicit layouts and prefetching are untested. [Huge pages](profiled-sets.md#where-the-memory-comes-from) help large sets.
 - **Building from sorted input** adds keys one by one. Filling leaves directly would be faster.
 - **Keys added in descending order** leave half-full leaves.
 - **String keys in lazy iterators.** They could keep working if the iterator copied the string, at a price.

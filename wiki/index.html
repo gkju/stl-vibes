@@ -77,7 +77,7 @@ td:first-child{display:block;font-weight:700}td:first-child::before{content:none
 <a class="top" href="#sequences">Lists, queues and blocks</a><ul><li><a href="#stddeque">deque</a></li><li><a href="#stdlist-and-stdforward_list">list and forward_list</a></li><li><a href="#stdhive">hive</a></li><li><a href="#stdstack-and-stdqueue">stack and queue</a></li><li><a href="#stdpriority_queue">priority_queue</a></li></ul>
 <a class="top" href="#ordered">Sorted containers</a><ul><li><a href="#stdmap-and-stdset">map and set</a></li><li><a href="#stdflat_map-and-stdflat_set">flat_map and flat_set</a></li></ul>
 <a class="top" href="#bminus">Our sets and maps</a><ul><li><a href="#the-tree">The tree</a></li><li><a href="#few-elements">Few elements</a></li><li><a href="#set-and-map">set and map</a></li><li><a href="#multiset-and-multimap">multiset and multimap</a></li><li><a href="#fastset-and-fastmap">fastset and fastmap</a></li><li><a href="#fastfastset-and-fastfastmap">fastfastset and fastfastmap</a></li><li><a href="#fastwriteset-and-fastwritemap">fastwriteset and fastwritemap</a></li><li><a href="#fastbufferset-and-fastbuffermap">fastbufferset and fastbuffermap</a></li><li><a href="#how-fast-they-are">How fast they are</a></li><li><a href="#working-on-it">Working on it</a></li></ul>
-<a class="top" href="#profiled-sets">Sets that know your data</a><ul><li><a href="#the-idea">The idea</a></li><li><a href="#when-keys-dont-follow-the-pattern">When keys don't follow the pattern</a></li><li><a href="#how-to-use-it">How to use it</a></li><li><a href="#how-fast-the-fitted-sets-are">How fast the fitted sets are</a></li><li><a href="#where-the-idea-comes-from">Where the idea comes from</a></li><li><a href="#working-on-the-fitted-sets">Working on the fitted sets</a></li></ul>
+<a class="top" href="#profiled-sets">Sets that know your data</a><ul><li><a href="#the-idea">The idea</a></li><li><a href="#when-keys-dont-follow-the-pattern">When keys don't follow the pattern</a></li><li><a href="#how-to-use-it">How to use it</a></li><li><a href="#where-the-memory-comes-from">Where the memory comes from</a></li><li><a href="#how-fast-the-fitted-sets-are">How fast the fitted sets are</a></li><li><a href="#where-the-idea-comes-from">Where the idea comes from</a></li><li><a href="#working-on-the-fitted-sets">Working on the fitted sets</a></li></ul>
 <a class="top" href="#unordered">Hash tables</a><ul><li><a href="#stdunordered_map-and-stdunordered_set">unordered_map and unordered_set</a></li></ul>
 <a class="top" href="#our-hash-tables">Our hash tables</a><ul><li><a href="#which-one-to-use">Which one to use</a></li><li><a href="#how-they-are-laid-out">How they are laid out</a></li><li><a href="#how-a-fast-table-grows">How a fast table grows</a></li><li><a href="#how-a-search-works">How a search works</a></li><li><a href="#how-fast-the-hash-tables-are">How fast the hash tables are</a></li><li><a href="#the-new-table-against-the-first-one-and-boost">The new table against the first one and Boost</a></li><li><a href="#where-unordered-differs-from-the-standard">Where unordered differs from the standard</a></li><li><a href="#working-on-the-code">Working on the code</a></li></ul>
 <a class="top" href="#algorithms">Algorithms</a><ul><li><a href="#sorting">Sorting</a></li><li><a href="#searching-counting-and-filtering">Searching, counting and filtering</a></li><li><a href="#adding-things-up">Adding things up</a></li></ul>
@@ -2475,7 +2475,7 @@ File in include/vibes/"><code>set.hpp</code>, <code>map.hpp</code>, <code>fastse
 <details>
 <summary>What is left to do or decide</summary>
 <ul>
-<li><strong>Other layouts.</strong> 64 keys per node instead of 32 was about as good in a first test of an earlier version: a little better for lookups in large sets, worse for erasing and for old iterators. Implicit layouts, huge pages and prefetching are untested.</li>
+<li><strong>Other layouts.</strong> 64 keys per node instead of 32 was about as good in a first test of an earlier version: a little better for lookups in large sets, worse for erasing and for old iterators. Implicit layouts and prefetching are untested. <a href="#where-the-memory-comes-from">Huge pages</a> help large sets.</li>
 <li><strong>Building from sorted input</strong> adds keys one by one. Filling leaves directly would be faster.</li>
 <li><strong>Keys added in descending order</strong> leave half-full leaves.</li>
 <li><strong>String keys in lazy iterators.</strong> They could keep working if the iterator copied the string, at a price.</li>
@@ -2581,6 +2581,62 @@ vibes::dense_map&lt;int, float&gt; c;                                 // whole n
 </code></pre>
 <p><code>dense&lt;lo, hi&gt;</code> sets aside one bit for every number between the two as soon as the first key arrives, so don't give it a huge range.</p>
 </details>
+<h2 id="where-the-memory-comes-from">Where the memory comes from</h2>
+<p class="short"> Many small containers can gain from a pool, and a few huge ones from large pages. pogo++ tries both and writes the winner down, if there is one.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th><code>pool_allocator</code></th>
+<th><code>huge_allocator</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+">Good for</td>
+<td data-l="pool_allocator">Thousands of containers with a few elements each</td>
+<td data-l="huge_allocator">Containers of 2 MB and more</td>
+</tr>
+<tr>
+<td data-l="
+
+">What it does</td>
+<td data-l="pool_allocator">Cuts small blocks from larger pieces and keeps the free ones for the next container</td>
+<td data-l="huge_allocator">Asks Linux for pages of 2 MB instead of 4 KB</td>
+</tr>
+<tr>
+<td data-l="
+
+">What gets faster</td>
+<td data-l="pool_allocator">Destroying up to 3.7×. Filling between 0.8× and 1.4×</td>
+<td data-l="huge_allocator">Filling up to 1.35×, lookups up to 1.15×</td>
+</tr>
+<tr>
+<td data-l="
+
+">What it costs</td>
+<td data-l="pool_allocator">Up to twice the memory while many containers grow in step. The pool keeps it</td>
+<td data-l="huge_allocator">Next to nothing where Linux has no large pages to give</td>
+</tr>
+<tr>
+<td data-l="
+
+">What it needs</td>
+<td data-l="pool_allocator">Nothing</td>
+<td data-l="huge_allocator">An ordinary Linux kernel, no settings and no special rights</td>
+</tr>
+</tbody>
+</table></div>
+<p>The recording says when each container came and went. The replay keeps them alive just as long, because an allocator is only as good as the memory it can use again. A pick has to be at least 10% faster and may need a quarter more memory at most. Containers that already have an allocator of their own keep it.</p>
+<p>Both also work without a recording, with our containers or those of <code>std</code>:</p>
+<pre><code class="language-cpp">#include &lt;vibes/pooled.hpp&gt;
+#include &lt;vibes/huge.hpp&gt;
+vibes::pooled::fastmap&lt;int, int&gt; neighbours;   // or vibes::fastmap&lt;..., vibes::pool_allocator&lt;...&gt;&gt;
+vibes::huge::map&lt;int, int&gt; index;
+</code></pre>
+<p><strong>If you decide how the whole program is started, try this first.</strong> With glibc 2.35 or newer, the environment variable <code>GLIBC_TUNABLES=glibc.malloc.hugetlb=1</code> gives every container large pages without changing any code. In our tests that was as good as <code>huge_allocator</code>. For many small containers, loading mimalloc in place of <code>malloc</code> is as good as our pool and needs less memory. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/allocators/README.md">benchmark notes</a> compare them.</p>
 <h2 id="how-fast-the-fitted-sets-are">How fast the fitted sets are</h2>
 <p class="short"> With uniform keys, finding one is up to 4 times as fast as in <code>fastset</code>, and inserting twice as fast. Dense whole numbers gain more, a bell curve less. With keys in random clusters most things are up to 15% slower, and walking through all of them takes twice as long.</p>
 <p>How many times as fast as <code>fastset</code>, with 65,536 keys of 32 bits. Below 1 we are slower. For memory, below 1 means we need more. The bell curve uses <code>quantiles&lt;&gt;</code>, dense keys use <code>dense&lt;&gt;</code>, and the other columns use <code>uniform&lt;&gt;</code>.</p>
@@ -2991,6 +3047,12 @@ File"><code>include/vibes/record.hpp</code>, <code>tuned.hpp</code></td>
 <tr>
 <td data-l="
 
+File"><code>include/vibes/allocators.hpp</code>, <code>pooled.hpp</code>, <code>huge.hpp</code></td>
+<td data-l="What is in it">The two allocators, and all containers with them</td>
+</tr>
+<tr>
+<td data-l="
+
 File"><code>tools/profile/</code></td>
 <td data-l="What is in it">The part of pogo++ that reads a trace and picks</td>
 </tr>
@@ -3003,8 +3065,20 @@ File"><code>tests/distribution/</code></td>
 <tr>
 <td data-l="
 
+File"><code>tests/allocators/</code></td>
+<td data-l="What is in it">Both allocators alone and in every container, with several threads</td>
+</tr>
+<tr>
+<td data-l="
+
 File"><code>bench/distribution/</code></td>
 <td data-l="What is in it">The measurements above, and more</td>
+</tr>
+<tr>
+<td data-l="
+
+File"><code>bench/allocators/</code></td>
+<td data-l="What is in it">Whole lives of containers with different allocators</td>
 </tr>
 </tbody>
 </table></div>
@@ -4067,7 +4141,7 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 <li>A comparison with a tree that orders its elements by hash.</li>
 <li><code>unordered_multiset</code> and <code>unordered_multimap</code>, and node handles for <code>unordered</code>.</li>
 <li>Looking up many keys in one call, so that the CPU can fetch several groups at once. This should help large tables most.</li>
-<li>Huge pages for large tables. In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.</li>
+<li>Huge pages for large tables of the <code>fast</code> kind, whose segments of about 1 MB are too small for <a href="#where-the-memory-comes-from"><code>huge_allocator</code></a>. In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.</li>
 <li><code>unordered</code> still has the older table. It could get the new one too.</li>
 <li>Faster finds of missing keys in large tables of integers. Boost needs less than half the time there.</li>
 <li>Integer keys of 1 and 2 bytes, and small structs, use tags. They could be compared directly as well.</li>

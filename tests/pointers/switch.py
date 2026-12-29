@@ -69,7 +69,38 @@ def measured(tmp):
             wrong.append(f"--measured: no {expected}\n{report}")
     if report.count("was faster in the recording, but its order is used at switch.cpp:") != 2:
         wrong.append(f"--measured: the two suggestions are missing\n{report}")
+    allocators(tmp)
     return output(folder / "switch.cpp")
+
+
+def allocators(tmp):
+    """Only a tuned container can have the allocator that was fastest for it."""
+    pick = {"pick": "vibes::fastset", "allocator": "pool_allocator"}
+    choices = tmp / "allocators.json"
+    choices.write_text(json.dumps({"version": 1, "sites": [{"site": "many::inside", **pick}, {"site": "many::other", "pick": "vibes::fastset"}]}), encoding="utf-8")
+    folder = tmp / "allocators"
+    folder.mkdir()
+    (folder / "many.cpp").write_text("""#include <set>
+#include <vector>
+struct many {
+    std::set<int> inside;
+    std::set<int> other;
+};
+int main() {
+    std::vector<many> v(1000);
+    for (int i = 0; i < 5000; ++i) {
+        v[i % 1000].inside.insert(i);
+        v[i % 1000].other.insert(i);
+    }
+    return v[1].inside.size() + v[2].other.size() == 10 ? 0 : 1;
+}
+""", encoding="utf-8")
+    report = switch(folder, "many.cpp", f"--measured={choices}")
+    text = (folder / "many.cpp").read_text(encoding="utf-8")
+    for expected in ('vibes::tuned_set<"many::inside", int> inside;', "vibes::fastset<int> other;"):
+        if expected not in text:
+            wrong.append(f"--measured: no {expected}\n{report}")
+    output(folder / "many.cpp")
 
 
 def small(tmp):

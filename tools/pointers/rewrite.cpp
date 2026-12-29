@@ -294,7 +294,7 @@ private:
                         if (no.empty()) try_type(best.unordered.substr(7));
                         else g.why.insert(best.unordered + " was faster in the recording, but " + no);
                     }
-                    if (o_.tuned || best.type.starts_with("vibes::dist")) if (!g.label.empty()) try_type(map ? "tuned_map" : "tuned_set");
+                    if (o_.tuned || best.type.starts_with("vibes::dist") || best.allocator) if (!g.label.empty()) try_type(map ? "tuned_map" : "tuned_set");
                     if (o_.pick && needs_tree(true).empty()) try_type(map ? "fast_unordered_map" : "fast_unordered_set");
                     if (best.type == "vibes::" + was && !o_.stable_in_std) g.why.insert(best.type + " was faster than vibes::" + plain(was) + " in the recording");
                     else if (fast_obstacle.empty()) try_type(plain(was));

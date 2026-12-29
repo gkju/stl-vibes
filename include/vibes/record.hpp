@@ -32,8 +32,10 @@ namespace vibes::trace {
 // The file starts with magic, then has blocks. A site block describes one place in the
 // source. A calls block holds calls of one container: a byte with the call and 16 if
 // it found or added something, then the key in order-preserving form, or a count.
-inline constexpr char magic[8] = {'v', 'i', 'b', 'e', 's', 't', '0', '1'};
-enum class block : std::uint32_t { site = 1, calls = 2 };
+// An end block says when a container was destroyed. Containers are numbered as they are
+// made, and an end takes a number too, so the numbers tell which ones lived at the same time.
+inline constexpr char magic[8] = {'v', 'i', 'b', 'e', 's', 't', '0', '2'};
+enum class block : std::uint32_t { site = 1, calls = 2, end = 3 };
 enum class call : std::uint8_t { insert, erase, find, bound, load, begin, last, clear, forward, back };
 inline constexpr std::uint8_t hit = 16;
 enum class order : std::uint32_t { hashed, less, greater, other };
@@ -42,6 +44,7 @@ constexpr bool has_count(call c) noexcept { return c == call::forward || c == ca
 
 struct site_header { std::uint32_t site, key_bytes, mapped_bytes, order, name_bytes, kind_bytes; }; // Then the two texts.
 struct calls_header { std::uint32_t site, bytes; std::uint64_t container; };
+struct end_header { std::uint64_t container, when; };
 
 // The kinds of key that tools/profile can read back.
 template<class K>
@@ -59,7 +62,7 @@ class file {
     std::FILE* to_ = nullptr;
     std::mutex lock_;
     std::map<std::string, std::uint32_t> sites_;
-    std::atomic<std::uint64_t> containers_ = 0;
+    std::atomic<std::uint64_t> moments_ = 0;
     std::uint64_t written_ = 0, limit_ = 0;
     std::uint64_t sample_ = 1;
 
@@ -83,7 +86,7 @@ public:
     }
     bool on() const noexcept { return to_ != nullptr; }
     std::uint64_t sample() const noexcept { return sample_; }
-    std::uint64_t new_container() noexcept { return containers_++; }
+    std::uint64_t new_container() noexcept { return moments_++; }
 
     std::uint32_t site(const std::string& name, const std::string& kind, order way, std::uint32_t key_bytes, std::uint32_t mapped_bytes) {
         const std::lock_guard hold(lock_);
@@ -107,6 +110,15 @@ public:
         std::fwrite(bytes.data(), 1, bytes.size(), to_);
         std::fflush(to_);
     }
+    void end(std::uint64_t container) {
+        const std::lock_guard hold(lock_);
+        const end_header h{container, moments_++};
+        if (written_ + sizeof h > limit_) return;
+        written_ += sizeof h;
+        put(block::end);
+        put(h);
+        std::fflush(to_);
+    }
 
 private:
     template<class T>
@@ -120,7 +132,7 @@ class log {
     std::uint64_t container_ = 0, steps_ = 0;
     std::uint32_t site_ = 0;
     call direction_ = call::forward;
-    bool on_ = false;
+    bool on_ = false, used_ = false;
 
     static constexpr bool coded = detail::has_order_code<Key>;
     static constexpr bool text = detail::bminus::is_text<Key>;
@@ -149,7 +161,10 @@ public:
     }
     log(log&& o) noexcept { swap(o); }
     log& operator=(log&& o) noexcept { swap(o); return *this; }
-    ~log() { flush(); }
+    ~log() {
+        flush();
+        if (used_) file::get().end(container_);
+    }
     void swap(log& o) noexcept {
         std::swap(bytes_, o.bytes_);
         std::swap(container_, o.container_);
@@ -157,6 +172,7 @@ public:
         std::swap(site_, o.site_);
         std::swap(direction_, o.direction_);
         std::swap(on_, o.on_);
+        std::swap(used_, o.used_);
     }
     bool on() const noexcept { return on_; }
 
@@ -198,7 +214,7 @@ private:
     }
     void flush() {
         end_steps();
-        if (!bytes_.empty()) file::get().calls(site_, container_, bytes_);
+        if (!bytes_.empty()) file::get().calls(site_, container_, bytes_), used_ = true;
         bytes_.clear();
     }
 };

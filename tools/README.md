@@ -67,7 +67,7 @@ python3 stl-vibes/tools/switch.py path/to/project --profile '{build}/myprogram t
 ```
 
 1. **It builds a version that records** what the command does with each set and map of numbers, runs the command, and puts the original files back.
-2. **It replays the recording** on `std`, our trees and the types that are made for a [distribution of keys](../wiki/profiled-sets.md), and picks the fastest. A special type has to be at least 10% faster than our trees.
+2. **It replays the recording** on `std`, our trees and the types that are made for a [distribution of keys](../wiki/profiled-sets.md), and picks the fastest. A special type has to be at least 10% faster than our trees. It also tries [two allocators](../wiki/profiled-sets.md#where-the-memory-comes-from), for many small containers and for huge ones.
 3. **It switches the project** as above, but with those types. The rules for pointers to elements stay the same.
 4. **It runs the tests, and times the command before and after.** The time also covers all other containers and sorts that were switched.
 

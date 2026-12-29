@@ -18,7 +18,7 @@ struct rewrite_options {
     bool stable_in_std = false;          // Leave containers that need stable elements in std.
     bool pick = false;                   // Hash tables for sorted containers whose order is never seen.
     bool tuned = false;                  // Named containers that tools/profile can record.
-    struct fastest { std::string type, unordered; }; // What tools/profile found. unordered: a faster hash table, if the order is never needed.
+    struct fastest { std::string type, unordered; bool allocator = false; }; // What tools/profile found. unordered: a faster hash table, if the order is never needed. allocator: whether it chose one.
     std::map<std::string, fastest> measured; // By the name of a tuned container.
     unsigned threads = 1;
 };

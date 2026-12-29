@@ -156,6 +156,7 @@ For questions and bug reports, open an issue or write to root@gkju.dev.
 | [fast_unordered.hpp](include/vibes/fast_unordered.hpp) | `fast_unordered_*` and `fastfast_unordered_*`. They grow piece by piece, without long pauses. [Where they are slower than `std`](bench/unordered/README.md) |
 | [distset.hpp](include/vibes/distset.hpp), [distmap.hpp](include/vibes/distmap.hpp) | Sorted containers for numbers that follow a pattern. Keys that don't follow it go to a tree inside. [Measurements](bench/distribution/README.md) |
 | [record.hpp](include/vibes/record.hpp), [tuned.hpp](include/vibes/tuned.hpp) | A recorder for the calls a program makes, and `tuned_set` and `tuned_map`, whose type [pogo++](tools/profile/profile.cpp) picks from the recording |
+| [allocators.hpp](include/vibes/allocators.hpp), [pooled.hpp](include/vibes/pooled.hpp), [huge.hpp](include/vibes/huge.hpp) | An allocator for many small containers and one for huge ones, which pogo++ can pick too. [Measurements](bench/allocators/README.md) |
 | [algorithm.hpp](include/vibes/algorithm.hpp) | Search, filters, replacement, transforms, merges and sort. [What is vectorised](bench/sequence/README.md#current-coverage) |
 | [numeric.hpp](include/vibes/numeric.hpp), [memory.hpp](include/vibes/memory.hpp) | Sums, dot products, scans, differences and `iota`. Filling raw storage |
 | [sort.hpp](include/vibes/sort.hpp) | `vibes::sort`, for `std::less` or `std::greater`. Everything else goes to `std::sort` |

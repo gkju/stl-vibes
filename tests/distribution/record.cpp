@@ -96,6 +96,15 @@ void damage(const std::string& path) {
         return s + calls;
     };
     CHECK(!attempt(trace(8, 0, std::string(9, '\0'))));
+    const auto end = [&](std::uint64_t container, std::uint64_t when) {
+        std::string s = trace(8, 0, std::string(9, '\0'));
+        const auto put = [&](const auto& v) { s.append(reinterpret_cast<const char*>(&v), sizeof v); };
+        put(vibes::trace::block::end);
+        put(vibes::trace::end_header{container, when});
+        return s;
+    };
+    CHECK(!attempt(end(0, 1)) && !attempt(end(77, 78))); // The second one made no calls.
+    CHECK(attempt(end(5, 5)));                             // Gone before it was made.
     CHECK(attempt(trace(200, 0, std::string(201, '\0')))); // Keys longer than any.
     CHECK(attempt(trace(8, 0, std::string(12, '\0'))));    // Ends within a key.
     CHECK(attempt(trace(8, 0, "\x0c")));                   // No such call.
@@ -158,6 +167,15 @@ int main(int, char** argv) {
             v.back().insert(i);
         }
     }
+    {
+        std::vector<vibes::recorded_set<int>> v;
+        v.reserve(3);
+        for (int i = 0; i < 3; ++i) {
+            vibes::recorded_set<int> one{i};
+            v.push_back(std::move(one));
+        }
+        v.erase(v.begin()); // The other two move, and the first one is gone before them.
+    }
     const auto r = profile::read(path);
     CHECK(r.sites.size() >= sites && r.sites[0].kind == "i32" && r.sites[4].kind == "f64" && r.sites[1].mapped_bytes == 4);
     CHECK(r.sites[0].name.starts_with("record.cpp:"));
@@ -195,6 +213,14 @@ int main(int, char** argv) {
             inserts += times(r.containers[c].calls, call::insert);
         }
         CHECK(loads == 0 && inserts == 100);
+    }
+    {
+        // Every container was made and destroyed at a moment of its own.
+        std::set<std::uint64_t> moments;
+        for (const auto& c : r.containers) {
+            CHECK(c.made < c.gone && c.gone != ~std::uint64_t{0});
+            CHECK(moments.insert(c.made).second && moments.insert(c.gone).second);
+        }
     }
     damage(path);
     std::remove(path.c_str());

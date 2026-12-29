@@ -19,6 +19,7 @@ struct entry { // One call.
 };
 struct container {
     u32 site = 0;
+    u64 made = 0, gone = ~u64{0}; // Moments, counted by the recorder.
     std::vector<entry> calls;
 };
 struct site {
@@ -62,6 +63,11 @@ inline recording read(const std::string& path) {
             s.mapped_bytes = h.mapped_bytes;
             s.order = static_cast<trace::order>(h.order);
             r.sites.push_back(s);
+        } else if (b == trace::block::end) {
+            trace::end_header h;
+            if (!get(h)) break;
+            check(h.when > h.container);
+            if (const auto at = known.find(h.container); at != known.end()) r.containers[at->second].gone = h.when;
         } else {
             trace::calls_header h;
             check(b == trace::block::calls);
@@ -71,7 +77,7 @@ inline recording read(const std::string& path) {
             if (!in.read(bytes.data(), h.bytes)) break; // The program was killed.
             const auto [at, fresh] = known.try_emplace(h.container, r.containers.size());
             if (fresh) {
-                r.containers.push_back({h.site, {}});
+                r.containers.push_back({h.site, h.container, ~u64{0}, {}});
                 r.sites.at(h.site).containers.push_back(at->second);
             }
             auto& calls = r.containers[at->second].calls;

@@ -32,4 +32,13 @@ constexpr bool uses_order(call c) { return c == call::bound || c == call::begin 
 template<class K>
 std::vector<timing> replay_as(const recording&, const site&, const fit&, int rounds);
 
+// The same calls on one type, a tree or one with a distribution, with each allocator.
+struct memory_timing {
+    const char* allocator;
+    double ns = 0;         // Per call, best of the rounds. 0 if it can't make a difference.
+    std::size_t bytes = 0; // The most that all containers together had at a time.
+};
+template<class K>
+std::vector<memory_timing> replay_memory_as(const recording&, const site&, const fit&, int type, int rounds);
+
 } // namespace profile

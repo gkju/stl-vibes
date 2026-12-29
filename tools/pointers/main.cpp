@@ -202,7 +202,7 @@ bool picks(const std::string& file, std::map<std::string, rewrite_options::faste
         if (!name || !pick) continue;
         const auto* hash = x->getObject("if_order_is_never_needed");
         const auto other = hash ? hash->getString("pick") : std::nullopt;
-        to[name->str()] = {pick->str(), other && other->starts_with("vibes::") ? other->str() : ""};
+        to[name->str()] = {pick->str(), other && other->starts_with("vibes::") ? other->str() : "", x->getString("allocator").has_value()};
     }
     return true;
 }

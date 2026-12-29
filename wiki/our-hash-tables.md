@@ -308,7 +308,7 @@ The tests check most of these after random operations, in `tests/unordered/inspe
 - A comparison with a tree that orders its elements by hash.
 - `unordered_multiset` and `unordered_multimap`, and node handles for `unordered`.
 - Looking up many keys in one call, so that the CPU can fetch several groups at once. This should help large tables most.
-- Huge pages for large tables. In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.
+- Huge pages for large tables of the `fast` kind, whose segments of about 1 MB are too small for [`huge_allocator`](profiled-sets.md#where-the-memory-comes-from). In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.
 - `unordered` still has the older table. It could get the new one too.
 - Faster finds of missing keys in large tables of integers. Boost needs less than half the time there.
 - Integer keys of 1 and 2 bytes, and small structs, use tags. They could be compared directly as well.
