@@ -262,6 +262,10 @@ public:
     bool VisitTemplateSpecializationTypeLoc(TemplateSpecializationTypeLoc t) { return VisitTypedefTypeLoc(t); }
     bool VisitTypedefTypeLoc(TypeLoc t) {
         if (!t.getType()->isDependentType()) near(t.getBeginLoc(), written(t));
+        // The program may choose what to do by the kind of iterator.
+        if (const auto* a = t.getType()->getAs<TypedefType>(); a && a->getDecl()->getIdentifier() && a->getDecl()->getName() == "iterator_category")
+            if (const auto* c = dyn_cast<ClassTemplateSpecializationDecl>(a->getDecl()->getDeclContext()); c && f_.foreign(c))
+                for (const sym k : walks(file::iterator_like(c) ? QualType(c->getTypeForDecl(), 0) : type_arg(c, 0))) keyed(k, against::fast, "asks for the kind of its iterators, which is another one for the fast type", t.getBeginLoc());
         return true;
     }
 
@@ -517,8 +521,73 @@ private:
             if (hint) iterates(me, "erase by iterator", l);
         } else if (!::in(n, {"contains", "count", "size", "empty", "clear", "operator[]", "at", "reserve", "swap", "operator=", "operator==", "operator!="})) iterates(me, n, l);
     }
+    // The iterators of fastset and fastmap can go back, but return copies, so the functions
+    // of C++17 take them for input iterators. With those, std::prev(s.end()) compiles, and
+    // then runs off the end. find_end and sample also do something else for them.
+    void goes_back(const FunctionDecl* d, const std::vector<const Expr*>& args, SourceLocation l) {
+        if (!d || !d->getIdentifier() || isa<CXXMethodDecl>(d) || file::in_ranges(d->getDeclContext()) || args.empty()) return;
+        const auto n = d->getName();
+        const bool steps = ::in(n, {"advance", "next"});
+        if (!steps && !::in(n, {"prev", "prior", "find_end", "sample"})) return;
+        if (steps && (args.size() < 2 || isa<CXXDefaultArgExpr>(args[1]) || never_negative(args[1]))) return;
+        for (std::size_t i = 0; i < args.size(); ++i) if (i == 0 || !steps)
+            for (const sym k : walks(args[i]->getType())) {
+                if (llvm::StringRef(out_.text[k]).starts_with("h ") && !::in(n, {"find_end", "sample"})) continue; // Hash tables only go forward.
+                const char* why = steps ? "may go back with std::advance or std::next, which only works with iterators that follow the standard" : "goes back with std::prev or a function like it, which only works with iterators that follow the standard";
+                std::set<const Decl*> open;
+                if (known(args[i], k, open)) { for (const auto& [s, key] : in(args[i])) if (key == k) out_.obstacles.insert({s, against::fast, f_.text(why), f_.where(l)}); }
+                else keyed(k, against::fast, why, l);
+            }
+    }
+    // The containers that an iterator walks through, also inside another iterator.
+    std::set<sym> walks(QualType t, int depth = 0) {
+        const auto* r = t.isNull() || depth > 5 ? nullptr : record(t.getNonReferenceType());
+        if (!r || !r->hasDefinition()) return {};
+        std::set<sym> all;
+        const auto add = [&](const std::set<sym>& x) { all.insert(x.begin(), x.end()); };
+        if (file::in_ranges(r)) { // The iterator of a view, which is a class inside it.
+            for (const DeclContext* c = r; c; c = c->getParent()) if (const auto* x = dyn_cast<CXXRecordDecl>(c)) add(keys(QualType(x->getTypeForDecl(), 0)));
+        } else if (const sym k = file::iterator_like(r) ? key(r) : 0) add({k});
+        else if (f_.foreign(r) && r->isInStdNamespace()) {
+            if (file::iterator_like(r) && !r->getName().contains("normal_iterator") && !r->getName().contains("Deque")) add(walks(type_arg(r, 0), depth + 1)); // reverse_iterator
+        } else {
+            file::any_type_arg(r, [&](QualType a) { return add(walks(a, depth + 1)), false; });
+            file::parts(r, [&](QualType a) { return add(walks(a, depth + 1)), false; });
+        }
+        return all;
+    }
+    // Whether in(e) has every container with this key that e can come from. A parameter of
+    // a template has none, for example.
+    bool known(const Stmt* e, sym k, std::set<const Decl*>& open) {
+        if (!e) return true;
+        const auto decided = [&](const Decl* d, QualType t) {
+            if (d && !open.insert(d).second) return true;
+            if (!keys(t).count(k) || (d && f_.foreign(d))) return true;
+            const auto* v = dyn_cast_or_null<VarDecl>(d);
+            if (v && v->getInit() && v->getType()->getContainedDeducedType()) return known(v->getInit(), k, open);
+            return llvm::any_of(of(d), [&](const auto& s) { return s.second == k; });
+        };
+        if (const auto* d = dyn_cast<DeclRefExpr>(e)) return isa<FunctionDecl>(d->getDecl()) || decided(d->getDecl(), d->getType());
+        if (const auto* m = dyn_cast<MemberExpr>(e); m && !isa<CXXMethodDecl>(m->getMemberDecl())) return decided(m->getMemberDecl(), m->getType());
+        if (const auto* c = dyn_cast<CallExpr>(e)) {
+            const auto* d = c->getDirectCallee();
+            if (!d || isa<LambdaExpr>(e)) return !keys(c->getType()).count(k);
+            if (!f_.foreign(d)) return decided(d, c->getType());
+        }
+        return llvm::all_of(e->children(), [&](const Stmt* c) { return known(c, k, open); });
+    }
+    // Whether a count can't be below zero.
+    bool never_negative(const Expr* e) {
+        e = e->IgnoreParenImpCasts();
+        if (e->isValueDependent()) return false;
+        if (Expr::EvalResult r; e->EvaluateAsInt(r, f_.ast)) return r.Val.getInt().isNonNegative() && !(e->getType()->isUnsignedIntegerType() && r.Val.getInt().getActiveBits() > 62);
+        if (const auto* o = dyn_cast<BinaryOperator>(e); o && (o->isAdditiveOp() || o->isMultiplicativeOp() || o->isShiftOp())) return o->getOpcode() != BO_Sub && never_negative(o->getLHS()) && never_negative(o->getRHS());
+        if (isa<UnaryOperator>(e)) return false;
+        return e->getType()->isUnsignedIntegerType();
+    }
     // Whether a call shows the order of a container.
     void order(const FunctionDecl* d, const Expr* me, const std::vector<const Expr*>& args, const CallExpr* call, SourceLocation l) {
+        if (!me) goes_back(d, args, l);
         const std::string n = d ? d->getNameAsString() : "";
         const auto* own = me ? f_.container_in(me->getType()) : nullptr;
         if (own && ::in(n, {"begin", "cbegin", "rbegin", "crbegin", "lower_bound", "upper_bound", "equal_range", "key_comp", "value_comp"})) seen(me, l);
