@@ -5383,3 +5383,109 @@ int main() {
     for (int i = 0; i < 2000; ++i) s.insert(std::to_string(i)), m[std::to_string(i)] = i;
     printf("%s %s %s %s %s %s\n", a->c_str(), b.first.c_str(), c[1].c_str(), d[0].c_str(), e[0].c_str(), f->c_str());
 }
+
+//# emplaced_with_reference: stable, stable, stable
+struct keeps_reference {
+    keeps_reference(int& a, int b) : at(&a), more(b) {}
+    int* at;
+    int more;
+};
+int main() {
+    std::map<int, int> a{{1, 1}}, b{{1, 2}}, c{{1, 3}};
+    std::vector<keeps_reference> v;
+    v.emplace_back(a[1], 1);
+    std::optional<keeps_reference> o;
+    o.emplace(b[1], 1);
+    std::variant<int, keeps_reference> w(std::in_place_index<1>, c[1], 1);
+    for (int i = 9; i < 2000; ++i) a[i], b[i], c[i];
+    printf("%d %d %d\n", *v[0].at, *o->at, *std::get<1>(w).at);
+}
+
+//# emplaced_with_view: stable, stable, stable
+struct keeps_view {
+    keeps_view(std::string_view a, int b) : name(a), more(b) {}
+    std::string_view name;
+    int more;
+};
+int main() {
+    std::set<std::string> a{"a"}, b{"b"}, c{"c"};
+    std::vector<keeps_view> v;
+    for (const auto& x : a) v.emplace_back(x, 1);
+    const auto u = std::make_unique<keeps_view>(*b.begin(), 1);
+    const auto s = std::make_shared<keeps_view>(*c.begin(), 1);
+    for (int i = 0; i < 2000; ++i) a.insert(std::to_string(i)), b.insert(std::to_string(i)), c.insert(std::to_string(i));
+    printf("%c%c%c\n", v[0].name[0], u->name[0], s->name[0]);
+}
+
+//# emplaced_without_constructor: stable, stable
+struct plain_view {
+    std::string_view name;
+    int more;
+};
+struct plain_reference {
+    int& at;
+    int more;
+};
+int main() {
+    std::set<std::string> a{"a"};
+    std::map<int, int> b{{1, 1}};
+    std::vector<plain_view> v;
+    std::vector<plain_reference> w;
+    v.emplace_back(*a.begin(), 1);
+    w.emplace_back(b[1], 1);
+    for (int i = 9; i < 2000; ++i) a.insert(std::to_string(i)), b[i];
+    printf("%c %d\n", v[0].name[0], w[0].at);
+}
+
+//# emplaced_in_a_map: stable, fast
+struct keeps_address {
+    keeps_address(int& a) : at(&a) {}
+    int* at;
+};
+int main() {
+    std::map<int, int> s{{1, 1}};
+    std::map<int, keeps_address> m;
+    m.try_emplace(1, s[1]);
+    for (int i = 9; i < 2000; ++i) s[i];
+    printf("%d\n", *m.begin()->second.at);
+}
+
+//# made_as_its_base: stable
+struct shape {
+    virtual ~shape() = default;
+    virtual int size() const = 0;
+};
+struct square : shape {
+    square(const int& a) : side(a) {}
+    int size() const override { return side * side; }
+    const int& side;
+};
+int main() {
+    std::map<int, int> s{{1, 3}};
+    std::vector<std::unique_ptr<shape>> v;
+    v.push_back(std::make_unique<square>(s[1]));
+    for (int i = 9; i < 2000; ++i) s[i];
+    printf("%d\n", v[0]->size());
+}
+
+//# emplaced_copies: fast, fast, fast
+struct keeps_copy {
+    keeps_copy(const std::string& a, int b) : name(a), more(b) {}
+    std::string name;
+    int more;
+};
+struct plain_copy {
+    std::string name;
+    int more;
+};
+int main() {
+    std::set<std::string> a{"a"}, b{"b"};
+    std::map<int, int> c{{1, 1}};
+    std::vector<keeps_copy> v;
+    std::vector<plain_copy> w;
+    for (const auto& x : a) v.emplace_back(x, c[1]);
+    for (const auto& x : b) w.emplace_back(x, c[1]);
+    const auto u = std::make_unique<keeps_copy>(*a.begin(), c[1]);
+    for (int i = 9; i < 2000; ++i) a.insert(std::to_string(i)), b.insert(std::to_string(i)), c[i];
+    printf("%c%c%c %d\n", v[0].name[0], w[0].name[0], u->name[0], v[0].more);
+}

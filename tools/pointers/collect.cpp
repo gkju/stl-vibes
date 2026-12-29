@@ -959,6 +959,7 @@ private:
                 add(r, made_from(a, e->getType(), s));
                 if (views(e->getType())) add(r, itself(location(a, s)));
             }
+            add(r, from_constructors(c, d, {c->arg_begin(), c->arg_end()}, nullptr, e->getType(), s));
             return r;
         }
         if (const auto* c = dyn_cast<CallExpr>(e)) return f_.carries(e->getType()) ? result(c, s) : loans{};
@@ -1069,6 +1070,31 @@ private:
         if (e.overridden) add(r, call_result(x, any_override));
         return r;
     }
+    // What the objects of the program keep that the library makes from its arguments, for
+    // something of type `to`: v.emplace_back(name, 1), std::make_unique<token>(name, 1).
+    loans from_constructors(const Expr* x, const FunctionDecl* d, const std::vector<const Expr*>& args, const Expr* me, QualType to, const state& s) {
+        loans r;
+        const bool own = isa<CallExpr>(x) && container_method(cast<CallExpr>(x)); // A set moves its own elements too.
+        for (const auto* g : effect_of(x, d, args, me).calls) {
+            const auto* c = dyn_cast<CXXConstructorDecl>(g);
+            if (c && c->getNumParams() && !(own && c->isCopyOrMoveConstructor()) && f_.carries(f_.ast.getTypeDeclType(c->getParent()))) add(r, call_result(x, g));
+        }
+        // Without a constructor, the arguments go into the members.
+        for (const auto* a : args) if (!a->isPRValue() && keeps(to, a->getType())) add(r, itself(location(a, s)));
+        return r;
+    }
+    // Whether t has an object without constructors in it that a reference or a view to an `of` can go into.
+    bool keeps(QualType t, QualType of, int depth = 0) {
+        const auto* r = record(t);
+        if (!r || !r->hasDefinition() || depth > 5) return false;
+        if (f_.foreign(r)) return file::any_type_arg(r, [&](QualType a) { return keeps(a, of, depth + 1); });
+        if (!r->isAggregate()) return false;
+        return file::parts(r, [&](QualType p) {
+            if (p->isReferenceType()) return f_.contains(of, p->getPointeeType());
+            const auto* m = record(p);
+            return m && !same(p, of) && ((record(of) && f_.carries(p) && !f_.carries(of)) || keeps(p, of, depth + 1));
+        });
+    }
 
     loans find_result(const CallExpr* c, const state& s) {
         const auto* d = c->getDirectCallee();
@@ -1104,6 +1130,7 @@ private:
         for (const auto* a : c->arguments()) if (a != me || !isa<CXXOperatorCallExpr>(c)) args.push_back(a);
         loans r = from_callbacks(c, d, args, me);
         const bool made = !r.empty(); // By a function of the program.
+        if (!names) add(r, from_constructors(c, d, args, me, t, s));
         if (me) {
             const auto* o = record(me->getType()->isPointerType() ? me->getType()->getPointeeType() : me->getType());
             const bool returns_self = names && same(t, me->getType()) && op != OO_Star;
@@ -1321,6 +1348,7 @@ private:
                     // Something that keeps a reference: optional<reference_wrapper<T>>::emplace.
                     if (views(t) && !args[i]->isPRValue()) add(l, itself(location(args[i], s)));
                 }
+                add(l, from_constructors(call, d, args, me, t, s));
                 if (!l.empty()) me->getType()->isPointerType() ? store_through(me, l, s, call) : store(me, l, s, false);
             }
         }
