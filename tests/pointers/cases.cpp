@@ -3190,6 +3190,57 @@ int main() {
     printf("%ld %zu\n", m[1].x, m.size());
 }
 
+//# elements_change_their_container: stable, stable, stable, stable, stable
+void (*act)(int) = nullptr;
+struct made {
+    int v;
+    made(int n) : v(n) { if (act && n > 0) act(n - 1); }
+};
+struct key {
+    int v;
+    key(int n);
+    bool operator<(const key& o) const { return v < o.v; }
+};
+struct ended {
+    int v = 0;
+    ~ended();
+};
+struct hashed {
+    int v = 0;
+    ~hashed();
+};
+struct copied {
+    int v = 0;
+    copied() = default;
+    copied(const copied& o);
+};
+std::map<int, made> a;
+std::set<key> b;
+std::map<int, ended> c;
+std::unordered_map<int, hashed> d;
+std::map<int, copied> e;
+key::key(int n) : v(n) { if (n > 0) b.emplace(n - 1); }
+ended::~ended() { if (v) c.erase(v + 1); }
+hashed::~hashed() { if (v) d.erase(v + 1); }
+copied::copied(const copied& o) : v(o.v) { if (v) e[v + 100].v = 1; }
+int main() {
+    act = [](int n) { a.try_emplace(n, n); };
+    for (int i = 1; i < 4; ++i) a.try_emplace(1000 * i, 300);
+    act = nullptr;
+    b.emplace(300);
+    for (int i = 1; i < 300; ++i) c[i].v = d[i].v = i;
+    c.erase(200), d.erase(200);
+    for (int i = 1; i < 300; ++i) { copied x; x.v = i; e.insert({i, x}); }
+    unsigned long sum = 0;
+    for (const auto& [k, v] : a) sum = sum * 7 + k + v.v;
+    for (const auto& k : b) sum = sum * 7 + k.v;
+    for (const auto& [k, v] : c) sum = sum * 7 + k + v.v;
+    for (const auto& [k, v] : e) sum = sum * 7 + k + v.v;
+    printf("%zu %zu %zu %zu %zu %lu\n", a.size(), b.size(), c.size(), d.size(), e.size(), sum);
+    for (auto& [k, v] : c) v.v = 0;
+    for (auto& [k, v] : d) v.v = 0;
+}
+
 //# same_reassign: check
 struct s {
     std::map<int, long> m;
