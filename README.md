@@ -31,8 +31,6 @@ git clone https://github.com/gkju/stl-vibes
 g++ -std=c++20 -O3 -march=native -Istl-vibes/include example.cpp -o example
 ```
 
-Some of our benchmarks were faulty. We withdrew or relabelled the numbers that came from them, and are measuring them again. The [corrections](bench/CORRECTIONS.md) list each fault.
-
 For questions and bug reports, open an issue or write to root@gkju.dev.
 
 ## Switch a whole project

@@ -180,11 +180,18 @@ __m512i swap_lanes(__m512i v) {
 template<class O, std::size_t X, std::size_t High>
 __m512i exchange_lanes(__m512i v) {
     using T = typename O::key;
-    constexpr bits mask = [] {
+    constexpr bits pattern = [] {
         bits m = 0;
         for (std::size_t i = 0; i < O::lanes; ++i) m |= bits{(i & High) != 0} << i;
         return m;
     }();
+    using mask_type = std::conditional_t<sizeof(T) == 2, __mmask32, __mmask16>;
+    auto mask = static_cast<mask_type>(pattern);
+#if defined(__clang__) && defined(__GNUC__)
+    // A visible constant lets Clang fold the blend into the next shuffle,
+    // keeping both min and max live and often adding a cross-lane permute.
+    asm("" : "+Yk"(mask));
+#endif
     const auto other = swap_lanes<T, X>(v);
     const auto low = O::first(v, other), high = O::last(v, other);
     if constexpr (sizeof(T) == 2) return _mm512_mask_blend_epi16(static_cast<__mmask32>(mask), low, high);
@@ -298,44 +305,137 @@ inline __m128i choose(bool yes, __m128i v, __m128i other) {
     return _mm_mask_mov_epi64(other, static_cast<__mmask8>(mask), v);
 }
 
-// Exactly N keys.
-template<class O, std::size_t N>
-VIBES_SORT_FLAT void sort_exactly(typename O::key* keys) {
-    __m128i key[N];
-    repeat<N>([&](auto i) { key[i] = load_one(keys + i); });
-    run_network<O>(key);
-    repeat<N>([&](auto i) { store_one(keys + i, key[i]); });
+// The same where Clang would join loads of neighbouring keys. One wide load has to
+// wait if the keys were written one by one just before.
+template<class T>
+__m128i load_apart(const T* from) {
+    auto v = load_one(from);
+#if defined(__clang__)
+    asm("" : "+v"(v));
+#endif
+    return v;
 }
 
-// Sort 2 to 4 keys with N = 4, or 5 to 8 with N = 8. Missing keys become the last
-// value in sort order. The number of keys causes no branch, because short inputs
-// tend to differ in length and a wrong guess costs more than the whole sort.
+// Whether 5 to 8 keys are in order, each in the lowest lane of its register.
 template<class O, std::size_t N>
-VIBES_SORT_FLAT void sort_few(typename O::key* keys, std::size_t n) {
-    constexpr std::size_t sure = N == 4 ? 2 : 5;
-    const auto padding = _mm512_castsi512_si128(splat(O::last_value()));
-    const auto place = [&](std::size_t i) { return std::min(i, n - 1); };
-    __m128i key[N];
-    repeat<N>([&](auto i) {
-        if constexpr (i < sure) key[i] = load_one(keys + i);
-        else key[i] = choose(i < n, load_one(keys + place(i)), padding);
+VIBES_SORT_INLINE bool in_order(const __m128i (&key)[N]) {
+    using T = typename O::key;
+    static_assert(N > 4 && N <= 8);
+    // Join the keys into one vector, with the last one repeated at the end.
+    __m128i two[4];
+    repeat<4>([&](auto i) {
+        const auto a = key[std::min<std::size_t>(2 * i, N - 1)], b = key[std::min<std::size_t>(2 * i + 1, N - 1)];
+        if constexpr (sizeof(T) == 2) two[i] = _mm_unpacklo_epi16(a, b);
+        else if constexpr (sizeof(T) == 4) two[i] = _mm_unpacklo_epi32(a, b);
+        else two[i] = _mm_unpacklo_epi64(a, b);
     });
+    __m512i v, next;
+    if constexpr (sizeof(T) == 2) {
+        const auto all = _mm_unpacklo_epi64(_mm_unpacklo_epi32(two[0], two[1]), _mm_unpacklo_epi32(two[2], two[3]));
+        v = _mm512_castsi128_si512(all);
+        next = _mm512_castsi128_si512(_mm_srli_si128(all, 2));
+    } else if constexpr (sizeof(T) == 4) {
+        const auto all = _mm256_set_m128i(_mm_unpacklo_epi64(two[2], two[3]), _mm_unpacklo_epi64(two[0], two[1]));
+        v = _mm512_castsi256_si512(all);
+        next = _mm512_castsi256_si512(_mm256_alignr_epi32(all, all, 1));
+    } else {
+        v = _mm512_inserti64x4(_mm512_castsi256_si512(_mm256_set_m128i(two[1], two[0])), _mm256_set_m128i(two[3], two[2]), 1);
+        next = _mm512_alignr_epi64(v, v, 1);
+    }
+    return !(O::after(v, next) & active(N - 1));
+}
+
+// Exactly N keys, a number known when compiling. From 5 keys on, keys that are
+// already in order leave early. Below that the check costs as much as sorting.
+template<class O, std::size_t N>
+VIBES_SORT_FLAT void sort_exactly(typename O::key* keys) {
+    if constexpr (N == 2) {
+        // Plain code, so that a compiler can sort many pairs in one vector.
+        const auto a = keys[0], b = keys[1];
+        const bool swap = O::before(b, a);
+        keys[0] = swap ? b : a;
+        keys[1] = swap ? a : b;
+    } else {
+        __m128i key[N];
+        repeat<N>([&](auto i) { key[i] = N > 4 ? load_apart(keys + i) : load_one(keys + i); });
+        if constexpr (N > 4) if (in_order<O>(key)) return;
+        run_network<O>(key);
+        repeat<N>([&](auto i) { store_one(keys + i, key[i]); });
+    }
+}
+
+// The number of keys causes no branch in the next two functions, because short
+// inputs tend to differ in length and a wrong guess costs more than the whole sort.
+
+// Sort 2 to 4 keys: the two ends, and the two keys next to them. With 2 keys both
+// pairs are the same, and with 3 the middle key is there twice.
+template<class O>
+VIBES_SORT_FLAT void sort_up_to_4(typename O::key* keys, std::size_t n) {
+    auto a = load_one(keys), c = load_one(keys + (n - 1));
+    auto b = load_one(keys + (n - 2)), d = load_one(keys + 1);
+    O::exchange(a, c);
+    O::exchange(b, d);
+    O::exchange(a, b);
+    const auto high = c;
+    O::exchange(c, d);
+    c = choose(n == 4, c, high);
+    O::exchange(c, b);
+    // With fewer than 4 keys, later stores replace what the first ones wrote.
+    store_one(keys + (n - 2), b);
+    store_one(keys + 1, c);
+    store_one(keys + (n - 1), d);
+    store_one(keys, a);
+}
+
+// Sort 5 to 8 keys. Missing keys become the last value in sort order.
+template<class O>
+VIBES_SORT_FLAT void sort_up_to_8(typename O::key* keys, std::size_t n) {
+    using T = typename O::key;
+    static constexpr auto padding = [] {
+        std::array<T, 8> a{};
+        a.fill(O::last_value());
+        return a;
+    }();
+    __m128i key[8];
+    repeat<8>([&](auto i) {
+        const T* from = keys;
+        if constexpr (i >= 5) {
+            // Choosing the address is cheaper than loading both and blending. Without
+            // the two barriers GCC turns the choice into a branch.
+            auto count = n;
+#if defined(__GNUC__)
+            asm("" : "+r"(count));
+#endif
+            from = i < count ? keys : padding.data();
+#if defined(__GNUC__)
+            asm("" : "+r"(from));
+#endif
+        }
+        key[i] = load_apart(from + i);
+    });
+    if (in_order<O>(key)) return;
     run_network<O>(key);
     // Padding lands on the last key first, and the right one then replaces it.
-    repeat<N>([&](auto i) {
-        constexpr std::size_t at = N - 1 - i;
-        store_one(keys + (at < sure ? at : place(at)), key[at]);
+    repeat<8>([&](auto i) {
+        constexpr std::size_t at = 7 - i;
+        store_one(keys + (at < 5 ? at : std::min(at, n - 1)), key[at]);
     });
+}
+
+// Lane i holds First + i.
+template<class T, std::size_t First>
+__m512i lanes_from() {
+    alignas(64) static constexpr auto table = [] {
+        std::array<lane_index<T>, width<T>> a{};
+        for (std::size_t i = 0; i < a.size(); ++i) a[i] = static_cast<lane_index<T>>(First + i);
+        return a;
+    }();
+    return _mm512_load_si512(table.data());
 }
 
 template<class T>
 __m512i lane_numbers(std::size_t from = 0) {
-    alignas(64) static constexpr auto table = [] {
-        std::array<lane_index<T>, width<T>> a{};
-        for (std::size_t i = 0; i < a.size(); ++i) a[i] = static_cast<lane_index<T>>(i);
-        return a;
-    }();
-    const auto base = _mm512_load_si512(table.data()), by = broadcast(static_cast<lane_index<T>>(from));
+    const auto base = lanes_from<T, 0>(), by = broadcast(static_cast<lane_index<T>>(from));
     if constexpr (sizeof(T) == 2) return _mm512_add_epi16(base, by);
     else if constexpr (sizeof(T) == 4) return _mm512_add_epi32(base, by);
     else return _mm512_add_epi64(base, by);
@@ -347,25 +447,43 @@ VIBES_SORT_FLAT VIBES_SORT_APART void sort_vector(typename O::key* keys, std::si
     using T = typename O::key;
     constexpr bool wide = C * sizeof(T) == 64;
     const auto end = keys + n - C / 2;
+    // Load in small pieces. Keys that were just copied here in larger ones are still on
+    // their way to the cache, and a load that needs two of those stores has to wait.
+    const auto half = [](const T* p) {
+        if constexpr (sizeof(T) == 2 && wide) return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p));
+        else if constexpr (wide) {
+            auto low = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));
+#if defined(__GNUC__)
+            asm("" : "+v"(low)); // or the compiler joins the two loads
+#endif
+            return _mm256_set_m128i(_mm_loadu_si128(reinterpret_cast<const __m128i*>(p + 4)), low);
+        } else {
+            auto low = _mm_loadu_si64(p);
+#if defined(__GNUC__)
+            asm("" : "+v"(low));
+#endif
+            return _mm_unpacklo_epi64(low, _mm_loadu_si64(p + 4));
+        }
+    };
     __m512i v;
-    if constexpr (wide)
-        v = _mm512_inserti64x4(_mm512_castsi256_si512(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(keys))),
-                               _mm256_loadu_si256(reinterpret_cast<const __m256i*>(end)), 1);
-    else
-        v = _mm512_castsi256_si512(_mm256_set_m128i(_mm_loadu_si128(reinterpret_cast<const __m128i*>(end)),
-                                                    _mm_loadu_si128(reinterpret_cast<const __m128i*>(keys))));
-    // The halves overlap in memory. Drop the repeated keys and pad the end.
-    const auto padding = splat(O::last_value());
-    const auto lanes = lane_numbers<T>();
-    const auto upper = active(C) & ~active(C / 2);
-    v = pick_lanes<T>(padding, active(n), add_where<T>(lanes, upper, C - n), v);
-    const auto next = pick_lanes<T>(padding, active(n - 1), lane_numbers<T>(1), v);
-    if (!O::after(v, next)) return;
-    if (!(O::after(next, v) & active(n - 1))) {
-        // Descending. The lane for key i takes key n - 1 - i.
+    if constexpr (wide) v = _mm512_inserti64x4(_mm512_castsi256_si512(half(keys)), half(end), 1);
+    else v = _mm512_zextsi256_si512(_mm256_set_m128i(half(end), half(keys)));
+    // With fewer than C keys the halves overlap, so each pair of neighbours is inside
+    // one of them, and the two lanes where the halves meet are not neighbours.
+    const auto pairs = active(C - 1) ^ (bits{n != C} << (C / 2 - 1));
+    // Neither add 1 to the lane numbers here nor mask the last lane. With Clang both make
+    // each call wait for a register that the call before it used.
+    const auto next = pick_lanes<T>(v, ~bits{}, lanes_from<T, 1>(), v);
+    if (!(O::after(v, next) & pairs)) return;
+    if (!(O::after(next, v) & pairs)) {
         std::reverse(keys, keys + n);
         return;
     }
+    // Padding replaces the keys that are there twice.
+    const auto padding = splat(O::last_value());
+    const auto twice = active(C + C / 2 - n) ^ active(C / 2);
+    if constexpr (sizeof(T) == 2) v = _mm512_mask_mov_epi16(v, static_cast<__mmask32>(twice), padding);
+    else v = _mm512_mask_mov_epi32(v, static_cast<__mmask16>(twice), padding);
     __m512i row[1] = {v};
     merge_columns<O, C>(row);
     const auto tail = pick_lanes<T>(padding, active(C / 2), lane_numbers<T>(n - C / 2), row[0]);
@@ -419,7 +537,20 @@ bool finish_ordered(typename O::key* keys, std::size_t n) {
     const auto rises = [](__m512i a, __m512i b) { return O::after(b, a); };
     if (none(falls)) return true;
     if (!none(rises)) return false;
-    std::reverse(keys, keys + n);
+    const auto swap_ends = [&] {
+        const auto front = _mm512_loadu_si512(keys);
+        const auto back = _mm512_loadu_si512(keys + n - w);
+        _mm512_storeu_si512(keys, swap_lanes<typename O::key, w - 1>(back));
+        _mm512_storeu_si512(keys + n - w, swap_lanes<typename O::key, w - 1>(front));
+    };
+    while (n >= 2 * w) {
+        swap_ends();
+        keys += w;
+        n -= 2 * w;
+    }
+    // Both stores write the same reversed keys where the two vectors overlap.
+    if (n >= w) swap_ends();
+    else std::reverse(keys, keys + n);
     return true;
 }
 
@@ -469,8 +600,8 @@ template<class O>
 void sort_base(typename O::key* keys, std::size_t n) {
     constexpr auto w = O::lanes;
     if (n <= few) {
-        if (n > 4) sort_few<O, 8>(keys, n);
-        else if (n > 1) sort_few<O, 4>(keys, n);
+        if (n > 4) sort_up_to_8<O>(keys, n);
+        else if (n > 1) sort_up_to_4<O>(keys, n);
         return;
     }
     if constexpr (w > 16) if (n <= 16) return sort_vector<O, 16>(keys, n);

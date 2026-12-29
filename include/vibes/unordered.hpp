@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/failure.hpp"
 #include "detail/hash_table.hpp"
 
 #include <algorithm>
@@ -19,13 +20,39 @@ namespace detail::hashing {
 template<bool> struct saved_hash { std::uint64_t hash; };
 template<> struct saved_hash<false> {};
 
-// An element knows its place in its block, and so where the block starts.
 template<class Value, bool SavesHash>
 struct element : saved_hash<SavesHash> {
-    std::uint32_t place;
     union { Value value; };
     element() noexcept {}
     ~element() {}
+};
+
+// Where an element is, and its place in its block, which gives the address of
+// the block without reading the element. The place fits in the top 6 bits of the
+// pointer on x86-64, where user addresses have at most 57 bits.
+template<class Element>
+class located {
+#if defined(__x86_64__) && !defined(__SANITIZE_HWADDRESS__)
+    static constexpr int low = 58;
+    std::uint64_t bits_ = 0;
+
+public:
+    located() = default;
+    located(Element* e, std::size_t place) noexcept : bits_(reinterpret_cast<std::uintptr_t>(e) | std::uint64_t{place} << low) {}
+    Element* get() const noexcept { return reinterpret_cast<Element*>(bits_ & ((std::uint64_t{1} << low) - 1)); }
+    std::size_t place() const noexcept { return static_cast<std::size_t>(bits_ >> low); }
+#else
+    Element* e_ = nullptr;
+    std::size_t place_ = 0;
+
+public:
+    located() = default;
+    located(Element* e, std::size_t place) noexcept : e_(e), place_(place) {}
+    Element* get() const noexcept { return e_; }
+    std::size_t place() const noexcept { return place_; }
+#endif
+    Element* operator->() const noexcept { return get(); }
+    friend bool operator==(const located&, const located&) = default;
 };
 
 // Up to 64 elements that never move, and a bit for each one that is alive.
@@ -41,8 +68,8 @@ struct block {
     static constexpr std::size_t header() noexcept { return (sizeof(block) + align - 1) / align * align; }
 
     Element* at(std::size_t i) noexcept { return reinterpret_cast<Element*>(reinterpret_cast<std::byte*>(this) + header()) + i; }
-    static block* of(Element* e) noexcept {
-        return reinterpret_cast<block*>(reinterpret_cast<std::byte*>(e - e->place) - header());
+    static block* of(located<Element> e) noexcept {
+        return reinterpret_cast<block*>(reinterpret_cast<std::byte*>(e.get() - e.place()) - header());
     }
 };
 
@@ -61,18 +88,15 @@ class arena {
 public:
     block* first() const noexcept { return first_; }
 
-    // A free place. It is not taken until commit(). hint is the number of
-    // elements the container expects to hold.
-    template<class A>
-    Element* reserve(const A& alloc, std::size_t hint) {
-        if (!open_) [[unlikely]] add_block(alloc, hint);
-        const int i = std::countr_zero(~open_->live);
-        Element* e = open_->at(static_cast<std::size_t>(i));
-        ::new (static_cast<void*>(e)) Element;
-        e->place = static_cast<std::uint32_t>(i);
-        return e;
+    // A free place. It is not taken until commit(). size() is only asked when
+    // that takes a new block, and says how many elements to make room for.
+    template<class A, class Size>
+    located<Element> reserve(const A& alloc, Size size) {
+        if (!open_) [[unlikely]] add_block(alloc, size());
+        const auto i = static_cast<std::size_t>(std::countr_zero(~open_->live));
+        return {::new (static_cast<void*>(open_->at(i))) Element, i};
     }
-    void commit(Element* e) noexcept {
+    void commit(located<Element> e) noexcept {
         block* b = open_;
         if (!b->live) [[unlikely]] {
             b->prev = last_;
@@ -80,14 +104,14 @@ public:
             (last_ ? last_->next : first_) = b;
             last_ = b;
         }
-        b->live |= std::uint64_t{1} << e->place;
+        b->live |= std::uint64_t{1} << e.place();
         if (b->live == b->full) close(b);
     }
     template<class A>
-    void remove(const A& alloc, Element* e) noexcept {
+    void remove(const A& alloc, located<Element> e) noexcept {
         block* b = block::of(e);
         if (b->live == b->full) open(b);
-        b->live &= ~(std::uint64_t{1} << e->place);
+        b->live &= ~(std::uint64_t{1} << e.place());
         if (b->live) [[likely]] return;
         (b->prev ? b->prev->next : first_) = b->next;
         (b->next ? b->next->prev : last_) = b->prev;
@@ -119,10 +143,10 @@ private:
         if (b->open_next) b->open_next->open_prev = b->open_prev;
     }
     template<class A>
-    void add_block(const A& alloc, std::size_t hint) {
+    void add_block(const A& alloc, std::size_t wanted) {
         block* b = std::exchange(spare_, nullptr);
         if (!b) {
-            const std::size_t n = std::min(most, std::max<std::size_t>(hint, 4));
+            const std::size_t n = std::min(most, wanted);
             b = static_cast<block*>(hashing::allocate(alloc, block::header() + n * sizeof(Element), block::align));
             ::new (static_cast<void*>(b)) block{0, ~std::uint64_t{0} >> (64 - n), nullptr, nullptr, nullptr, nullptr};
         }
@@ -130,6 +154,8 @@ private:
     }
 };
 
+// Reading goes straight to the element, as with a pointer. Only ++ needs the
+// block, and finding it here lets a loop over a block keep it in a register.
 template<class Value, class Element>
 class stable_iterator {
 public:
@@ -141,29 +167,37 @@ public:
 
     stable_iterator() = default;
     template<class Other> requires (std::is_const_v<Value> && std::is_same_v<Other, std::remove_const_t<Value>>)
-    stable_iterator(const stable_iterator<Other, Element>& o) noexcept : block_(o.block_), place_(o.place_) {}
+    stable_iterator(const stable_iterator<Other, Element>& o) noexcept : at_(o.at_), block_(o.block_), place_(o.place_) {}
 
-    reference operator*() const noexcept { return block_->at(place_)->value; }
+    reference operator*() const noexcept { return at_->value; }
     pointer operator->() const noexcept { return std::addressof(**this); }
 
     stable_iterator& operator++() noexcept {
-        if (const std::uint64_t m = block_->live >> place_ >> 1) [[likely]] place_ += 1 + static_cast<std::size_t>(std::countr_zero(m));
-        else *this = stable_iterator(block_->next);
+        // Keep the remaining bits at their absolute positions, even at slot 63.
+        if (const std::uint64_t m = block_->live & (~std::uint64_t{1} << place_)) [[likely]] {
+            place_ = static_cast<std::size_t>(std::countr_zero(m));
+            at_ = block_->at(place_);
+        } else *this = stable_iterator(block_->next);
         return *this;
     }
     stable_iterator operator++(int) noexcept { stable_iterator old = *this; ++*this; return old; }
 
-    friend bool operator==(const stable_iterator&, const stable_iterator&) = default;
+    friend bool operator==(const stable_iterator& a, const stable_iterator& b) noexcept { return a.at_ == b.at_; }
 
 private:
     template<class, class> friend class stable_iterator;
     template<class, class, class, class, class> friend class stable_table;
     using block = hashing::block<Element>;
 
-    explicit stable_iterator(block* b) noexcept : block_(b), place_(b ? static_cast<std::size_t>(std::countr_zero(b->live)) : 0) {}
-    explicit stable_iterator(Element* e) noexcept : block_(block::of(e)), place_(e->place) {}
-    Element* get() const noexcept { return block_->at(place_); }
+    explicit stable_iterator(block* b) noexcept : block_(b) {
+        if (!b) return;
+        place_ = static_cast<std::size_t>(std::countr_zero(b->live));
+        at_ = b->at(place_);
+    }
+    explicit stable_iterator(located<Element> e) noexcept : at_(e.get()), block_(block::of(e)), place_(e.place()) {}
+    located<Element> get() const noexcept { return {at_, place_}; }
 
+    Element* at_ = nullptr;
     block* block_ = nullptr;
     std::size_t place_ = 0;
 };
@@ -197,11 +231,17 @@ class stable_table : public stable_types<Key, Mapped> {
 
     // Erasing by iterator has to find the pointer again and must not throw.
     static constexpr bool keeps_keys = plain_key<Key, Hash, Equal>;
+    static constexpr std::size_t most_few = VIBES_MOST_WITHOUT_HASH;
+    // Up to so many elements need no table either, only their block. index_ then has no memory and just counts them.
+    static constexpr std::size_t most_unplaced = keeps_keys ? 0 : most_few;
+    // Otherwise a few elements are compared by hash as well.
+    static constexpr bool only_keys = keys_suffice<Key, Hash, Equal>;
     static constexpr bool saves_hash = !std::is_nothrow_invocable_v<const Hash&, const Key&> || !(keeps_keys || std::is_scalar_v<Key>);
 
     using element = hashing::element<value, saves_hash>;
     using block = hashing::block<element>;
-    using index = table<std::conditional_t<keeps_keys, key_groups<Key, element*>, tag_groups<element*>>>;
+    using place_of = located<element>;
+    using index = table<std::conditional_t<keeps_keys, key_groups<Key, place_of>, tag_groups<place_of>>>;
     using alloc_traits = std::allocator_traits<Allocator>;
 
     template<class Q>
@@ -311,15 +351,15 @@ public:
     const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
     bool contains(const Key& k) const {
         if constexpr (keeps_keys) return index_.template lookup_key<false>(hash_with(hash_, k), k);
-        else return search(k) != npos;
+        else return look_up(k).get();
     }
     size_type count(const Key& k) const { return contains(k); }
     std::pair<iterator, iterator> equal_range(const Key& k) { return just(find(k)); }
     std::pair<const_iterator, const_iterator> equal_range(const Key& k) const { return just(find(k)); }
 
-    template<class Q> requires other_key<Q> iterator find(const Q& q) { return to(search(q)); }
-    template<class Q> requires other_key<Q> const_iterator find(const Q& q) const { return to(search(q)); }
-    template<class Q> requires other_key<Q> bool contains(const Q& q) const { return search(q) != npos; }
+    template<class Q> requires other_key<Q> iterator find(const Q& q) { return to(look_up(q)); }
+    template<class Q> requires other_key<Q> const_iterator find(const Q& q) const { return to(look_up(q)); }
+    template<class Q> requires other_key<Q> bool contains(const Q& q) const { return look_up(q).get(); }
     template<class Q> requires other_key<Q> size_type count(const Q& q) const { return contains(q); }
     template<class Q> requires other_key<Q> std::pair<iterator, iterator> equal_range(const Q& q) { return just(find(q)); }
     template<class Q> requires other_key<Q> std::pair<const_iterator, const_iterator> equal_range(const Q& q) const { return just(find(q)); }
@@ -357,8 +397,9 @@ public:
             // The key is known only once the element exists.
             pending made(*this, std::forward<Args>(args)...);
             const Key& k = types::key_of(made.at->value);
-            const std::uint64_t h = hash_with(hash_, k);
-            if (const std::size_t pos = search(k, h); pos != npos) return {to(pos), false};
+            std::uint64_t h = 0;
+            const place_of e = few() ? look_before_adding(k, h) : look_up(k, h = hash_with(hash_, k));
+            if (e.get()) return {iterator(e), false};
             return {link(made, h), true};
         }
     }
@@ -391,9 +432,7 @@ public:
     iterator erase(const_iterator pos) noexcept {
         const_iterator after = pos;
         ++after;
-        element* e = pos.get();
-        const std::uint64_t h = hash_of(e);
-        unlink(index_.find(h, types::key_of(e->value), [e](const element* c) { return c == e; }), e);
+        remove(pos.get());
         return writable(after);
     }
     iterator erase(iterator pos) noexcept requires is_map { return erase(const_iterator(pos)); }
@@ -402,9 +441,19 @@ public:
         return writable(first);
     }
     size_type erase(const Key& k) {
-        const std::size_t pos = search(k);
-        if (pos == npos) return 0;
-        unlink(pos, *index_.cell(pos));
+        if constexpr (keeps_keys) {
+            auto* cell = index_.remove_key(hash_with(std::as_const(hash_), k), k);
+            if (!cell) return 0;
+            destroy_element(*cell);
+        } else if (few()) {
+            const place_of e = look_for(k);
+            if (!e.get()) return 0;
+            remove(e);
+        } else {
+            const std::size_t pos = search(k, hash_with(hash_, k));
+            if (pos == npos) return 0;
+            unlink(pos, *index_.cell(pos));
+        }
         return 1;
     }
 
@@ -461,7 +510,7 @@ private:
         }
     };
     shape shape_now() const noexcept {
-        return index_.allocated() ? shape{index_.groups(), index::limit_of(index_.cells())} : shape();
+        return index_.allocated() ? shape{index_.groups(), index::limit_of(index_.cells())} : shape{1, std::max<size_type>(most_unplaced, 1)};
     }
     // f(element) for the elements of a bucket, as numbered when the table had
     // the shape s. It may have grown since: the elements of one group are then
@@ -470,10 +519,11 @@ private:
     template<class F>
     void each_in_bucket(const shape& s, size_type bucket, F f) const {
         if (empty()) return;
+        if (most_unplaced && !index_.allocated()) return for_each([&](place_of e) { if (s.bucket(hash_of(e.get())) == bucket) f(e.get()); });
         for (size_type home = s.group(bucket); home < index_.groups(); home += s.groups) {
             for (size_type g = home, step = 0;;) {
                 for (unsigned m = index_.used_in(g); m; m &= m - 1) {
-                    element* e = *index_.cell(g << index::shift | static_cast<std::size_t>(std::countr_zero(m)));
+                    element* e = index_.cell(g << index::shift | static_cast<std::size_t>(std::countr_zero(m)))->get();
                     if (s.bucket(hash_of(e)) == bucket) f(e);
                 }
                 if (!index_.any_overflow(g) || ++step >= index_.groups()) break;
@@ -555,28 +605,37 @@ public:
     void max_load_factor(float) noexcept {}
 
     void rehash(size_type buckets) {
-        if (buckets > max_size()) throw std::length_error("vibes: too many buckets");
+        if (buckets > max_size()) ::vibes::detail::fail<std::length_error>("vibes: too many buckets");
+        if (!index_.allocated() && buckets <= most_unplaced) return;
         const size_type cells = index::cells_for(std::max(size(), buckets));
         if (cells > index_.cells() || (buckets == 0 && cells < index_.cells())) rebuild(cells);
     }
     // Erasures may have lowered the limit of a table that is large enough.
     void reserve(size_type n) {
-        if (n > max_size()) throw std::length_error("vibes: too many elements");
+        if (n > max_size()) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
+        if (!index_.allocated() && n <= most_unplaced) return;
         if (n > index_.limit()) rebuild(std::max(index::cells_for(n), index_.cells()));
     }
 
 private:
+    // How many elements to make room for next. As many as there are, unless reserve() has announced more. The
+    // first two blocks take 4 and 8, because a loop over a small container spends most of its time between blocks.
+    size_type next_block() const noexcept {
+        const size_type n = size(), limit = index_.limit();
+        if (limit > 2 * n + index::width) return limit;
+        return n < 8 ? std::max<size_type>(2 * n, 4) : n;
+    }
 
     // A constructed element that is not in the set yet.
     struct pending {
         stable_table& table;
-        element* at;
+        place_of at;
 
         template<class... Args>
-        pending(stable_table& t, Args&&... args) : table(t), at(t.arena_.reserve(t.alloc_, t.index_.limit())) {
+        pending(stable_table& t, Args&&... args) : table(t), at(t.arena_.reserve(t.alloc_, [&] { return t.next_block(); })) {
             alloc_traits::construct(t.alloc_, std::addressof(at->value), std::forward<Args>(args)...);
         }
-        ~pending() { if (at) alloc_traits::destroy(table.alloc_, std::addressof(at->value)); }
+        ~pending() { if (at.get()) alloc_traits::destroy(table.alloc_, std::addressof(at->value)); }
         pending(const pending&) = delete;
     };
 
@@ -585,14 +644,72 @@ private:
         else return hash_with(hash_, types::key_of(e->value));
     }
 
+    // The element with this key, or a place without one.
     template<class Q>
-    std::size_t search(const Q& q) const {
-        // Without elements there may be nothing to compare, but hashing is still cheap.
-        return search(q, hash_with(hash_, q));
+    place_of look_up(const Q& q) const {
+        if (few()) return look_for(q);
+        return look_up(q, hash_with(hash_, q));
+    }
+    template<class Q>
+    place_of look_up(const Q& q, std::uint64_t h) const {
+        const std::size_t pos = search(q, h);
+        return pos == npos ? place_of() : *index_.cell(pos);
+    }
+    // Comparing with every key takes less time than hashing one, if there are only a few and the table
+    // doesn't have them side by side. If the hash is needed anyway, a table is used once there is one.
+    bool few() const noexcept {
+        if constexpr (keeps_keys) return false;
+        else return index_.size() <= most_few && index_.groups() == 1 && (only_keys || !index_.allocated());
+    }
+    template<class Same>
+    place_of look_through(Same same) const {
+        for (block* b = arena_.first(); b; b = b->next)
+            for (std::uint64_t m = b->live; m; m &= m - 1) {
+                const auto i = static_cast<std::size_t>(std::countr_zero(m));
+                if (same(*b->at(i))) return {b->at(i), i};
+            }
+        return {};
+    }
+    template<class Q>
+    place_of look_for(const Q& q) const {
+        if constexpr (only_keys) return look_through([&](const element& x) { return static_cast<bool>(equal_(types::key_of(x.value), q)); });
+        else return index_.size() ? look_for(q, hash_with(hash_, q)) : place_of();
+    }
+    // The same for a key whose hash is known.
+    template<class Q>
+    place_of look_for(const Q& q, std::uint64_t h) const {
+        return look_through([&](const element& x) {
+            if constexpr (saves_hash) return x.hash == h && equal_(types::key_of(x.value), q);
+            else return equal_(types::key_of(x.value), q) && hash_of(&x) == h;
+        });
+    }
+    // Looks for a key that is to be added, and sets h if link() will need it. If elements save their hashes, comparing
+    // those first is quicker.
+    place_of look_before_adding(const Key& k, std::uint64_t& h) const {
+        if constexpr (saves_hash || !only_keys) {
+            h = hash_with(hash_, k);
+            return look_for(k, h);
+        } else {
+            const place_of e = look_for(k);
+            if (!e.get() && (!most_unplaced || index_.allocated())) h = hash_with(hash_, k);
+            return e;
+        }
+    }
+    template<class F>
+    void for_each(F f) const {
+        for (block* b = arena_.first(); b; b = b->next)
+            for (std::uint64_t m = b->live; m; m &= m - 1) {
+                const auto i = static_cast<std::size_t>(std::countr_zero(m));
+                f(place_of(b->at(i), i));
+            }
     }
     template<class Q>
     std::size_t search(const Q& q, std::uint64_t h) const {
-        return index_.find(h, q, [&](const element* e) { return equal_(types::key_of(e->value), q); });
+        return index_.find(h, q, [&](place_of e) {
+            // The table has compared only a part of the hashes.
+            if constexpr (saves_hash && !only_keys) if (e->hash != h) return false;
+            return static_cast<bool>(equal_(types::key_of(e->value), q));
+        });
     }
     template<class It>
     It find_key(const Key& k) const {
@@ -600,18 +717,23 @@ private:
             auto* p = index_.template lookup_key<true>(hash_with(hash_, k), k);
             return p ? It(*p) : It();
         } else {
-            const auto pos = search(k);
-            return pos == npos ? It() : It(*index_.cell(pos));
+            const place_of e = look_up(k);
+            return e.get() ? It(e) : It();
         }
     }
-    iterator to(std::size_t pos) noexcept { return pos == npos ? iterator() : iterator(*index_.cell(pos)); }
-    const_iterator to(std::size_t pos) const noexcept { return pos == npos ? const_iterator() : const_iterator(*index_.cell(pos)); }
-    element* existing(const Key& k) const {
-        const std::size_t pos = search(k);
-        if (pos == npos) throw std::out_of_range("vibes::unordered_map::at");
-        return *index_.cell(pos);
+    static iterator to(place_of e) noexcept { return e.get() ? iterator(e) : iterator(); }
+    place_of existing(const Key& k) const {
+        const place_of e = find_key<const_iterator>(k).get();
+        if (!e.get()) ::vibes::detail::fail<std::out_of_range>("vibes::unordered_map::at");
+        return e;
     }
-    static iterator writable(const_iterator it) noexcept { return it == const_iterator() ? iterator() : iterator(it.get()); }
+    static iterator writable(const_iterator it) noexcept {
+        iterator same;
+        same.at_ = it.at_;
+        same.block_ = it.block_;
+        same.place_ = it.place_;
+        return same;
+    }
     template<class I>
     static std::pair<I, I> just(I it) noexcept {
         I after = it;
@@ -626,27 +748,50 @@ private:
 
     template<class... Args>
     std::pair<iterator, bool> insert_with(const Key& k, Args&&... args) {
-        const std::uint64_t h = hash_with(hash_, k);
-        if (const std::size_t pos = search(k, h); pos != npos) return {to(pos), false};
+        std::uint64_t h = 0;
+        if constexpr (keeps_keys) {
+            h = hash_with(hash_, k);
+            if (auto* const p = index_.template lookup_key<true>(h, k)) return {iterator(*p), false};
+        } else if (few()) {
+            if (const place_of e = look_before_adding(k, h); e.get()) return {iterator(e), false};
+        } else {
+            h = hash_with(hash_, k);
+            if (const place_of e = look_up(k, h); e.get()) return {iterator(e), false};
+        }
         pending made(*this, std::forward<Args>(args)...);
         return {link(made, h), true};
     }
     // Nothing can fail once the table has room.
     iterator link(pending& made, std::uint64_t h) {
-        if (index_.size() >= index_.limit()) [[unlikely]] rebuild(index_.cells_for_one_more());
-        element* e = std::exchange(made.at, nullptr);
+        const bool no_table = most_unplaced && !index_.allocated(), unplaced = no_table && size() < most_unplaced, first_table = no_table && !unplaced;
+        if (first_table) index_.allocate(alloc_, std::max(index::cells_for(size() + 1), index::width));
+        else if (!unplaced && index_.size() >= index_.limit()) [[unlikely]] rebuild(index_.cells_for_one_more());
+        const place_of e = std::exchange(made.at, {});
         if constexpr (saves_hash) e->hash = h;
         arena_.commit(e);
-        place(index_, e, h, types::key_of(e->value));
+        if (unplaced) index_.count_one();
+        else if (!first_table) place(index_, e, h, types::key_of(e->value));
+        else if constexpr (most_unplaced != 0) {
+            if (index_.groups() == 1) index_.fill([&](auto put) { for_each([&](place_of x) { put(hash_of(x.get()), x); }); });
+            else for_each([&](place_of x) { place(index_, x, hash_of(x.get()), types::key_of(x->value)); });
+        }
         return iterator(e);
     }
-    static void place(index& in, element* e, std::uint64_t h, const Key& k) noexcept {
-        const std::size_t pos = in.prepare(h);
-        *in.cell(pos) = e;
-        in.commit(pos, h, k);
+    static void place(index& in, place_of e, std::uint64_t h, const Key& k) noexcept {
+        in.place(h, k, e);
     }
-    void unlink(std::size_t pos, element* e) noexcept {
+    void remove(place_of e) noexcept {
+        if (most_unplaced && !index_.allocated()) {
+            index_.uncount_one();
+            return destroy_element(e);
+        }
+        unlink(index_.find(hash_of(e.get()), types::key_of(e->value), [e](place_of c) { return c == e; }), e);
+    }
+    void unlink(std::size_t pos, place_of e) noexcept {
         index_.remove(pos);
+        destroy_element(e);
+    }
+    void destroy_element(place_of e) noexcept {
         alloc_traits::destroy(alloc_, std::addressof(e->value));
         arena_.remove(alloc_, e);
     }
@@ -665,12 +810,12 @@ private:
                 place(fresh.table, *index_.cell(pos), hash_with(hash_, k), k);
             });
         } else {
-            for_each_hashed(fresh.table, [&](element* e, std::uint64_t h) { place(fresh.table, e, h, types::key_of(e->value)); });
+            for_each_hashed(fresh.table, [&](place_of e, std::uint64_t h) { place(fresh.table, e, h, types::key_of(e->value)); });
         }
         std::swap(index_, fresh.table);
     }
 
-    // f(element, hash) for every element, a block at a time. Its order has
+    // f(place, hash) for every element, a block at a time. Its order has
     // nothing to do with the order of the groups in to, so f would wait for a
     // cache miss each time if they were not requested beforehand.
     template<class F>
@@ -683,8 +828,8 @@ private:
                 to.prefetch_home(hashes[i]);
             }
             for (std::uint64_t m = b->live; m; m &= m - 1) {
-                const int i = std::countr_zero(m);
-                f(b->at(static_cast<std::size_t>(i)), hashes[i]);
+                const auto i = static_cast<std::size_t>(std::countr_zero(m));
+                f(place_of(b->at(i), i), hashes[i]);
             }
         }
     }
@@ -697,7 +842,7 @@ private:
     template<class Pass>
     void take_elements(const stable_table& o, Pass pass) {
         reserve(o.size());
-        o.for_each_hashed(index_, [&](element* e, std::uint64_t h) {
+        o.for_each_hashed(index_, [&](place_of e, std::uint64_t h) {
             pending made(*this, pass(e->value));
             link(made, h);
         });

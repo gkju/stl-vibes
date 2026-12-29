@@ -79,18 +79,19 @@ template<class S, class T>
 template<class S, class T>
 [[gnu::noinline]] double fresh(const input<T>& in, std::vector<T>&) {
     alignas(64) T a[512];
-    std::uint64_t seen = 0;
+    std::uint64_t seen = 0, zero = 0;
+    asm volatile("" : "+r"(zero)); // only the processor finds out that the next place does not depend on 'seen'
     const auto start = clock_type::now();
     const T* p = in.keys.data();
     for (auto n : in.sizes) {
-        for (unsigned i = 0; i < n; ++i) { a[i] = p[i + (seen >> 63 & seen >> 62 & seen >> 61 & 1)]; asm volatile("" : : "r"(a) : "memory"); }
+        for (unsigned i = 0; i < n; ++i) { a[i] = p[i + (seen & zero)]; asm volatile("" : : "r"(a) : "memory"); }
         S::sort(a, a + n);
         asm volatile("" : : "r"(a) : "memory");
         for (unsigned i = 0; i < n; ++i) {
             std::uint64_t bits = 0;
             std::memcpy(&bits, a + i, sizeof(T));
             asm volatile("" : "+r"(bits));
-            seen = (seen * 3 + bits) >> 4;
+            seen += bits;
         }
         p += n;
     }

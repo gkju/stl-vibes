@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/failure.hpp"
 #include "detail/fitted.hpp"
 
 namespace vibes {
@@ -66,7 +67,7 @@ private:
     }
     T* existing(const Key& k) const {
         const detail::spot s = this->core_.find(base::code::to(k));
-        if (s.at_end()) throw std::out_of_range("vibes: no such key");
+        if (s.at_end()) ::vibes::detail::fail<std::out_of_range>("vibes: no such key");
         return std::addressof(this->core_.value(s));
     }
 };

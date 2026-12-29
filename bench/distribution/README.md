@@ -53,7 +53,7 @@ How many times as fast as `fastset` with 65,536 keys. The bell curve uses `quant
 | Erase the smallest, insert a larger one | 0.98× | 0.74× | 1.23× | 10× | 1.22× | 0.90× |
 | Memory | 0.77× | 0.68× | 0.61× | 14× | 0.73× | 1.00× |
 
-**Withdrawn:** with ascending keys, every key that `lower_bound`, the 10-key walk and "find another key" asked for was greater than all keys in the set. So the walk visited nothing, and its 17× over `std::set` was wrong. With drifting keys, half of the searches started past the end. The gaps marked – are being measured again, see the [corrections](../CORRECTIONS.md).
+A – marks searches that are not measured yet. In the CSV files, the searches with ascending keys are all for keys past the end of the set, and so are half of those with drifting keys, so these rows don't show the cost of a normal search or walk.
 
 The same against `std::set`:
 

@@ -2,6 +2,7 @@
 
 #include "../distribution.hpp"
 #include "bit_tree.hpp"
+#include "failure.hpp"
 #include "rest_tree.hpp"
 
 // Whole numbers that fill a good part of a range: one bit for each number in a window,
@@ -236,8 +237,8 @@ private:
     [[gnu::noinline]] std::pair<spot, bool> add_outside(bits k, Args&&... args) {
         const auto [p, added] = rest_.insert(k, std::forward<Args>(args)...);
         // The window only saves time, so k stays in rest_ if there is no memory for it.
-        try { if (added && move_window(k)) return {find(k), true}; }
-        catch (...) {}
+        VIBES_TRY { if (added && move_window(k)) return {find(k), true}; }
+        VIBES_CATCH(...) {}
         return {in_rest(p), added};
     }
     void drop_window() noexcept {
@@ -249,7 +250,7 @@ private:
         next_try_ = 32;
     }
     void make_window(bits low, std::size_t places) {
-        if (places == 0 || places > std::numeric_limits<std::size_t>::max() / 2 / std::max<std::size_t>(1, sizeof(Mapped))) throw std::length_error("vibes: too wide a range");
+        if (places == 0 || places > std::numeric_limits<std::size_t>::max() / 2 / std::max<std::size_t>(1, sizeof(Mapped))) ::vibes::detail::fail<std::length_error>("vibes: too wide a range");
         here_.allocate(alloc_, places);
         if constexpr (is_map) {
             block_ = block::allocate(alloc_, places * sizeof(Mapped));
@@ -310,13 +311,13 @@ private:
         next.make_window(lo, static_cast<std::size_t>(hi - lo) + 1);
         typename rest::cursor end;
         bool known = false;
-        try { walk(first(), nullptr, [&](bits k, auto&... value) {
+        VIBES_TRY { walk(first(), nullptr, [&](bits k, auto&... value) {
             if (next.offset(k) < next.here_.places()) next.add(k, std::move(value)...);
             else if constexpr (is_map) next.rest_.append(end, known, k, std::move(value...));
             else next.rest_.append(end, known, k, Mapped());
-        }); } catch (...) {
+        }); } VIBES_CATCH(...) {
             give_back(*this, next);
-            throw;
+            VIBES_THROW_AGAIN;
         }
         next.next_try_ = next_try_;
         clear();
