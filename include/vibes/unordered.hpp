@@ -359,8 +359,8 @@ public:
         size_type total = 0;
         if constexpr (keeps_keys) {
             constexpr std::size_t distance = 32;
-            // At least 1 MiB of key lines. Smaller indexes often fit in L2.
-            constexpr std::size_t large = 16384;
+            // Half a MiB of key lines. With fewer, looking ahead gains nothing.
+            constexpr std::size_t large = 8192;
             if (keys.size() >= distance * 2 && index_.groups() >= large) {
                 // Keep one home line in flight per hash. Compute each hash once
                 // and consume the saved ones in order, even after the last prefetch.
