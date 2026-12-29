@@ -333,6 +333,9 @@
  },
  "clucene-core": {
   "kind": "A",
+  "options": [
+   "-DBUILD_CONTRIBS=ON"
+  ],
   "targets": [
    "cl_benchmarker"
   ],

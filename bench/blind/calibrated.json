@@ -1317,5 +1317,18 @@
    ],
    "repeat": 102
   }
+ ],
+ "volk": [
+  {
+   "name": "volk_profile",
+   "folder": "/study/build/apps",
+   "measure": "wall",
+   "threads": 1,
+   "commands": [
+    [
+     "/study/build/apps/volk_profile"
+    ]
+   ]
+  }
  ]
 }
