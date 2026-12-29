@@ -62,6 +62,7 @@ public:
     std::size_t place() const noexcept { return place_; }
 #endif
     Element* operator->() const noexcept { return get(); }
+    static constexpr bool busy() noexcept { return Element::busy; } // A function, because Element is complete only later.
     friend bool operator==(const located&, const located&) = default;
 };
 
