@@ -348,3 +348,10 @@ For elements of different sizes, build `sizes.cpp` once for each version of the 
 g++ -std=c++20 -O3 -DNDEBUG -march=native -Iinclude bench/unordered/sizes.cpp -o build-sizes
 python3 bench/unordered/sizes.py ours=./build-sizes:fastfast boost=./build-sizes:boost --cpu 12 --out sizes.csv
 ```
+
+`few_strings.py` compares maps with 1 to 100 strings between commits and with `std`. It builds each commit's headers with both compilers and three alignments of the code, and runs every container in a process of its own, because in a shared one the memory that one container has freed slows down the next. `few_strings.py --help` has more.
+
+```sh
+python3 bench/unordered/few_strings.py build before=main after=HEAD
+python3 bench/unordered/few_strings.py time before:unordered,fast,fastfast after:unordered,fast,fastfast --cpu 12
+```
