@@ -384,9 +384,9 @@ suggestion relaxed(const std::vector<timing>& t, int best, bool map) {
         limit = ns;
     }
     const std::string what = map ? "map" : "set";
-    if (s.id == lazy_) s = {s.id, "vibes::lazy" + what, "vibes/fast" + what + ".hpp", "reading it can move elements, and walking it soon after changes is slower"};
+    if (s.id == lazy_) s = {s.id, "vibes::lazy" + what, "vibes/fast" + what + ".hpp", "bounds and walks can move elements, so threads that only read need a lock too, and walking soon after changes is slower"};
     if (s.id == small_) s = {s.id, "vibes::small" + what, "vibes/small.hpp", "no order, and every change ends all iterators and references"};
-    if (s.id == grow_) s = {s.id, "vibes::grow" + what, "vibes/grow.hpp", "no order, and nothing can be erased"};
+    if (s.id == grow_) s = {s.id, "vibes::grow" + what, "vibes/grow.hpp", "no order, nothing can be erased, and insertions end all references"};
     return s;
 }
 
