@@ -2,6 +2,7 @@
 """Switches a C++ project from std's containers and sorts to this library, without edits by hand.
 
     switch.py PROJECT [-- CMake options]     build, test, switch, build and test again
+    switch.py PROJECT --profile COMMAND      choose from a recording of this command (pogo++)
     switch.py PROJECT --undo                 put the original files back
 
 It builds the project as it is and runs its tests. Then it lets tools/pointers change the
@@ -12,18 +13,27 @@ the original files are kept in a folder next to the project, PROJECT-vibes.
 CMake projects need nothing else. For other build systems, say how to build and test:
 
     switch.py PROJECT --build "make -j8" --clean "make clean" --test "make check"
+
+With --profile, it first builds a version that records what the command does with its sets
+and maps of numbers. tools/profile replays that on every type. Only if one that is made for
+the recorded keys is faster, and the command then really takes less time, does the project
+stay changed.
 """
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -53,6 +63,58 @@ class failed(Exception):
     pass
 
 
+def ways_to_stop():
+    """Ctrl-C, kill, and closing the terminal, unless the caller ignores them, as nohup does."""
+    return [s for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP) if signal.getsignal(s) != signal.SIG_IGN]
+
+
+class stopping:
+    begun = starting = late = False
+
+
+def stop(*_):
+    """Only the first signal counts. A command that is just being started has to be known
+    first, or nobody could stop it."""
+    if not stopping.begun:
+        stopping.begun, stopping.late = True, stopping.starting
+        if not stopping.starting:
+            raise KeyboardInterrupt
+
+
+@contextlib.contextmanager
+def not_stopped():
+    """Nothing can stop what is done in here halfway."""
+    stops = {s: signal.signal(s, signal.SIG_IGN) for s in ways_to_stop()}
+    try:
+        yield
+    finally:
+        for s, was in stops.items():
+            signal.signal(s, was)
+
+
+def call(command, **more):
+    """Runs a command and returns its exit code and output. If this script is stopped, so is
+    all that the command started. A make that goes on would write files after the undo."""
+    r = None
+    try:
+        stopping.starting = True
+        r = subprocess.Popen(command, stdin=subprocess.DEVNULL, start_new_session=True, **more)
+        stopping.starting = False
+        if stopping.late:
+            raise KeyboardInterrupt
+        output = r.communicate()[0]
+        return r.returncode, output
+    except BaseException:
+        stopping.starting = stopping.late = False
+        if r:
+            with not_stopped(), contextlib.suppress(ProcessLookupError): # Until none is left.
+                for i in range(100):
+                    os.killpg(r.pid, signal.SIGTERM if i == 0 else 0 if i < 50 else signal.SIGKILL)
+                    r.poll()
+                    time.sleep(0.1)
+        raise
+
+
 def say(text):
     print(text, flush=True)
 
@@ -71,6 +133,7 @@ class project:
         self.work = (o.work or self.source.with_name(self.source.name + "-vibes")).resolve()
         self.state_file = self.work / "state.json"
         self.used = self.work / "launcher-used"
+        self.started = False
         self.other, self.clean = bool(o.build), o.clean
         if o.undo and (state := self.state()):
             self.other, self.clean = state["in_place"], o.clean or state["clean"]
@@ -105,6 +168,7 @@ class project:
                 raise failed(f"{self.work} belongs to another project, {state['project']}. Choose another folder with --work.")
         self.work.mkdir(parents=True, exist_ok=True)
         self.write_state({})
+        self.started = True
 
     def run(self, name, command, cwd=None, env=None, shell=False):
         """Runs a command with its output in a log, and tells whether it worked."""
@@ -113,12 +177,12 @@ class project:
         with log.open("w") as f:
             f.write(f"$ {shown}\n")
             f.flush()
-            code = subprocess.run(command, cwd=cwd, env=env, shell=shell, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
+            code, _ = call(command, cwd=cwd, env=env, shell=shell, stdout=f, stderr=subprocess.STDOUT)
         return code == 0, log
 
-    def write_wrapper(self):
+    def write_wrapper(self, *extra):
         """The script that every compiler call goes through."""
-        more = [f"-I{ROOT / 'include'}", "-Wno-error", *(["-march=native"] if self.o.native else [])]
+        more = [f"-I{ROOT / 'include'}", "-Wno-error", *(["-march=native"] if self.o.native else []), *extra]
         end = "exec \"$@\" " + shlex.join(more) + "\n"
         launcher = self.work / "launcher"
         launcher.write_text(WRAPPER + f": > {shlex.quote(str(self.used))}\n" + end)
@@ -162,6 +226,23 @@ class project:
                 raise failed(f"Could not build the tool:\n{log_end(log)}")
         return tool
 
+    def profiler(self, commands):
+        """The compiled tools/profile. It has to replay with the processor options of the
+        project, because the fastest type depends on them."""
+        if self.o.profiler:
+            return self.o.profiler.resolve()
+        used = [a[7:] for e in json.loads((commands / "compile_commands.json").read_text()) for a in e["arguments"] if a.startswith("-march=")]
+        arch = "native" if self.o.native else used[-1] if used else {"arm64": "armv8-a", "aarch64": "armv8-a"}.get(platform.machine(), "x86-64")
+        built = ROOT / "build" / f"profile-{arch}"
+        if not (built / "profile").exists():
+            say(f"    Building the tool that compares the types, for {arch}. This takes a few minutes, but only the first time")
+        ok, log = self.run("profiler", ["cmake", "-S", ROOT / "tools" / "profile", "-B", built, "-DCMAKE_BUILD_TYPE=Release", f"-DVIBES_ARCH={arch}"])
+        if ok:
+            ok, log = self.run("profiler", ["cmake", "--build", built, "--parallel", str(self.o.jobs)])
+        if not ok:
+            raise failed(f"Could not build tools/profile:\n{log_end(log)}")
+        return built / "profile"
+
     # ------------------------------------------------------ building and testing
 
     def build(self, which):
@@ -177,6 +258,8 @@ class project:
         ok, log = self.run(f"{which}-configure", [
             "cmake", "-S", self.source, "-B", folder, *generator, "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
             f"-DCMAKE_CXX_COMPILER_LAUNCHER={self.work / 'launcher'}", "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF", *self.o.cmake])
+        if not ok and which != "original":
+            self.give_up(f"CMake could not configure the {which} version, {{back}}:\n{log_end(log)}\nThe whole log is {log}.")
         if not ok:
             raise failed(f"CMake could not configure the project:\n{log_end(log)}\nThe whole log is {log}. CMake options go after --.")
         targets = [x for t in self.o.target for x in ("--target", t)]
@@ -232,17 +315,58 @@ class project:
         text = (self.work / f"{which}-test.log").read_text(errors="replace").replace(str(self.work / which), "")
         return re.sub(r"\d+\.\d+ ?(s|sec|ms)\b", "", text.split("\n", 1)[1])
 
+    def command(self, text, which):
+        return text.replace("{build}", str(self.work / which) if not self.other else str(self.source))
+
+    def record(self, which, profiler):
+        """Runs --profile in the recording version. Returns what tools/profile found, by name."""
+        trace, choices = self.work / "app.trace", self.work / "choices.json"
+        trace.unlink(missing_ok=True)
+        limit = os.environ.get("VIBES_TRACE_LIMIT", "1024") # MB
+        env = {**os.environ, "VIBES_TRACE": str(trace), "VIBES_TRACE_LIMIT": limit}
+        ok, log = self.run("record", self.command(self.o.profile, which), cwd=self.source, env=env, shell=True)
+        if not ok:
+            raise failed(f"This failed while recording: {self.o.profile}\n{log_end(log)}")
+        if not trace.exists():
+            return {}
+        size = trace.stat().st_size
+        if size > float(limit) * 2**20 * 0.99:
+            say(f"    The recording is full after {limit} MB, so the rest of the run does not count. VIBES_TRACE_LIMIT changes that")
+        ok, log = self.run("profile", [profiler, trace, "--json", choices])
+        trace.unlink() # Often a gigabyte.
+        if not ok:
+            raise failed(f"tools/profile did not work:\n{log_end(log)}")
+        found = json.loads(choices.read_text())
+        sites, keys = {}, {}
+        for s in found["sites"]: # Those with the most calls come first.
+            keys.setdefault(s["site"], set()).add(s["key"])
+            if not self.o.hash_tables: # One run can't prove that nobody needs the order.
+                s.pop("if_order_is_never_needed", None)
+            if s["pick"]:
+                sites.setdefault(s["site"], s)
+        sites = {n: s for n, s in sites.items() if len(keys[n]) == 1} # A choice is for one type of key.
+        choices.write_text(json.dumps({**found, "sites": list(sites.values())}, indent=1))
+        # Not with --header, which leaves out the containers in a class, such as a::b.
+        text = "// Written by tools/switch.py from a recording. Include it first in every C++ file, with -include.\n#pragma once\n#include <vibes/tuned.hpp>\n\n"
+        for i, (name, s) in enumerate(sites.items()):
+            if s["distribution"]:
+                table = re.search(r"struct (\w+)", s["definitions"])
+                unique = lambda t: re.sub(rf"\b{table[1]}\b", f"{table[1]}_{i}", t) if table else t
+                text += unique(s["definitions"]) + f'template<> struct vibes::choice<"{name}"> {{ using distribution = {unique(s["distribution"])}; }};\n'
+        (self.work / "choices.hpp").write_text(text)
+        return sites
+
     def measure(self, which):
-        """The best time of three runs of --run, and a hash of what it printed."""
-        command = self.o.run.replace("{build}", str(self.work / which) if not self.other else str(self.source))
+        """The best time of three runs of --run, or more if they are short, and a hash of what it printed."""
+        command = self.command(self.o.run or self.o.profile, which)
         times, output = [], None
-        for _ in range(3):
+        while len(times) < 3 or (sum(times) < 1 and len(times) < 50):
             start = time.perf_counter()
-            r = subprocess.run(command, shell=True, cwd=self.source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+            code, printed = call(command, shell=True, cwd=self.source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             times.append(time.perf_counter() - start)
-            if r.returncode:
+            if code:
                 raise failed(f"This failed in the {which} version: {command}")
-            output = hashlib.sha256(r.stdout).hexdigest()
+            output = hashlib.sha256(printed).hexdigest()
         return min(times), output
 
     # ---------------------------------------------------------- the source files
@@ -258,11 +382,11 @@ class project:
                     r.append(str((Path(folder) / n).relative_to(self.source)))
         return r
 
-    def switch(self, tool, commands, leave=(), stable=False):
+    def switch(self, tool, commands, leave=(), stable=False, more=()):
         before = self.work / "before"
         shutil.rmtree(before, ignore_errors=True)
         command = [tool, "--apply", "-p", commands, f"--root={self.source}", f"--backup={before}", f"--vibes={ROOT / 'include'}", f"--leave={self.work}",
-                   *(f"--leave={f}" for f in (*self.o.leave, *self.others(), *leave)), *(["--stable-only"] if stable or self.o.stable_only else [])]
+                   *(f"--leave={f}" for f in (*self.o.leave, *self.others(), *leave)), *(["--stable-only"] if stable or self.o.stable_only else []), *more]
         self.write_state(None) # For --undo, if this is interrupted.
         ok, log = self.run("switch", command)
         text = log.read_text(errors="replace")
@@ -285,11 +409,16 @@ class project:
         before, files = self.work / "before", state["files"]
         if files is None: # The switch did not finish.
             files = {str(f.relative_to(before)): None for f in before.rglob("*") if f.is_file()}
+            files = {n: None for n in files if not unfinished(before / n, self.source / n)}
         return {n: sha for n, sha in files.items() if not same(before / n, self.source / n)} # git may have put them back.
 
     def undo(self):
         """Puts back every file that is still as the tool left it. Returns how many, those
-        with other changes, and those that it could not write."""
+        with other changes, and those that it could not write. Nothing can stop it halfway."""
+        with not_stopped():
+            return self.put_back()
+
+    def put_back(self):
         files = self.still_switched()
         changed, errors = [], []
         for name, sha in files.items():
@@ -312,7 +441,7 @@ class project:
     def clean_up(self):
         """After an undo. A build in the source folder left compiled files of the switched
         version there, and not every Makefile knows which of them use a changed header."""
-        if not self.other or not list(self.work.glob("switched*-build.log")):
+        if not self.other or not [*self.work.glob("switched*-build.log"), *self.work.glob("recording-build.log")]:
             return
         if not self.clean:
             say("The compiled files in the project are still those of the switched version. Delete them all before you build again, or give the command for it with --undo --clean.")
@@ -337,9 +466,106 @@ def same(a, b):
         return False
 
 
+def unfinished(copy, source):
+    """Whether the tool was stopped while it copied this file. Then it had not changed it yet."""
+    try:
+        return len(a := copy.read_bytes()) < len(b := source.read_bytes()) and b.startswith(a)
+    except OSError:
+        return False
+
+
 def summary(text):
     """The last lines of what the tool says: how many of each type."""
     return next((l for l in text.splitlines() if re.search(r"algorithm calls? replaced|left in std|, in \d+ files?\.$", l)), "")
+
+
+def change(p, tool, commands, which, leave=(), more=()):
+    """Switches the source files and builds them. What does not build goes back to std.
+    Returns the changed files, what the tool said, and the files that it had to leave."""
+    leave, stable = list(leave), False
+    for attempt in range(5):
+        files, text = p.switch(tool, commands, leave, stable, more)
+        if not files:
+            return files, text, leave
+        say(f"    {summary(text)}")
+        if unread := re.search(r"^(\d+) of \d+ files had errors", text, re.M):
+            say(f"    Clang cannot compile {unread[1]} of the files. They stay as they are, and containers that they may use don't get a fast type")
+        step(f"Building the {which} version")
+        ok, log = p.build(which)
+        if ok:
+            return files, text, leave
+        # Clang accepted these files, but this compiler does not. Leave them as they are.
+        output = log.read_text(errors="replace")
+        broken = sorted(f for f in files if re.search(re.escape(f) + r":\d+", output))
+        if attempt == 4 or stable or (which == "recording" and not broken):
+            p.give_up(f"The {which} version does not build, {{back}}:\n{log_end(log)}\nThe whole log is {log}.")
+        _, changed, errors = p.undo()
+        if changed or errors:
+            p.give_up(f"The {which} version does not build, {{back}}.")
+        if broken and attempt < 3:
+            leave += broken
+            say(f"    It does not build. Trying again without {', '.join(broken[:5])}")
+        else:
+            leave, stable = [], True
+            say("    It does not build. Trying again with only the types that follow the standard")
+        steps[0] -= 1
+
+
+steps = [0, 4]
+
+
+def step(text):
+    steps[0] += 1
+    say(f"{steps[0]}/{steps[1]} {text}")
+
+
+def named(p, files):
+    """Where the changed files name a container for tools/profile: {name: "file:line"}."""
+    r = {}
+    for f in files:
+        now, before = ((d / f).read_text(errors="replace").splitlines() for d in (p.source, p.work / "before"))
+        for i, l in enumerate(now, 1): # Added lines are #includes at the top.
+            r |= {n: f"{f}:{i - len(now) + len(before)}" for n in re.findall(r'\bvibes::tuned_(?:map|set)<"([^"]+)"', l)}
+    return r
+
+
+def choose(p, tool, commands):
+    """pogo++: records what the program does with its sets and maps of numbers, and puts
+    the original files back. Returns the types that pay off as {name: what profile found},
+    where each container is, and the files that did not build."""
+    profiler = p.profiler(commands)
+    p.write_wrapper("-DVIBES_RECORD")
+    files, _, leave = change(p, tool, commands, "recording", more=["--tuned"])
+    places = named(p, files)
+    if not places:
+        p.undo()
+        say("    No set or map of numbers can be changed, so there is nothing to record.")
+        return {}, {}, leave
+    step(f"Recording {p.o.profile}")
+    try:
+        found = p.record("recording", profiler)
+    except failed as e:
+        p.give_up(f"{e}\nThe project is not switched, {{back}}.")
+    _, changed, errors = p.undo()
+    if changed or errors:
+        p.give_up("The files changed while the program was recorded, {back}.")
+    say(f"    {len(places)} sets and maps of numbers, {len(found)} of them used enough to compare types")
+    better = {}
+    for name, s in found.items():
+        hashed = s.get("if_order_is_never_needed")
+        if s["pick"].startswith("vibes::dist") or hashed:
+            better[name] = s
+            pick = f"{s['pick']} with {s['distribution']}" if s["distribution"] else s["pick"]
+            say(f"    {places.get(name, '?')}: {name}: {hashed['pick'] if hashed else pick}, {(hashed or s)['speed_over_std']:.2f} times the speed of std in the replay")
+    return better, places, leave
+
+
+def result(name, text):
+    """What the tool says about the container that has this name in the recording."""
+    plain = name.split("#")[0]
+    for m in re.finditer(r"^\S+: (.+?): std::\S+ (stays|becomes \S+)\n((?:    .*\n)*)", text, re.M):
+        if re.sub(r"[^\w:]", "_", m[1]) == plain:
+            yield m[2], "; ".join(l.strip() for l in m[3].splitlines())
 
 
 def switch(p):
@@ -348,13 +574,18 @@ def switch(p):
         raise failed("This project is already switched. Undo that first, with --undo.")
     if not p.other and not (p.source / "CMakeLists.txt").exists():
         raise failed("No CMakeLists.txt here. For another build system, give the commands with --build, --clean and --test.")
+    if o.profile and o.stable_only:
+        raise failed("--profile picks types whose elements move, so it does not go with --stable-only.")
+    if o.profile and p.other and not o.clean:
+        raise failed("--profile builds the project three times with different options, so it needs --clean too.")
     if changes := p.tracked_changes():
         raise failed("These files have changes that are not committed, so commit or stash them first:\n" + "\n".join("    " + c for c in changes[:10]))
     p.own_folder()
     tool = p.tool()
     p.write_wrapper()
+    steps[:] = [0, 7 if o.profile else 4]
 
-    say("1/4 Building the original, as C++20")
+    step("Building the original, as C++20")
     ok, log = p.build("original")
     if not ok:
         raise failed(f"The project does not build as C++20, even before the switch:\n{log_end(log)}\nThe whole log is {log}.")
@@ -364,40 +595,37 @@ def switch(p):
     if tests:
         say(f"    {sum(tests.values())} of {len(tests)} tests pass")
         old = p.printed("original")
-    before = p.measure("original") if o.run else None
+    timed = o.run or o.profile
+    before = p.measure("original") if timed else None
 
     commands, count = p.commands()
-    say(f"2/4 Checking every container in {count} source files and switching. This can take two to four times as long as the build")
-    leave, stable = [], False
-    for attempt in range(5):
-        files, text = p.switch(tool, commands, leave, stable)
-        if not files:
-            say("    Nothing to switch.")
+    step(f"Checking every container in {count} source files and switching. This can take two to four times as long as the build")
+    leave, more = [], []
+    if o.profile:
+        better, places, leave = choose(p, tool, commands)
+        if not better:
+            p.clean_up()
+            say("\nNothing changes, because no type that is made for the recorded keys is faster than a tree. Without --profile, this switches to the library's ordinary types.")
             return True
-        say(f"    {summary(text)}")
-        if unread := re.search(r"^(\d+) of \d+ files had errors", text, re.M):
-            say(f"    Clang cannot compile {unread[1]} of the files. They stay as they are, and containers that they may use don't get a fast type")
+        p.write_wrapper("-include", str(p.work / "choices.hpp"))
+        more = [f"--measured={p.work / 'choices.json'}"]
+        step("Switching to the types that were fastest")
+    files, text, _ = change(p, tool, commands, "switched", leave, more)
+    if not files:
+        say("    Nothing to switch.")
+        if o.profile:
+            p.clean_up()
+        return True
+    if o.profile:
+        now = named(p, files)
+        used = [n for n in better if n in now or any("unordered" in type for type, _ in result(n, text))]
+        for n in better:
+            if n not in used:
+                say(f"    {places.get(n, '?')}: {n} does not get its type: {next((why for _, why in result(n, text) if why), 'the tool gives no reason')}")
+        if not used:
+            p.give_up("None of the types that were faster can be used, {back}.")
 
-        say("3/4 Building the switched version")
-        ok, log = p.build("switched")
-        if ok:
-            break
-        # Clang accepted these files, but this compiler does not. Leave them as they are.
-        output = log.read_text(errors="replace")
-        broken = sorted(f for f in files if re.search(re.escape(f) + r":\d+", output))
-        if attempt == 4 or stable:
-            p.give_up(f"The switched version does not build, {{back}}:\n{log_end(log)}\nThe whole log is {log}.")
-        _, changed, errors = p.undo()
-        if changed or errors:
-            p.give_up("The switched version does not build, {back}.")
-        if broken and attempt < 3:
-            leave += broken
-            say(f"    It does not build. Trying again without {', '.join(broken[:5])}")
-        else:
-            leave, stable = [], True
-            say("    It does not build. Trying again with only the types that follow the standard")
-
-    say("4/4 Testing the switched version")
+    step("Testing the switched version")
     after = p.test("switched", None)
     worse = [t for t, passed in tests.items() if passed and not after.get(t)]
     if worse and not o.test:
@@ -415,15 +643,27 @@ def switch(p):
     else:
         say("    The project has no tests that this can run. Test it before you rely on it.")
     if before:
-        now = p.measure("switched")
-        say(f"    {o.run}: {before[0]:.2f} s before, {now[0]:.2f} s now ({before[0] / now[0]:.2f}x)" + ("" if before[1] == now[1] else ". What it prints has CHANGED"))
+        try:
+            now = p.measure("switched")
+        except failed as e:
+            if not o.profile or o.keep:
+                raise
+            p.give_up(f"{e}\nIt worked before the switch, {{back}}.")
+        say(f"    {timed}: {before[0]:.2f} s before, {now[0]:.2f} s now ({before[0] / now[0]:.2f}x)" + ("" if before[1] == now[1] else ". What it prints has CHANGED"))
+        if o.profile and now[0] >= before[0] and not o.keep:
+            p.give_up("The profile does not pay off, because the program is not faster with it, {back}.")
+        if not o.run:
+            say("    That is the input it was recorded with. For a fair number, time it on another one with --run.")
 
     say(f"\nSwitched {len(files)} files. The reasons for each container are in {p.work / 'switch.log'}.")
+    if o.profile:
+        say("These types come from the recording:\n" + "\n".join(f"    {places.get(n, '?')}: {n}" for n in used))
+    choices = f" and -include {p.work / 'choices.hpp'}" if o.profile else ""
     docker = os.environ.get("VIBES_IN_DOCKER") # Its paths mean nothing outside.
     if p.other or docker:
-        say(f"Compile it as C++20 with -I{'<stl-vibes>' if docker else ROOT}/include.")
+        say(f"Compile it as C++20 with -I{'<stl-vibes>' if docker else ROOT}/include{choices}.")
     else:
-        say(f"The new build is in {p.work / 'switched'}. For your own build, compile as C++20 with our headers, for example:\n    cmake -B build -DCMAKE_CXX_COMPILER_LAUNCHER={p.work / 'launcher'}")
+        say(f"The new build is in {p.work / 'switched'}. For your own build, compile as C++20 with our headers{choices}, for example:\n    cmake -B build -DCMAKE_CXX_COMPILER_LAUNCHER={p.work / 'launcher'}")
     undo = "the same docker command" if docker else shlex.join(["python3", sys.argv[0], str(o.project), *(["--work", str(o.work)] if o.work else [])])
     say(f"To undo: {undo} --undo")
     return True
@@ -438,12 +678,15 @@ def main():
     a.add_argument("--target", action="append", default=[], help="build only this CMake target")
     a.add_argument("--native", action="store_true", help="compile both versions with -march=native. The library is fastest with AVX-512")
     a.add_argument("--run", metavar="COMMAND", help="also time this command before and after, and compare what it prints. {build} is the build folder")
+    a.add_argument("--profile", metavar="COMMAND", help="pogo++: record this command, which runs the program on typical input, and choose the types that are fastest for it")
+    a.add_argument("--hash-tables", action="store_true", help="with --profile, also use a hash table for a sorted container whose order the program never uses")
     a.add_argument("--build", metavar="COMMAND", help="how to build a project that does not use CMake")
     a.add_argument("--clean", metavar="COMMAND", help="how to clean it, so that everything is built again")
     a.add_argument("--test", metavar="COMMAND", help="how to test the project, if not with CTest")
     a.add_argument("--keep", action="store_true", help="keep the switched files if a test fails")
     a.add_argument("--work", type=Path, metavar="DIR", help="folder for builds and logs (default: PROJECT-vibes)")
     a.add_argument("--tool", type=Path, help="a compiled element-pointers")
+    a.add_argument("--profiler", type=Path, help="a compiled tools/profile")
     a.add_argument("--jobs", "-j", type=int, default=CORES)
     args = sys.argv[1:]
     cmake = []
@@ -472,7 +715,18 @@ def main():
             if left:
                 sys.exit(left + f"The originals are in {p.work / 'before'}.")
             return
-        switch(p)
+        for s in ways_to_stop():
+            signal.signal(s, stop)
+        try:
+            switch(p)
+        except failed:
+            raise
+        except BaseException as e: # Ctrl-C, or something that nobody expected.
+            if not isinstance(e, KeyboardInterrupt):
+                traceback.print_exc()
+            if p.started:
+                p.give_up("Stopped, {back}.")
+            raise failed("Stopped. Nothing was changed.")
     except failed as e:
         sys.exit(f"\n{e}")
 
