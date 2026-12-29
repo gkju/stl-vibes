@@ -64,7 +64,7 @@ flock /tmp/stl-vibes-bench.lock ./wider --ops copy_if_half,lower_bound --sizes 7
 
 ### Results
 
-The factors for filters, `partition` and `lower_bound` below predate the branch-free loops, which are much faster than the plain ones on random data. They are being measured again.
+The factors for filters, `partition` and `lower_bound` below are against loops with a branch. Branch-free loops are much faster than those on random data.
 
 Speedup over the fastest of `std`, the plain loop and EASTL 3.27.01 on a Ryzen 9 9950X3D, as geometric means over 8-bit, 32-bit and 64-bit integers, `float` and `double` (8-bit integers, `int` and `float` in the last column). Each cell shows Clang 21.1.8 / GCC 13.2 as native Windows programs pinned to a core with the 96 MiB L3. The 32 MiB group gave nearly the same ratios. On Linux, where the core group is not known, GCC 15.2 came within 15% of the GCC 13.2 ratios or did better, in the three columns measured there. One run, medians of 9 samples (5 for the last column).
 

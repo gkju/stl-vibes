@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/failure.hpp"
 #include "detail/found.hpp"
 #include "detail/lazy_leaves.hpp"
 #include "detail/values.hpp"
@@ -41,7 +42,7 @@ private:
     T* existing(const Key& k) const {
         int p;
         const index l = this->tree_.lookup(k, this->comp_, p);
-        if (l == nowhere) throw std::out_of_range("vibes: no such key");
+        if (l == nowhere) ::vibes::detail::fail<std::out_of_range>("vibes: no such key");
         return this->value_at(l, p);
     }
 };
@@ -50,7 +51,10 @@ private:
 
 // fastset with a value for each key. Dereferencing an iterator gives a
 // std::pair<const Key&, T&>, so `it->second = x` and `auto [k, v] = *it` work,
-// and both references are valid until the next change of the map.
+// and both references are valid until the next change of the map. As in fastset, ++
+// and -- may call the comparator, on keys already visited too, so do not free or
+// change what it reads during a loop over iterators. for_each never compares while
+// it walks.
 template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
 class fastmap : public detail::bminus::map_part<detail::bminus::lazy_core<Key, T, Compare, Allocator>, Key, T> {
     using core = detail::bminus::map_part<detail::bminus::lazy_core<Key, T, Compare, Allocator>, Key, T>;
@@ -180,12 +184,12 @@ public:
     bool erase(const Key& k) { return this->remove(k) != 0; }
 
     // The value for k, if it is there.
-    found<T> find(const Key& k) { return value_for<T>(k); }
-    found<const T> find(const Key& k) const { return value_for<const T>(k); }
-    entry lower_bound(const Key& k) { return at_cursor<T>(this->template bound<false>(k)); }
-    const_entry lower_bound(const Key& k) const { return at_cursor<const T>(this->template bound<false>(k)); }
-    entry upper_bound(const Key& k) { return at_cursor<T>(this->template bound<true>(k)); }
-    const_entry upper_bound(const Key& k) const { return at_cursor<const T>(this->template bound<true>(k)); }
+    [[gnu::always_inline]] found<T> find(const Key& k) { return value_for<T>(k); }
+    [[gnu::always_inline]] found<const T> find(const Key& k) const { return value_for<const T>(k); }
+    [[gnu::always_inline]] entry lower_bound(const Key& k) { return at_cursor<T>(this->template bound<false>(k)); }
+    [[gnu::always_inline]] const_entry lower_bound(const Key& k) const { return at_cursor<const T>(this->template bound<false>(k)); }
+    [[gnu::always_inline]] entry upper_bound(const Key& k) { return at_cursor<T>(this->template bound<true>(k)); }
+    [[gnu::always_inline]] const_entry upper_bound(const Key& k) const { return at_cursor<const T>(this->template bound<true>(k)); }
     entry first() { cursor c; this->tree_.first(c); return at_cursor<T>(c); }
     const_entry first() const { cursor c; this->tree_.first(c); return at_cursor<const T>(c); }
     entry last() { cursor c; this->tree_.last(c); return at_cursor<T>(c); }
@@ -198,14 +202,14 @@ public:
 
 private:
     template<class V>
-    entry_of<V> at_cursor(const cursor& c) const {
+    [[gnu::always_inline]] entry_of<V> at_cursor(const cursor& c) const {
         if (c.leaf == detail::bminus::nowhere) return {};
         return {found<const Key>(this->tree_.key(c)), found<V>(*this->value_at(c.leaf, c.pos))};
     }
     template<class V>
-    found<V> value_for(const Key& k) const {
+    [[gnu::always_inline]] found<V> value_for(const Key& k) const {
         int p;
-        const auto l = this->tree_.lookup(k, this->comp_, p);
+        const auto l = this->lookup(k, p);
         if (l == detail::bminus::nowhere) return {};
         return found<V>(*this->value_at(l, p));
     }

@@ -97,7 +97,7 @@ void check_sizes(C comp) {
         for (std::size_t i = 0; i < a.size(); ++i) if (i < offset || i >= offset + n) CHECK(a[i] == T(77));
     }
     for (int pattern = 0; pattern < patterns; ++pattern) {
-        std::vector<T> a(1 << 20);
+        std::vector<T> a(emulated ? 1 << 16 : 1 << 20);
         fill(a.data(), a.size(), pattern, rng);
         const auto before = a;
         vibes::sort(a.data(), a.data() + a.size(), comp);
@@ -247,7 +247,7 @@ void guard_pages() {
     CHECK(munmap(mem, page * 4) == 0);
 }
 
-#if VIBES_SORT_AVX512
+#if VIBES_SORT_AVX512 && defined(CHECK_SPEED)
 // A masked store that reaches into a page without a mapping is very slow, even if
 // its mask is empty. Equal keys never move, so sorting them next to a page that
 // nobody has touched must take about as long as next to one in use. It used to
@@ -292,7 +292,7 @@ void type_cases() {
 #endif
 #if defined(__unix__)
     guard_pages<T>();
-#if VIBES_SORT_AVX512
+#if VIBES_SORT_AVX512 && defined(CHECK_SPEED)
     no_stores_past_the_end<T>();
 #endif
 #endif

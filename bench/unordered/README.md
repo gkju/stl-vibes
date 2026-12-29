@@ -33,7 +33,7 @@ Geometric means over all keys, sizes and both compilers. Below 1 we are slower, 
 | Read through an old iterator | 0.64× | 0.82× | 0.39× | 0.51× | – | – |
 | Memory | 0.94× | 0.89× | 1.98× | 1.89× | 1.98× | 1.89× |
 
-**Withdrawn:** the lookups that each wait for the last. In maps, every second one repeated the key before it, and in sets about every fourth, so they were too fast for every container. The averages by kind of key below leave them out, which raises most of them, because chained lookups gain less than the rest. They are being measured again, see the [corrections](../CORRECTIONS.md).
+The averages by kind of key below leave out the lookups that each wait for the last. In that loop, `find_dependent`, every second lookup in maps and about every fourth in sets asks for the same key as the one before, so its rows in the CSV file show less than the cost of a real chain.
 
 | Container and keys | unordered / std | unordered / EASTL | fast / std | fast / EASTL | fastfast / std | fastfast / EASTL |
 |---|--:|--:|--:|--:|--:|--:|
@@ -128,7 +128,7 @@ GCC, `map` with 29-character strings, 1,048,576 elements:
 
 - `int8`, `int64` and `int256` are 64-bit keys with values of that many bytes. `int4` is a 32-bit key and value. `pair16`, `key64` and `key256` are structs of that size as keys, with 8-byte values. `text` is a 12-character string, and `long_text` a 29-character one that needs its own memory.
 - Each band has three sizes within one doubling, because a table that has just grown is half empty and fast. The best of two passes counts, each on one CPU with GCC and `-O3 -march=native`.
-- "Each waiting for the last" makes the next key depend on the last result, so the CPU cannot overlap them. This is another program than the one above, without its fault.
+- "Each waiting for the last" makes the next key depend on the last result, so the CPU cannot overlap them. This is another program than the one above, and no lookup asks for the same key as the one before.
 - "Check for a key that is there half the time" is `contains` with a mix of keys that nobody can guess. The other finds are `get`.
 - Copies at around 30,000 elements differ by up to 20 times in both directions. Either table is at a size there where the allocator probably gets new memory from the system each time, so don't read much into them.
 

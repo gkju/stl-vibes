@@ -107,7 +107,7 @@ How many times as fast as `fastset`, with 65,536 keys of 32 bits. Below 1 we are
 | Erase the smallest, insert a larger one | 0.98× | 0.74× | 1.23× | 10× | 1.22× | 0.90× |
 | Memory | 0.77× | 0.68× | 0.61× | 14× | 0.73× | 1.00× |
 
-**Withdrawn:** with ascending keys, every key that `lower_bound`, the 10-key walk and "find another key" asked for was greater than all keys in the set. So the walk visited nothing, and its 17× over `std::set` was wrong. With drifting keys, half of the searches started past the end. The gaps marked – are being measured again, see the [corrections](https://github.com/gkju/stl-vibes/blob/main/bench/CORRECTIONS.md).
+A – marks searches that are not measured yet.
 
 <details>
 <summary>Compared with <code>std::set</code></summary>

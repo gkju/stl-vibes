@@ -6,7 +6,7 @@ This benchmark compares the lookups in two copies of the headers, such as `main`
 
 **Ordered containers.** Going down the tree needs the rank of the key in each node, because the rank selects the child. The leaf does not. For integer keys and the standard orders, `find` and `contains` compare the leaf with the key for equality and cut the mask to the number of keys in the leaf. `find` in `fastset` and `fastfastset` then compares the found key once more. This tells the compiler that it is the key that was asked for, so code that reads it from the result does not wait for the leaf. Floating-point keys, custom orders, keys of another type and leaves with unsorted keys still use the general search.
 
-`count_present(std::span<const Key>)` is an extension. It returns how many of the given keys are in the container, and counts repeated keys each time. It moves 16 searches down the tree together and prefetches the next node of each. In a container with one leaf there is nothing to wait for, and it takes about as long as single lookups, up to 14% more.
+`count_present(std::span<const Key>)` is an extension. It returns how many of the given keys are in the container, and counts repeated keys each time. It moves up to 32 searches down the tree together and prefetches the next node of each. In a container with one leaf there is nothing to wait for, and it takes about as long as single lookups, up to 14% more.
 
 **Unordered containers.** With plain integer keys, `contains` used to turn the matching slot into a position and compare that with "not found". It now returns whether any slot matched. It first branches on whether the group has overflowed, which is almost always false and easy to predict, and not on whether the key is there, which is often random. `find` and `at` read the element straight from the matching slot.
 
@@ -29,7 +29,7 @@ What got slower:
 - `fastset` with 32-bit keys and GCC, by 12% with one key and 4% with 31 keys, when half of the lookups hit.
 - `fastmap` with 64-bit keys, by 6% to 9% with up to 31 keys, GCC and only misses, and by 8% with 65,536 keys, Clang and only hits.
 
-Loops where each lookup needs the key found by the one before take much less time than before in `fastset` and `fastfastset`, from 1 to 16 keys with both compilers and up to 65,536 keys with GCC. **This is not a faster search.** The compiler learns that the key it found equals the one asked for, so these lookups no longer wait for each other. Programs that need something they don't know yet, such as the value in a map, gain nothing from it. The exception is `fastset` with 32-bit keys and GCC, where main already did this. We withdrew the exact percentages, because about every fourth lookup in that loop repeated the one before. See the [corrections](../CORRECTIONS.md).
+Loops where each lookup needs the key found by the one before take much less time than before in `fastset` and `fastfastset`, from 1 to 16 keys with both compilers and up to 65,536 keys with GCC. **This is not a faster search.** The compiler learns that the key it found equals the one asked for, so these lookups no longer wait for each other. Programs that need something they don't know yet, such as the value in a map, gain nothing from it. The exception is `fastset` with 32-bit keys and GCC, where main already did this. About every fourth lookup in that loop asks for the same key as the one before, so we give no exact percentages.
 
 With 65,536 keys `count_present` takes 18% to 76% less time than single lookups, and with 16,777,216 keys 67% to 78% less.
 

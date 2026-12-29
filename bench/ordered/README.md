@@ -27,7 +27,7 @@ python3 bench/ordered/run.py gcc=./build-bench --out results.csv
 | `fastfast` | `vibes::fastfastset` or `vibes::fastfastmap` |
 | `fastwrite` | `vibes::fastwriteset` or `vibes::fastwritemap` |
 
-Times are nanoseconds per element or per lookup, except `range_of_100`, which is per range. `iterate_first` walks a set that nothing has read in order yet. `change_with_10%_walks` is the mean over random calls to one set. Some search for a key and walk 10 keys from there, and the others add or remove one. **The names overstate the share of walks**, because each change was counted once and timed as two calls. For 1, 10, 50 and 90% it was really 0.5, 5.3, 33 and 82%. `bytes` is heap memory per element with `malloc`'s own overhead, plus the container object. **In the current files the object is counted twice**, which adds 3 bytes per element to `std::set` with 16 elements and next to nothing from 1,024 on. Small sizes use many containers with 65,536 elements in total, so they also measure cache misses between containers.
+Times are nanoseconds per element or per lookup, except `range_of_100`, which is per range. `iterate_first` walks a set that nothing has read in order yet. `change_with_10%_walks` is the mean over random calls to one set. Some search for a key and walk 10 keys from there, and the others add or remove one. **The names overstate the share of walks**, because each change is counted once and timed as two calls. For 1, 10, 50 and 90% it is really 0.5, 5.3, 33 and 82%. `bytes` is heap memory per element with `malloc`'s own overhead, plus the container object. **In the current files the object is counted twice**, which adds 3 bytes per element to `std::set` with 16 elements and next to nothing from 1,024 on. Small sizes use many containers with 65,536 elements in total, so they also measure cache misses between containers.
 
 `small.cpp` times lookups in one container of 1 to 100 keys, where nothing misses the cache. It needs no EASTL:
 
@@ -46,7 +46,9 @@ python3 bench/ordered/run.py gcc=./build-multi --impls std,eastl,vibes \
   --types u32/1,u32/4,u32/64,u32/all,map_f64/1,map_f64/64,map_text/4 --sizes 4,16,1024,65536,1048576 --out multi.csv
 ```
 
-`walk_equal` is the time for each element found, search included. `visit_empty` erases and searches in containers that have never held anything, for each container. In `find_dependent` and `next_from_old`, the elements are asked for in random order. **`find_dependent` is too fast in all current files**, because about every fourth lookup repeats the key before it. It is being measured again, see the [corrections](../CORRECTIONS.md). The results are in [`results/multi.csv`](results/multi.csv).
+`walk_equal` is the time for each element found, search included. `visit_empty` erases and searches in containers that have never held anything, for each container. In `find_dependent` and `next_from_old`, the elements are asked for in random order. In `find_dependent`, about every fourth lookup asks for the same key as the one before, so its rows show less than the cost of a real chain. The results are in [`results/multi.csv`](results/multi.csv).
+
+`run.py` and `writes.py` write a second file, `<out>.machine.csv`, with the free memory, the swap in use and the peak memory of every run, and they repeat a run if anything was swapped. On processors with two sizes of L3 cache, such as the 9950X3D, build `probe.cpp` and pass it with `--probe`: the file then also has the latency of 56 MB of memory before and after each run, which tells the core groups apart.
 
 ## Tiny containers
 
@@ -57,8 +59,10 @@ g++ -std=c++20 -O3 -march=native -mprefer-vector-width=512 -Iinclude bench/order
 taskset -c 2 ./build-tiny std 0 1 2 4 8 16 32 > tiny.csv
 ```
 
-With `std` as the first argument it times `std::set` and `std::map` too. The numbers after it are the elements in each container. Times are nanoseconds per container, except that a lookup counts one search. `bytes` is all memory of one container that was filled one by one, and `bytes_copy` that of its copy. The first version of `bytes_copy` was calculated wrongly, and the file now has the corrected numbers.
+With `std` as the first argument it times `std::set` and `std::map` too. The numbers after it are the elements in each container. Times are nanoseconds per container, except that a lookup counts one search. `bytes` is all memory of one container that was filled one by one, and `bytes_copy` that of its copy.
 
 `results/tiny.csv` has the medians of three rounds. `results/tiny-to-large.csv` compares `set`, `map`, `fastset` and `fastmap` before and after they got their form for few elements, with 16 to 65,536 numbers. In that file `find_dependent` is not a real chain for `fastset`: the compiler knows that the key it finds is the one it searched for, and does not wait for it.
+
+Compare two versions of the library only with the same arguments. The benchmark destroys 512 containers at once, and glibc then gives the memory back to the system, so the next round pays for new pages. How much depends on what ran before. With `GLIBC_TUNABLES=glibc.malloc.trim_threshold=134217728` it keeps the memory: copies of 12 strings then take 77 ns instead of about twice that, and `std::set` 132 ns. `results/tiny.csv` uses the default.
 
 Every round has new keys and searches for them in a new order. With the same ones each time, the processor learns the outcome of thousands of branches, and `std::set` looks several times faster than it is with keys it has not seen.

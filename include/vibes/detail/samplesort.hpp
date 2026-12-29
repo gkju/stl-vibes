@@ -205,8 +205,9 @@ std::size_t distribute(const classifier<O>& c, typename O::key* keys, std::size_
         T* out = keys;
         for (std::size_t i = 0; i < n; i += batch) {
             const auto m = std::min(batch, n - i);
+            const T* const input = keys + i;
             for (std::size_t j = 0; j < m; j += O::lanes) {
-                const auto v = m - j >= O::lanes ? _mm512_loadu_si512(keys + i + j) : load_tail(keys + i + j, active(m - j));
+                const auto v = m - j >= O::lanes ? _mm512_loadu_si512(input + j) : load_tail(input + j, active(m - j));
                 const auto b = c.template classify<log(), equal()>(v);
                 if constexpr (sizeof(T) == 4) _mm256_store_si256(reinterpret_cast<__m256i*>(bucket + j), _mm512_cvtepi32_epi16(b));
                 else _mm_store_si128(reinterpret_cast<__m128i*>(bucket + j), _mm512_cvtepi64_epi16(b));
@@ -214,7 +215,7 @@ std::size_t distribute(const classifier<O>& c, typename O::key* keys, std::size_
             for (std::size_t j = 0; j < m; ++j) {
                 const std::size_t b = bucket[j];
                 T* p = work.next[b];
-                *p++ = keys[i + j];
+                *p++ = input[j];
                 if (reinterpret_cast<std::uintptr_t>(p) % block_bytes == 0) [[unlikely]] {
                     p -= block<T>;
                     copy_block(out, p);

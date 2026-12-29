@@ -84,7 +84,7 @@ private:
         for (int i = 0; i < n; ++i) {
             const Key& k = Layout::key_of(t.list()[i]);
             if (i) CHECK(follows(comp, Layout::key_of(t.list()[i - 1]), k));
-            CHECK(few::list_at(t.list()[i]->home) == t.list());
+            CHECK(few::find(t.list()[i]->home, t.list()[i]) == t.list() + i);
             if constexpr (Layout::decides) CHECK(!comp(k, few::keys(t.root_, t.room_)[i]) && !comp(few::keys(t.root_, t.room_)[i], k));
             if constexpr (Layout::leaf_guide == guide::prefix) CHECK(few::keys(t.root_, t.room_)[i] == Layout::slot_of(k));
         }
@@ -144,7 +144,7 @@ private:
             const auto s = in.keys[i], exact = Layout::slot_of(*before);
             if constexpr (Layout::inner_guide == guide::number || Layout::inner_guide == guide::copy) {
                 CHECK(!comp(s, *before));
-                if constexpr (Layout::pinned) CHECK(!comp(*before, s));
+                if constexpr (Layout::tight) CHECK(!comp(*before, s));
                 handle next = in.children[i + 1];
                 for (int d = h - 1; d > 0; --d) next = t.inner_at(next).children[0];
                 for (int j = 0; j < (tree::lazy ? t.at(next).keys.count : 1); ++j) CHECK(follows(comp, s, Layout::key(t.at(next), j)));

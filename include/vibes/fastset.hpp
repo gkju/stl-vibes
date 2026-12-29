@@ -13,6 +13,11 @@ namespace vibes {
 // keys are small and plain (up to 16 bytes, no destructor), the iterator
 // stands for the first key that is not before its own. It looks near its old
 // place first, and searches the whole tree only if its key is not there. With other keys, such as strings, a change ends every iterator.
+//
+// Unlike in std, ++ and -- may call the comparator, on keys already visited too.
+// So do not free or change what it reads during a loop over iterators:
+// `for (auto* p : s) delete p;` is only safe if the comparator does not follow the
+// pointer. Use for_each for that, which never compares while it walks.
 template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
 class fastset : public detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator> {
     using core = detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator>;
@@ -91,14 +96,20 @@ public:
     bool erase(const Key& k) { return this->remove(k) != 0; }
 
     // The searches return something to test and follow, which has no ++.
-    found<const Key> find(const Key& k) const {
+    [[gnu::always_inline]] found<const Key> find(const Key& k) const {
         int p;
         const auto l = this->locate(k, p);
         if (l == detail::bminus::nowhere) return {};
-        return found<const Key>(this->tree_.keys(l)[p]);
+        const Key* const at = this->tree_.keys(l) + p;
+#if defined(__clang__)
+        // Without this, Clang tests the address again after an inlined search. Whatever uses
+        // the result then waits for the search, and not for a branch that the CPU can guess.
+        __builtin_assume(at != nullptr);
+#endif
+        return found<const Key>(*at);
     }
-    found<const Key> lower_bound(const Key& k) const { return at(this->template bound<false>(k)); }
-    found<const Key> upper_bound(const Key& k) const { return at(this->template bound<true>(k)); }
+    [[gnu::always_inline]] found<const Key> lower_bound(const Key& k) const { return at(this->template bound<false>(k)); }
+    [[gnu::always_inline]] found<const Key> upper_bound(const Key& k) const { return at(this->template bound<true>(k)); }
     found<const Key> first() const { cursor c; this->tree_.first(c); return at(c); }
     found<const Key> last() const { cursor c; this->tree_.last(c); return at(c); }
 
@@ -107,7 +118,7 @@ public:
     friend void swap(fastfastset& a, fastfastset& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
 private:
-    found<const Key> at(const cursor& c) const {
+    [[gnu::always_inline]] found<const Key> at(const cursor& c) const {
         if (c.leaf == detail::bminus::nowhere) return {};
         return found<const Key>(this->tree_.key(c));
     }

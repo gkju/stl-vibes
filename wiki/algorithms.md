@@ -107,7 +107,7 @@ How many times as fast as GCC's `std::` version and as a plain loop, for `uint32
 | `fill` | 1.00 | 1.00 | 1.01 | 0.93 |
 
 - **A plain loop is often enough.** For `min_element`, two simple passes are nearly as fast as ours. The gain over `std` comes from the two passes, not from hand-written SIMD.
-- **Filtering is left out.** These timings compare `copy_if` and `remove_copy` only with loops that branch on every element. Keeping a random half is the worst input for those. A loop without a branch is much faster on it, and that comparison is being measured.
+- **Filtering is left out.** These timings compare `copy_if` and `remove_copy` only with loops that branch on every element. Keeping a random half is the worst input for those. A loop without a branch is much faster on it.
 - **It can lose on tiny jobs.** When the first element already matches, `find` takes 0.3 to 1.8 ns longer. The [benchmark page](https://github.com/gkju/stl-vibes/blob/main/bench/sequence/README.md) lists where the alternatives are faster.
 
 </details>

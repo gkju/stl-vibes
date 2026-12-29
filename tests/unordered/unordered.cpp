@@ -49,8 +49,12 @@ struct inspect {
     }
     template<class T>
     static void check(const T& t) requires requires { t.arena_; t.index_; } {
-        check_index(t.index_, [&](std::size_t pos) {
-            const auto* e = *t.index_.cell(pos);
+        if (!t.index_.allocated()) {
+            CHECK(t.size() <= T::most_unplaced);
+        } else check_index(t.index_, [&](std::size_t pos) {
+            const auto at = *t.index_.cell(pos);
+            const auto* e = at.get();
+            CHECK(T::block::of(at)->live >> at.place() & 1 && T::block::of(at)->at(at.place()) == e);
             const std::uint64_t h = hash_with(t.hash_, T::key_of(e->value));
             CHECK(t.hash_of(e) == h);
             if constexpr (T::keeps_keys) CHECK(t.index_.key(pos) == T::key_of(e->value));
@@ -62,10 +66,6 @@ struct inspect {
             CHECK(b->live && !(b->live & ~b->full) && b->prev == before);
             open += b->live != b->full;
             live += static_cast<std::size_t>(std::popcount(b->live));
-            for (std::uint64_t m = b->live; m; m &= m - 1) {
-                const auto i = static_cast<std::size_t>(std::countr_zero(m));
-                CHECK(b->at(i)->place == i && T::block::of(b->at(i)) == b);
-            }
             before = b;
         }
         CHECK(live == t.size() && t.arena_.last_ == before);
@@ -135,6 +135,16 @@ struct inspect {
     }
 };
 } // namespace vibes::detail::hashing
+
+// All of these are equal, but their hashes differ. The standard forbids that, but std compares hashes first and keeps
+// such keys apart, so we must too.
+struct alike {
+    int id;
+    explicit alike(int i) : id(i) {}
+    friend bool operator==(const alike&, const alike&) = default; // Only to compare whole maps.
+};
+template<> struct std::hash<alike> { std::size_t operator()(const alike& k) const { return std::hash<int>()(k.id); } };
+template<> struct std::equal_to<alike> { bool operator()(const alike&, const alike&) const { return true; } };
 
 namespace {
 
@@ -763,6 +773,83 @@ void exceptions() {
     }
 }
 
+// Up to four strings live in one block without a table. The fifth brings the table.
+void few_without_table() {
+    using A = counting<std::pair<const std::string, int>, true>;
+    using map = vibes::unordered_map<std::string, int, std::hash<std::string>, std::equal_to<std::string>, A>;
+    ledger book;
+    {
+        map m(A{book});
+        std::vector<std::pair<const std::string, int>*> at;
+        for (int i = 0; i < 4; ++i) {
+            const auto [it, added] = m.emplace(std::piecewise_construct, std::forward_as_tuple("key " + std::to_string(i)), std::forward_as_tuple(i));
+            CHECK(added && book.blocks == 1 && m.bucket_count() == 4);
+            at.push_back(std::addressof(*it));
+            if (i < 3) CHECK(!m.emplace(std::piecewise_construct, std::forward_as_tuple("key " + std::to_string(i)), std::forward_as_tuple(9)).second); // In a full block it would need another one.
+            CHECK(!m.try_emplace("key " + std::to_string(i), 9).second);
+            inspect::check(m);
+        }
+        const map copy = m;
+        CHECK(copy == m && book.blocks == 2);
+        std::size_t in_buckets = 0;
+        for (std::size_t b = 0; b < m.bucket_count(); ++b) in_buckets += m.bucket_size(b);
+        CHECK(in_buckets == 4 && m.load_factor() == 1.0f);
+
+        CHECK(m.erase("key 1") == 1 && m.erase("key 1") == 0 && !m.contains("key 1") && m.size() == 3);
+        CHECK(m.erase(m.find("key 0")) != m.end() && m.count("key 0") == 0 && m.size() == 2);
+        inspect::check(m);
+        for (int i = 4; i < 7; ++i) { m["key " + std::to_string(i)] = i; inspect::check(m); }
+        CHECK(book.blocks == 4 && m.size() == 5 && m.bucket_count() > 4);
+        CHECK(std::addressof(*m.find("key 2")) == at[2] && std::addressof(*m.find("key 3")) == at[3]);
+        for (const int i : {2, 3, 4, 5, 6}) CHECK(m.at("key " + std::to_string(i)) == i);
+
+        map moved = std::move(m);
+        CHECK(moved.size() == 5 && m.empty() && m.begin() == m.end());
+        m = copy;
+        m.clear();
+        CHECK(m.empty() && !m.contains("key 0") && m.insert({"key 0", 1}).second && m.size() == 1);
+        m.swap(moved);
+        CHECK(m.size() == 5 && moved.size() == 1 && moved.contains("key 0"));
+        m.reserve(100);
+        inspect::check(m);
+        inspect::check(moved);
+    }
+    CHECK(book.blocks == 0 && book.objects == 0);
+}
+
+// Grows from no table to one and goes back to a few elements.
+template<class Map>
+void hashes_come_first(int most) {
+    using key = typename Map::key_type;
+    Map m;
+    for (int i = 0; i < most; ++i) {
+        const key k(i);
+        CHECK(!m.contains(k) && m.find(k) == m.end() && m.erase(k) == 0);
+        if (i % 4 == 0) CHECK(m.try_emplace(k, i).second);
+        else if (i % 4 == 1) CHECK(m.insert({k, i}).second);
+        else if (i % 4 == 2) CHECK(m.emplace(std::piecewise_construct, std::forward_as_tuple(k), std::forward_as_tuple(i)).second);
+        else m[k] = i;
+        inspect::check(m);
+        CHECK(!m.try_emplace(k, -1).second && m.size() == static_cast<std::size_t>(i + 1));
+        for (int j = 0; j <= i; ++j) CHECK(m.at(key(j)) == j && m.count(key(j)) == 1);
+    }
+    const Map copy = m;
+    CHECK(copy == m);
+    for (int i = 0; i < most; ++i) {
+        CHECK(m.erase(key(i)) == 1 && !m.contains(key(i)) && m.erase(key(i)) == 0);
+        inspect::check(m);
+        for (int j = i + 1; j < most; ++j) CHECK(m.at(key(j)) == j);
+    }
+    CHECK(m.empty() && copy.size() == static_cast<std::size_t>(most));
+}
+struct any_equal {
+    template<class T>
+    bool operator()(const T&, const T&) const { return true; }
+};
+struct id_hash {
+    std::size_t operator()(const alike& k) const noexcept { return std::hash<int>()(k.id); }
+};
+
 void failed_allocations() {
     using A = counting<std::pair<const int, int>, true>;
     for (long at = 0; at < 30; ++at) {
@@ -964,7 +1051,7 @@ void local_iterators(std::size_t largest = 3000) {
     CHECK(rebuilt > 0 && grown_early > 0); // Otherwise this tested too little.
 
     set s;
-    CHECK(s.bucket_count() == 1 && s.load_factor() == 0 && s.begin(0) == s.end(0) && s.bucket_size(0) == 0);
+    CHECK(s.bucket_count() >= 1 && s.load_factor() == 0 && s.begin(0) == s.end(0) && s.bucket_size(0) == 0);
     s.reserve(1000);
     const std::size_t count = s.bucket_count();
     while (s.size() < 1000) s.insert(fresh(s));
@@ -1002,6 +1089,12 @@ void local_iterators(std::size_t largest = 3000) {
     exceptions<vibes::unordered_map<std::uint64_t, tracked, tracked_hash>>();
     exceptions<vibes::fast_unordered_map<tracked, tracked, tracked_hash>>();
     exceptions<vibes::fastfast_unordered_map<std::uint64_t, tracked, tracked_hash>>();
+    few_without_table();
+    for (const int most : {1, 4, 5, 8, 100}) {
+        hashes_come_first<vibes::unordered_map<alike, int>>(most);
+        hashes_come_first<vibes::unordered_map<alike, int, id_hash, any_equal>>(most);
+    }
+    hashes_come_first<vibes::unordered_map<double, int, std::hash<double>, any_equal>>(4); // Their hashes are not saved.
     failed_allocations();
     failed_splits();
     first_goes_first<vibes::unordered_set<int>>(200000);
