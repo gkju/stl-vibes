@@ -1,12 +1,14 @@
 // smallmap against std::map, around the size at which it gets a table.
 #include <vibes/small.hpp>
 
+#include "../faults.hpp"
 #include "check.hpp"
 
 #include <map>
 #include <memory>
 #include <random>
 #include <string>
+#include <unordered_map>
 
 namespace {
 
@@ -139,9 +141,31 @@ void throwing_values() {
     CHECK(brittle::alive == 0);
 }
 
+// Memory runs out at each step of the way to a table that allocates every element.
+void no_memory() {
+    const auto text = [](int i) { return "a text that is too long for the small form " + std::to_string(i); };
+    using rest = std::unordered_map<std::string, std::string, std::hash<std::string>, std::equal_to<std::string>, faults::allocator<std::pair<const std::string, std::string>>>;
+    for (int at = 0; at < 8; ++at) {
+        {
+            vibes::smallmap<std::string, std::string, 3, rest> m;
+            for (int i = 0; i < 3; ++i) m.try_emplace(text(i), text(-i));
+            faults::left = at;
+            bool made = true;
+            try { m.try_emplace(text(3), text(-3)); } catch (const std::bad_alloc&) { made = false; }
+            faults::left = -1;
+            CHECK(m.size() == (made ? 4u : 3u) && m.contains(text(3)) == made);
+            for (int i = 0; i < 3; ++i) CHECK(m.at(text(i)) == text(-i));
+            m.try_emplace(text(3), text(-3));
+            CHECK(m.size() == 4);
+        }
+        CHECK(faults::live[0] == 0);
+    }
+}
+
 } // namespace
 
 int main() {
+    no_memory();
     const auto number = [](std::uint64_t i) { return static_cast<int>(i); };
     const auto text = [](std::uint64_t i) { return "a text that is too long for the small form " + std::to_string(i % 100); };
     maps<int, int, 1>(number, number);

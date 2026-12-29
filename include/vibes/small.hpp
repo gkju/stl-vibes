@@ -237,17 +237,34 @@ private:
     [[gnu::noinline, gnu::cold]] iterator spill(Key k, T v) {
         smallmap few;
         few.take(*this);
-        std::construct_at(std::addressof(rest_));
-        count_ = N + 1;
+        iterator added;
         VIBES_TRY {
-            rest_.reserve(N + 1); // Nothing after this allocates, so no element is lost if memory runs out.
+            std::construct_at(std::addressof(rest_));
+            count_ = N + 1;
+            rest_.reserve(N + 1);
+            for (cell& c : few.cells()) rest_.try_emplace(std::move(c.first), std::move(c.second));
+            added = iterator(rest_.try_emplace(std::move(k), std::move(v)).first);
         } VIBES_CATCH(...) {
-            drop();
-            take(few);
+            take_back(few);
             VIBES_THROW_AGAIN;
         }
-        for (cell& c : few.cells()) rest_.try_emplace(std::move(c.first), std::move(c.second));
-        return iterator(rest_.try_emplace(std::move(k), std::move(v)).first);
+        return added;
+    }
+    // Memory ran out on the way to a table. Some elements are there already, and the others still in few.
+    void take_back(smallmap& few) noexcept {
+        if (!many()) return take(few);
+        const std::size_t there = rest_.size();
+        if (there > N) return; // The new element is there too, and only the iterator to it could not be made.
+        smallmap all;
+        const auto keep = [&](const Key& k, T& v) {
+            std::construct_at(all.cells_ + all.count_, std::move(const_cast<Key&>(k)), std::move(v));
+            ++all.count_;
+        };
+        if constexpr (requires { rest_.for_each(keep); }) rest_.for_each(keep); // Its iterators may copy keys.
+        else for (auto&& e : rest_) keep(e.first, e.second);
+        for (std::size_t i = there; i < few.count_; ++i) keep(few.cells_[i].first, few.cells_[i].second);
+        drop();
+        take_cells(all);
     }
     void erase_cell(std::size_t p) noexcept {
         const std::size_t last = count_ - 1u;
@@ -271,10 +288,11 @@ private:
     // This map is empty and has no table. Afterwards o is like that.
     void take(smallmap& o) {
         if (o.many()) become(std::move(o.rest_));
-        else {
-            for (; count_ < o.count_; ++count_) std::construct_at(cells_ + count_, std::move(o.cells_[count_]));
-        }
+        else take_cells(o);
         o.drop();
+    }
+    void take_cells(smallmap& o) noexcept {
+        for (; count_ < o.count_; ++count_) std::construct_at(cells_ + count_, std::move(o.cells_[count_]));
     }
 
     union {
