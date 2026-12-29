@@ -136,8 +136,11 @@ public:
         ::new (static_cast<void*>(b->at(i))) Element;
         return {b, i};
     }
+    // A quiet element's block is still the open one. Loops that copy a table are faster if they read
+    // that again, but Clang's loops that erase and insert in turn are slower.
+    template<bool Again = false>
     void commit(const spot<Element>& at) noexcept {
-        block* const b = at.in;
+        block* const b = Again && !Element::busy ? open_ : at.in;
         if (!b->live) [[unlikely]] {
             b->prev = last_;
             b->next = nullptr;
@@ -1153,15 +1156,16 @@ private:
         return {iterator(e), false};
     }
     // Nothing can fail once the table has room.
-    iterator link(pending& made, std::uint64_t h) { return link_here(made, h); }
+    iterator link(pending& made, std::uint64_t h) { return link_here<false>(made, h); }
     // The same, always inlined. GCC would call it from the loop that copies a table.
+    template<bool Copying>
     [[gnu::always_inline]] iterator link_here(pending& made, std::uint64_t h) {
         const bool no_table = most_unplaced && !index_.allocated(), unplaced = no_table && size() < most_unplaced, first_table = no_table && !unplaced;
         if (first_table) index_.allocate(alloc_, std::max(index::cells_for(size() + 1), index::width));
         else if (!unplaced && index_.size() >= index_.limit()) [[unlikely]] rebuild(index_.cells_for_one_more());
         const spot at(std::exchange(made.at, {}));
         if constexpr (saves_hash) at.e->hash = h;
-        arena_.commit(at);
+        arena_.template commit<Copying>(at);
         if (unplaced) index_.count_one();
         else if (!first_table) place(index_, at.packed(), h, types::key_of(at.e->value));
         else if constexpr (most_unplaced != 0) {
@@ -1257,7 +1261,7 @@ private:
         reserve(o.size());
         o.for_each_hashed(index_, [&](place_of e, std::uint64_t h) {
             pending made(*this, pass(e->value));
-            link_here(made, h);
+            link_here<true>(made, h);
         });
     }
 
