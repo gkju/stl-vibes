@@ -143,7 +143,7 @@ This is a drop-in improvement for the STL, not for state-of-the-art specialised 
 | Your processor has | What you get |
 | --- | --- |
 | AVX-512 F, BW and VL | All vector code. DQ, VBMI, VBMI2 and VP2INTERSECT are used too where they help |
-| Only AVX2 or SSE2 | The same results. The trees and flat tables remain, and the hash tables use SSE2. Sorts and most algorithms go to the standard library or plain loops. We have hardly any timings of this |
+| Only AVX2 or SSE2 | Correct answers, but **not the speedups above**. The trees and flat tables remain, and the hash tables use SSE2. Sorts and most algorithms go to the standard library or plain loops. We have hardly any timings of this, so some things may be slower than `std` |
 
 For questions and bug reports, open an issue or write to root@gkju.dev.
 
