@@ -90,19 +90,28 @@ inline std::uint64_t mix(std::uint64_t h) noexcept {
 
 // The standard library hashes these strings by their bytes, in a function that
 // is not inline. Nobody can replace it, so the tables may use a faster one.
+// Strings of other types have no hash in the standard, and programs bring their own.
+template<class C>
+inline constexpr bool standard_letter = std::is_same_v<C, char> || std::is_same_v<C, wchar_t> || std::is_same_v<C, char8_t> || std::is_same_v<C, char16_t> || std::is_same_v<C, char32_t>;
 template<class Hash>
 inline constexpr bool standard_text_hash = false;
 #if VIBES_WIDE_PRODUCT
 template<class C>
-inline constexpr bool standard_text_hash<std::hash<std::basic_string<C, std::char_traits<C>, std::allocator<C>>>> = std::is_integral_v<C>;
+inline constexpr bool standard_text_hash<std::hash<std::basic_string<C, std::char_traits<C>, std::allocator<C>>>> = standard_letter<C>;
 template<class C>
-inline constexpr bool standard_text_hash<std::hash<std::basic_string_view<C, std::char_traits<C>>>> = std::is_integral_v<C>;
+inline constexpr bool standard_text_hash<std::hash<std::basic_string_view<C, std::char_traits<C>>>> = standard_letter<C>;
+
+// The key may be anything that converts to the string that the hash takes.
+template<class Text>
+std::uint64_t hash_text(const std::hash<Text>&, const std::type_identity_t<Text>& text) noexcept {
+    return hash_bytes(text.data(), text.size() * sizeof(typename Text::value_type));
+}
 #endif
 
 template<class Hash, class Q>
 std::uint64_t hash_with(const Hash& hash, const Q& q) noexcept(noexcept(hash(q))) {
 #if VIBES_WIDE_PRODUCT
-    if constexpr (standard_text_hash<Hash>) return hash_bytes(q.data(), q.size() * sizeof(*q.data()));
+    if constexpr (standard_text_hash<Hash>) return hash_text(hash, q);
     else
 #endif
     if constexpr (requires { typename Hash::is_avalanching; }) return static_cast<std::uint64_t>(hash(q));

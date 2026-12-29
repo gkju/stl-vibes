@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -135,6 +136,17 @@ struct inspect {
     }
 };
 } // namespace vibes::detail::hashing
+
+// The standard has no hash for these strings, so a program may bring its own.
+using byte_text = std::basic_string<unsigned char>;
+template<>
+struct std::hash<byte_text> {
+    static inline int calls = 0;
+    std::size_t operator()(const byte_text& s) const noexcept {
+        ++calls;
+        return s.size();
+    }
+};
 
 // All of these are equal, but their hashes differ. The standard forbids that, but std compares hashes first and keeps
 // such keys apart, so we must too.
@@ -1091,6 +1103,50 @@ void texts() {
     }
 }
 
+// Its own data() and size() say nothing about the text that it converts to.
+struct named {
+    std::string name;
+    int number;
+    operator std::string_view() const noexcept { return name; }
+    const int* data() const noexcept { return &number; }
+    std::size_t size() const noexcept { return 1; }
+    friend bool operator==(const named& a, const named& b) noexcept { return a.name == b.name; }
+};
+
+// Keys that only convert to the string that the hash takes, or have a hash that isn't the standard's.
+template<template<class, class, class> class Set>
+void not_quite_strings() {
+    std::vector<std::string> words;
+    for (int i = 0; i < 300; ++i) words.push_back(std::string(static_cast<std::size_t>(i % 40), 'x') + std::to_string(i));
+    const std::vector<std::string> again = words;
+    Set<const char*, std::hash<std::string_view>, std::equal_to<std::string_view>> pointers;
+    Set<named, std::hash<std::string_view>, std::equal_to<named>> objects;
+    Set<std::filesystem::path, std::hash<std::string>, std::equal_to<std::filesystem::path>> paths;
+    Set<byte_text, std::hash<byte_text>, std::equal_to<byte_text>> bytes;
+    const auto byte = [](const std::string& s) { return byte_text(s.begin(), s.end()); };
+    std::hash<byte_text>::calls = 0;
+    for (std::size_t n = 0; n < words.size(); ++n) {
+        pointers.insert(words[n].c_str());
+        objects.insert(named{words[n], static_cast<int>(n)});
+        paths.insert(std::filesystem::path(words[n]));
+        bytes.insert(byte(words[n]));
+        if (n > 8 && n % 50) continue;
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            CHECK(pointers.contains(again[i].c_str()) == (i <= n));
+            CHECK(objects.contains(named{again[i], -1}) == (i <= n));
+            CHECK(paths.contains(std::filesystem::path(again[i])) == (i <= n));
+            CHECK(bytes.contains(byte(again[i])) == (i <= n));
+        }
+    }
+    CHECK(std::hash<byte_text>::calls >= 300);
+    for (const std::string& w : again) CHECK(pointers.erase(w.c_str()) && objects.erase(named{w, -1}) && paths.erase(w) && bytes.erase(byte(w)));
+    CHECK(pointers.empty() && objects.empty() && paths.empty() && bytes.empty());
+}
+template<class K, class H, class E> using std_set = std::unordered_set<K, H, E>;
+template<class K, class H, class E> using stable_set = vibes::unordered_set<K, H, E>;
+template<class K, class H, class E> using fast_set = vibes::fast_unordered_set<K, H, E>;
+template<class K, class H, class E> using fastfast_set = vibes::fastfast_unordered_set<K, H, E>;
+
 [[maybe_unused]] void basics() {
     interface();
     stability<vibes::unordered_set<std::uint64_t>>();
@@ -1129,6 +1185,10 @@ void texts() {
     texts<vibes::unordered_map<std::u16string_view, int>>();
     texts<vibes::fast_unordered_map<std::string, int>>();
     texts<vibes::fast_unordered_map<std::string_view, int>>();
+    not_quite_strings<std_set>();
+    not_quite_strings<stable_set>();
+    not_quite_strings<fast_set>();
+    not_quite_strings<fastfast_set>();
     for (const int most : {1, 4, 5, 8, 100}) {
         hashes_come_first<vibes::unordered_map<alike, int>>(most);
         hashes_come_first<vibes::unordered_map<alike, int, id_hash, any_equal>>(most);
