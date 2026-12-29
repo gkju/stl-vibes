@@ -162,7 +162,7 @@ Type"><a href="#stdstack-and-stdqueue"><code>stack</code>, <code>queue</code></a
 
 Type"><a href="#stdpriority_queue"><code>priority_queue</code></a></td>
 <td data-l="How it usually works">A binary heap inside a <code>vector</code></td>
-<td data-l="Ours">Research only</td>
+<td data-l="Ours">Written, a <a href="#stdpriority_queue">heap of sorted runs</a></td>
 </tr>
 <tr>
 <td data-l="
@@ -469,7 +469,83 @@ python wiki/build.py
 <li><strong>Pop</strong> takes the top, moves the hole down to the bottom, and fills it with the last element.</li>
 <li>Both take about log n steps. With a million elements, a pop makes about 20 comparisons.</li>
 </ul>
-<p class="ours"><strong>Ours</strong> No replacement yet. We tried some experimental queues for shortest-path search, where keys only ever go up. They do not follow the standard interface and are not part of the library.</p>
+<p class="ours"><strong>Ours</strong> <code>vibes::priority_queue</code> is a heap in which every node holds 16 or 32 sorted elements instead of one. It has three parts:</p>
+<ul>
+<li><strong>The front:</strong> up to 32 or 64 sorted elements, the next ones to leave. <code>top</code> and <code>pop</code> only look here.</li>
+<li><strong>The waiting room:</strong> new elements that don't belong in the front yet, in any order. When there are enough for a node, they are sorted and join the heap.</li>
+<li><strong>The heap:</strong> no element of a node leaves before an element of its parent. When the front is empty, it takes the whole root. The gap moves down the heap, and on every level one vector merge of the two children fills it.</li>
+</ul>
+<p>So 16 or 32 pops share one trip down the heap, and the trip never has to guess which child is larger. <code>std</code> makes one trip per pop, with a guess on every level.</p>
+<p>It works for numbers, pointers, and pairs, tuples and arrays of them, of up to 128 bits. Each element is turned into one unsigned number that sorts the same way, and back when it leaves. With your own comparison, nobody can look into it, so the queue is <code>std::priority_queue</code> itself.</p>
+<details>
+<summary>What we tried and left out</summary>
+<p>Nanoseconds to pop one element and push a later one, for 64-bit numbers, on a cloud Xeon with GCC 14. The number of elements stays the same.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Queue</th>
+<th style="text-align:right">4</th>
+<th style="text-align:right">64</th>
+<th style="text-align:right">16,384</th>
+<th style="text-align:right">1,048,576</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+Queue"><code>std::priority_queue</code></td>
+<td data-l="4" style="text-align:right">11</td>
+<td data-l="64" style="text-align:right">37</td>
+<td data-l="16,384" style="text-align:right">89</td>
+<td data-l="1,048,576" style="text-align:right">168</td>
+</tr>
+<tr>
+<td data-l="
+
+Queue"><strong>Heap of sorted runs, ours</strong></td>
+<td data-l="4" style="text-align:right">7</td>
+<td data-l="64" style="text-align:right">9</td>
+<td data-l="16,384" style="text-align:right">19</td>
+<td data-l="1,048,576" style="text-align:right">29</td>
+</tr>
+<tr>
+<td data-l="
+
+Queue">Fibonacci-like heap whose nodes are sorted vectors</td>
+<td data-l="4" style="text-align:right">8</td>
+<td data-l="64" style="text-align:right">15</td>
+<td data-l="16,384" style="text-align:right">32</td>
+<td data-l="1,048,576" style="text-align:right">96</td>
+</tr>
+<tr>
+<td data-l="
+
+Queue">Eight children per node, compared with one vector instruction</td>
+<td data-l="4" style="text-align:right">22</td>
+<td data-l="64" style="text-align:right">31</td>
+<td data-l="16,384" style="text-align:right">65</td>
+<td data-l="1,048,576" style="text-align:right">103</td>
+</tr>
+<tr>
+<td data-l="
+
+Queue">Our B-tree, with the first element kept aside</td>
+<td data-l="4" style="text-align:right">27</td>
+<td data-l="64" style="text-align:right">44</td>
+<td data-l="16,384" style="text-align:right">58</td>
+<td data-l="1,048,576" style="text-align:right">156</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>The Fibonacci-like heap</strong> also has the front and the waiting room, which is why it is quick while small. Its pops follow pointers and merge many trees.</li>
+<li><strong>Eight children</strong> make the heap a third as tall, but there is still one trip per pop, and every level waits for the one above it.</li>
+<li><strong>The B-tree</strong> gives away its first element cheaply, but every push searches the tree.</li>
+<li><strong>Any comparison, with fewer branches:</strong> 1.2 to 1.8 times as fast as <code>std</code> for random elements in medium queues, but up to 2 times slower when they come in order, which a processor learns to predict. So we left it out.</li>
+</ul>
+</details>
+<p>Before that, we tried some experimental queues for shortest-path search, where keys only ever go up. They do not follow the standard interface and are not part of the library.</p>
 <details>
 <summary>The experimental queues</summary>
 <div class="scroll"><table>
