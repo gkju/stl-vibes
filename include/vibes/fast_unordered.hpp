@@ -889,23 +889,25 @@ public:
     template<class Q> requires (base::template other_key<Q>) std::pair<iterator, iterator> equal_range(const Q& q) { return just(find(q)); }
     template<class Q> requires (base::template other_key<Q>) std::pair<const_iterator, const_iterator> equal_range(const Q& q) const { return just(find(q)); }
 
-    std::pair<iterator, bool> insert(const value_type& v) { return at_new(this->put_value(v)); }
-    std::pair<iterator, bool> insert(value_type&& v) { return at_new(this->put_value(std::move(v))); }
+    // These only wrap up what the search returns. GCC sometimes puts the search into them first, and then finds
+    // them too large for a loop, which made inserting into maps of integers up to five times as slow.
+    [[gnu::always_inline]] std::pair<iterator, bool> insert(const value_type& v) { return at_new(this->put_value(v)); }
+    [[gnu::always_inline]] std::pair<iterator, bool> insert(value_type&& v) { return at_new(this->put_value(std::move(v))); }
     template<class P> requires (is_map && std::is_constructible_v<value_type, P&&> && !std::is_same_v<std::remove_cvref_t<P>, value_type>)
-    std::pair<iterator, bool> insert(P&& p) { return emplace(std::forward<P>(p)); }
+    [[gnu::always_inline]] std::pair<iterator, bool> insert(P&& p) { return emplace(std::forward<P>(p)); }
     template<class I> requires requires { typename std::iterator_traits<I>::iterator_category; }
     void insert(I first, I last) { for (; first != last; ++first) this->put_made(*first); }
     void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
     template<class... Args>
-    std::pair<iterator, bool> emplace(Args&&... args) { return at_new(this->put_made(std::forward<Args>(args)...)); }
+    [[gnu::always_inline]] std::pair<iterator, bool> emplace(Args&&... args) { return at_new(this->put_made(std::forward<Args>(args)...)); }
     template<class... Args> requires is_map
-    std::pair<iterator, bool> try_emplace(const Key& k, Args&&... args) { return at_new(this->put(k, std::forward<Args>(args)...)); }
+    [[gnu::always_inline]] std::pair<iterator, bool> try_emplace(const Key& k, Args&&... args) { return at_new(this->put(k, std::forward<Args>(args)...)); }
     template<class... Args> requires is_map
-    std::pair<iterator, bool> try_emplace(Key&& k, Args&&... args) { return at_new(this->put(std::move(k), std::forward<Args>(args)...)); }
+    [[gnu::always_inline]] std::pair<iterator, bool> try_emplace(Key&& k, Args&&... args) { return at_new(this->put(std::move(k), std::forward<Args>(args)...)); }
     template<class M> requires is_map
-    std::pair<iterator, bool> insert_or_assign(const Key& k, M&& m) { return at_new(this->put_or_assign(k, std::forward<M>(m))); }
+    [[gnu::always_inline]] std::pair<iterator, bool> insert_or_assign(const Key& k, M&& m) { return at_new(this->put_or_assign(k, std::forward<M>(m))); }
     template<class M> requires is_map
-    std::pair<iterator, bool> insert_or_assign(Key&& k, M&& m) { return at_new(this->put_or_assign(std::move(k), std::forward<M>(m))); }
+    [[gnu::always_inline]] std::pair<iterator, bool> insert_or_assign(Key&& k, M&& m) { return at_new(this->put_or_assign(std::move(k), std::forward<M>(m))); }
 
     // With a hint, which a hash table has no use for.
     iterator insert(const const_iterator&, const value_type& v) { return insert(v).first; }
@@ -954,9 +956,8 @@ private:
         const std::size_t pos = it.place();
         if (pos == npos) {
             I after = it;
-            ++after;
-            if constexpr (std::is_same_v<I, iterator>) return after;
-            else return as_mutable(after);
+            if constexpr (std::is_same_v<I, iterator>) return ++after; // Not `return after`, or GCC would work out the result even if nobody uses it.
+            else return as_mutable(++after);
         }
         const std::size_t next = this->next(pos);
         base::erase(it.key());
