@@ -13,6 +13,7 @@ public:
     bool shouldVisitTemplateInstantiations() const { return true; }
     bool TraverseUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr*) { return true; }
     bool TraverseCXXNoexceptExpr(CXXNoexceptExpr*) { return true; }
+    bool TraverseInitListExpr(InitListExpr* l) { return TraverseSynOrSemInitListExpr(converted(l)); }
     bool TraverseTypeLoc(TypeLoc) { return true; }
     bool TraverseCXXDefaultArgExpr(CXXDefaultArgExpr* e) { return TraverseStmt(e->getExpr()); }
     bool TraverseCXXDefaultInitExpr(CXXDefaultInitExpr* e) { return TraverseStmt(e->getExpr()); }

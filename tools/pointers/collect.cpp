@@ -111,6 +111,7 @@ public:
     }
     bool TraverseUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr*) { return true; }
     bool TraverseCXXNoexceptExpr(CXXNoexceptExpr*) { return true; }
+    bool TraverseInitListExpr(InitListExpr* l) { return TraverseSynOrSemInitListExpr(converted(l)); }
 
     bool VisitUnaryOperator(UnaryOperator* u) {
         if (u->getOpcode() == UO_AddrOf && !argument_of.count(u)) if (const auto* v = named(u->getSubExpr())) shared.insert(v), changed.insert(v);
@@ -214,6 +215,9 @@ class reader {
     state all_;   // Everything that each variable ever holds.
     const Expr* initial_ = nullptr;
     bool writing_ = false;
+    llvm::DenseMap<llvm::PointerIntPair<const Expr*, 2>, loans> answers_; // See answer().
+    const state* asking_ = nullptr;
+    int asked_ = 0;
     static constexpr char this_ = 0, result_ = 0;
 
 public:
@@ -768,10 +772,31 @@ private:
             add(r, {number({.from = loan::captured, .variable = f_.text((mine(v) ? "in " : "out ") + f_.key(v))})});
         return r;
     }
+    // The questions below ask each other about the parts of an expression, often more
+    // than once. So answers are kept until the first question has its answer. Without
+    // that, the time doubles with each call in a.add(1).add(2).add(3).
+    enum class question { content, location, value, result };
+    template<class F>
+    loans answer(question q, const Expr* e, const state& s, F find) {
+        if (!asking_) asking_ = &s;
+        else if (asking_ != &s) return find();
+        else if (const auto it = answers_.find({e, static_cast<unsigned>(q)}); it != answers_.end()) return it->second;
+        const bool first = asked_++ == 0;
+        auto r = find();
+        --asked_;
+        if (first) answers_.clear(), asking_ = nullptr;
+        else answers_.try_emplace({e, static_cast<unsigned>(q)}, r);
+        return r;
+    }
+    loans content(const Expr* e, const state& s) { return answer(question::content, e, s, [&] { return find_content(e, s); }); }
+    loans location(const Expr* e, const state& s) { return answer(question::location, e, s, [&] { return find_location(e, s); }); }
+    loans value(const Expr* e, const state& s) { return answer(question::value, e, s, [&] { return find_value(e, s); }); }
+    loans result(const CallExpr* c, const state& s) { return answer(question::result, c, s, [&] { return find_result(c, s); }); }
+
     // What the object that e names points to, if it is a pointer, an iterator or holds some.
     // Objects that no variable here holds need no answer: whatever was put there was
     // written down as an escape.
-    loans content(const Expr* e, const state& s) {
+    loans find_content(const Expr* e, const state& s) {
         e = e->IgnoreParens();
         if (e->isPRValue()) return value(e, s);
         if (const auto* c = dyn_cast<FullExpr>(e)) return content(c->getSubExpr(), s);
@@ -813,7 +838,7 @@ private:
     loans starts(const Expr* e, const Decl* of) { return call_result(e, of); }
 
     // The elements that a name for an object may refer to, or lie in.
-    loans location(const Expr* e, const state& s) {
+    loans find_location(const Expr* e, const state& s) {
         e = e->IgnoreParens();
         if (e->isPRValue()) return value(e, s);
         if (const auto* c = dyn_cast<CastExpr>(e)) return location(c->getSubExpr(), s);
@@ -856,7 +881,7 @@ private:
         return r;
     }
     // What a value (not a name) points to.
-    loans value(const Expr* e, const state& s) {
+    loans find_value(const Expr* e, const state& s) {
         e = e->IgnoreParens();
         if (!e->isPRValue()) return location(e, s);
         if (isa<CXXThisExpr>(e)) {
@@ -1039,7 +1064,7 @@ private:
         return r;
     }
 
-    loans result(const CallExpr* c, const state& s) {
+    loans find_result(const CallExpr* c, const state& s) {
         const auto* d = c->getDirectCallee();
         const QualType t = c->getType();
         const bool names = !c->isPRValue(); // Returns a reference.
@@ -1422,14 +1447,26 @@ private:
     }
     // What the variables hold that are needed after element i of block b.
     void variables_after(const state& s, const vars& after, const CFGBlock* b, std::size_t i, std::vector<live_loan>& r) {
-        for (const auto& [v, l] : s) if (after.count(v)) {
+        // Several may hold the same pointer, and a note names one. So always in this order,
+        // which begins with the last variable.
+        const auto place = [&](const void* v) -> std::pair<int, unsigned> {
+            if (v == &this_) return {1, 0};
+            if (temporaries_.count(v)) return {2, static_cast<const Expr*>(v)->getBeginLoc().getRawEncoding()};
+            return v == &result_ ? std::pair{3, 0u} : std::pair{0, ~static_cast<const VarDecl*>(v)->getLocation().getRawEncoding()};
+        };
+        std::map<std::pair<int, unsigned>, std::vector<const void*>> holders;
+        for (const auto& [v, l] : s) if (after.count(v)) holders[place(v)].push_back(v);
+        for (const auto& [p, same] : holders) for (const auto* v : same) {
+            const auto& l = s.at(v);
             if (v == &result_) need(r, l, "the result", 0);
             else if (v == &this_) need(r, l, "this", first_use(v, b, i));
             else if (temporaries_.count(v)) need(r, l, "a temporary object", 0);
             else need(r, l, static_cast<const VarDecl*>(v)->getNameAsString(), first_use(v, b, i));
         }
         // Variables that lambdas fill in.
-        for (const auto* v : captured_) if (f_.carries(v->getType())) need(r, of_variable(v, s), v->getNameAsString(), 0);
+        holders.clear();
+        for (const auto* v : captured_) if (f_.carries(v->getType())) holders[place(v)].push_back(v);
+        for (const auto& [p, same] : holders) for (const auto* v : same) need(r, of_variable(static_cast<const VarDecl*>(v), s), static_cast<const VarDecl*>(v)->getNameAsString(), 0);
     }
     std::vector<live_loan> needed_at(const Expr* x, const state& s, const vars& after, const CFGBlock* b, std::size_t i) {
         std::vector<live_loan> r;
@@ -1915,6 +1952,7 @@ public:
     bool shouldVisitTemplateInstantiations() const { return true; }
     bool shouldVisitImplicitCode() const { return true; }
     bool shouldVisitLambdaBody() const { return true; }
+    bool TraverseInitListExpr(InitListExpr* l) { return TraverseSynOrSemInitListExpr(converted(l)); }
 
     bool TraverseDecl(Decl* d) {
         if (d && !isa<TranslationUnitDecl, NamespaceDecl, LinkageSpecDecl>(d) && f_.foreign(d)) return true;

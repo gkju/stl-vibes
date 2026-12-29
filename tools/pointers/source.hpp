@@ -35,6 +35,9 @@ inline const CXXRecordDecl* record(QualType t) {
     const CXXRecordDecl* r = t->getAsCXXRecordDecl();
     return r && r->hasDefinition() ? r->getDefinition() : r;
 }
+// Clang keeps {1, 2} as written and with conversions. Reading both would double the
+// time with each pair of braces inside another.
+inline InitListExpr* converted(InitListExpr* l) { return !l->isSemanticForm() && l->getSemanticForm() ? l->getSemanticForm() : l; }
 inline const TemplateArgumentList* template_args(const CXXRecordDecl* r) {
     const auto* s = dyn_cast_or_null<ClassTemplateSpecializationDecl>(r);
     return s ? &s->getTemplateArgs() : nullptr;
