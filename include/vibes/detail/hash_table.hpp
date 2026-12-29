@@ -130,7 +130,7 @@ inline constexpr bool plain_key = (std::is_integral_v<Key> || std::is_enum_v<Key
 // Keys that are equal always have the same hash, because both come from the
 // standard library. Programs may break that rule in their own functions, and
 // also specialise std::hash and std::equal_to for their own types. For those,
-// a hash has to match too. libstdc++ also checks it, if it saves hashes.
+// a hash has to match too. libstdc++ mostly checks that as well, but not always.
 template<class Key>
 inline constexpr bool library_key = std::is_arithmetic_v<Key>;
 template<class C>
