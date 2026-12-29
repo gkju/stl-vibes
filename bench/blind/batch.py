@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
-"""Times the projects of FIELDS.md, several programs at once, each on a physical core of its own.
+"""Times the projects of FIELDS.md, several programs at once, each on a physical core of its own, but only where that does not change the times.
 
-    batch.py DIR HH:MM LANES PACKAGE...
+    batch.py DIR HH:MM LANES [PACKAGE...]      without packages: all that are ready, also those that get ready meanwhile
 
 A block is one round of one program: all builds of the project back to back, in random order, on the same core. So the runs that are compared
 share the core, and what the other cores do at the time. A block counts only if it stayed on the same group of cores (96 or 32 MB of L3), nothing was
 swapped, and the processors without a lane, the other thread of each lane's core among them, were quiet. If not, it is repeated, up to three times.
-Both locks are given up between blocks after at most five minutes. Results of finished blocks are kept in times/PACKAGE.jsonl, so this can be stopped and started again.
+
+std also runs once alone for each program, target and group of cores. If the median of std beside other programs is not within 5% of that, all blocks of the
+program made beside others are left out, and it is timed again with nothing beside it. That looks at the times of std only, never at a speedup.
+
+Both locks are given up between blocks after about seven minutes. Results of finished blocks are kept in times/PACKAGE.jsonl, so this can be stopped and started again.
 """
-import csv, fcntl, json, os, pathlib, random, sys, tempfile, threading, time
+import collections, csv, fcntl, json, os, pathlib, random, statistics, sys, tempfile, threading, time
 import study
 
-ROUNDS, TURN, FIRST_CPU, TRIES = 10, 200, 2, 4
+ROUNDS, TURN, PAUSE, FIRST_CPU, TRIES = 10, 420, 285, 2, 4
+CLOSE, EARLY = .05, 3 # How far std may be from its time alone, and after how many blocks that is looked at first.
+STD = [('cxx20-v3', ''), ('cxx20-zn5', '')]
 
 
 def used():
@@ -39,7 +45,7 @@ class Lane(threading.Thread):
                 return {'error': done.stderr[-500:]}, True
             facts = json.loads(done.stdout.splitlines()[-1])
             value = None if facts['failed'] else study.measured(job, facts, output.read_text(errors='replace'))
-            return facts | memory | {'value': value, 'other_cores': round(others / took, 2)}, others <= 1.5 * took + .3 and study.memory()[1] == swapped
+            return facts | memory | {'value': value, 'other_cores': round(others / took, 2)}, others <= .5 * took + .3 and study.memory()[1] == swapped
 
     def block(self, package, job, number, builds):
         rng = random.Random(f"{package} {job['name']} {number}")
@@ -53,6 +59,8 @@ class Lane(threading.Thread):
                     break
             if good and study.cache_group(self.work) == group:
                 return rows
+            if time.monotonic() > self.stop.at:
+                break
             time.sleep(2)
         return []
 
@@ -85,19 +93,106 @@ def known(work, package):
     return [json.loads(line) for line in path.open()] if path.exists() else []
 
 
-def main():
-    work, until, lanes, packages = study.Study(pathlib.Path(sys.argv[1]).resolve()), sys.argv[2], int(sys.argv[3]), sys.argv[4:]
-    end = time.mktime(time.strptime(time.strftime('%Y-%m-%d ') + until, '%Y-%m-%d %H:%M'))
-    stop.lanes, blocks = lanes, []
-    for package in packages:
-        state = work.state(package)
-        builds = [(b, '') for b in study.BUILDS if state['builds'].get(b, {}).get('result') == 'ok'] + [('cxx20-v3', '-again'), ('cxx20-zn5', '-again')]
-        have = {(rows[0]['program'], rows[0]['round']) for rows in known(work, package)}
-        blocks += [(package, job, number, builds) for job in study.workload(package) for number in range(ROUNDS) if (job['name'], number) not in have]
-    random.Random(29).shuffle(blocks)
-    lock = threading.Lock()
+class Program:
+    """One program of a project with the blocks it has so far."""
+    def __init__(self, package, job, builds, blocks, lanes):
+        self.package, self.job, self.builds = package, job, builds
+        blocks = [rows for rows in blocks if rows[0]['program'] == job['name']]
+        self.alone = {rows[0]['l3_mb']: {row['build']: row.get('value') for row in rows} for rows in blocks if rows[0]['round'] == 'alone'}
+        self.beside = {rows[0]['round']: rows for rows in blocks if rows[0]['round'] != 'alone' and rows[0]['lanes'] > 1}
+        self.single = {rows[0]['round']: rows for rows in blocks if rows[0]['round'] != 'alone' and rows[0]['lanes'] == 1}
+        self.off = lanes == 1 or self.disturbs()
+        self.unchecked = [n for n, rows in self.beside.items() if rows[0]['l3_mb'] not in self.alone]
+        self.missing = [n for n in range(ROUNDS) if n not in (self.single if self.off else self.beside)]
+        self.done = not self.missing and (self.off or not self.unchecked)
+
+    def disturbs(self):
+        """Whether std takes another time beside other programs than alone."""
+        times = collections.defaultdict(list)
+        for rows in self.beside.values():
+            for row in rows:
+                if row['build'].startswith('cxx20') and row.get('value'):
+                    times[row['l3_mb'], row['build'].removesuffix('-again')].append(row['value'])
+        for (group, build), values in times.items():
+            if group in self.alone and (len(values) >= 2 * EARLY or len(self.beside) == ROUNDS):
+                alone = self.alone[group].get(build)
+                if not alone or abs(statistics.median(values) / alone - 1) > CLOSE:
+                    return True
+        return False
+
+    def counted(self):
+        return [row for rows in (self.single if self.off else self.beside).values() for row in rows]
+
+
+def ready(work):
+    """The switched projects without timings, in the order of pool.py."""
+    commit = (work.work / 'tool' / 'commit').read_text().strip()
+    rows = sorted((r for r in csv.DictReader((study.HERE / 'fields.csv').open()) if r['verdict'] == 'yes'), key=lambda r: int(r['cxx_lines']))
+    states = {r['package']: work.state(r['package']) for r in rows}
+    return [p for p, s in states.items() if s.get('switched_with') == commit and not (work.work / 'times' / f'{p}.csv').exists()
+            and any(s['builds'].get(f'{kind}-{target}', {}).get('result') == 'ok' for kind in study.SWITCHES for target in study.TARGETS)]
+
+
+def programs(work, package, lanes):
+    state = work.state(package)
+    builds = [(b, '') for b in study.BUILDS if state['builds'].get(b, {}).get('result') == 'ok'] + [('cxx20-v3', '-again'), ('cxx20-zn5', '-again')]
+    blocks = known(work, package)
+    return [Program(package, job, builds, blocks, lanes) for job in study.workload(package)]
+
+
+def write(work, package, found):
+    fields = ['package', 'program', 'build', 'round', 'value', 'wall', 'cpu', 'peak_kb', 'failed', 'output', 'l3_mb', 'lanes', 'other_cores', 'available_mb', 'swap_used_mb', 'error']
+    with (work.folder('times') / f'{package}.csv').open('w', newline='') as file:
+        writer = csv.DictWriter(file, fields, lineterminator='\n', extrasaction='ignore')
+        writer.writeheader()
+        writer.writerows(row for program in found for row in program.counted())
+    study.shutil.rmtree(work.work / 'fresh' / package, ignore_errors=True)
+    print(time.strftime('%H:%M:%S'), package, 'done, alone:', *([p.job['name'] for p in found if p.off] or ['none']), flush=True)
+
+
+def run_lanes(work, lanes, blocks):
+    stop.lanes, lock = lanes, threading.Lock()
+    threads = [Lane(work, n, lanes, blocks, lock, stop) for n in range(min(lanes, len(blocks)))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+
+def one_turn(work, lanes, todo, rng):
+    first = todo[0]
+    if first.off: # Alone, with the others of its project that need it.
+        blocks = [(p.package, p.job, n, p.builds) for p in todo if p.off and p.package == first.package for n in p.missing]
+        rng.shuffle(blocks)
+        return run_lanes(work, 1, blocks)
+    os.sched_setaffinity(0, {FIRST_CPU})
+    group = study.cache_group(work)
     os.sched_setaffinity(0, {0, 1})
-    while blocks and time.time() < end:
+    window = [p for p in todo if not p.off and p.missing][:2 * lanes]
+    run_lanes(work, 1, [(p.package, p.job, 'alone', STD) for p in reversed(todo) if not p.off and group not in p.alone and
+                        (p in window or any(p.beside[n][0]['l3_mb'] == group for n in p.unchecked))])
+    blocks = [(p.package, p.job, n, p.builds) for p in window for n in p.missing]
+    if not blocks: # Only blocks are left whose group of cores did not come back. They are made again.
+        blocks = [(p.package, p.job, n, p.builds) for p in todo if not p.off for n in p.unchecked]
+    rng.shuffle(blocks)
+    run_lanes(work, lanes, blocks)
+
+
+def main():
+    work, until, lanes, named = study.Study(pathlib.Path(sys.argv[1]).resolve()), sys.argv[2], int(sys.argv[3]), sys.argv[4:]
+    end = time.mktime(time.strptime(time.strftime('%Y-%m-%d ') + until, '%Y-%m-%d %H:%M'))
+    rng = random.Random()
+    os.sched_setaffinity(0, {0, 1})
+    while time.time() < end:
+        todo = []
+        for package in named or ready(work):
+            found = programs(work, package, lanes)
+            if all(p.done for p in found):
+                if not (work.work / 'times' / f'{package}.csv').exists():
+                    write(work, package, found)
+            todo += [p for p in found if not p.done]
+        if not todo:
+            break
         if study.quiet_time():
             time.sleep(10)
             continue
@@ -108,22 +203,11 @@ def main():
                 study.wait_until_quiet()
             except SystemExit as error:
                 print(time.strftime('%H:%M:%S'), error, flush=True)
-                continue
-            stop.at = min(time.monotonic() + TURN, time.monotonic() + end - time.time())
-            threads = [Lane(work, n, lanes, blocks, lock, stop) for n in range(lanes)]
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join()
-        print(time.strftime('%H:%M:%S'), len(blocks), 'blocks left', flush=True)
-        time.sleep(3)
-    fields = ['package', 'program', 'build', 'round', 'value', 'wall', 'cpu', 'peak_kb', 'failed', 'output', 'l3_mb', 'lanes', 'other_cores', 'available_mb', 'swap_used_mb', 'error']
-    for package in packages:
-        with (work.folder('times') / f'{package}.csv').open('w', newline='') as file:
-            writer = csv.DictWriter(file, fields, lineterminator='\n', extrasaction='ignore')
-            writer.writeheader()
-            writer.writerows(row for rows in known(work, package) for row in rows)
-        study.shutil.rmtree(work.work / 'fresh' / package, ignore_errors=True)
+            else:
+                stop.at = min(time.monotonic() + TURN, time.monotonic() + end - time.time())
+                one_turn(work, lanes, todo, rng)
+        print(time.strftime('%H:%M:%S'), 'left:', *(f"{p.package}/{p.job['name']}:{len(p.missing)}{'a' if p.off else ''}" for p in todo), flush=True)
+        time.sleep(PAUSE if pathlib.Path(work.work / 'pool-runs').exists() else 3) # So that pool.py builds with all its processors for a turn.
 
 
 if __name__ == '__main__':

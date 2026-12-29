@@ -36,7 +36,7 @@ It is written down and committed before the project is profiled, and not changed
 
 Each project is profiled as in the first study, on the unchanged build with `std`. **Every project that spends at least 10% of its cycles in the STL parts named there is switched, tested and timed.** The others are reported with their share and not timed, because replacing the STL could make them at most 1.11 times as fast. The conditions on the kernel, waiting and memory bandwidth are reported and remove nothing.
 
-Builds, switching, outcomes, timing, the two targets `x86-64-v3` and `znver5` and the treatment of means are those of the [first study](README.md#the-builds), with one version of the tool and the library for all, that of commit `61e7db00c4755b0cf7155d09a074fd3004d4297e172757cca94c825393535d9e`. Several programs are timed at once, each on a core of its own, as [`batch.py`](batch.py) describes, if the check of that method in this repository's own benchmarks passes. Otherwise they are timed one at a time. A project without tests of its own is checked by the output of its workload.
+Builds, switching, outcomes, timing, the two targets `x86-64-v3` and `znver5` and the treatment of means are those of the [first study](README.md#the-builds), with one version of the tool and the library for all, that of commit `654f34942291961ceb1692a3c689a567dc7cb77cbe01c017391e95fef5b3058b`. Three programs are timed at once, each on a core of its own, but only where that does not change the time of `std`, see the changes below and [`batch.py`](batch.py). A project without tests of its own is checked by the output of its workload.
 
 Every report gives the number of projects listed, how many reach 10%, all results including those that got slower or could not be switched, and says that the fields were chosen because they lean on containers.
 
@@ -48,4 +48,8 @@ Every report gives the number of projects listed, how many reach 10%, all result
 
 - The version of the tool and the library is a newer one than in the plan of the first study (`3fd6f4712866f2e920a76f99bd1480c570e61f37`). The tool took exponential time on some call chains, did not build some programs that use `std::visit`, and used too much memory. The library got quicker small maps and text keys meanwhile. None of that was done because of a project of this list.
 - The limit for one input went from 20 to 10 seconds of processor time. BamTools' inputs were below that already.
-- Timings of several programs at once are new, see above. Whatever the check says is written down here before the first timing.
+- Timings of several programs at once are new. They were checked on 96 inputs of this repository's own benchmarks. With six programs at once, the speedups came out 1.2% too high on average, and as 1.97 instead of 1.61 for one program. With three at once they were right for programs that use little memory, but `std` itself took 16 to 30% longer for some large ones. Hence this rule:
+  - Three programs run at once. For each program, target and group of cores (the 9950X3D has 96 MB of L3 for one half of its cores and 32 MB for the other), `std` also runs once alone.
+  - If the median time of `std` beside other programs is within 5% of that, the timings count. Otherwise they are all left out, and the program is timed again with nothing beside it.
+  - This looks at the times of `std` only, never at a speedup.
+- The projects are built, switched and timed in the order of their lines of C++, the smallest first. If the time does not suffice for all, the rest follows later in the same order, and a report until then says how many are missing.

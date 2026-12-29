@@ -44,6 +44,7 @@ def main():
     os.write(tokens, b'+' * (JOBS - AT_ONCE)) # Each ninja may always run one job.
     environment = os.environ | {'STUDY_JOBSERVER': str(pipe), 'STUDY_JOBS': '4'}
     running, done, cpus = {}, set(), None
+    (work.work / 'pool-runs').touch() # batch.py leaves it a turn between its own.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit('stopped'))
     os.nice(19)
     try:
@@ -88,6 +89,7 @@ def main():
                 study.each([pid], lambda pid: os.kill(pid, signal.SIGTERM))
         study.turn.give()
         pipe.unlink()
+        (work.work / 'pool-runs').unlink(missing_ok=True)
         print('left:', *(f'{package} ({step})' for step, package in running.values()), flush=True)
 
 
