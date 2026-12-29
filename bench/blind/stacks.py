@@ -45,36 +45,50 @@ def part(name, known={}):
 
 def stacks(recording):
     """Each sample as function names, outermost first."""
-    text = subprocess.run(['perf', 'script', '-i', recording, '-F', 'ip,sym,dso', '--no-inline', '--show-mmap-events'], capture_output=True, text=True, errors='replace').stdout
-    loaded, samples, stack = {}, [], []
+    text = subprocess.run(['perf', 'script', '-i', recording, '-F', 'pid,ip,sym,dso', '--no-inline', '--show-mmap-events', '--show-task-events'], capture_output=True, text=True, errors='replace').stdout
+    # Every process has its files at other addresses, so an address is turned into a place in its file with the mappings of its own process.
+    loaded, samples, stack, pid, timer = collections.defaultdict(list), [], [], None, None
     for line in text.splitlines() + ['']:
-        if 'PERF_RECORD_MMAP' in line:
-            if m := re.search(r'\[(0x[0-9a-f]+)\((0x[0-9a-f]+)\) @ (0x[0-9a-f]+|0) .*?\]: \S+ (\S+)', line):
-                loaded.setdefault(m[4], int(m[1], 16) - int(m[3], 16))
+        if m := re.search(r'PERF_RECORD_MMAP2? (-?\d+)/\d+: \[(0x[0-9a-f]+)\((0x[0-9a-f]+)\) @ (0x[0-9a-f]+|0) .*?\]: \S+ (\S+)', line):
+            loaded[m[1]].append((m[5], int(m[2], 16), int(m[3], 16), int(m[4], 16)))
+        elif m := re.search(r'PERF_RECORD_FORK\((\d+):\d+\):\((\d+):\d+\)', line):
+            if m[1] != m[2]:
+                loaded[m[1]] = list(loaded[m[2]])
+        elif 'PERF_RECORD_' in line:
+            pass
         elif m := re.match(r'^\s+([0-9a-f]+) (.*) \((.*)\)$', line):
             # A return address may already belong to the next line, so callers are looked up one byte before.
-            stack.append((int(m[1], 16) - bool(stack), m[2], m[3]))
+            address, file = int(m[1], 16) - bool(stack), m[3]
+            stack.append((next((address - start + offset for name, start, size, offset in reversed(loaded[pid]) if name == file and start <= address < start + size), None), m[2], file))
+        elif m := re.match(r'^\s*(\d+)\s*$', line):
+            pid = m[1]
+            timer = timer or pid
         elif stack:
-            samples.append(stack)
+            if pid != timer: # The first process is timer.py, which starts the others and is not part of the workload.
+                samples.append(stack)
             stack = []
     wanted = collections.defaultdict(set)
     for stack in samples:
         for address, _, file in stack:
-            if file.startswith('/study/'):
+            if file.startswith('/study/') and address is not None:
                 wanted[file].add(address)
     names = {}
     for file, addresses in wanted.items():
         header = subprocess.run(['readelf', '-lW', file], capture_output=True, text=True).stdout
         segments = [tuple(int(x, 16) for x in m) for m in re.findall(r'LOAD\s+(0x\w+)\s+(0x\w+)\s+0x\w+\s+(0x\w+)', header)]
-        def in_file(address):
-            offset = address - loaded.get(file, 0)
+        def in_file(offset):
             return next((offset - o + v for o, v, size in segments if o <= offset < o + size), offset)
         addresses = sorted(addresses)
         found = subprocess.run(['llvm-symbolizer-21', '--obj=' + file, '--output-style=JSON'], input='\n'.join(hex(in_file(a)) for a in addresses) + '\n', capture_output=True, text=True).stdout
         for address, line in zip(addresses, found.splitlines()):
             names[file, address] = [qualified(s['FunctionName'], s.get('StartFileName') or s.get('FileName')) for s in json.loads(line).get('Symbol', [])]
     for stack in samples:
+        # An unknown place in the project's own files would hide its STL parts.
+        lost['stacks'] += any(file.startswith('/study/build') and not any(names.get((file, address), [])) for address, _, file in stack)
         yield [name for address, symbol, file in reversed(stack) for name in reversed(names.get((file, address)) or [symbol])]
+
+
+lost = collections.Counter()
 
 
 def main():
@@ -88,7 +102,7 @@ def main():
                 users[f'{bare(name)[:80]} from {bare(caller)[:80]}'] += 1
                 break
     share = lambda counter, n: {k: round(v / max(1, total), 4) for k, v in counter.most_common(n)}
-    print(json.dumps({'samples': total, 'stl_share': round(parts.total() / max(1, total), 4), 'parts': share(parts, 9), 'users': share(users, 5), 'hottest': share(leaves, 5)}))
+    print(json.dumps({'samples': total, 'lost': round(lost['stacks'] / max(1, total), 4), 'stl_share': round(parts.total() / max(1, total), 4), 'parts': share(parts, 9), 'users': share(users, 5), 'hottest': share(leaves, 5)}))
 
 
 main()
