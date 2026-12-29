@@ -1,0 +1,135 @@
+field,rank,package,version,upstream,cxx_lines,cxx_share,uses_in_1000_lines,verdict,reason
+solvers,434,z3,4.13.3-1build1,github.com/z3prover,572261,0.89,,no,size or share of C++
+solvers,2725,trilinos,16.1.0-5,trilinos,4800626,0.55,,no,size or share of C++
+solvers,3674,sundials,7.1.1+dfsg1-10build3,llnl.gov,87973,0.15,,no,size or share of C++
+solvers,3679,nlopt,2.7.1-7.1ubuntu1,github.com/stevengj,3471,0.10,,no,size or share of C++
+graphics and geometry,36,pango1.0,1.57.0-1,pango1.0,793,0.01,,no,size or share of C++
+graphics and geometry,99,rygel,45.0-1ubuntu1,gnome.org,0,0.00,,no,size or share of C++
+graphics and geometry,116,poppler,26.01.0-2build2,poppler.freedesktop.org,,,,no,excluded
+graphics and geometry,127,librsvg,2.61.3+dfsg-3,librsvg,0,0.00,,no,size or share of C++
+build tools,17,qt6-declarative,6.10.2+dfsg-3,qt.io,886919,0.35,,no,size or share of C++
+build tools,194,llvm-toolchain-19,1:19.1.7-20ubuntu4,llvm.org,,,,no,excluded
+build tools,1602,llvm-toolchain-21,1:21.1.8-6ubuntu1,llvm.org,,,,no,excluded
+numeric and scientific,143,suitesparse,1:7.12.2+dfsg-1ubuntu1,suitesparse.com,63536,0.04,,no,size or share of C++
+numeric and scientific,860,proj,9.7.1-1,proj,190786,0.91,0.59,yes,own benchmark
+numeric and scientific,862,gdal,3.12.2+dfsg-1build2,gdal.org,1554910,0.86,,no,size or share of C++
+numeric and scientific,1044,cpuinfo,0.0~git20250905.877328f-1,cpuinfo,,,,no,profiled in the first study
+solvers,5292,apbs,3.4.1-7build1,poissonboltzmann.org,525,0.01,,no,size or share of C++
+solvers,5844,ceres-solver,2.2.0+dfsg-4.1ubuntu3,ceres-solver.org,138241,0.99,1.52,yes,bundle_adjuster solves the bundle adjustment problem that comes with it
+solvers,7385,libsolv,0.7.35-1build1,github.com/opensuse,0,0.00,,no,size or share of C++
+solvers,7562,stellarsolver,2.7-2,stellarsolver,14740,0.24,,no,size or share of C++
+graphics and geometry,159,plymouth,24.004.60+git20250831.4a3c171d-0ubuntu8,freedesktop.org,0,0.00,,no,size or share of C++
+graphics and geometry,187,opencv,4.10.0+dfsg-7ubuntu5,opencv.org,,,,no,excluded
+graphics and geometry,404,graphite2,1.3.14-11ubuntu1,sil.org,19604,0.95,0.00,no,hardly uses the STL
+graphics and geometry,502,evince-gtk3,48.1+dfsg-1build1,gnome.org,0,0.00,,no,size or share of C++
+build tools,1999,llvm-toolchain-22,1:22.1.2-1ubuntu1,llvm.org,,,,no,excluded
+build tools,2172,llvm-toolchain-18,1:18.1.8-20ubuntu8,llvm.org,,,,no,excluded
+build tools,2177,efl,1.28.1-1.1build2,enlightenment.org,69376,0.05,,no,size or share of C++
+numeric and scientific,1051,onnxruntime,1.23.2+dfsg-6ubuntu1,github.com/microsoft,3487519,0.89,,no,size or share of C++
+numeric and scientific,1059,onnx,1.20.0-1,onnx,64807,0.44,,no,size or share of C++
+numeric and scientific,1063,xnnpack,0.0~git20241108.4ea82e5-2build1,github.com/google,414153,0.15,,no,size or share of C++
+solvers,7929,toulbar2,1.2.1+dfsg-0.1build2,inra.fr,84575,0.97,6.66,yes,exact optimisation of the weighted constraint problems that come with it
+solvers,12564,cryptominisat,5.11.21+dfsg1-3build1,msoos.org,64707,0.80,1.98,yes,SAT solver
+solvers,13615,cvc4,1.8-5,cvc4,360145,0.99,12.10,yes,"SMT solver, with problems in its regression tests"
+graphics and geometry,564,md4c,0.5.2-2build1,github.com/mity,0,0.00,,no,size or share of C++
+graphics and geometry,576,evince,49~alpha-2ubuntu2,gnome.org,0,0.00,,no,size or share of C++
+graphics and geometry,947,libplacebo,7.360.0-3,libplacebo,320,0.00,,no,size or share of C++
+graphics and geometry,1215,libgxps,0.3.2-6,libgxps,0,0.00,,no,size or share of C++
+build tools,2366,llvm-toolchain-17,1:17.0.6-23ubuntu7,llvm.org,,,,no,excluded
+build tools,2736,ninja-build,1.13.2-1,ninja-build,,,,no,excluded
+build tools,3859,ccache,4.12.3-1,ccache,,,,no,excluded
+numeric and scientific,1228,gnome-calculator,1:50.0-1ubuntu1,gnome.org,0,0.00,,no,size or share of C++
+numeric and scientific,1330,qhull,2020.2-8,qhull,9898,0.13,,no,size or share of C++
+numeric and scientific,1700,netcdf,1:4.9.3-1build2,ucar.edu,4255,0.01,,no,size or share of C++
+graphics and geometry,1263,kf6-ksvg,6.24.0-0ubuntu1,kde.org,6606,0.97,0.00,no,hardly uses the STL
+graphics and geometry,1286,opencascade,7.9.2+dfsg-4,opencascade,2308727,0.99,,no,size or share of C++
+graphics and geometry,1318,geos,3.14.1-2,geos,,,,no,excluded
+graphics and geometry,1345,cmark,0.30.2-6build2,github.com/commonmark,12,0.00,,no,size or share of C++
+build tools,4001,umbrello,4:25.12.3-0ubuntu1,kde.org,181943,0.65,0.09,no,hardly uses the STL
+build tools,5427,ldc,1:1.41.0-1ubuntu1,github.com/ldc-developers,146080,0.88,3.23,yes,compiles D source files that come with it
+build tools,5478,flatbuffers,23.5.26+dfsg-4build1,google.github.io,,,,no,excluded
+numeric and scientific,2059,metis,5.1.0.dfsg-8,metis,0,0.00,,no,size or share of C++
+numeric and scientific,2578,mate-calc,1.28.0-1,mate-calc,0,0.00,,no,size or share of C++
+numeric and scientific,2995,plplot,5.15.0+dfsg3-2build3,plplot.sourceforge.net,23212,0.12,,no,size or share of C++
+graphics and geometry,1722,virglrenderer,1.2.0-2ubuntu2,virgil3d.github.io,0,0.00,,no,size or share of C++
+graphics and geometry,1957,qgis,3.40.15+dfsg-1,qgis,1672012,0.19,,no,size or share of C++
+graphics and geometry,2070,qt6-quick3d,6.10.2-1,qt.io,143640,0.59,0.24,no,hardly uses the STL
+graphics and geometry,2292,fltk1.3,1.3.11-3,fltk1.3,176006,0.69,0.00,no,hardly uses the STL
+build tools,7171,bear,3.1.6-2build1,github.com/rizsotto,11560,0.66,4.67,no,only starts other programs
+build tools,8661,mold,2.40.4+dfsg-2.1ubuntu1,github.com/rui314,29919,1.00,0.87,yes,links itself
+numeric and scientific,3149,dcmtk,3.7.0+really3.6.9-1,dcmtk,1215354,0.94,,no,size or share of C++
+numeric and scientific,3169,cantor,4:25.12.3-0ubuntu1,kde.org,48883,0.98,0.65,no,"graphical program, no benchmark"
+numeric and scientific,3553,calligra,1:25.12.3-0ubuntu2,calligra.org,801823,0.98,,no,size or share of C++
+graphics and geometry,2758,papers,50.1-0ubuntu1,gnome.org,0,0.00,,no,size or share of C++
+graphics and geometry,2909,lib2geom,1.4-5,lib2geom,89568,0.97,1.37,yes,own performance tests
+graphics and geometry,3057,blender,5.0.1+dfsg-1ubuntu1,blender.org,2569901,0.86,,no,size or share of C++
+graphics and geometry,3158,cairo-dock-plug-ins,3.5.1-1.1,cairo-dock-plug-ins,0,0.00,,no,size or share of C++
+numeric and scientific,3927,kalzium,4:25.12.3-0ubuntu1,kde.org,19285,1.00,0.00,no,hardly uses the STL
+numeric and scientific,3989,kalgebra,4:25.12.3-0ubuntu1,kde.org,2883,0.73,,no,size or share of C++
+graphics and geometry,3183,qt6-3d,6.10.2+dfsg-1,qt.io,232508,0.92,0.37,no,hardly uses the STL
+graphics and geometry,3250,openscenegraph,3.6.5+dfsg1-11build3,openscenegraph.org,456056,0.94,1.10,no,"graphical, and no model files come with the source for its converter"
+graphics and geometry,3438,coin3,4.0.6+ds-1,coin3,438371,0.97,0.16,no,hardly uses the STL
+numeric and scientific,4016,stellarium,25.4-1,stellarium,263473,0.43,,no,size or share of C++
+numeric and scientific,4091,openbabel,3.1.1+dfsg-11ubuntu5,openbabel.org,,,,no,excluded
+graphics and geometry,3516,cmark-gfm,0.29.0.gfm.13-7,cmark-gfm,12,0.00,,no,size or share of C++
+graphics and geometry,3794,scotch,7.0.11-1ubuntu1,labri.fr,0,0.00,,no,size or share of C++
+numeric and scientific,4120,pytorch,2.9.1+dfsg-1~exp1ubuntu2,pytorch.org,1081220,0.38,,no,size or share of C++
+numeric and scientific,4431,scalapack,2.2.2-5,scalapack,0,0.00,,no,size or share of C++
+graphics and geometry,3999,assimp,6.0.4+ds-1build1,assimp.org,,,,no,excluded
+graphics and geometry,4082,opencamlib,2023.01.11-7,opencamlib,12925,0.62,0.62,no,its C++ example is a separate project that needs the library installed
+numeric and scientific,4528,zfp,1.0.1-4build5,llnl.gov,26331,0.59,0.00,no,hardly uses the STL
+numeric and scientific,4715,uhd,4.9.0.1-1ubuntu1,ettus.com,295210,0.47,,no,size or share of C++
+graphics and geometry,4094,embree,4.4.0+dfsg-1,embree,,,,no,profiled in the first study
+numeric and scientific,4915,avogadrolibs,1.101.0-4build1,avogadro.cc,,,,no,profiled in the first study
+numeric and scientific,4949,pymol,3.1.0+dfsg-1build3,pymol.org,487174,0.82,0.40,no,hardly uses the STL
+graphics and geometry,4238,gmsh,4.14.0+ds1-1build4,gmsh.info,,,,no,excluded
+numeric and scientific,5020,kmplot,4:25.12.3-0ubuntu1,kde.org,14801,1.00,0.00,no,hardly uses the STL
+numeric and scientific,5083,kissfft,131.1.0-4,kissfft,646,0.19,,no,size or share of C++
+graphics and geometry,4282,fltk1.4,1.4.4-3,fltk1.4,241704,0.74,0.00,no,hardly uses the STL
+numeric and scientific,5085,kbruch,4:25.12.3-0ubuntu1,kde.org,7422,1.00,0.00,no,hardly uses the STL
+numeric and scientific,5126,lammps,20251210+dfsg-1build1,sandia.gov,,,,no,excluded
+graphics and geometry,4462,draco,1.5.7+dfsg-2,draco,,,,no,excluded
+numeric and scientific,5131,blinken,4:25.12.3-0ubuntu1,kde.org,2152,0.66,,no,size or share of C++
+numeric and scientific,5157,paraview,6.0.1+dfsg1-7,paraview,1138155,0.96,,no,size or share of C++
+graphics and geometry,4790,openscad,2021.01-11,openscad,49856,0.92,1.89,yes,renders its examples to STL files without a window
+numeric and scientific,5196,rocs,4:25.12.3-0ubuntu1,kde.org,19144,0.92,0.26,no,hardly uses the STL
+numeric and scientific,5235,kstars,5:3.7.3+really3.6.2-0ubuntu2,kde.org,307737,0.90,0.35,no,hardly uses the STL
+numeric and scientific,5693,casacore,3.8.0-4,casacore,685245,0.95,,no,size or share of C++
+numeric and scientific,5879,primesieve,12.12+ds-2,primesieve,19676,0.96,0.51,yes,generates primes from the command line
+numeric and scientific,6036,sra-sdk,3.2.1+dfsg-6ubuntu1,github.com/ncbi,191099,0.20,,no,size or share of C++
+numeric and scientific,6086,yade,2026.1.0-3build1,yade-dem.org,111518,0.63,0.96,no,a Python program that only runs after its modules are installed
+graphics and geometry,4896,open3d,0.19.0-5build4,open3d.org,253043,0.88,2.29,no,its benchmarks need a library that the build downloads
+build tools,11464,binaryen,120-4build1,github.com/webassembly,178170,0.71,4.23,yes,wasm-opt optimises the modules of its tests
+numeric and scientific,6384,libcgns,4.5.0-1,libcgns,0,0.00,,no,size or share of C++
+numeric and scientific,6875,openturns,1.26-4ubuntu1,openturns.github.io,423744,0.80,0.50,no,"a library without benchmark programs, whose examples are written in Python"
+numeric and scientific,6893,labplot,2.12.1-5build1,kde.org,227273,0.96,0.26,no,hardly uses the STL
+numeric and scientific,7020,persalys,19.1+ds-2build1,persalys.fr,95261,0.86,0.86,no,"graphical program, no benchmark"
+numeric and scientific,7066,gromacs,2025.4-1,gromacs,746603,0.96,,no,size or share of C++
+numeric and scientific,7172,llama.cpp,8681+dfsg-1,llama.cpp,313224,0.74,1.79,yes,own benchmark that needs no model
+numeric and scientific,7223,ubertooth,2018.12.R1-5.2ubuntu2,ubertooth.sourceforge.net,2595,0.09,,no,size or share of C++
+numeric and scientific,7256,condor,25.6.1+dfsg-1,condor,631761,0.85,,no,size or share of C++
+numeric and scientific,7324,rkward,0.8.2-1,rkward,56701,0.88,0.07,no,hardly uses the STL
+numeric and scientific,7514,libdivsufsort,2.0.1-7,libdivsufsort,0,0.00,,no,size or share of C++
+numeric and scientific,7700,liggghts,3.8.0+repack1-14build1,liggghts.com,204479,0.94,0.45,no,hardly uses the STL
+numeric and scientific,7802,kst,2.0.8-7,kst,118450,0.89,0.00,no,hardly uses the STL
+numeric and scientific,7837,wxmaxima,26.01.0+ds-3,wxmaxima,120904,1.00,0.60,no,"graphical program, no benchmark"
+numeric and scientific,7851,plfit,0.9.6+ds-2ubuntu2,github.com/ntamas,0,0.00,,no,size or share of C++
+numeric and scientific,7916,mbpoll,1.5.2-2,mbpoll,0,0.00,,no,size or share of C++
+numeric and scientific,7975,nexus,4.4.3-10,nexus,29853,0.53,1.71,no,its programs only list and copy the contents of files
+graphics and geometry,4913,kqtquickcharts,4:25.12.3-0ubuntu1,kde.org,2794,0.69,,no,size or share of C++
+graphics and geometry,5064,kig,4:25.12.3-0ubuntu2,kde.org,48603,0.98,2.16,no,"graphical program, no benchmark"
+graphics and geometry,5095,rlottie,0.1+dfsg-4.3,rlottie,25058,0.98,0.24,no,hardly uses the STL
+graphics and geometry,5256,lib3mf,1.8.1+ds-6,lib3mf,56622,1.00,0.65,no,"a library without benchmarks, whose examples need it installed"
+graphics and geometry,5445,pcl,1.15.1+dfsg-2,pcl,491681,1.00,0.92,yes,"own benchmarks, with point clouds from its tests"
+graphics and geometry,5458,dart,6.13.2+ds-3fakesync1build7,dartsim.github.io,293606,0.98,0.71,no,"a library without benchmarks, whose examples open a window"
+numeric and scientific,8110,avogadro,1.101.0-1,avogadro,4895,0.96,,no,size or share of C++
+numeric and scientific,8231,sumo,1.25.0+dfsg1-1build2,dlr.de,,,,no,excluded
+numeric and scientific,8354,primecount,8.1+ds-1,primecount,27525,1.00,0.07,no,hardly uses the STL
+numeric and scientific,8466,saga,9.9.3+dfsg-1build3,saga-gis.org,643511,0.84,,no,size or share of C++
+numeric and scientific,8561,pfstools,2.2.0-10,pfstools,34190,0.93,0.32,no,hardly uses the STL
+numeric and scientific,8762,openms,2.6.0+cleaned1-6build1,openms.de,618288,0.97,,no,size or share of C++
+numeric and scientific,8770,dolfin,2019.2.0~legacy20240219.1c52e83-27build1,fenicsproject.org,142757,0.80,5.98,no,its benchmarks are separate projects that need it installed
+graphics and geometry,6182,netgen,6.2.2601+dfsg1-3ubuntu1,github.com/ngsolve,195581,0.98,0.59,yes,meshes its tutorial geometries in batch mode
+numeric and scientific,9104,gmt,6.6.0+dfsg-1build2,hawaii.edu,0,0.00,,no,size or share of C++
+numeric and scientific,9343,molequeue,0.9.0-3,molequeue,28992,0.98,0.00,no,hardly uses the STL
+numeric and scientific,9380,bamtools,2.5.3+dfsg-1,bamtools,26027,1.00,3.46,yes,sorts and filters BAM files
