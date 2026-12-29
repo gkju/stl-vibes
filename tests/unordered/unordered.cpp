@@ -1191,6 +1191,30 @@ void made_from_anything() {
     CHECK(s.size() == 26);
 }
 
+// If the key can't be copied, a step leaves the iterator at the element where it was.
+struct costly {
+    int value;
+    static inline bool fails = false;
+    explicit costly(int v) : value(v) {}
+    costly(const costly& o) : value(o.value) { if (fails) throw std::bad_alloc(); }
+    costly& operator=(const costly& o) { if (fails) throw std::bad_alloc(); value = o.value; return *this; }
+    friend bool operator==(const costly& a, const costly& b) { return a.value == b.value; }
+};
+void failed_steps() {
+    struct hash { std::size_t operator()(const costly& k) const { return std::hash<int>()(k.value); } };
+    vibes::fast_unordered_map<costly, int, hash> m;
+    for (int i = 0; i < 40; ++i) m.try_emplace(costly(i), i);
+    int failures = 0;
+    for (auto it = m.begin(); std::next(it) != m.end(); ++it) {
+        const int was = it.key().value;
+        costly::fails = true;
+        try { ++it; } catch (const std::bad_alloc&) { ++failures; }
+        costly::fails = false;
+        CHECK(it.key().value == was && (*it).first.value == was && (*it).second == was);
+    }
+    CHECK(failures == 39);
+}
+
 // Keys that only convert to the string that the hash takes, or have a hash that isn't the standard's.
 template<template<class, class, class> class Set>
 void not_quite_strings() {
@@ -1275,6 +1299,7 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     texts<vibes::fast_unordered_map<std::string, roomy>>();
     texts<vibes::fastfast_unordered_map<std::string, int>>();
     texts<vibes::fastfast_unordered_map<std::wstring, roomy>>();
+    failed_steps();
     made_from_anything<std_set, std::any>();
     made_from_anything<std_set, any_number>();
     made_from_anything<stable_set, std::any>();
