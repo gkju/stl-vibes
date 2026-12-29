@@ -166,7 +166,24 @@
     "args": [],
     "measure": "google-benchmark"
    }
-  ]
+  ],
+  "fallback": {
+   "kind": "B",
+   "program": "opencc",
+   "args": [
+    "-i",
+    "{input}",
+    "-o",
+    "/study/scratch/out.txt",
+    "-c",
+    "/study/src/data/config/s2t.json",
+    "--path",
+    "/study/build/data/"
+   ],
+   "inputs": [
+    "**/*.txt"
+   ]
+  }
  },
  "opensubdiv": {
   "kind": "A",

@@ -14,7 +14,7 @@
 
 Third-party code runs only in the sandbox: no network, no home folder, no access outside DIR.
 """
-import argparse, fcntl, json, math, os, pathlib, random, re, shlex, shutil, signal, statistics, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, fcntl, json, math, os, pathlib, queue, random, re, shlex, shutil, signal, statistics, subprocess, sys, tempfile, threading, time
 import csv, datetime, xml.etree.ElementTree
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -22,6 +22,8 @@ BASE = 'https://cdimage.ubuntu.com/ubuntu-base/releases/26.04/release/ubuntu-bas
 KEYRING = '/usr/share/keyrings/ubuntu-archive-keyring.gpg'
 # What a candidate has to meet, see README.md.
 FILTER = {'busy': lambda x: x >= .9, 'kernel': lambda x: x <= .25, 'bandwidth': lambda x: x < .5, 'stl_share': lambda x: x >= .1}
+# Beside other work, the first two are measured again alone unless they are clearly met.
+FILTER_AGAIN = {'busy': .9, 'bandwidth': .25}
 LINES = 'l2_fill_rsp_src.dram_io_near:u'
 TARGETS = {'v3': '-march=x86-64-v3', 'zn5': '-march=znver5'}
 SWITCHES = {'compliant': ['--stable-only'], 'relaxed': []}
@@ -79,6 +81,7 @@ def install(study, layer, below, command):
 
 BENCH_LOCK, BUILD_LOCK = '/tmp/stl-vibes-bench.lock', '/tmp/stl-vibes-build.lock'
 SLICE, LONGEST, FEW, ALL = 150, 270, {27, 29, 31}, set(range(os.cpu_count()))
+PROFILE_CPUS = [2, 4, 6, 8] # One of the two threads of a core each.
 
 
 def lock_users(path):
@@ -626,41 +629,87 @@ def bandwidth_of_loop(study, cpu):
     return int(done.stderr.split(',')[0]) / (time.perf_counter() - start)
 
 
-def profile(study, package, cpu=12):
+class Beside:
+    """The bench lock, shared by the profiles that run at once. Nobody starts after LONGEST seconds, so that others get their turn."""
+    def __init__(self):
+        self.change, self.file, self.users, self.since = threading.Condition(), None, 0, 0
+
+    def __enter__(self):
+        with self.change:
+            while self.file and time.monotonic() - self.since > LONGEST or quiet_time():
+                self.change.wait(5)
+            if not self.file:
+                file = open(BENCH_LOCK, 'a')
+                fcntl.flock(file, fcntl.LOCK_EX)
+                self.file, self.since = file, time.monotonic()
+            self.users += 1
+
+    def __exit__(self, *_):
+        with self.change:
+            self.users -= 1
+            if not self.users:
+                self.file.close()
+                self.file = None
+                self.change.notify_all()
+
+
+class Alone:
+    """Both locks, on a machine that does nothing else."""
+    def __enter__(self):
+        self.files = open(BENCH_LOCK, 'a'), open(BUILD_LOCK, 'a')
+        for file in self.files: # In this order, as everyone does.
+            fcntl.flock(file, fcntl.LOCK_EX)
+        wait_until_quiet()
+
+    def __exit__(self, *_):
+        for file in self.files:
+            file.close()
+
+
+beside = Beside()
+
+
+def profile(study, package, cpu, turn):
     """Runs each program of the workload three times: to load its files, to count, and to sample."""
     build, rows = 'original-v3', []
-    with open(BENCH_LOCK, 'a') as lock, open(BUILD_LOCK, 'a') as builds_lock:
-        fcntl.flock(lock, fcntl.LOCK_EX) # In this order, as everyone does.
-        fcntl.flock(builds_lock, fcntl.LOCK_EX)
-        wait_until_quiet()
-        for job in workload(package):
-            request = json.dumps(job | {'padding': 0})
-            command = ('cat > /tmp/job; python3 -I /study/timer.py < /tmp/job > /dev/null; '
-                       f'perf stat -x, -o /tmp/counts -e cycles:u,{LINES} python3 -I /study/timer.py < /tmp/job && cat /tmp/counts; '
-                       'cycles=$(grep -o "^[0-9]*,,cycles" /tmp/counts | cut -d, -f1); '
-                       'perf record -q -e cycles:u -c $((cycles / 4000 + 1)) -m 128 --call-graph dwarf,16384 --user-callchains -o /tmp/perf.data python3 -I /study/timer.py < /tmp/job > /dev/null 2>/tmp/perf.err; '
-                       'python3 -I /study/stacks.py /tmp/perf.data; tail -c 300 /tmp/perf.err >&2')
-            before = bandwidth_of_loop(study, cpu)
-            os.sched_setaffinity(0, {cpu})
-            output = study.folder('profiles') / f"{package}-{job['name'].replace('/', '_')}.out"
-            output.touch()
-            done = sandbox(study, package, build, command, layers=['llvm'], input=request, limit=1800,
-                           binds=inputs_folder(study, package) + ['--ro-bind', HERE / 'stacks.py', '/study/stacks.py', '--bind', output, '/study/output'])
+    for job in workload(package):
+        request = json.dumps(job | {'padding': 0})
+        command = ('cat > /tmp/job; python3 -I /study/timer.py < /tmp/job > /dev/null; '
+                   f'perf stat -x, -o /tmp/counts -e cycles:u,{LINES} python3 -I /study/timer.py < /tmp/job && cat /tmp/counts; '
+                   'cycles=$(grep -o "^[0-9]*,,cycles" /tmp/counts | cut -d, -f1); '
+                   'perf record -q -e cycles:u -c $((cycles / 4000 + 1)) -m 128 --call-graph dwarf,16384 --user-callchains -o /study/recording/perf.data python3 -I /study/timer.py < /tmp/job > /dev/null 2>/tmp/perf.err; '
+                   'tail -c 300 /tmp/perf.err >&2')
+        output = study.folder('profiles') / f"{package}-{job['name'].replace('/', '_')}.out"
+        output.touch()
+        with tempfile.TemporaryDirectory(dir=study.folder('profiles')) as recording:
+            binds = inputs_folder(study, package) + ['--ro-bind', HERE / 'stacks.py', '/study/stacks.py', '--bind', output, '/study/output', '--bind', recording, '/study/recording']
+            with turn:
+                os.sched_setaffinity(0, {cpu})
+                before = bandwidth_of_loop(study, cpu)
+                done = sandbox(study, package, build, command, layers=['llvm'], input=request, limit=1800, binds=binds)
+                loop = (before + bandwidth_of_loop(study, cpu)) / 2
+                os.sched_setaffinity(0, range(os.cpu_count()))
+            os.sched_setaffinity(0, FEW)
+            read = sandbox(study, package, build, 'python3 -I /study/stacks.py /study/recording/perf.data', layers=['llvm'], limit=1800, binds=binds)
             os.sched_setaffinity(0, range(os.cpu_count()))
-            loop = (before + bandwidth_of_loop(study, cpu)) / 2
-            lines = done.stdout.splitlines()
-            try:
-                facts, stacks = json.loads(lines[0]), json.loads(lines[-1])
-                counts = {line.split(',')[2]: int(line.split(',')[0]) for line in lines[1:-1] if re.match(r'\d+,', line)}
-            except (IndexError, ValueError):
-                rows.append({'program': job['name'], 'error': (done.stdout + done.stderr)[-1500:]})
-                continue
-            rows.append({'program': job['name'], 'failed': facts['failed'], 'wall': round(facts['wall'], 3), 'busy': round(facts['cpu'] / facts['wall'], 3),
-                         'kernel': round(facts['kernel'] / facts['cpu'], 3), 'bandwidth': round(counts[LINES] / facts['wall'] / loop, 3), **stacks})
+        lines = done.stdout.splitlines()
+        try:
+            facts, stacks = json.loads(lines[0]), json.loads(read.stdout.splitlines()[-1])
+            counts = {line.split(',')[2]: int(line.split(',')[0]) for line in lines[1:] if re.match(r'\d+,', line)}
+        except (IndexError, ValueError):
+            rows.append({'program': job['name'], 'error': (done.stdout + done.stderr + read.stdout + read.stderr)[-1500:]})
+            continue
+        rows.append({'program': job['name'], 'failed': facts['failed'], 'wall': round(facts['wall'], 3), 'busy': round(facts['cpu'] / facts['wall'], 3),
+                     'kernel': round(facts['kernel'] / facts['cpu'], 3), 'bandwidth': round(counts[LINES] / facts['wall'] / loop, 3), **stacks})
     good = [row for row in rows if 'error' not in row and not row['failed']]
     average = {name: round(statistics.fmean(row[name] for row in good), 3) for name in FILTER} if good else {}
     failed = [name for name, enough in FILTER.items() if good and not enough(average[name])] if good else ['workload']
-    study.record(package, profile={'programs': rows, 'average': average, 'fails': failed})
+    # Other work on the machine can only make these two look worse, so a candidate is never kept because of it, and is not dropped because of it either.
+    again = turn is beside and good and (average['busy'] < FILTER_AGAIN['busy'] or average['bandwidth'] > FILTER_AGAIN['bandwidth'])
+    study.record(package, **{'profile_beside' if again else 'profile': {'programs': rows, 'average': average, 'fails': failed, 'alone': turn is not beside}})
+    if again:
+        print(package, average, 'again, alone', flush=True)
+        return package
     print(package, average, 'fails ' + ', '.join(failed) if failed else 'passes', [row['error'] for row in rows if 'error' in row], flush=True)
 
 
@@ -789,8 +838,23 @@ def main():
     if args.step in ('profile', 'time'):
         for name in ('probe', 'bandwidth'):
             subprocess.run(['g++', '-O3', '-march=x86-64-v3', HERE / f'{name}.cpp', '-o', study.work / name], check=True)
+        if args.step == 'profile':
+            free = queue.SimpleQueue()
+            for cpu in PROFILE_CPUS:
+                free.put(cpu)
+            def one(package):
+                cpu = free.get()
+                try:
+                    return profile(study, package, cpu, beside)
+                finally:
+                    free.put(cpu)
+            with concurrent.futures.ThreadPoolExecutor(len(PROFILE_CPUS)) as pool:
+                again = [p for p in pool.map(one, args.rest) if p]
+            for package in again:
+                profile(study, package, PROFILE_CPUS[0], Alone())
+            return
         for package in args.rest:
-            profile(study, package) if args.step == 'profile' else time_package(study, package, args.rounds)
+            time_package(study, package, args.rounds)
         return
     os.nice(19)
     versions = {row['package']: row['version'] for name in ('drawn.csv', 'pilot.csv') if (HERE / name).exists() for row in csv.DictReader((HERE / name).open())}
