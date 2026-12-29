@@ -708,8 +708,13 @@ private:
     // Where the iterator is now. Leaves it unchanged, so reading stays thread-safe.
     [[gnu::always_inline]] spot place() const {
         if (!core_ || leaf_ == nowhere || (version_ == core_->version_ && here_still())) [[likely]] return {leaf_, pos_};
-        if constexpr (unsorted) if (version_ == erased) return look<true>(core_, leaf_, pos_, key_); // The key may be back.
-        return look<false>(core_, leaf_, pos_, remembered());
+        if constexpr (unsorted) return look_again(core_, leaf_, pos_, key_, version_);
+        else return look<false>(core_, leaf_, pos_, remembered());
+    }
+    // One call for both cases, so that loops stay small.
+    [[gnu::noinline]] static spot look_again(const Core* core, index l, int p, Key k, std::size_t version) requires unsorted {
+        if (version == erased) return look<true>(core, l, p, k); // The key may be back.
+        return look<false>(core, l, p, k);
     }
     [[gnu::always_inline]] bool here_still() const noexcept {
         if constexpr (unsorted) return core_->tree_.keys(leaf_)[pos_] == key_;
@@ -734,12 +739,27 @@ private:
     }
     // Two valid iterators of one container are equal if their keys are.
     [[gnu::always_inline]] bool same(const lazy_iterator& o) const requires unsorted {
-        const lazy_iterator a = now(), b = o.now();
-        return a.leaf_ == nowhere || b.leaf_ == nowhere ? a.leaf_ == b.leaf_ : a.key_ == b.key_;
+        if (must_look() || o.must_look()) [[unlikely]] return same_after_looking(core_, leaf_, pos_, key_, version_, o.core_, o.leaf_, o.pos_, o.key_, o.version_);
+        return leaf_ == nowhere || o.leaf_ == nowhere ? leaf_ == o.leaf_ : key_ == o.key_;
+    }
+    [[gnu::always_inline]] bool must_look() const noexcept { return core_ && leaf_ != nowhere && version_ != core_->version_; }
+    // Everything goes in by value, and nothing comes back but the answer. Otherwise GCC keeps the iterators of
+    // a loop in memory, and each step takes up to twice as long.
+    [[gnu::noinline]] static bool same_after_looking(const Core* a, index l, int p, Key k, std::size_t v,
+                                                     const Core* b, index m, int q, Key j, std::size_t w) requires unsorted {
+        const auto refresh = [](const Core* core, index& leaf, int pos, Key& key, std::size_t version) {
+            if (leaf == nowhere || version == core->version_) return;
+            const spot at = look_again(core, leaf, pos, key, version);
+            leaf = at.leaf;
+            if (leaf != nowhere) key = core->tree_.keys(leaf)[at.pos];
+        };
+        refresh(a, l, p, k, v);
+        refresh(b, m, q, j, w);
+        return l == nowhere || m == nowhere ? l == m : k == j;
     }
     [[gnu::always_inline]] lazy_iterator now() const requires unsorted {
-        if (!core_ || leaf_ == nowhere || version_ == core_->version_) [[likely]] return *this;
-        const auto [l, p] = place();
+        if (!must_look()) [[likely]] return *this;
+        const auto [l, p] = look_again(core_, leaf_, pos_, key_, version_);
         return lazy_iterator(core_, l, p);
     }
     // Not inlined, and the key is passed by value: otherwise every comparison of
