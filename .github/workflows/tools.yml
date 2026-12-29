@@ -1,0 +1,59 @@
+name: Tools
+
+on:
+  pull_request:
+    paths: &used
+      - tools/**
+      - include/**
+      - tests/pointers/**
+      - tests/drop-in/**
+      - tests/compiler.cmake
+      - bench/classic/** # The tests switch these programs.
+      - .github/workflows/tools.yml
+      - '!**.md'
+  push:
+    branches: [main]
+    paths: *used
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tools-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true # A new push replaces the run of the previous one.
+
+jobs:
+  test:
+    name: ${{ matrix.compiler }}, Ubuntu ${{ matrix.ubuntu }}
+    runs-on: ubuntu-${{ matrix.ubuntu }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include: # llvm is the version that the checker is built with.
+          - {compiler: GCC 15, ubuntu: '26.04', llvm: 21, cc: gcc-15, cxx: g++-15}
+          - {compiler: Clang 21, ubuntu: '26.04', llvm: 21, cc: clang-21, cxx: clang++-21}
+          - {compiler: GCC 13, ubuntu: '24.04', llvm: 18, cc: gcc-13, cxx: g++-13}
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+      LLVM: ${{ matrix.llvm }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Clang's libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq ninja-build "clang-$LLVM" "libclang-$LLVM-dev" "llvm-$LLVM-dev"
+      - name: Build the checker
+        run: |
+          cmake -S tools/pointers -B build/pointers -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DClang_DIR="/usr/lib/llvm-$LLVM/lib/cmake/clang" -DLLVM_DIR="/usr/lib/llvm-$LLVM/lib/cmake/llvm"
+          cmake --build build/pointers
+      - name: Test the checker, switch and stl-vibes
+        run: ctest --test-dir build/pointers --output-on-failure --timeout 2800
+      - name: Test wrap
+        if: success() || failure()
+        run: python3 tests/drop-in/run.py
