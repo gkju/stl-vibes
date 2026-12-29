@@ -26,6 +26,8 @@ using namespace clang::tooling;
 
 namespace {
 
+const char* const not_spelled_out = "its class derives from a container, or its type is not spelled out, as with an alias template or std::set s{1, 2}";
+
 std::string read(const std::string& path) {
     const auto b = llvm::MemoryBuffer::getFile(path);
     return b ? (*b)->getBuffer().str() : "";
@@ -177,6 +179,9 @@ public:
         rewritten r;
         for (const auto& [f, s] : now_) r.before[f] = text_.at(f), r.after[f] = s;
         r.summary = summary();
+        for (const auto& g : groups_) for (const sym p : g.places) r.chosen[p] = {g.types[g.at], g.why};
+        for (const auto& [p, x] : reports_) r.chosen.try_emplace(p, rewritten::choice{"std", {not_spelled_out}});
+        r.left = refused_algorithms_, r.algorithms = algorithms_.size();
         for (std::size_t i = 0; i < sources_.size(); ++i)
             if (original[i] && !original[i]->empty() && !original[i]->front().warning) r.summary += shown(sources_[i]) + " does not compile as C++20 even without changes, so it is not fully checked: " + original[i]->front().text + "\n";
         return r;
@@ -502,7 +507,7 @@ private:
         for (const auto& [p, r] : reports_) {
             if (seen.count(p)) continue;
             const auto& i = a_.places.at(p);
-            out << t(i.loc) << ": " << t(i.name) << ": " << t(i.type) << " stays\n    its class derives from a container, or its type is not spelled out, as with an alias template or std::set s{1, 2}\n";
+            out << t(i.loc) << ": " << t(i.name) << ": " << t(i.type) << " stays\n    " << not_spelled_out << "\n";
             ++left;
         }
         for (const auto& [where, why] : refused_algorithms_) out << where << ": the algorithm stays in std\n    " << why << "\n";

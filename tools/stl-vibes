@@ -1,0 +1,828 @@
+#!/usr/bin/env python3
+"""The command stl-vibes: all tools of this library for a C++ project.
+
+It gives switch.py, pointers, profile and drop-in one interface. See README.md next to this file."""
+
+import argparse
+import importlib.metadata
+import json
+import os
+import platform
+import re
+import runpy
+import shlex
+import shutil
+import subprocess
+import sys
+import textwrap
+import threading
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TOOLS = next(p for p in (HERE / "stl_vibes_library" / "tools", HERE) if (p / "switch.py").exists()) # Installed, or in the repository.
+sys.path.insert(0, str(TOOLS))
+import switch  # noqa: E402
+from switch import CORES, ROOT, failed  # noqa: E402
+
+COMMANDS = {
+    "switch": "Build, test, switch to our types, then build and test again",
+    "pogo": "The same, with types picked from a recording of your program",
+    "undo": "Put the original files back",
+    "time": "Time a command with the original and with our types",
+    "check": "Show what switch would do. Changes nothing",
+    "why": "Show the code that keeps a container from the fast type",
+    "wrap": "Use our types in one build only, with no code change",
+    "doctor": "Look for what is missing on this computer",
+}
+
+
+# ---------------------------------------------------------------- the terminal
+
+COLOURS = {"green": 32, "yellow": 33, "red": 31, "blue": 36, "dim": 2, "bold": 1}
+colourful = sys.stdout.isatty() and not os.environ.get("NO_COLOR") and os.environ.get("TERM") != "dumb"
+try:
+    "✓✗↻•…⠋".encode(sys.stdout.encoding or "ascii")
+    SIGNS = {}
+except (UnicodeEncodeError, LookupError):
+    SIGNS = str.maketrans({"✓": "+", "✗": "x", "↻": "~", "•": "-", "…": ".", **dict.fromkeys("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏", "*")})
+    sys.stdout.reconfigure(errors="replace")
+    sys.stderr.reconfigure(errors="replace")
+live = sys.stdout.isatty() and os.environ.get("TERM") != "dumb"
+
+
+def paint(text, *how):
+    text = text.translate(SIGNS) if SIGNS else text
+    return f"\033[{';'.join(str(COLOURS[h]) for h in how)}m{text}\033[0m" if colourful and text and how else text
+
+
+def width():
+    return max(40, min(shutil.get_terminal_size((80, 24)).columns, 88))
+
+
+def both(left, right, room=None):
+    """Two (text, colours...) on one line, the second at its end."""
+    space = (room or width()) - len(left[0]) - len(right[0])
+    return paint(*left) + (" " * max(2, space)) + paint(*right)
+
+
+def lasted(seconds):
+    s = round(seconds)
+    return f"{s // 60}m {s % 60:02}s" if s >= 60 else f"{s}s"
+
+
+def block(text, indent, *how):
+    for l in textwrap.wrap(text, width() - indent, break_long_words=False, break_on_hyphens=False):
+        print(" " * indent + paint(l, *how))
+
+
+def own_words(text):
+    """Messages of switch.py name its own options."""
+    for theirs, ours in {"with --undo --clean": "with stl-vibes undo --clean", "with --undo": "with stl-vibes undo", "Without --profile, this switches": "stl-vibes switch switches", "with --run": "with stl-vibes time"}.items():
+        text = text.replace(theirs, ours)
+    return text
+
+
+def whereabouts(p):
+    """What has to follow a command for this project."""
+    return [] if p.source == Path.cwd() else [str(p.o.project)], ["--work", str(p.o.work)] if p.o.work else []
+
+
+class screen(switch.plain):
+    """What switch.py does, as a list with one line for each step."""
+
+    names = {"Building": "Build", "Testing": "Test", "Checking": "Check", "Switching": "Switch", "Recording": "Record", "Timing": "Time", "Copying": "Copy"}
+
+    def __init__(self):
+        self.now, self.timing = None, []
+        self.lock = threading.Lock()
+
+    def plan(self, count):
+        pass
+
+    def step(self, text):
+        self.end()
+        first, _, rest = text.split(". ")[0].partition(" ")
+        self.now, self.since, self.found, self.below = f"{self.names.get(first, first)} {rest.replace(' and switching', ' and switch')}", time.monotonic(), "", []
+        if live:
+            self.over = threading.Event()
+            self.clock = threading.Thread(target=self.tick, args=(self.over,), daemon=True)
+            self.clock.start()
+
+    def part(self, text):
+        self.step(text)
+
+    def first(self, text, indent=""):
+        self.step(text)
+
+    def again(self):
+        self.end("↻", "yellow")
+
+    def line(self, sign, how):
+        room = max(12, min(shutil.get_terminal_size((80, 24)).columns - 1, 72)) # A longer one would become two.
+        time_ = lasted(time.monotonic() - self.since)
+        end = "  ".join(x for x in (self.found, time_) if x)
+        if len(end) + 20 > room:
+            end = time_
+        text = self.now if len(self.now) + len(end) + 6 <= room else self.now[: max(0, room - len(end) - 7)] + "…"
+        return "  " + paint(sign, how) + " " + both((text,), (end, "dim"), room - 4)
+
+    def tick(self, over):
+        for i in range(10**9):
+            with self.lock:
+                if over.is_set():
+                    return
+                print("\r\033[K" + self.line("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[i % 10], "blue"), end="", flush=True)
+            if over.wait(0.1):
+                return
+
+    def end(self, sign="✓", how="green"):
+        """The step is done."""
+        if not self.now:
+            return
+        if live:
+            self.over.set()
+            self.clock.join()
+            print("\r\033[K", end="")
+        print(self.line(sign, how))
+        for l in self.below:
+            block(l, 6, "dim")
+        self.now = None
+        sys.stdout.flush()
+
+    def failed(self):
+        self.end("✗", "red")
+
+    def say(self, text):
+        if self.now and text.startswith("    "):
+            text = own_words(text.strip())
+            if re.search(r" s before, .* s now \(|input it was recorded with", text):
+                self.timing.append(text)
+            elif not self.found and len(text) < 30:
+                self.found = text
+            elif not re.search(r"algorithm calls? replaced", text): # The end has it in more detail.
+                self.below.append(text)
+            return
+        self.end()
+        print(own_words(text), flush=True)
+
+    def switched(self, p, files, places, used):
+        self.end()
+        keep_code(p, p.source)
+        report = read_report(p)
+        print()
+        summary(report, "Switched")
+        slow_ones(report, accepted=p.o.accept)
+        if self.timing:
+            print()
+            m = re.match(r"(.*): (.* s before, .* s now) \((.*x)\)(.*)", self.timing[0])
+            print(f"  {m[2]}  " + paint(m[3], "bold", "green") + paint("  " + (m[4].strip(". ") or "same output"), "dim" if not m[4] else "yellow"))
+            for t in self.timing[1:]:
+                block(t, 2, "yellow")
+        if used:
+            print("\n" + paint("Made for the recorded keys", "bold"))
+            for n in used:
+                print("  " + both((n,), (places.get(n, "?"), "dim"), min(width(), 72) - 2))
+        here, work = whereabouts(p)
+        slow = next((c for c in report["containers"] if reason(c) and c["becomes"] != "std"), None)
+        more = [(["why", *(["--project", *here] if here else []), *work, slow["name"]], "see the code that blocks the fast type")] if slow else []
+        more += [(["undo", *here, *work], "go back")]
+        room = max(len(shlex.join(c)) for c, _ in more)
+        print("\n" + paint("Next", "bold"))
+        for c, what in more:
+            print(f"  stl-vibes {shlex.join(c):<{room}}   " + paint(what, "dim"))
+        print(paint("  In your own build: ", "dim") + shlex.join(["-std=c++20", f"-I{ROOT / 'include'}", *(["-include", str(p.work / "choices.hpp")] if p.o.profile else [])]))
+        if not p.other:
+            print(paint("  or with CMake: ", "dim") + shlex.join([f"-DCMAKE_CXX_COMPILER_LAUNCHER={p.work / 'launcher'}"]))
+
+
+# ------------------------------------------------------- what the checker found
+
+
+def read_report(p):
+    try:
+        return json.loads((p.work / "report.json").read_text())
+    except (OSError, ValueError):
+        raise failed("There is no result for this project yet. Run stl-vibes check or stl-vibes switch first.") from None
+
+
+def keep_code(p, root):
+    """Copies of the files that stl-vibes why shows, because they may change later."""
+    seen = p.work / "seen"
+    shutil.rmtree(seen, ignore_errors=True)
+    for file in set(re.findall(r'"([^"\n]+?):\d+:\d+["  ]', (p.work / "report.json").read_text())):
+        source = next((f for f in (p.work / "before" / file, root / file) if f.is_file()), None)
+        if source and not Path(file).is_absolute():
+            (seen / file).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, seen / file)
+
+
+def is_fast(c):
+    return c["becomes"].startswith(("vibes::fast", "vibes::tuned", "vibes::dist"))
+
+
+def short(place):
+    """file.cpp:12 for a/b/file.cpp:12:3."""
+    m = re.match(r"(?:.*/)?([^/]+?:\d+)(?::\d+)?$", place)
+    return m[1] if m else place
+
+
+def called(name):
+    return "[]" if name == "operator[]" else name + "()" if re.fullmatch(r"\w+", name) else name
+
+
+def sentence(text):
+    return text if "::" in text.split(" ")[0] else text[0].upper() + text[1:]
+
+
+def reason(c):
+    """Why this container has no fast type, in a few words. Nothing if it has one."""
+    if is_fast(c):
+        return ""
+    if c["becomes"] == "std" or c["verdict"] == "fast":
+        why = "; ".join(c["why"])
+        return why or ("there is no fast type for it yet" if not c["fast_type"] else "it stays in std" if c["becomes"] == "std" else "the fast type is not used here")
+    for f in (c["proof"] or c["maybe"])[:1]:
+        what = "an iterator" if f["kind"] == "iterator" else "a reference"
+        sure = "" if c["proof"] else ". Not proven to be safe"
+        if "change" in f:
+            change = called(f["through"] if "through" in f else f["change"])
+            may = "may insert" if change == "[]" else "may change the container"
+            if short(f["taken"]) == short(f["changed"]) and f["from"] == f["change"] == "operator[]":
+                return "two lookups with [] in one expression" + sure
+            return f"{what} is used after {change}, which {may}" + sure
+        if "kept_in" in f:
+            return f"{what} is kept in {f['kept_in']}" + sure
+        return f"{what} may be used after a change" + sure
+    if c["doubts"]:
+        return c["doubts"][0]["why"]
+    return "; ".join(c["why"]) or "not proven to be safe"
+
+
+def summary(report, verb):
+    all = report["containers"]
+    kinds = {"fast": {}, "standard": {}, "left in std": {}}
+    for c in all:
+        kind = "fast" if is_fast(c) else "left in std" if c["becomes"] == "std" else "standard"
+        name = c["becomes"].removeprefix("vibes::")
+        kinds[kind][name] = kinds[kind].get(name, 0) + 1
+    changed = sum(c["becomes"] != "std" for c in all)
+    many = lambda n, what: f"{n} {what}{'' if n == 1 else 's'}"
+    print(paint(f"{verb} {changed} of {many(len(all), 'container')} and {many(report['algorithms'], 'algorithm call')}, in {many(report['changed'], 'file')}", "green"))
+    print()
+    notes = {"fast": "", "standard": "elements stay in place, as in std", "left in std": ""}
+    for kind, names in kinds.items():
+        n = sum(names.values())
+        if not n and kind == "standard":
+            continue
+        listed = ", ".join(f"{k} {name}" for name, k in sorted(names.items(), key=lambda x: -x[1])) if kind != "left in std" else ""
+        print("  " + paint(f"{n:4} {kind:<12}" if listed else f"{n:4} {kind}", "bold") + listed + (paint(f"  ({notes[kind]})", "dim") if n and notes[kind] else ""))
+    if report["with_errors"]:
+        print()
+        block(f"Clang could not read {many(report['with_errors'], 'file')} in full. They stay as they are, and containers that they may use don't get a fast type.", 2, "yellow")
+
+
+def slow_ones(report, most=8, accepted=()):
+    """The containers without a fast type, those with the same reason together."""
+    for name in accepted:
+        if any(c["proof"] and c["name"] == name for c in report["containers"]):
+            print()
+            block(f"--accept {name} has no effect, because something is used after a change for certain. See stl-vibes why {name}", 0, "yellow")
+    groups = {}
+    for c in report["containers"]:
+        if why := reason(c):
+            groups.setdefault(why, []).append(c)
+    if not groups:
+        return
+    print("\n" + paint("Why these are not fast", "bold"))
+    left = most
+    for why, all in sorted(groups.items(), key=lambda g: len(g[1])):
+        if left <= 0:
+            break
+        block(sentence(why), 2, "yellow")
+        for c in all[: max(1, left)]:
+            print("    " + both((c["name"],), (short(c["declared"]), "dim"), min(width(), 72) - 4))
+        if len(all) > left:
+            print(paint(f"    and {len(all) - max(1, left)} more", "dim"))
+        left -= len(all)
+    if (total := sum(map(len, groups.values()))) > most:
+        print(paint(f"  {total} in all. stl-vibes why --all lists them", "dim"))
+
+
+# ---------------------------------------------------------------------- why
+
+
+def expression(line, start):
+    """Where the expression that starts here ends: a.b[c](d) as a whole."""
+    depth, i = 0, start
+    while i < len(line):
+        c = line[i]
+        if c in "([":
+            depth += 1
+        elif c in ")]":
+            if not depth:
+                break
+            depth -= 1
+        elif not depth and not (c.isalnum() or c in "_.:" or line.startswith("->", i) or line.startswith("->", i - 1)):
+            break
+        i += 1
+    return max(i, start + 1)
+
+
+def show_code(p, marks):
+    """The lines of the original source with a remark under each marked place.
+    marks: [(file:line:column, remark, colour)]"""
+    places = {}
+    for at, text, colour in marks:
+        if m := re.match(r"(.+):(\d+):(\d+)$", at or ""):
+            here = places.setdefault((m[1], int(m[2])), {})
+            here.setdefault(int(m[3]) - 1, (text, colour))
+    last = None
+    for (file, number), remarks in places.items():
+        source = p.work / "seen" / file
+        lines = source.read_bytes().split(b"\n") if source.is_file() else []
+        if number > len(lines):
+            print(paint(f"  {file}:{number}", "dim"))
+            for text, colour in remarks.values():
+                print("    " + paint(text, colour))
+            continue
+        if file != last:
+            now = p.work / "before" / file
+            now = now if p.state() and p.still_switched() and now.is_file() else p.source / file
+            print(paint(f"  {file}", "dim") + (paint("  as it was at the last check. It has changed since", "yellow") if not switch.same(source, now) else ""))
+        last = file
+        raw = lines[number - 1].rstrip(b"\r") # Clang counts bytes.
+        remarks = {len(raw[:c].decode(errors="replace")): r for c, r in remarks.items()}
+        line = raw.decode(errors="replace").replace("\f", " ")
+        cut = len(line) - len(line.lstrip())
+        code = line[cut:].replace("\t", " ")
+        if len(code) > width() - 12 and max(remarks) - cut < width() - 16:
+            code = code[: width() - 13] + "…"
+        bar = "  " + " " * 6 + paint("|", "dim") + " "
+        print("  " + paint(f"{number:5} |", "dim") + " " + code)
+        under, at = "", 0
+        order = sorted((max(0, c - cut), *r) for c, r in remarks.items())
+        for i, (c, _, colour) in enumerate(order):
+            end = min(expression(code, c), order[i + 1][0] - 1 if i + 1 < len(order) else len(code))
+            under += " " * (c - at) + paint("^" + "~" * max(0, end - c - 1), colour)
+            at = max(end, c + 1)
+        print(bar + under)
+        for i in reversed(range(len(order))): # The last one first, so that none crosses another.
+            c, text, colour = order[i]
+            before, at = "", 0
+            for x, _, other in order[:i]:
+                before += " " * (x - at) + paint("|", other)
+                at = x + 1
+            space = " " * (c - at) if c >= at else ""
+            print(bar + before + space + paint(text, colour))
+
+
+def explain(p, c):
+    print()
+    was = re.sub(r"\b(std::)?(__cxx11::)?basic_string<char>", "std::string", c["type"])
+    was = re.sub(r", (std::)?(less|hash|equal_to)<[^<>]*>", "", was)
+    print(paint(c["name"], "bold") + "  " + was + "  " + paint(c["declared"].rsplit(":", 1)[0], "dim"))
+    if is_fast(c):
+        print(f"{paint(c['becomes'], 'bold', 'green')}: every pointer, reference and iterator to its elements is gone before they can move.")
+        return
+    print(("stays in " if c["becomes"] == "std" else "gets ") + paint(c["becomes"], "bold") + (f", not {paint(c['fast_type'].split('<')[0], 'bold')}" if c["fast_type"] else ""))
+    print()
+    stays = c["becomes"] == "std" or c["verdict"] == "fast"
+    f = None if stays else next(iter(c["proof"] or c["maybe"]), None)
+    if f:
+        what = "an iterator" if f["kind"] == "iterator" else "a reference to an element"
+        marks = [(f["taken"], what, "yellow")]
+        if "kept_in" in f:
+            marks.append((f["kept"], f"kept in {f['kept_in']}", "yellow"))
+        if "through" in f:
+            marks.append((f["called"], f"calls {called(f['through'])}, which may change the container", "red"))
+        elif "change" in f:
+            marks.append((f["changed"], "may insert, which can move the elements" if f["change"] == "operator[]" else f"{called(f['change'])} may move the elements", "red"))
+        if "used" in f:
+            marks.append((f["used"], "used here, after the change", "yellow"))
+        show_code(p, marks)
+        more = len(c["proof"] or c["maybe"]) - 1
+        if more:
+            print(paint(f"  and {more} more like this", "dim"))
+    elif not stays and c["doubts"]:
+        show_code(p, [(d["at"], d["why"], "yellow") for d in c["doubts"][:3]])
+    for w in c["why"] if stays or not (f or c["doubts"]) else []:
+        m = re.match(r"(\S+:\d+:\d+) (.*)", w)
+        show_code(p, [(m[1], m[2], "yellow")]) if m else block(sentence(w) + ".", 2, "yellow")
+    if stays and not c["why"]:
+        block(sentence(reason(c)) + ".", 2, "yellow")
+    if stays:
+        return
+    print()
+    if not c["proof"]:
+        print("The checker could not follow this to the end, so it plays safe.")
+    elif f.get("change") != "operator[]":
+        print("Look it up again after the change, or keep a copy.")
+    if f and f.get("change") == "operator[]":
+        block("If the key is always there, at() or find() in place of [] makes it safe, because they never insert.", 0)
+    if not c["proof"]:
+        block("If you are sure that nothing is used after a change:", 0)
+        here, work = whereabouts(p)
+        print("  " + shlex.join(["stl-vibes", "switch", *here, *work, "--accept", c["name"]]))
+
+
+def why(p, wanted, everything):
+    report = read_report(p)
+    all = report["containers"]
+    if not wanted:
+        slow_ones(report, 10**9 if everything else 20)
+        print()
+        print("Ask about one with stl-vibes why NAME, or FILE:LINE")
+        return
+    for name in wanted:
+        hits = [c for c in all if c["name"] == name or c["declared"].rsplit(":", 1)[0].endswith(name)] or [c for c in all if re.search(rf"(^|::){re.escape(name)}(\[\])*$", c["name"])]
+        if not hits:
+            near = [c["name"] for c in all if name.lower() in c["name"].lower()][:8]
+            raise failed(f"No container is called {name}." + (" Did you mean one of these?\n" + "\n".join("    " + n for n in near) if near else " stl-vibes why lists those without a fast type."))
+        for c in hits:
+            explain(p, c)
+
+
+# ----------------------------------------------------------- the other commands
+
+
+class project(switch.project):
+    """Commands of --run and --profile may name a program without its folder."""
+
+    def command(self, text, which):
+        if self.other:
+            # A copy of the original is only there when it is timed again.
+            folder = self.work / "original-tree" if which == "original" and self.o.again else self.source
+            return text.replace("{build}", str(folder)).replace(str(self.source) + "/", str(folder) + "/")
+        if "{build}" in text:
+            return super().command(text, which)
+        first, *rest = shlex.split(text)
+        folder = self.work / which
+        name = Path(first).name
+        programs = [Path(d) / f for d, folders, files in os.walk(folder) for f in files if os.access(Path(d) / f, os.X_OK) and not re.search(r"\.(so|a|sh|py|cmake)\b", f)
+                    and "CMakeFiles" not in d]
+        hits = [f for f in programs if f.name == name]
+        exact = [f for f in hits if str(f).endswith("/" + first.removeprefix("./"))]
+        if len(exact or hits) != 1:
+            known = sorted({str(f.relative_to(folder)) for f in hits or programs})[:12]
+            raise failed((f"{first} is not a program that this project builds" if not hits else f"There is more than one {name}") + ". It has:\n" + "\n".join("    {build}/" + k for k in known)
+                         + "\nGive one of these in the command, with {build}.")
+        # Shell syntax after the program stays as it was.
+        return shlex.quote(str((exact or hits)[0])) + text.lstrip()[len(re.match(r"\s*('[^']*'|\"[^\"]*\"|\S+)", text)[1]) :] if rest else shlex.quote(str((exact or hits)[0]))
+
+
+def has_target(source, name):
+    r = subprocess.run(["make", "-n", name], cwd=source, capture_output=True, text=True, stdin=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"})
+    return r.returncode == 0 and not re.search(r"^make: ('.*' is up to date|Nothing to be done for)", r.stdout, re.M) # A folder of that name, for example.
+
+
+def detect(o):
+    """How to build a project without CMake, from the files in it."""
+    source = o.project.resolve()
+    if o.build or (source / "CMakeLists.txt").exists():
+        return "CMake" if not o.build else o.build
+    if any((source / n).exists() for n in ("GNUmakefile", "makefile", "Makefile")):
+        o.build = f"make -j{o.jobs}"
+        o.clean = o.clean or ("make clean" if has_target(source, "clean") else None)
+        o.test = getattr(o, "test", None) or next((f"make {t}" for t in ("check", "test") if has_target(source, t)), None)
+        if not o.clean:
+            raise failed("The Makefile has no target clean, and without it make may not compile everything again after the switch. Give a command that deletes what it builds, for example --clean 'rm -rf bin'.")
+    elif (source / "build.ninja").exists():
+        o.build, o.clean = f"ninja -j{o.jobs}", o.clean or "ninja -t clean"
+    else:
+        hint = " Run ./configure first." if (source / "configure").exists() else ""
+        raise failed(f"There is no CMakeLists.txt, Makefile or build.ninja in {source}.{hint} For another build system, give the commands with --build, --clean and --test.")
+    return ", ".join(x for x in (o.clean, o.build, o.test) if x)
+
+
+class copied(project):
+    """A project that builds in its own folder, but in a copy of it."""
+
+    def __init__(self, o, p):
+        super().__init__(o)
+        self.real, self.source, self.work = p.source, p.work / "check-tree", p.work
+        p.copy_to(self.source)
+        # Files that configure wrote have the path of the project in them.
+        old, new = os.fsencode(self.real), os.fsencode(self.source)
+        for folder, _, files in os.walk(self.source):
+            for f in files:
+                f = Path(folder) / f
+                if re.fullmatch(r"(GNU)?[Mm]akefile|.*\.(mk|mak|ninja|la|pc|status)|libtool", f.name) and f.is_file() and not f.is_symlink() and old in (text := f.read_bytes()):
+                    times = f.stat()
+                    f.write_bytes(re.sub(re.escape(old) + rb"(?![\w.-])", lambda _: new, text))
+                    os.utime(f, ns=(times.st_atime_ns, times.st_mtime_ns)) # Or make would run configure again.
+
+
+def check(p):
+    """What switch would do."""
+    if p.still_switched():
+        raise failed("This project is switched already. stl-vibes why shows the reasons.")
+    p.own_folder()
+    tool = p.tool()
+    root = p.source
+    if p.o.commands:
+        commands = p.o.commands.resolve()
+        if not (commands / "compile_commands.json").exists():
+            raise failed(f"There is no compile_commands.json in {commands}. CMake writes it with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON.")
+        count = len(json.loads((commands / "compile_commands.json").read_text()))
+    else:
+        inner = p
+        if p.other:
+            switch.step("Copying the project")
+            inner = copied(p.o, p)
+            root = inner.source
+        inner.write_wrapper()
+        switch.step("Building the copy, as C++20" if p.other else "Building the project, as C++20")
+        ok, log = inner.build("original")
+        if not ok:
+            raise failed(f"The project does not build as C++20:\n{switch.log_end(log)}\nThe whole log is {log}.")
+        commands, count = inner.commands()
+    switch.step(f"Checking every container in {count} source file{'' if count == 1 else 's'}")
+    shutil.rmtree(p.work / "before", ignore_errors=True)
+    (p.work / "report.json").unlink(missing_ok=True)
+    ok, log = p.run("check", [tool, "--rewrite", *p.tool_options(commands, root=root if root != p.source else None)])
+    if not (p.work / "report.json").exists():
+        raise failed(f"The checker did not work:\n{switch.log_end(log)}")
+    switch.shown.end()
+    keep_code(p, root)
+    shutil.rmtree(p.work / "check-tree", ignore_errors=True)
+    text = log.read_text(errors="replace")
+    patch = p.work / "check.patch"
+    patch.write_text(text[text.index("\n--- ") + 1 :] if "\n--- " in text else "")
+    print()
+    report = read_report(p)
+    summary(report, "Can switch")
+    slow_ones(report, accepted=p.o.accept)
+    print("\n" + paint("Nothing was changed.", "bold") + f" The changes would be {patch}")
+
+
+def separate(p):
+    """The copy of the original must not use parts of the switched version."""
+    copy = p.work / "original-tree"
+    words = shlex.split(p.command(p.o.run, "original"))
+    first = Path(copy, words[0])
+    if not first.is_file(): # Found in PATH, or a script that starts it.
+        found = shutil.which(words[0])
+        return switch.say(f"    {words[0]} is not in the project. It has to find the program by a relative path, or both runs use the switched one") if found else None
+    text = first.read_bytes()
+    uses = subprocess.run(["ldd", first], capture_output=True, text=True).stdout if text[:4] == b"\x7fELF" and shutil.which("ldd") else text.decode(errors="replace")
+    if re.search(re.escape(str(p.source)) + r"(?![\w.-])", uses):
+        raise failed(f"The copy of the original, {first}, uses files of the switched version, because it has the full path of the project in it. So this can't time them. Use stl-vibes undo, and then stl-vibes switch --run COMMAND.")
+
+
+def timed(p):
+    """--run with the original and the switched version, in turns."""
+    state = p.state()
+    if not state or not p.still_switched():
+        raise failed("This project is not switched, so there is nothing to compare. Run stl-vibes switch first.")
+    p.other = state["in_place"]
+    if p.other and not (p.work / "original-tree").exists():
+        raise failed("There is no build of the original to compare with. Run stl-vibes undo, and then stl-vibes switch.")
+    p.o.again = True
+    if p.other:
+        separate(p)
+    times, output = {"original": [], "switched": []}, {}
+    switch.step(f"Timing {p.o.run}")
+    start = time.monotonic()
+    while len(times["switched"]) < 5 or (time.monotonic() - start < 3 and len(times["switched"]) < 100):
+        for which in times:
+            t, output[which] = p.measure(which, once=True)
+            times[which].append(t)
+    switch.shown.end()
+    a, b = (min(t) for t in times.values())
+    spread = max(sorted(t)[len(t) // 2] / min(t) for t in times.values()) - 1
+    print(f"\n  {a:.3g} s before, {b:.3g} s now  " + paint(f"{a / b:.2f}x", "bold", "green" if a > b * 1.02 else "yellow" if a > b * 0.98 else "red") + paint(f"  best of {len(times['switched'])} runs each, in turns", "dim"))
+    if spread > 0.05:
+        block(f"Half of the runs took at least {spread:.0%} longer than the best, so small differences mean nothing.", 2, "yellow")
+    if output["original"] == output["switched"]:
+        print(paint("  Both print the same", "dim"))
+    else:
+        block("They print something else. If the program prints times or the order of a hash table, that is fine.", 2, "yellow")
+
+
+def doctor():
+    """What the other commands need. Returns whether all of it is there."""
+    good = True
+
+    def tell(ok, text, *fix, needed=True):
+        nonlocal good
+        good = good and (ok or not needed)
+        print("  " + (paint("✓", "green") if ok else paint("✗", "red") if needed else paint("•", "yellow")) + " " + text)
+        for f in fix if not ok else ():
+            print(" " * 6 + f)
+
+    version = lambda *c: re.search(r"\d+\.\d+(\.\d+)?", (subprocess.run(c, capture_output=True, text=True).stdout.splitlines() or [""])[0])
+    name = lambda c: f"{c} {v[0]}" if (v := version(c, "--version")) else c
+    try:
+        system = platform.freedesktop_os_release()
+    except OSError:
+        system = {}
+    apt = system.get("ID") in ("ubuntu", "debian") or "debian" in system.get("ID_LIKE", "")
+    llvm = "18" if system.get("VERSION_ID") == "24.04" else "21" if system.get("VERSION_ID") == "26.04" else "<version>"
+    install = lambda packages: paint(f"{system.get('PRETTY_NAME', 'Ubuntu')}: ", "dim") + f"sudo apt install {packages}" if apt else paint("Install it with your system's package manager", "dim")
+
+    cxx = next((c for c in (*shlex.split(os.environ.get("CXX", ""))[-1:], "c++", "g++", "clang++") if shutil.which(c)), None)
+    works = cxx and not subprocess.run([cxx, "-std=c++20", f"-I{ROOT / 'include'}", "-fsyntax-only", "-x", "c++", "-"], input="#include <vibes/fastmap.hpp>\n#include <vibes/map.hpp>\nint main() {}", text=True, capture_output=True).returncode
+    tell(bool(works), f"{name(cxx)} compiles our containers" if works else f"{name(cxx)} can't compile our containers" if cxx else "A C++ compiler", install("g++") if not cxx else paint("Needs GCC 13 or Clang 18, or a later version. CXX chooses another compiler", "dim"))
+    tell(bool(shutil.which("cmake")), name("cmake") if shutil.which("cmake") else "CMake", install("cmake"))
+    tell(bool(shutil.which("ninja")), name("ninja") if shutil.which("ninja") else "Ninja, which builds faster than make", install("ninja-build"), needed=False)
+    built = switch.BUILDS / "pointers" / "element-pointers"
+    dev = switch.clang_folder()
+    tell(built.exists() or bool(dev), "The checker is built" if built.exists() else f"Clang's development files in {dev}" if dev else "Clang 18 or later with its development files, for the checker",
+         install(f"clang-{llvm} libclang-{llvm}-dev llvm-{llvm}-dev"), paint("Or use the Dockerfile in tools/", "dim"))
+    try:
+        cpu = Path("/proc/cpuinfo").read_text()
+    except OSError:
+        cpu = ""
+    tell("avx512f" in cpu, "This processor has AVX-512" if "avx512f" in cpu else "This processor has no AVX-512. Everything works, but some searches and sorts are slower", needed=False)
+    print()
+    print("Ready. Start with stl-vibes check" if good else "Something is missing, see above.")
+    return good
+
+
+# -------------------------------------------------------------- the command line
+
+
+def read_arguments(args):
+    top = argparse.ArgumentParser(prog="stl-vibes", add_help=False)
+    top.add_argument("command", nargs="?")
+    if not args or args[0] in ("-h", "--help", "help"):
+        if args[1:2] and args[1] in COMMANDS:
+            return read_arguments([args[1], "--help"])
+        overview()
+        sys.exit(0)
+    if args[0] in ("-V", "--version"):
+        try:
+            print("stl-vibes", importlib.metadata.version("stl-vibes"))
+        except importlib.metadata.PackageNotFoundError:
+            print("stl-vibes, from", ROOT)
+        sys.exit(0)
+    command, args = args[0], args[1:]
+    if command not in COMMANDS:
+        import difflib
+
+        near = difflib.get_close_matches(command, COMMANDS, 1)
+        sys.exit(f"stl-vibes has no command {command}." + (f" Did you mean {near[0]}?" if near else " stl-vibes --help lists them."))
+    if command == "wrap":
+        sys.stdout.flush()
+        sys.argv = ["stl-vibes wrap", *args]
+        runpy.run_path(str(TOOLS / "drop-in" / "drop_in.py"), run_name="__main__")
+        sys.exit(0)
+
+    after = None
+    if "--" in args:
+        i = args.index("--")
+        args, after = args[:i], args[i + 1 :]
+    a = argparse.ArgumentParser(prog=f"stl-vibes {command}", description=COMMANDS[command] + ".", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=EXAMPLES.get(command))
+    if command == "doctor":
+        a.parse_args(args)
+        return command, None
+    if command in ("pogo", "time"):
+        a.usage = f"stl-vibes {command} [PROJECT] [options] -- PROGRAM ARGUMENTS..."
+    if command == "why":
+        a.add_argument("names", nargs="*", metavar="NAME", help="a container, or FILE:LINE. Without it, all that have no fast type")
+        a.add_argument("--all", action="store_true", help="list all of them")
+        a.add_argument("--project", type=Path, default=Path("."), help="its folder (default: this one)")
+    else:
+        a.add_argument("project", type=Path, nargs="?", default=Path("."), metavar="PROJECT", help="its folder (default: this one)")
+    more = a.add_argument_group("types")
+    if command in ("switch", "check"):
+        more.add_argument("--stable-only", action="store_true", help="only types whose elements stay in place, as in std")
+    if command in ("switch", "check", "pogo"):
+        more.add_argument("--accept", action="append", default=[], metavar="NAME", help="give this container the fast type although that is not proven to be safe")
+        more.add_argument("--leave", action="append", default=[], metavar="PATH", help="don't change this file or folder")
+        b = a.add_argument_group("building")
+        b.add_argument("-D", action="append", default=[], metavar="NAME=VALUE", dest="define", help="an option for CMake")
+        b.add_argument("--target", action="append", default=[], help="build only this CMake target")
+        b.add_argument("--native", action="store_true", help="compile for this computer's processor, with -march=native")
+        b.add_argument("--build", metavar="COMMAND", help="how to build a project without CMake (default: found from its files)")
+        b.add_argument("--jobs", "-j", type=int, default=CORES, help="how many files to compile at once")
+    if command == "pogo":
+        more.add_argument("--hash-tables", action="store_true", help="also use a hash table for a sorted container whose order the program never uses")
+    if command == "check":
+        b.add_argument("-p", type=Path, metavar="FOLDER", dest="commands", help="don't build, but use the compile_commands.json in this folder")
+    if command in ("switch", "pogo"):
+        if command == "switch":
+            b.add_argument("--run", metavar="COMMAND", help="also time this command before and after")
+        b.add_argument("--test", metavar="COMMAND", help="how to test the project (default: ctest, or make check)")
+        b.add_argument("--keep", action="store_true", help="keep the switched files even if a test fails")
+    if command in ("switch", "pogo", "check", "undo"):
+        (b if command != "undo" else a).add_argument("--clean", metavar="COMMAND", help="how to delete what the build made, for a project without CMake")
+    a.add_argument("--work", type=Path, metavar="FOLDER", help="folder for builds and logs (default: PROJECT-vibes, next to the project)")
+    a.add_argument("--tool", type=Path, help=argparse.SUPPRESS)
+    a.add_argument("--profiler", type=Path, help=argparse.SUPPRESS)
+    given = a.parse_args(args)
+
+    o = switch.options().parse_args([str(given.project)])
+    o.cmake, o.commands, o.names, o.all, o.again = [], None, [], False, False
+    vars(o).update(vars(given))
+    o.cmake = [f"-D{d}" for d in getattr(given, "define", [])]
+    o.undo = command == "undo"
+    if command in ("pogo", "time"):
+        if not after:
+            a.error(f"which program? For example: stl-vibes {command} -- my-program input.txt")
+        text = after[0] if len(after) == 1 else shlex.join(after)
+        try:
+            if not shlex.split(text):
+                a.error("which program?")
+        except ValueError:
+            a.error(f"a quote is still open in: {text}")
+        o.profile, o.run = (text, None) if command == "pogo" else (None, text)
+    elif after and command in ("switch", "check"):
+        o.cmake += after
+    elif after:
+        a.error("nothing can follow -- here")
+    return command, o
+
+
+EXAMPLES = {
+    "switch": """examples:
+  stl-vibes switch
+  stl-vibes switch path/to/project -D BUILD_TESTING=ON
+  stl-vibes switch --build "make -j8" --clean "make clean" --test "make check"
+
+If the new version does not build, or a test fails that passed before, the original files come back.""",
+    "pogo": """examples:
+  stl-vibes pogo -- my-program typical-input.txt
+  stl-vibes pogo -- 'my-program < typical-input.txt'
+
+The project stays as it was if the program does not get faster.""",
+    "time": """example:
+  stl-vibes time -- my-program other-input.txt""",
+    "check": """example, with a folder that CMake made with -DCMAKE_EXPORT_COMPILE_COMMANDS=ON:
+  stl-vibes check -p build""",
+    "why": """examples:
+  stl-vibes why
+  stl-vibes why cache::entries
+  stl-vibes why cache.hpp:41""",
+}
+
+
+def overview():
+    print()
+    block("stl-vibes makes the sets, maps, hash tables and sorts of a C++ project faster. It changes the code by fixed rules, without a language model.", 0)
+    print()
+    print(paint("Usage: ", "dim") + "stl-vibes COMMAND [PROJECT] [options]")
+    print(paint("Without PROJECT it takes the folder you are in", "dim"))
+    print()
+    for c, what in COMMANDS.items():
+        if c == "check":
+            print()
+        print(f"  {paint(c, 'blue')}{' ' * (10 - len(c))}{what}")
+    print()
+    print(paint("Start with  ", "dim") + "stl-vibes check" + paint("   and see  ", "dim") + "stl-vibes switch --help")
+
+
+class patient:
+    """Output that nobody may read to its end, as in stl-vibes switch | head. The work goes on."""
+
+    def __init__(self, to):
+        self.to = to
+
+    def __getattr__(self, name):
+        return getattr(self.to, name)
+
+    def write(self, text):
+        return self.safely(self.to.write, text)
+
+    def flush(self):
+        return self.safely(self.to.flush)
+
+    def safely(self, what, *arguments):
+        try:
+            return what(*arguments)
+        except BrokenPipeError:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), self.to.fileno())
+
+
+def main():
+    sys.stdout = patient(sys.stdout)
+    switch.shown = screen()
+    command, o = read_arguments(sys.argv[1:])
+    if command == "doctor":
+        sys.exit(not doctor())
+    try:
+        p = project(o)
+        if not p.source.is_dir():
+            raise failed(f"{o.project} is not a folder.")
+        if command == "why":
+            return why(p, o.names, o.all)
+        if command == "undo":
+            return switch.undo(p)
+        if command == "time":
+            return switch.go(p, timed)
+        if not o.commands:
+            print(paint(p.source.name, "bold") + "  " + paint(detect(o), "dim"))
+            print()
+            p = project(o)
+        p.snapshot = True
+        switch.go(p, check if command == "check" else None)
+    except failed as e:
+        switch.shown.end("✗", "red")
+        first, _, rest = own_words(str(e)).partition("\n")
+        print("\n" + paint(first, "red") + ("\n" + rest if rest else ""), file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
