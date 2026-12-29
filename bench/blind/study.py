@@ -4,6 +4,7 @@
     study.py root DIR                       make the root folder that everything runs in
     study.py tool DIR REPOSITORY COMMIT     build the switching tool and take the library from one commit
     study.py candidate DIR PACKAGE...       install build dependencies in a layer, build the original
+    study.py dependencies DIR PACKAGE...    unpack the packages that the build needs. Part of candidate, but can run ahead of it
     study.py calibrate DIR PACKAGE...       find the programs of workloads.json in the original build, and fix inputs and repetitions
     study.py profile DIR PACKAGE...         apply the filter
     study.py baseline DIR PACKAGE...        build as C++20, and run the tests of this and the original
@@ -66,6 +67,7 @@ def install(study, layer, below, command):
         argv += ['--overlay-src', study.work / 'layers' / lower]
     argv += ['--overlay', study.folder('layers', layer), study.folder('layers', '.work', layer), '/', '--dev', '/dev', '--proc', '/proc',
              '--tmpfs', '/tmp', '--ro-bind', os.path.realpath('/etc/resolv.conf'), '/etc/resolv.conf', '--clearenv', '--setenv', 'PATH', '/usr/sbin:/usr/bin',
+             '--bind', study.folder('dl', 'debs'), '/var/cache/apt/archives', '--setenv', 'FAKEROOTDONTTRYCHOWN', '1', # The sandbox has no users but one.
              '--setenv', 'HOME', '/root', '--setenv', 'DEBIAN_FRONTEND', 'noninteractive', '--setenv', 'LC_ALL', 'C.UTF-8', 'bash', '-c', command]
     return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=time_left() if deadline else None)
 
@@ -611,7 +613,7 @@ def time_package(study, package, rounds):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('step', choices=['root', 'tool', 'candidate', 'calibrate', 'profile', 'baseline', 'switch', 'time', 'shell'])
+    parser.add_argument('step', choices=['root', 'tool', 'dependencies', 'candidate', 'calibrate', 'profile', 'baseline', 'switch', 'time', 'shell'])
     parser.add_argument('work', type=lambda x: pathlib.Path(x).resolve())
     parser.add_argument('rest', nargs='*')
     parser.add_argument('--rounds', type=int, default=10)
@@ -635,6 +637,10 @@ def main():
         return
     os.nice(19)
     versions = {row['package']: row['version'] for name in ('drawn.csv', 'pilot.csv') if (HERE / name).exists() for row in csv.DictReader((HERE / name).open())}
+    if args.step == 'dependencies': # Almost only downloads, so without the lock.
+        for package in args.rest:
+            print(package, dependencies(study, package, versions[package]), flush=True)
+        return
     with open('/tmp/stl-vibes-build.lock', 'a') as lock:
         if args.step in ('root', 'tool'):
             fcntl.flock(lock, fcntl.LOCK_EX)
