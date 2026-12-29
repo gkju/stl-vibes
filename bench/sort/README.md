@@ -1,12 +1,12 @@
 # Sorting benchmarks
 
-**The aim is an easy, all-inclusive package that improves on the STL**, not a contest with state-of-the-art specialised libraries. Those may be as fast or faster. This page compares with `std::sort` and EASTL, and has no timings of the authors' own vqsort.
+**The aim is an easy, all-inclusive package that improves on the STL**, not a contest with state-of-the-art specialised libraries. Those may be as fast or faster. This page compares with `std::sort` and EASTL, and has no timings of the authors' own vqsort. In the CSV files, `vqsort` stands for `vibes::sort`.
 
 `vibes::sort` is a vectorised quicksort, `vibes::samplesort` splits into up to 256 buckets at once, and `vibes::parallel_sort` does that on several threads. `vibes::heap_sort` is a part of what `vibes::sort` falls back to when its pivots are bad. All timings are from a Ryzen 9 9950X3D under WSL2, with GCC 15.2.0 and Clang 21.1.8.
 
 **The samplesort timings predate two changes in `vibes::sort`**, which it uses for its buckets. One makes short and ordered inputs faster, as described below. The other is a fix: equal keys took about 40 times as long if the array ended right before an unmapped page. In a short check the fix changed the time for random keys by between 5% less and 9% more.
 
-## vqsort against std::sort
+## `vibes::sort` against `std::sort`
 
 [`vibes::sort`](../../include/vibes/detail/sort.hpp) starts from the ideas of [vqsort](https://arxiv.org/abs/2205.05982). The paper sorts anything up to 256 keys as a matrix of 16 rows, padded if there are fewer keys. That made 2 keys as slow as 16, about 75 ns. Short inputs now have their own code:
 
@@ -77,7 +77,7 @@ Whole runs of the mesh generator Gmsh, which sorts 3 or 4 integers at a time. Th
 
 [sort.cpp](sort.cpp) goes up to 16,777,216 keys. [Its recording](9950x3d-sort.csv) is from before short inputs had their own code.
 
-## The fallback of vqsort
+## The fallback of `vibes::sort`
 
 With bad enough pivots `vibes::sort` would take quadratic time. So it counts its rounds, and after too many it hands the rest of the range to a fallback that takes O(n log n) steps for every input.
 
@@ -112,9 +112,9 @@ The CPU has two groups of cores, one with 96 MB of L3 and one with 32 MB. Window
 
 ## Samplesort and parallel sort
 
-[`vibes::samplesort`](../../include/vibes/detail/samplesort.hpp) and [`vibes::parallel_sort`](../../include/vibes/detail/parallel_sort.hpp) start from IPS4o, the [in-place parallel super scalar samplesort](https://arxiv.org/abs/1705.02257) ([extended version](https://arxiv.org/abs/2009.13569)). The authors' library was not timed. [samplesort.cpp](samplesort.cpp) compares them with `vibes::sort` (vqsort), `std::sort` and EASTL 3.27.01. [Every case](9950x3d-samplesort.csv) is recorded, for WSL2 with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. Single-threaded parts ran on CPU 14 and parts disturbed by other work were repeated. The keys start on a cache line with initialised padding behind them.
+[`vibes::samplesort`](../../include/vibes/detail/samplesort.hpp) and [`vibes::parallel_sort`](../../include/vibes/detail/parallel_sort.hpp) start from IPS4o, the [in-place parallel super scalar samplesort](https://arxiv.org/abs/1705.02257) ([extended version](https://arxiv.org/abs/2009.13569)). The authors' library was not timed. [samplesort.cpp](samplesort.cpp) compares them with `vibes::sort`, `std::sort` and EASTL 3.27.01. [Every case](9950x3d-samplesort.csv) is recorded, for WSL2 with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. Single-threaded parts ran on CPU 14 and parts disturbed by other work were repeated. The keys start on a cache line with initialised padding behind them.
 
-Two things differ from the papers. Keys walk down the splitter tree one vector at a time, and buckets go to vqsort at up to 4 MiB instead of an insertion sort at 16 keys. Ranges up to 1 MiB are not split at all.
+Two things differ from the papers. Keys walk down the splitter tree one vector at a time, and buckets go to `vibes::sort` at up to 4 MiB instead of an insertion sort at 16 keys. Ranges up to 1 MiB are not split at all.
 
 **On one thread it does not pay off.** Nanoseconds per random key with GCC:
 
@@ -129,8 +129,8 @@ Two things differ from the papers. Keys walk down the splitter tree one vector a
 
 Of the 72 single-threaded cases above 1 MiB, `samplesort` is more than 5% faster than `vibes::sort` in 2 with GCC and none with Clang, and more than 5% slower in 65 and 68.
 
-- **Finding the bucket is cheap, moving the key is not.** The vectorised tree takes 0.45 ns per 32-bit key for 256 buckets where the scalar loop of the paper takes 3.0, and 1.37 against 3.2 ns for 64-bit keys (GCC). Putting each key into its buffer is still scalar and takes about another 0.5 ns, and the block permutation 0.1 to 0.8 ns. One pass of vqsort in the level 2 cache takes under 0.1 ns per 32-bit key, so eight of them cost less than one 256-way split.
-- **It loses most with few distinct or equal keys**, up to 5.8× on a million equal 32-bit keys, because vqsort finishes those in one or two passes.
+- **Finding the bucket is cheap, moving the key is not.** The vectorised tree takes 0.45 ns per 32-bit key for 256 buckets where the scalar loop of the paper takes 3.0, and 1.37 against 3.2 ns for 64-bit keys (GCC). Putting each key into its buffer is still scalar and takes about another 0.5 ns, and the block permutation 0.1 to 0.8 ns. One pass of `vibes::sort` in the level 2 cache takes under 0.1 ns per 32-bit key, so eight of them cost less than one 256-way split.
+- **It loses most with few distinct or equal keys**, up to 5.8× on a million equal 32-bit keys, because `vibes::sort` finishes those in one or two passes.
 - **Ordered 64-bit keys** sort faster with `eastl::sort`, by up to 1.3× with GCC. `vibes::sort` loses to it there as well.
 
 **With threads it wins.** Speedup over single-threaded `vibes::sort` on random keys, GCC:
