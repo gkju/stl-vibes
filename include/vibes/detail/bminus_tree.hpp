@@ -143,10 +143,10 @@ public:
 
     // --------------------------------------------------------- searching
 
-#if VIBES_BMINUS_AVX512
+#if VIBES_BMINUS_AVX512 || VIBES_NARROW
     // Keys for which "equal" needs no rank in the leaf. Not floats, as -0.0 == 0.0.
     static constexpr bool exact = inner_guide == guide::number && Layout::leaf_guide == guide::number
-        && std::is_integral_v<Key> && (sizeof(Key) == 4 || sizeof(Key) == 8);
+        && std::is_integral_v<Key> && (sizeof(Key) == 4 || (sizeof(Key) == 8 && VIBES_NARROW != 16));
 #else
     static constexpr bool exact = false;
 #endif

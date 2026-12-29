@@ -1,5 +1,6 @@
 #pragma once
 
+#include "narrow_nodes.hpp"
 #include "text_hash.hpp"
 
 #include <algorithm>
@@ -366,8 +367,15 @@ protected:
         if constexpr (sizeof(Key) == 4) m = _mm512_cmpeq_epi32_mask(keys, _mm512_set1_epi32(std::bit_cast<int>(k)));
         else m = _mm512_cmpeq_epi64_mask(keys, _mm512_set1_epi64(std::bit_cast<long long>(k)));
 #else
-        m = 0;
-        for (unsigned i = 0; i < width; ++i) m |= static_cast<unsigned>(at.key[i] == k) << i;
+        // Vectors of two keys gain too little.
+#if VIBES_NARROW
+        if constexpr (VIBES_NARROW == 32 || sizeof(Key) == 4) m = narrow::match_cells<width + 1>(at.key, k);
+        else
+#endif
+        {
+            m = 0;
+            for (unsigned i = 0; i < width; ++i) m |= static_cast<unsigned>(at.key[i] == k) << i;
+        }
 #endif
         // The spare bit after the keys stays clear. The filter starts above
         // all comparison bits, including the lane containing the marks.
