@@ -557,9 +557,9 @@ int rank_compare_few(int lo, int hi, const Q& q, const Compare& comp, At at) {
     constexpr bool halve = WholeText;
 #endif
     if (hi - lo <= (halve ? 6 : 4)) {
-        // Comparing whole texts can take a call each, so compare the middle one first. With the
-        // lower middle, the search for the first keys is the short one.
-        if constexpr (halve) if (hi - lo > 3) {
+        // Comparing whole texts can take a call each, so compare the middle one of 5 or 6 first.
+        // Among 4, more wrong guesses with random keys cost more than that saves.
+        if constexpr (halve) if (hi - lo > 4) {
             const int middle = lo + (hi - lo - 1) / 2;
             if (Inclusive ? !comp(q, at(middle)) : comp(at(middle), q)) lo = middle + 1;
             else hi = middle;
