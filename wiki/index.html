@@ -3995,6 +3995,12 @@ File"><code>tests/unordered/unordered.cpp</code></td>
 <tr>
 <td data-l="
 
+File"><code>tests/unordered/nested.cpp</code></td>
+<td data-l="What is in it">Elements and allocators that use the table while it works on them</td>
+</tr>
+<tr>
+<td data-l="
+
 File"><code>bench/unordered/bench.cpp</code>, <code>bench/unordered/run.py</code></td>
 <td data-l="What is in it">One timing, and the script that runs all of them</td>
 </tr>
@@ -4012,7 +4018,7 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 </details>
 <details>
 <summary>Rules the code relies on</summary>
-<p>The tests check most of these after random operations, in <code>inspect</code> at the top of <code>tests/unordered/unordered.cpp</code>.</p>
+<p>The tests check most of these after random operations, in <code>tests/unordered/inspect.hpp</code>.</p>
 <p><strong>The table of <code>unordered</code></strong></p>
 <ul>
 <li>The number of groups is a power of two. The low bits of the mixed hash pick the first group, and the top bits make the tag and choose the filter bit.</li>
@@ -4021,6 +4027,7 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 <li>Filter bits are never cleared one by one. So each erasure from a group with any bit set lowers <code>limit_</code> by one. When the limit is reached, the table is rebuilt. It keeps its size if it was less than three quarters of the way to its normal limit.</li>
 <li><code>size_ &lt;= limit_</code> always. Several groups are at most 7/8 full. A single group may fill up completely, and with tags it can have room for just 3 or 7 cells.</li>
 <li><code>place()</code> can't fail. The element is built first, since its constructor may throw, and the table gets the pointer last.</li>
+<li>An element's own code can use the table while the element is built or destroyed, for example in a cache that fills itself. So the element takes its place in the block first, but isn't listed yet. If the table notes a change meanwhile, it searches for the key again. <code>erase</code> takes an element off the list before destroying it. Numbers, strings, and pairs and vectors of them can't do that, so they skip all of this. Elements still can't use the table while it is being cleared or assigned to, and can't swap it or move it away.</li>
 <li>A table without memory points at a shared empty group, so searches need no special case. Nothing may ever write to it.</li>
 </ul>
 <p><strong><code>unordered</code></strong></p>

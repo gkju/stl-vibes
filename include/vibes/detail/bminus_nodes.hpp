@@ -2,6 +2,7 @@
 
 #include "checked.hpp"
 #include "failure.hpp"
+#include "quiet.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -597,10 +598,6 @@ int find_cell(const T* a, int n, T x) noexcept {
 }
 
 // ------------------------------------------------------------------- memory
-
-// Whether allocating runs no code of the user's, which could change the same container.
-template<class A> inline constexpr bool std_allocator = false;
-template<class T> inline constexpr bool std_allocator<std::allocator<T>> = true;
 
 // A block from the user's allocator, aligned by hand because many allocators
 // ignore requests above 16 bytes. The size is a multiple of Unit.

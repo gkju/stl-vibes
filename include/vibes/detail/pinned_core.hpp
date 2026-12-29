@@ -7,7 +7,6 @@
 #include <initializer_list>
 #include <iterator>
 #include <tuple>
-#include <vector>
 
 // What vibes::set, map, multiset and multimap share. Elements live in blocks that
 // never move and the tree orders pointers to them, so references, pointers and
@@ -34,21 +33,6 @@ struct pinned_value<Key, void> {
     using type = Key;
     static const Key& key(const type& v) noexcept { return v; }
 };
-
-// Types that run no code of the user's when they are made from each other, copied or
-// destroyed. Other elements could use the container they are in while that happens.
-template<class T> inline constexpr bool quiet = std::is_scalar_v<T>;
-template<class T> inline constexpr bool quiet<const T> = quiet<T>;
-template<class T> inline constexpr bool quiet<T&> = quiet<T>;
-template<class T> inline constexpr bool quiet<T&&> = quiet<T>;
-template<class T, std::size_t N> inline constexpr bool quiet<T[N]> = quiet<T>;
-template<class T, std::size_t N> inline constexpr bool quiet<const T[N]> = quiet<T>;
-template<class C> inline constexpr bool quiet<std::basic_string<C>> = true;
-template<class C> inline constexpr bool quiet<std::basic_string_view<C>> = true;
-template<class T> inline constexpr bool quiet<std::vector<T>> = quiet<T>;
-template<class A, class B> inline constexpr bool quiet<std::pair<A, B>> = quiet<A> && quiet<B>;
-template<class... T> inline constexpr bool quiet<std::tuple<T...>> = (quiet<T> && ...);
-template<> inline constexpr bool quiet<std::piecewise_construct_t> = true;
 
 template<class Key, class Mapped> using value_of = typename pinned_value<Key, Mapped>::type;
 
