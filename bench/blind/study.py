@@ -117,6 +117,13 @@ def quiet_time():
     return path.exists() and any(a <= time.strftime('%H:%M') < b for a, b in re.findall(r'(\d\d:\d\d)-(\d\d:\d\d)', path.read_text()))
 
 
+def until_quiet():
+    """Seconds until the next of those times today."""
+    path, now = pathlib.Path(os.environ.get('STUDY_QUIET', '/nonexistent')), time.localtime()
+    starts = [60 * int(h) + int(m) for h, m in re.findall(r'(\d\d):(\d\d)-', path.read_text())] if path.exists() else []
+    return 0 if quiet_time() else min([60 * s - 3600 * now.tm_hour - 60 * now.tm_min - now.tm_sec for s in starts if s > 60 * now.tm_hour + now.tm_min], default=math.inf)
+
+
 class Turn:
     """The build lock. Others that wait for it get it after SLICE seconds, also in the middle of a build, which stands still meanwhile.
 
@@ -131,7 +138,9 @@ class Turn:
                     time.sleep(10)
                 try:
                     fcntl.flock(file, fcntl.LOCK_EX | (fcntl.LOCK_NB if self.yields else 0))
-                    break
+                    if not quiet_time(): # It may have begun while this waited.
+                        break
+                    fcntl.flock(file, fcntl.LOCK_UN)
                 except BlockingIOError:
                     time.sleep(random.uniform(5, 10))
             self.file, self.since = file, time.monotonic()
@@ -715,6 +724,10 @@ class Beside:
             if not self.file:
                 file = open(BENCH_LOCK, 'a')
                 fcntl.flock(file, fcntl.LOCK_EX)
+                while quiet_time():
+                    fcntl.flock(file, fcntl.LOCK_UN)
+                    time.sleep(10)
+                    fcntl.flock(file, fcntl.LOCK_EX)
                 self.file, self.since = file, time.monotonic()
             self.users += 1
 

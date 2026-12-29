@@ -199,12 +199,14 @@ def main():
         with open(study.BENCH_LOCK, 'a') as bench, open(study.BUILD_LOCK, 'a') as build:
             fcntl.flock(bench, fcntl.LOCK_EX) # In this order, as everyone does.
             fcntl.flock(build, fcntl.LOCK_EX)
+            if study.quiet_time():
+                continue
             try:
                 study.wait_until_quiet()
             except SystemExit as error:
                 print(time.strftime('%H:%M:%S'), error, flush=True)
             else:
-                stop.at = min(time.monotonic() + TURN, time.monotonic() + end - time.time())
+                stop.at = min(time.monotonic() + TURN, time.monotonic() + end - time.time(), time.monotonic() + study.until_quiet())
                 one_turn(work, lanes, todo, rng)
         print(time.strftime('%H:%M:%S'), 'left:', *(f"{p.package}/{p.job['name']}:{len(p.missing)}{'a' if p.off else ''}" for p in todo), flush=True)
         time.sleep(PAUSE if pathlib.Path(work.work / 'pool-runs').exists() else 3) # So that pool.py builds with all its processors for a turn.
