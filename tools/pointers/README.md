@@ -93,6 +93,8 @@ Build with C++20 or later, with Clang or GCC, and run the program's own tests. T
 
 These programs were switched without a change by hand. They gave the same output as before.
 
+These counts are from an earlier version of the checker. The current one is stricter and switches fewer containers.
+
 | Program | Containers switched | Algorithm calls | Compared |
 | --- | --- | --- | --- |
 | Ninja 1.11.1 | 39 of 42. The others are objects of a class that derives from a container | 7 | Its 382 tests |
@@ -147,6 +149,8 @@ It is a program too, and may have mistakes. These tests look for them, and the f
 ## Real programs
 
 These are the answers for some large programs, on 4 cores. Test programs in the same build are included. "By hand" means that the tool could not show it either way, so it uses types that keep their elements in place.
+
+These counts are from an earlier version of the checker. The current one is stricter and switches fewer containers.
 
 | Program | Files | Containers | `fast` | Not | By hand | Time |
 | --- | --- | --- | --- | --- | --- | --- |
