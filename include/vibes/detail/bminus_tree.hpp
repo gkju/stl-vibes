@@ -94,7 +94,8 @@ public:
     };
 
     tree() = default;
-    tree(tree&& o) noexcept { *this = std::move(o); }
+    // Not through the assignment, which would write each member twice.
+    tree(tree&& o) noexcept : nodes_(o.nodes_), inners_(o.inners_), rest_(o.rest_), size_(o.size_), root_(o.root_), height_(o.height_), room_(o.room_) { settle(o); }
     tree& operator=(tree&& o) noexcept {
         rest_ = o.rest_;
         room_ = o.room_;
@@ -103,13 +104,7 @@ public:
         root_ = o.root_;
         height_ = o.height_;
         size_ = o.size_;
-        o.forget();
-        if (root_ == null) return *this;
-        if constexpr (pinned) if (small()) {
-            seal();
-            return *this;
-        }
-        set_root(root_, height_);
+        settle(o);
         return *this;
     }
 
@@ -1475,6 +1470,13 @@ private:
     auto make_end() const noexcept {
         if constexpr (pinned) return typename Layout::end_type{tag()};
         else return none{};
+    }
+    // After taking everything from o: only the end marker or the root points to the container.
+    void settle(tree& o) noexcept {
+        o.forget();
+        if (root_ == null) return;
+        if constexpr (pinned) if (small()) return seal();
+        set_root(root_, height_);
     }
     void forget() noexcept {
         rest_ = nullptr;

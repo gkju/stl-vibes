@@ -317,7 +317,7 @@ public:
         : pinned_core(o.comp_, alloc_traits::select_on_container_copy_construction(o.alloc_)) { append_copy(o); }
     pinned_core(const pinned_core& o, const std::type_identity_t<Allocator>& alloc) : pinned_core(o.comp_, alloc) { append_copy(o); }
 
-    pinned_core(pinned_core&& o) noexcept(std::is_nothrow_copy_constructible_v<Compare>) : comp_(o.comp_), alloc_(std::move(o.alloc_)) { steal(o); }
+    pinned_core(pinned_core&& o) noexcept(std::is_nothrow_copy_constructible_v<Compare>) : comp_(o.comp_), alloc_(std::move(o.alloc_)), tree_(std::move(o.tree_)) {}
     pinned_core(pinned_core&& o, const std::type_identity_t<Allocator>& alloc) : pinned_core(o.comp_, alloc) {
         if (same_alloc(o)) steal(o);
         else append_move(o);
