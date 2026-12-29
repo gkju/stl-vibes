@@ -18,6 +18,9 @@ namespace vibes {
 // So do not free or change what it reads during a loop over iterators:
 // `for (auto* p : s) delete p;` is only safe if the comparator does not follow the
 // pointer. Use for_each for that, which never compares while it walks.
+//
+// Keys must not use the set from their own constructors or destructors. vibes::set
+// allows that.
 template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
 class fastset : public detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator> {
     using core = detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator>;

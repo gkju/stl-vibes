@@ -8,7 +8,8 @@ namespace vibes {
 // B- tree. Elements never move: references, pointers and iterators stay valid
 // until their element is erased. There is no extract, merge or node_type.
 // Erased memory is reused, and returned to the allocator by clear() and the
-// destructor.
+// destructor. While an element is made or erased, its own code may insert, erase,
+// clear or look up in the same set, but not swap or move it.
 template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
 class set : public detail::bminus::pinned_core<Key, void, Compare, Allocator> {
     using core = detail::bminus::pinned_core<Key, void, Compare, Allocator>;

@@ -595,6 +595,10 @@ int find_cell(const T* a, int n, T x) noexcept {
 
 // ------------------------------------------------------------------- memory
 
+// Whether allocating runs no code of the user's, which could change the same container.
+template<class A> inline constexpr bool std_allocator = false;
+template<class T> inline constexpr bool std_allocator<std::allocator<T>> = true;
+
 // A block from the user's allocator, aligned by hand because many allocators
 // ignore requests above 16 bytes. The size is a multiple of Unit.
 template<std::size_t Align, std::size_t Unit = alignof(std::max_align_t)>
@@ -757,8 +761,10 @@ public:
     template<class A>
     void reserve(const A& alloc, std::size_t k) {
         if (free_count_ + blocks_.left() >= k) [[likely]] return;
-        while (blocks_.left()) give(::new (blocks_.take()) Node);
-        blocks_.grow(alloc, k - free_count_);
+        do { // Once, unless the allocator itself adds to the container.
+            while (blocks_.left()) give(::new (blocks_.take()) Node);
+            blocks_.grow(alloc, k - free_count_);
+        } while (free_count_ + blocks_.left() < k);
     }
     void* take() noexcept {
         void* p = free_;
@@ -874,17 +880,18 @@ struct few_layout {
     static memory block(void* b, int room, int places) noexcept {
         return {static_cast<typename memory::unit*>(b), round(places_at(room) + sizeof(element) * static_cast<std::size_t>(places), align) / align};
     }
-    // A block that follows old. free_places becomes the list of its places.
     template<class A>
-    static void* make(const A& alloc, int room, void* old, int old_room, void*& free_places) {
+    static void* allocate(const A& alloc, int room, int places) {
+        return memory::allocate(alloc, places_at(room) + sizeof(element) * static_cast<std::size_t>(places)).aligned();
+    }
+    // Make b a block that follows old. free_places becomes the list of its places.
+    static void fill(void* b, int room, void* old, int old_room, void*& free_places) noexcept {
         const int places = room - old_room;
-        void* b = memory::allocate(alloc, places_at(room) + sizeof(element) * static_cast<std::size_t>(places)).aligned();
         ::new (b) std::uintptr_t(old ? reinterpret_cast<std::uintptr_t>(old) | static_cast<std::uintptr_t>(code_of_room(old_room)) : 0);
         std::byte* place = bytes(b) + places_at(room);
         free_places = place;
         for (int i = 1; i < places; ++i, place += sizeof(element)) ::new (static_cast<void*>(place)) free_place{reinterpret_cast<free_place*>(place + sizeof(element))};
         ::new (static_cast<void*>(place)) free_place{nullptr};
-        return b;
     }
 
     static void copy_keys(slot* to, const slot* from, int n) noexcept {

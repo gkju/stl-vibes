@@ -11,7 +11,9 @@ namespace vibes {
 // transparent lookup and erase_if, on a B- tree. Elements never move:
 // references, pointers and iterators stay valid until their element is erased.
 // There is no extract, merge or node_type. Erased memory is reused, and returned
-// to the allocator by clear() and the destructor.
+// to the allocator by clear() and the destructor. While an element is made or
+// erased, its own code may insert, erase, clear or look up in the same map, but not
+// swap or move it.
 template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
 class map : public detail::bminus::pinned_core<Key, T, Compare, Allocator> {
     using core = detail::bminus::pinned_core<Key, T, Compare, Allocator>;
@@ -82,9 +84,13 @@ private:
     }
     template<class Find, class K, class M>
     std::pair<iterator, bool> assign_at(Find find, K&& k, M&& m) {
-        const auto r = try_at(find, std::forward<K>(k), std::forward<M>(m));
-        if (!r.second) r.first->second = std::forward<M>(m); // Not moved from yet, as nothing was inserted.
-        return r;
+        typename core::cursor c;
+        if (find(c, k)) {
+            const iterator it = this->here(c);
+            it->second = std::forward<M>(m);
+            return {it, false};
+        }
+        return this->template add<true>(c, find, std::piecewise_construct, std::forward_as_tuple(std::forward<K>(k)), std::forward_as_tuple(std::forward<M>(m)));
     }
 };
 
