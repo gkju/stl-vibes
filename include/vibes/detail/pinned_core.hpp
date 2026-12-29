@@ -17,9 +17,9 @@ namespace vibes::detail::bminus {
 
 // An element and the leaf that lists it. The end of a container is a link with
 // no value, and its home is the tree itself, with bit 0 set.
-struct link { void* home; };
+struct VIBES_SHARED link { void* home; };
 template<class T>
-struct element : link {
+struct VIBES_SHARED element : link { // Shared, or the flags for it aren't either.
     union { T value; };
     element() noexcept {}
     ~element() {}
@@ -236,7 +236,7 @@ private:
     // that has happened, relocate() decides, without looking at a list that may be gone.
     // The first flag never changes while the program runs, so compilers can ask it once per loop.
     static bool moved_any() noexcept {
-        if (nodes::alone<bminus::element<value_type>>::wanted) [[unlikely]] return merged<value_type>::any.load(std::memory_order_relaxed);
+        if (nodes::can_move<bminus::element<value_type>>()) [[unlikely]] return merged<value_type>::any.load(std::memory_order_relaxed);
         return false;
     }
     bool current() const noexcept {

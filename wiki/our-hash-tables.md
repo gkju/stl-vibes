@@ -196,7 +196,7 @@ The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordere
 
 ## Where `unordered` differs from the standard
 
-- **`extract` and `merge` have a price.** Elements usually share blocks, so a single one can't be handed over. If a program uses node handles with some type, the tables of that type allocate every element by itself, as `std` does. Small tables are then slower to build and copy than `std`'s. Other programs lose nothing.
+- **`extract` and `merge` have a price.** Elements usually share blocks, so a single one can't be handed over. If a program uses node handles with some type, the tables of that type allocate every element by itself, as `std` does. Small tables are then slower to build and copy than `std`'s. Other programs lose nothing. Two kinds of programs have to be built with `-DVIBES_NODE_HANDLES=1`, or `extract` and `merge` can throw `std::logic_error`: those that load plugins at run time, and on macOS and Windows those with global containers that are filled before `main()`.
 - **There is no `unordered_multiset` or `unordered_multimap`** yet.
 - **Buckets are made up.** The table has no chains, so `bucket`, `bucket_size` and `begin(n)` work out which keys would share a bucket. The answers are consistent, but slower to get than in `std`. There are always exactly as many buckets as the table takes elements before it grows.
 - **`max_load_factor(x)` does nothing.** The standard allows that. There is never more than one element per bucket on average.

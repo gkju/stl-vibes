@@ -1,10 +1,14 @@
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -15,14 +19,61 @@
 // along, as extract(), merge() and insert(node_type&&) need. So a program that calls one of
 // them for some element type gets containers of that type that allocate each element by
 // itself, as std does. Nobody else pays: the compiler sees the calls when it instantiates
-// them, and a flag is set before the first ordinary global object is made.
+// them, and the linker tells the others, see sign.
+//
+// Without ELF there is only a flag, which is set too late for global containers that are filled
+// before it, and plugins loaded at run time come too late for all containers that are in use. A program
+// that has these can define VIBES_NODE_HANDLES as 1 for all its files. Then every container
+// allocates each element by itself. Otherwise extract() and merge() throw there.
 namespace vibes::detail::nodes {
 
-// Libraries share the flags below even if they hide their other symbols.
+// Libraries share the flags below even if they hide their other symbols, unless they hide the
+// type of the elements too.
 #if defined(__GNUC__)
 #define VIBES_SHARED [[gnu::visibility("default")]]
 #else
 #define VIBES_SHARED
+#endif
+
+#if defined(__GNUC__) && defined(__ELF__)
+#define VIBES_NODE_SIGNS 1
+#else
+#define VIBES_NODE_SIGNS 0
+#endif
+
+#if VIBES_NODE_SIGNS
+// A function node_handles(sign<name>) exists only if some file of the program, or of a library
+// linked to it, uses node handles with the type of that name. The others see a weak symbol without
+// a definition, whose address is null. That is settled before any code runs, also that of libraries,
+// which start before the program.
+// It is the name and not the type, because a type from an unnamed namespace would make the symbol
+// local to the file, and the linker would miss it. Two types can share a name, so the function also
+// says whose flag it means. GCC and Clang write some names differently, such as unsigned long.
+// Between a program and a library from two compilers only the flag is left for those.
+template<std::uint64_t Name>
+struct VIBES_SHARED sign {};
+template<class Element>
+consteval std::uint64_t name_of() {
+    std::string_view name = __PRETTY_FUNCTION__; // "... [with Element = the name; ...]", or without "with".
+    name.remove_prefix(name.find("Element = "));
+    name = name.substr(0, std::min(name.find(';'), name.rfind(']')));
+    std::uint64_t hash = 0xcbf29ce484222325;
+    for (std::size_t i = 0; i < name.size(); ++i) {
+        if (name[i] == ' ') continue;
+        if (name.substr(i).starts_with("__cxx11::")) i += 9;
+        hash = (hash ^ static_cast<unsigned char>(name[i])) * 0x100000001b3;
+    }
+    return hash;
+}
+template<class Element>
+struct signed_by;
+template<std::uint64_t Name>
+auto find_sign() noexcept {
+    extern const bool* node_handles(sign<Name>) __attribute__((weak, visibility("default")));
+    auto* at = &node_handles;
+    __asm__("" : "+r"(at)); // GCC sees too late that it is weak, and would think that it can't be null.
+    return at;
+}
 #endif
 
 // Which element types need memory of their own in this program.
@@ -30,7 +81,15 @@ template<class Element>
 struct VIBES_SHARED alone {
     static inline bool wanted = false;
     struct request {
-        request() noexcept { wanted = true; }
+        request() noexcept {
+#if VIBES_NODE_SIGNS
+            // Declared before it is defined, or Clang ignores that it is visible.
+            const auto at = find_sign<name_of<Element>()>();
+            (void)sizeof(signed_by<Element>);
+            __asm__("" : : "r"(at)); // So the function is really there.
+#endif
+            wanted = true;
+        }
         void make() const noexcept {}
     };
 #if defined(__GNUC__) && defined(__ELF__)
@@ -38,14 +97,47 @@ struct VIBES_SHARED alone {
 #endif
     static inline request requested{};
 };
+#if VIBES_NODE_SIGNS
+template<class Element>
+struct signed_by {
+    [[gnu::visibility("default")]] friend const bool* node_handles(sign<name_of<Element>()>) { return &alone<Element>::wanted; }
+};
+#endif
+
+// For a container that gets its first memory.
+template<class Element>
+bool wanted_alone() noexcept {
+#if defined(VIBES_NODE_HANDLES) && VIBES_NODE_HANDLES
+    return true;
+#else
+    if (alone<Element>::wanted) return true;
+#if VIBES_NODE_SIGNS
+    // If libraries hide the flags from each other, iterators couldn't tell that merge() moved an element.
+    if (const auto there = find_sign<name_of<Element>()>()) [[unlikely]] return there({}) == &alone<Element>::wanted;
+#endif
+    return false;
+#endif
+}
+
+// Whether the program can have moved an element with merge(). Never changes while it runs.
+template<class Element>
+bool can_move() noexcept {
+#if defined(VIBES_NODE_HANDLES) && VIBES_NODE_HANDLES
+    return true;
+#else
+    return alone<Element>::wanted;
+#endif
+}
+
 // Instantiating this is what counts, not calling it.
 template<class Element>
 void want() noexcept { alone<Element>::requested.make(); }
 
-// Only possible if a plugin was loaded at run time, or a library hides its symbols, and only
-// one side uses nodes. Moving the element instead would break pointers without a word.
+// Only for the cases above, or if a library hides its symbols and only one side uses nodes.
+// Moving the element instead would break pointers without a word.
 [[noreturn]] inline void refuse() {
-    constexpr const char* why = "vibes: extract() or merge() on a container made by a library that was built without them";
+    constexpr const char* why = "vibes: extract() or merge() on a container that was filled before the program was known to use them. "
+                                "Build all of it with -DVIBES_NODE_HANDLES=1";
 #if defined(__cpp_exceptions)
     throw std::logic_error(why);
 #else

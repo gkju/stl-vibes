@@ -888,7 +888,7 @@ public:
     bool alone() const noexcept { return alone_; }
     // A container decides when it gets its first memory.
     bool chooses_alone() noexcept requires(pinned) {
-        if (nodes::alone<typename few::element>::wanted) [[unlikely]] if (small() && room_ == 0) alone_ = true;
+        if (small() && room_ == 0 && nodes::wanted_alone<typename few::element>()) [[unlikely]] alone_ = true;
         return alone_;
     }
     void be_alone() noexcept { alone_ = true; }

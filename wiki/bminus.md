@@ -129,7 +129,7 @@ This is still not allowed: changing the container from a comparator, from a dest
 
 The members are those of C++23, and the code needs a C++20 compiler. GCC 13 is new enough. The [tests of libstdc++ and libc++](https://github.com/gkju/stl-vibes/blob/main/tests/standard/README.md) run on our types, and every failure that is left is listed there.
 
-- **`extract` and `merge` have a price** (C++17). Elements usually share blocks, so a single one can't be handed over. If a program uses node handles with some type, the containers of that type allocate every element by itself, as `std` does. Containers of that type then take more time and memory, and with few elements they are slower to build and copy than `std`'s. Other programs lose nothing.
+- **`extract` and `merge` have a price** (C++17). Elements usually share blocks, so a single one can't be handed over. If a program uses node handles with some type, the containers of that type allocate every element by itself, as `std` does. Containers of that type then take more time and memory, and with few elements they are slower to build and copy than `std`'s. Other programs lose nothing. Two kinds of programs have to be built with `-DVIBES_NODE_HANDLES=1`, or `extract` and `merge` can throw `std::logic_error`: those that load plugins at run time, and on macOS and Windows those with global containers that are filled before `main()`.
 - It isn't `constexpr` (C++26).
 - Keys must be complete types where the container is declared. Mapped types may be incomplete.
 - `--end()` takes a few steps down the tree, not constant time. So does finding the next leaf in a bad case.

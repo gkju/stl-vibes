@@ -249,9 +249,10 @@ void others_pay_nothing() {
     CHECK(memory.calls < 60);
 }
 
-// As if the table came from a library that was loaded later.
+// As if the table came from a library that was loaded later. With ELF the flag alone doesn't decide,
+// and ../ordered/plugin.cpp loads a real one.
 void strangers() {
-#if defined(__cpp_exceptions)
+#if defined(__cpp_exceptions) && !VIBES_NODE_SIGNS
     using set = vibes::unordered_set<char>;
     bool& wanted = vibes::detail::nodes::alone<vibes::detail::hashing::element<char, false, std::allocator<char>>>::wanted;
     CHECK(wanted);

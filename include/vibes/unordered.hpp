@@ -22,11 +22,11 @@ namespace detail::hashing {
 
 // ------------------------------------------------------------------- arena
 
-template<bool> struct saved_hash { std::uint64_t hash; };
-template<> struct saved_hash<false> {};
+template<bool> struct VIBES_SHARED saved_hash { std::uint64_t hash; };
+template<> struct VIBES_SHARED saved_hash<false> {};
 
 template<class Value, bool SavesHash, class Allocator>
-struct element : saved_hash<SavesHash> {
+struct VIBES_SHARED element : saved_hash<SavesHash> { // Shared, or the flags for it aren't either.
     // Whether code of the user's may run while an element is made or destroyed. It can use
     // the container, so everything has to be in order by then.
     static constexpr bool busy = !(std_allocator<Allocator> && quiet<Value>);
@@ -335,7 +335,7 @@ private:
     block* new_block(const A& alloc, Size size) {
         block* b = spare_;
         if (!b) {
-            if (nodes::alone<typename Lone::plain>::wanted && untouched()) [[unlikely]] return add_alone(alloc);
+            if (untouched() && nodes::wanted_alone<typename Lone::plain>()) [[unlikely]] return add_alone(alloc);
             const std::size_t n = std::min<std::size_t>(most, size());
             b = static_cast<block*>(allocate_block(alloc, block::header() + n * sizeof(Element)));
             ::new (static_cast<void*>(b)) block; // Whoever links it sets the pointers.
