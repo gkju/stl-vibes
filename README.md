@@ -15,39 +15,10 @@ C++20 · headers only · nothing to install · Apache 2.0 · **[experimental](#s
 
 ## Try it
 
-**See it on your machine.** This counts the words of a generated text and sorts them by frequency, first with `std::unordered_map` and `std::sort`, then with ours, and prints the seconds each one takes. On a Ryzen 9 9950X3D (Zen 5) with GCC 15.2, ours is about 1.9× as fast.
+### Speed up a whole project
 
 ```sh
 git clone https://github.com/gkju/stl-vibes
-for lib in 0 2; do   # 0 is std, 2 is stl-vibes
-  g++ -std=c++20 -O3 -march=native -Istl-vibes/include -DLIBRARY=$lib \
-    stl-vibes/bench/classic/word_frequency.cpp -o words$lib
-  ./words$lib 2000000 1
-done
-```
-
-**Use it in your code.** Point the compiler at `include` and change the names:
-
-```diff
--#include <algorithm>
--#include <map>
-+#include <vibes/map.hpp>
-+#include <vibes/sort.hpp>
-
--std::map<std::string, int> stock;
-+vibes::map<std::string, int> stock;
-
--std::sort(prices.begin(), prices.end());
-+vibes::sort(prices.begin(), prices.end());
-```
-
-```sh
-g++ -std=c++20 -O3 -march=native -Istl-vibes/include app.cpp -o app
-```
-
-## Speed up a whole project
-
-```sh
 # Ubuntu 24.04. On 26.04, 21 instead of 18
 sudo apt install cmake ninja-build g++ clang-18 libclang-18-dev llvm-18-dev
 python3 stl-vibes/tools/switch.py path/to/project
@@ -70,6 +41,39 @@ cmake --build build-vibes
 It works with CMake, Ninja and Make, and only uses types that keep elements in place. It refuses to link a program if it finds a library that was built with the original containers and may exchange them. [How it works and what it can't do](tools/drop-in/README.md)
 
 </details>
+
+### Use it in your code
+
+Point the compiler at `include` and change the names:
+
+```diff
+-#include <algorithm>
+-#include <map>
++#include <vibes/map.hpp>
++#include <vibes/sort.hpp>
+
+-std::map<std::string, int> stock;
++vibes::map<std::string, int> stock;
+
+-std::sort(prices.begin(), prices.end());
++vibes::sort(prices.begin(), prices.end());
+```
+
+```sh
+g++ -std=c++20 -O3 -march=native -Istl-vibes/include app.cpp -o app
+```
+
+### See it on your machine
+
+This counts the words of a generated text and sorts them by frequency, first with `std::unordered_map` and `std::sort`, then with ours, and prints the seconds each one takes. On a Ryzen 9 9950X3D (Zen 5) with GCC 15.2, ours is about 1.9× as fast.
+
+```sh
+for lib in 0 2; do   # 0 is std, 2 is stl-vibes
+  g++ -std=c++20 -O3 -march=native -Istl-vibes/include -DLIBRARY=$lib \
+    stl-vibes/bench/classic/word_frequency.cpp -o words$lib
+  ./words$lib 2000000 1
+done
+```
 
 ## What's inside
 
