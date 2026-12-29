@@ -1039,6 +1039,11 @@ private:
 #endif
         if constexpr (keeps_keys) {
             auto* p = index_.template lookup_key<true>(hash_with(hash_, k), k);
+#if VIBES_NARROW == 32 && defined(__clang__)
+            // A cell in use is never null. Knowing that, find(k) != end() doesn't wait for it.
+            // GCC then guesses in hash joins too, where that loses, and Clang gains only with AVX2.
+            if (p && !p->get()) __builtin_unreachable();
+#endif
             return p ? It(*p) : It();
         } else {
             if (only_keys && size() < 2) {

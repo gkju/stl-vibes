@@ -389,7 +389,18 @@ protected:
     void expect(std::size_t) const noexcept {}
     void fetch(std::size_t g) const noexcept { prefetch(groups_ + g); }
 
-    bool overflowed(std::size_t g, const probe& p) const noexcept { return groups_[g].marks & p.bit; }
+    bool overflowed(std::size_t g, const probe& p) const noexcept {
+#if VIBES_NARROW && defined(__GNUC__) && !defined(__clang__) && defined(__x86_64__)
+        // GCC uses the zero of a & again as the null that a failed search returns. What the
+        // caller makes of that then waits for this group to arrive from memory, although the
+        // CPU has guessed the answer long ago. With AVX-512 this costs hash joins more than it gains.
+        bool yes;
+        asm("test %2, %1" : "=@ccnz"(yes) : "r"(groups_[g].marks), "r"(p.bit));
+        return yes;
+#else
+        return groups_[g].marks & p.bit;
+#endif
+    }
     bool overflowed(std::size_t g) const noexcept { return groups_[g].marks >> half; }
     void set_overflow(std::size_t g, const probe& p) noexcept { groups_[g].marks |= p.bit; }
     template<class C>
