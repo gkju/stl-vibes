@@ -942,11 +942,18 @@ struct row_layout {
     static constexpr std::size_t size(int room) noexcept { return round(mapped_at(room) + (with_mapped ? sizeof(Mapped) * static_cast<std::size_t>(room) : 0), align); }
 
     // At least n, and what else fits in the block malloc() uses for that many.
-    static constexpr int room_for(int n) noexcept {
+    static constexpr int room_for(int n) noexcept { return rooms.of[n]; }
+    static constexpr int fitting(int n) noexcept {
         const std::size_t usable = std::max<std::size_t>(24, round(size(n) + 8, 16) - 8);
         while (n < limit && size(n + 1) <= usable) ++n;
         return n;
     }
+    struct table { std::uint8_t of[limit + 1]; };
+    static constexpr table rooms = [] {
+        table t{};
+        for (int n = 1; n <= limit; ++n) t.of[n] = static_cast<std::uint8_t>(fitting(n));
+        return t;
+    }();
     static constexpr int first_room = room_for(size(1) > 64 ? 1 : 2);
     static int room_after(int n) noexcept { return n == 0 ? first_room : n >= limit * 3 / 4 ? limit : room_for(std::min(2 * n, limit)); }
 
