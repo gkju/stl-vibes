@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <iterator>
 #include <limits>
 #include <map>
@@ -135,6 +136,17 @@ struct inspect {
     }
 };
 } // namespace vibes::detail::hashing
+
+// The standard has no hash for these strings, so a program may bring its own.
+using byte_text = std::basic_string<unsigned char>;
+template<>
+struct std::hash<byte_text> {
+    static inline int calls = 0;
+    std::size_t operator()(const byte_text& s) const noexcept {
+        ++calls;
+        return s.size();
+    }
+};
 
 // All of these are equal, but their hashes differ. The standard forbids that, but std compares hashes first and keeps
 // such keys apart, so we must too.
@@ -1057,6 +1069,121 @@ void local_iterators(std::size_t largest = 3000) {
     while (s.size() < 1000) s.insert(fresh(s));
     CHECK(count >= 1000 && s.bucket_count() == count);
 }
+// Strings of every length, with any characters. The tables hash them in their own way.
+template<class Map>
+void texts() {
+    using key = typename Map::key_type;
+    using letter = typename key::value_type;
+    std::vector<std::basic_string<letter>> words;
+    for (std::size_t n = 0; n < 200; ++n) {
+        words.emplace_back(n, letter(0));
+        if (!n) continue;
+        for (const std::size_t i : {std::size_t{0}, n / 2, n - 1})
+            for (const int c : {1, 200}) {
+                words.push_back(words[words.size() - 1]);
+                std::fill(words.back().begin(), words.back().end(), letter(0));
+                words.back()[i] = static_cast<letter>(c);
+            }
+    }
+    std::sort(words.begin(), words.end());
+    words.erase(std::unique(words.begin(), words.end()), words.end());
+    std::shuffle(words.begin(), words.end(), std::mt19937(7));
+    for (const std::size_t most : {std::size_t{1}, std::size_t{4}, std::size_t{5}, std::size_t{16}, std::size_t{17}, words.size() / 2}) {
+        Map m;
+        for (std::size_t i = 0; i < most; ++i) CHECK(m.try_emplace(key(words[i]), static_cast<int>(i)).second);
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            // Copies of exactly the right size, so that sanitizers see a read past the end.
+            const std::vector<letter> copy(words[i].begin(), words[i].end());
+            const key k(copy.data(), copy.size());
+            CHECK(m.contains(k) == (i < most));
+            if (i < most) CHECK(m.at(k) == static_cast<int>(i) && !m.try_emplace(k, -1).second);
+        }
+        for (std::size_t i = 0; i < words.size(); ++i) CHECK(m.erase(key(words[i])) == (i < most));
+        CHECK(m.empty());
+    }
+}
+
+// Its own data() and size() say nothing about the text that it converts to.
+struct named {
+    std::string name;
+    int number;
+    operator std::string_view() const noexcept { return name; }
+    const int* data() const noexcept { return &number; }
+    std::size_t size() const noexcept { return 1; }
+    friend bool operator==(const named& a, const named& b) noexcept { return a.name == b.name; }
+};
+
+// == of containers with the same elements in another order, or with one that differs in its key or value.
+template<class Map>
+void compared() {
+    using key = typename Map::key_type;
+    const auto text = [](int i) { return std::string(static_cast<std::size_t>(i * 7 % 150), 'k') + std::to_string(i); };
+    const auto make = [&](int i) { if constexpr (std::is_arithmetic_v<key>) return static_cast<key>(i); else return key(text(i)); };
+    for (int n = 0; n < 40; ++n) {
+        Map a, b, erased;
+        for (int i = 0; i < n; ++i) a.emplace(make(i), i);
+        for (int i = n; i-- > 0;) b.emplace(make(i), i);
+        for (int i = -1; i < n; ++i) erased.emplace(i < 0 ? make(1000) : make(i), i);
+        CHECK(!(a == erased) && !(erased == a));
+        erased.erase(make(1000));
+        CHECK(a == b && b == a && a == a && a == erased && erased == a);
+        for (int i = 0; i < n; ++i) {
+            b.at(make(i)) = -1;
+            CHECK(!(a == b) && !(b == a));
+            b.erase(make(i));
+            b.emplace(make(i + 100), i);
+            CHECK(!(a == b) && !(b == a));
+            b.erase(make(i + 100));
+            b.emplace(make(i), i);
+            CHECK(a == b && b == a);
+        }
+    }
+}
+// Keys that the program calls equal still have to be equal with ==, as in std.
+template<template<class, class, class> class Set>
+void compared_with_own_equal() {
+    struct hash { std::size_t operator()(const std::string& s) const { return s.size(); } };
+    struct equal { bool operator()(const std::string& a, const std::string& b) const { return a.size() == b.size(); } };
+    for (std::size_t n = 1; n < 30; ++n) {
+        Set<std::string, hash, equal> a, b, c;
+        for (std::size_t i = 0; i < n; ++i) a.insert(std::string(i, 'a')), b.insert(std::string(i, 'a')), c.insert(std::string(i, i + 1 == n ? 'b' : 'a'));
+        CHECK(a == b && (a == c) == (n == 1));
+    }
+}
+
+// Keys that only convert to the string that the hash takes, or have a hash that isn't the standard's.
+template<template<class, class, class> class Set>
+void not_quite_strings() {
+    std::vector<std::string> words;
+    for (int i = 0; i < 300; ++i) words.push_back(std::string(static_cast<std::size_t>(i % 40), 'x') + std::to_string(i));
+    const std::vector<std::string> again = words;
+    Set<const char*, std::hash<std::string_view>, std::equal_to<std::string_view>> pointers;
+    Set<named, std::hash<std::string_view>, std::equal_to<named>> objects;
+    Set<std::filesystem::path, std::hash<std::string>, std::equal_to<std::filesystem::path>> paths;
+    Set<byte_text, std::hash<byte_text>, std::equal_to<byte_text>> bytes;
+    const auto byte = [](const std::string& s) { return byte_text(s.begin(), s.end()); };
+    std::hash<byte_text>::calls = 0;
+    for (std::size_t n = 0; n < words.size(); ++n) {
+        pointers.insert(words[n].c_str());
+        objects.insert(named{words[n], static_cast<int>(n)});
+        paths.insert(std::filesystem::path(words[n]));
+        bytes.insert(byte(words[n]));
+        if (n > 8 && n % 50) continue;
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            CHECK(pointers.contains(again[i].c_str()) == (i <= n));
+            CHECK(objects.contains(named{again[i], -1}) == (i <= n));
+            CHECK(paths.contains(std::filesystem::path(again[i])) == (i <= n));
+            CHECK(bytes.contains(byte(again[i])) == (i <= n));
+        }
+    }
+    CHECK(std::hash<byte_text>::calls >= 300);
+    for (const std::string& w : again) CHECK(pointers.erase(w.c_str()) && objects.erase(named{w, -1}) && paths.erase(w) && bytes.erase(byte(w)));
+    CHECK(pointers.empty() && objects.empty() && paths.empty() && bytes.empty());
+}
+template<class K, class H, class E> using std_set = std::unordered_set<K, H, E>;
+template<class K, class H, class E> using stable_set = vibes::unordered_set<K, H, E>;
+template<class K, class H, class E> using fast_set = vibes::fast_unordered_set<K, H, E>;
+template<class K, class H, class E> using fastfast_set = vibes::fastfast_unordered_set<K, H, E>;
 
 [[maybe_unused]] void basics() {
     interface();
@@ -1090,6 +1217,23 @@ void local_iterators(std::size_t largest = 3000) {
     exceptions<vibes::fast_unordered_map<tracked, tracked, tracked_hash>>();
     exceptions<vibes::fastfast_unordered_map<std::uint64_t, tracked, tracked_hash>>();
     few_without_table();
+    texts<vibes::unordered_map<std::string, int>>();
+    texts<vibes::unordered_map<std::string_view, int>>();
+    texts<vibes::unordered_map<std::wstring, int>>();
+    texts<vibes::unordered_map<std::u16string_view, int>>();
+    texts<vibes::fast_unordered_map<std::string, int>>();
+    texts<vibes::fast_unordered_map<std::string_view, int>>();
+    compared<std::unordered_map<std::string, int>>();
+    compared<vibes::unordered_map<std::string, int>>();
+    compared<vibes::unordered_map<std::string, int, std::hash<std::string>, std::equal_to<>>>();
+    compared<vibes::unordered_map<int, int>>();
+    compared<vibes::unordered_map<double, int>>();
+    compared_with_own_equal<std_set>();
+    compared_with_own_equal<stable_set>();
+    not_quite_strings<std_set>();
+    not_quite_strings<stable_set>();
+    not_quite_strings<fast_set>();
+    not_quite_strings<fastfast_set>();
     for (const int most : {1, 4, 5, 8, 100}) {
         hashes_come_first<vibes::unordered_map<alike, int>>(most);
         hashes_come_first<vibes::unordered_map<alike, int, id_hash, any_equal>>(most);
