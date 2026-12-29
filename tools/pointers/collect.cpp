@@ -1919,7 +1919,7 @@ public:
     void overrides(const CXXMethodDecl* m, sym id) {
         for (const auto* o : m->overridden_methods()) {
             if (!f_.foreign(o)) f_.out.overriders.emplace_back(f_.text(f_.id(o)), id);
-            else if (!o->getParent()->isInStdNamespace() || isa<CXXDestructorDecl>(o)) w_.given_away(m); // The library may call it at any time.
+            else if (!o->getParent()->isInStdNamespace() || isa<CXXDestructorDecl>(o)) w_.given_away(m), f_.out.overriders.emplace_back(f_.text(any_override), id); // The library may call it at any time.
             else for (const char* to : {any_function, any_override}) f_.out.overriders.emplace_back(f_.text(to), id);
             overrides(o, id);
         }

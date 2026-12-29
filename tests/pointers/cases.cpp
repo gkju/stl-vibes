@@ -22,6 +22,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <memory_resource>
 #include <mutex>
 #include <new>
 #include <numeric>
@@ -4640,6 +4641,28 @@ int main() {
     long& a = m[1];
     s.imbue(std::locale::classic());
     printf("%ld\n", a);
+}
+
+//# overrides_a_memory_resource: stable, stable
+std::map<int, long> m, n;
+struct counts : std::pmr::memory_resource {
+    void* do_allocate(std::size_t size, std::size_t) override { return std::malloc(size); }
+    void do_deallocate(void* p, std::size_t, std::size_t) override { fill(m), std::free(p); }
+    bool do_is_equal(const std::pmr::memory_resource& o) const noexcept override { return this == &o; }
+};
+struct error : std::exception { ~error() { fill(n); } };
+int main() {
+    counts c;
+    std::pmr::unsynchronized_pool_resource pool(&c);
+    static_cast<void>(pool.allocate(100));
+    std::shared_ptr<std::exception> e(static_cast<std::exception*>(new error));
+    m[1] = 5;
+    long& a = m[1];
+    pool.release();
+    n[1] = 6;
+    long& b = n[1];
+    e.reset();
+    printf("%ld %ld\n", a, b);
 }
 
 //# exception_ptr_ends_one: stable, stable

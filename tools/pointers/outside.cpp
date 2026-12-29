@@ -135,7 +135,7 @@ bool outside::known(const FunctionDecl* d) const {
 // Whether a class of the library was made for something of the program.
 bool outside::about_the_program(const CXXRecordDecl* r, int depth) {
     if (!r || depth > 6) return depth > 6;
-    if (!f_.foreign(r)) return true;
+    if (!f_.foreign(r) || open(r)) return true;
     return file::any_type_arg(r, [&](QualType a) {
         while (!a.isNull() && (a->isPointerType() || a->isReferenceType())) a = a->getPointeeType();
         return !a.isNull() && (a->isFunctionType() || a->isMemberPointerType() || about_the_program(record(a), depth + 1));
@@ -163,6 +163,7 @@ const outside::step& outside::look(const FunctionDecl* d) {
     if (const auto it = steps_.find(d); it != steps_.end()) return it->second;
     step s;
     const auto* b = body_of(d);
+    if (const auto* m = dyn_cast<CXXMethodDecl>(d); m && m->isVirtual() && f_.foreign(m) && open(m->getParent())) s.own.overridden = true;
     const auto name = d->getIdentifier() ? d->getName() : "";
     if (in(name, {"_M_start_thread", "pthread_create", "thrd_create"})) s.own.threads = s.own.indirect = true;
     if (!b) {
@@ -173,7 +174,7 @@ const outside::step& outside::look(const FunctionDecl* d) {
         // Compiled functions for streams, locales and errors call virtual functions of these.
         const auto calls = [&](const CXXRecordDecl* r) { return r && f_.foreign(r) && (open(r) || (r->getIdentifier() && in(r->getName(), {"locale", "error_code", "error_condition"}))); };
         const auto* m = dyn_cast<CXXMethodDecl>(d);
-        s.own.overridden = (m && calls(m->getParent())) || llvm::any_of(d->parameters(), [&](const ParmVarDecl* p) { return calls(record(p->getType()->isPointerType() ? p->getType()->getPointeeType() : p->getType())); });
+        s.own.overridden |= (m && calls(m->getParent())) || llvm::any_of(d->parameters(), [&](const ParmVarDecl* p) { return calls(record(p->getType()->isPointerType() ? p->getType()->getPointeeType() : p->getType())); });
     } else {
         walker w(*this, s, b);
         if (const auto* c = dyn_cast<CXXConstructorDecl>(b)) for (const auto* i : c->inits()) if (i->getInit()) w.TraverseStmt(const_cast<Expr*>(i->getInit()));
