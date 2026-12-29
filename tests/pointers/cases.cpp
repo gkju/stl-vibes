@@ -5544,4 +5544,17 @@ int main() {
     std::advance(i, 1);
     printf("%d %d %d %d\n", *std::next(a.begin()), *std::next(a.begin(), a.size() / 2), i->second, *--a.end());
     for (auto r = std::make_reverse_iterator(a.end()); r != std::make_reverse_iterator(a.begin()); ++r) printf("%d\n", *r);
+
+//# emplaced_with_wrapper: stable, stable
+struct plain_wrapper {
+    std::reference_wrapper<int> at;
+    int more;
+};
+int main() {
+    std::map<int, int> a{{1, 1}}, b{{1, 2}};
+    std::vector<plain_wrapper> v;
+    v.emplace_back(a[1], 1);
+    const auto u = std::make_unique<plain_wrapper>(b[1], 1);
+    for (int i = 9; i < 2000; ++i) a[i], b[i];
+    printf("%d %d\n", v[0].at.get(), u->at.get());
 }
