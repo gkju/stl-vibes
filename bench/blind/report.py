@@ -2,6 +2,7 @@
 """Turns the records of study.py into tables. README.md defines the outcomes.
 
     report.py DIR      writes candidates.csv and outcomes.csv next to this file, and prints the shares
+    report.py DIR fields   the same for the second study, FIELDS.md: fields-profiles.csv, fields-outcomes.csv and, once every project has an outcome, fields-results.json
     report.py DIR 10   also writes the interim report on the first 10 projects to blind.json, once all of them have an outcome
 """
 import collections, csv, json, math, pathlib, random, statistics, subprocess, sys
@@ -44,6 +45,17 @@ def choose(work):
             group = 'little STL' if profile['fails'] == ['stl_share'] else 'limited elsewhere'
             checks[group] += 1
             roles[package] = f'check: {group}' if checks[group] <= CHECK[group] else group
+    return roles
+
+
+def choose_fields(work):
+    """The projects of FIELDS.md: in the study if they spend a tenth of their cycles in the STL."""
+    roles = {}
+    for row in rows_of(HERE / 'fields.csv'):
+        if row['verdict'] == 'yes':
+            state = state_of(work, row['package'])
+            share = state.get('profile', {}).get('average', {}).get('stl_share')
+            roles[row['package']] = state.get('outcome', 'to do') if share is None else 'study' if share >= .1 else 'little STL'
     return roles
 
 
@@ -153,6 +165,21 @@ def interim(work, roles, rows, size):
     return 'written'
 
 
+def fields_results(work, roles, rows):
+    chosen = [p for p, role in roles.items() if role == 'study']
+    if todo := [p for p, role in roles.items() if role == 'to do']:
+        return f"not profiled: {', '.join(todo)}"
+    if not chosen:
+        return 'no project spends a tenth of its cycles in the STL'
+    main_result, other = (results_for(rows, target, chosen) for target in TARGETS)
+    if todo := [f"{p['name']} ({part['march']})" for part in (main_result, other) for p in part['projects'] if p['outcome'] == 'to do']:
+        return f"no outcome yet: {', '.join(todo)}"
+    shares = {p: state_of(work, p).get('profile', {}).get('average', {}).get('stl_share') for p in roles}
+    (HERE / 'fields-results.json').write_text(json.dumps({'chosen_because': 'fields that lean on containers', 'listed': len(roles), 'stl_shares': shares,
+        'commit': (work / 'tool' / 'commit').read_text().strip()} | main_result | {'without_avx512': other}, indent=1) + '\n')
+    return 'written'
+
+
 def write(path, rows):
     fields = list(dict.fromkeys(name for row in rows for name in row))
     with path.open('w', newline='') as file:
@@ -163,13 +190,14 @@ def write(path, rows):
 
 def main():
     work, roles = pathlib.Path(sys.argv[1]), None
-    roles = choose(work)
-    write(HERE / 'candidates.csv', [{'package': p, 'role': role} | state_of(work, p).get('profile', {}).get('average', {}) for p, role in roles.items()])
+    fields = sys.argv[2:] == ['fields']
+    roles = choose_fields(work) if fields else choose(work)
+    write(HERE / ('fields-profiles.csv' if fields else 'candidates.csv'), [{'package': p, 'role': role} | state_of(work, p).get('profile', {}).get('average', {}) for p, role in roles.items()])
     study = [p for p, role in roles.items() if role == 'study']
     profiled = [p for p in roles if state_of(work, p).get('profile', {}).get('average')]
     print(f'{len(roles)} candidates, {len(profiled)} with a profile, {len(study)} in the study')
     rows = [{'role': roles[p]} | outcome(work, p, kind, target) for kind in KINDS for target in TARGETS for p in roles if roles[p] == 'study' or roles[p].startswith('check')]
-    write(HERE / 'outcomes.csv', rows)
+    write(HERE / ('fields-outcomes.csv' if fields else 'outcomes.csv'), rows)
     for kind in KINDS:
         for target in TARGETS:
             some = [r for r in rows if (r['kind'], r['target'], r['role']) == (kind, target, 'study')]
@@ -185,7 +213,9 @@ def main():
             if ratios:
                 false[verdict(*speedup(ratios, f'{p} {target} again')[1:])] += 1
     print('control, the same build against itself:', dict(false))
-    if len(sys.argv) > 2:
+    if fields:
+        print('results:', fields_results(work, roles, rows))
+    elif len(sys.argv) > 2:
         print('interim report:', interim(work, roles, rows, int(sys.argv[2])))
 
 

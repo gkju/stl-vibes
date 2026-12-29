@@ -298,7 +298,7 @@ def uncover(study, package):
 
 def dependencies(study, package, version):
     if 'dependencies' not in study.state(package):
-        done = install(study, f'deps/{package}', ['base', 'packages'], f'fakeroot-sysv apt-get -y -P nodoc --arch-only build-dep {package}={version}')
+        done = install(study, f'deps/{package}', ['base', 'packages'], f'fakeroot-sysv apt-get -y -P nodoc --arch-only build-dep {package}={version}' + ''.join(f' && fakeroot-sysv apt-get -y install {p}' for p in specification(package).get('packages', [])))
         uncover(study, package)
         study.record(package, version=version, dependencies='ok' if done.returncode == 0 else done.stderr[-2000:])
     return study.state(package)['dependencies'] == 'ok'
@@ -392,7 +392,7 @@ def test(study, package, build):
     system, out = build_system(study, package, build), study.work / 'builds' / package / build / 'out'
     for _ in range(3):
         if system == 'cmake':
-            command, report = f'ctest -j4 --timeout 300 --output-junit /study/build/study-tests.xml', out / 'study-tests.xml'
+            command, report = f"ctest -j4 --timeout 300 --output-junit /study/build/study-tests.xml {shlex.join(specification(package).get('tests', []))}", out / 'study-tests.xml'
         else:
             command, report = f'meson test --no-rebuild --num-processes 4', out / 'meson-logs' / 'testlog.junit.xml'
         report.unlink(missing_ok=True)

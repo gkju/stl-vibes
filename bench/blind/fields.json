@@ -163,9 +163,6 @@
    "-DWITH_QT=NO",
    "-DWITH_VTK=OFF"
   ],
-  "packages": [
-   "libbenchmark-dev"
-  ],
   "jobs": [
    {
     "program": "*features_normal_3d",
@@ -198,6 +195,9 @@
     ],
     "measure": "google-benchmark"
    }
+  ],
+  "packages": [
+   "libbenchmark-dev"
   ]
  },
  "netgen": {
