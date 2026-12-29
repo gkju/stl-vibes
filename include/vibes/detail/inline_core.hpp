@@ -19,6 +19,7 @@ struct inline_layout {
     static constexpr guide inner_guide = pick_guide<Key, Compare>(largest_copy);
     static constexpr guide leaf_guide = inner_guide == guide::follow ? guide::copy : inner_guide;
     static constexpr direction dir = direction_of<Compare, Key>;
+    static constexpr bool tight = inner_guide == guide::copy && !(dir != direction::unknown && order_is_fixed<Key>);
     static constexpr bool items_are_leaves = inner_guide == guide::prefix || inner_guide == guide::follow;
     static constexpr bool all_plain = plain<Key> && plain<Mapped>;
 

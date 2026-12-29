@@ -144,7 +144,7 @@ private:
             const auto s = in.keys[i], exact = Layout::slot_of(*before);
             if constexpr (Layout::inner_guide == guide::number || Layout::inner_guide == guide::copy) {
                 CHECK(!comp(s, *before));
-                if constexpr (Layout::pinned) CHECK(!comp(*before, s));
+                if constexpr (Layout::tight) CHECK(!comp(*before, s));
                 handle next = in.children[i + 1];
                 for (int d = h - 1; d > 0; --d) next = t.inner_at(next).children[0];
                 for (int j = 0; j < (tree::lazy ? t.at(next).keys.count : 1); ++j) CHECK(follows(comp, s, Layout::key(t.at(next), j)));

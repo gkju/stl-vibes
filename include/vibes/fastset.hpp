@@ -13,6 +13,11 @@ namespace vibes {
 // keys are small and plain (up to 16 bytes, no destructor), the iterator
 // stands for the first key that is not before its own. It looks near its old
 // place first, and searches the whole tree only if its key is not there. With other keys, such as strings, a change ends every iterator.
+//
+// Unlike in std, ++ and -- may call the comparator, on keys already visited too.
+// So do not free or change what it reads during a loop over iterators:
+// `for (auto* p : s) delete p;` is only safe if the comparator does not follow the
+// pointer. Use for_each for that, which never compares while it walks.
 template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
 class fastset : public detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator> {
     using core = detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator>;

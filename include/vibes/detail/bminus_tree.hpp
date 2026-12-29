@@ -14,9 +14,11 @@
 // - Separator i of an inner node is not less than anything under child i and
 //   less than everything under child i + 1. The last child has no separator.
 // - Unused cells of number and prefix guides hold padding().
-// - Layout::pinned: separator i equals the last key under child i, every node
-//   knows its parent, and the parent of the root is the tree, with bit 0 set.
-//   Otherwise erasing may leave a separator too high.
+// - Layout::tight: separator i equals the last key under child i. Otherwise erasing
+//   may leave a separator too high, which is a key that was erased, so the order of
+//   the keys must never change.
+// - Layout::pinned: tight, every node knows its parent, and the parent of the root
+//   is the tree, with bit 0 set.
 // - A container with few elements has no tree but a block, see few_layout and
 //   row_layout. height_ is then -1. So a tree has a root, except while it is made.
 // - Lazy layouts choose their own size of leaf and may leave its keys in any order.
@@ -555,7 +557,7 @@ public:
     bool stays_local(const cursor& c, int n) const noexcept {
         if (small()) return true;
         const int count = at(c.leaf).keys.count;
-        return height_ == 0 || (count - n >= leaf_least && !(pinned && c.pos + n == count));
+        return height_ == 0 || (count - n >= leaf_least && !(Layout::tight && c.pos + n == count));
     }
     // Close the gap that n destroyed elements left at c, which then refers to
     // the element after them. Returns whether the path in c still holds.
@@ -575,7 +577,7 @@ public:
             return true;
         }
         if (count >= leaf_least) [[likely]] {
-            if constexpr (pinned) if (c.pos == count) set_separator(c, 0, c.slot[0], c.leaf);
+            if constexpr (Layout::tight) if (c.pos == count) set_separator(c, 0, c.slot[0], c.leaf);
             return true;
         }
         balance_leaf(c);
