@@ -10,7 +10,7 @@ Our headline numbers follow these rules:
 - **An ordered container is relaxed only where the code allows it.** A [checker](../tools/README.md) built on Clang reads the program and looks for pointers, references and iterators that are used after a change. We use a relaxed type only where it finds none, and only if the program's output stays the same. The checker can miss a use, for example in code that it doesn't read, so it is strong evidence but not a proof.
 - **Chosen on one input, timed on another.** The choice is made on training inputs, and stays fixed when we time.
 - **Both averages.** Next to the headline number we give the average with only the types that keep the guarantees of `std`.
-- **The [one command](../README.md#speed-up-a-whole-project) is not what the table shows.** It also picks relaxed hash tables where it finds them safe. We timed its result separately on inputs of bedtools, HiGHS and Ninja, with one link order. It ran between 0.93× (Ninja's manifest parser) and 1.79× (one HiGHS input).
+- **The [one command](../README.md#speed-up-a-whole-project) is not what the table shows.** It also picks relaxed hash tables where it finds them safe. Its own timings are being repeated with a stricter checker.
 
 | Speed relative to `std`, higher is better | 11 real programs | 23 classic programs |
 | --- | --: | --: |

@@ -123,7 +123,7 @@ python3 stl-vibes/tools/switch.py path/to/project --profile '{build}/myprogram t
 - **How the best version is chosen:** only where our checker finds it safe, on training inputs, and then timed on others. Hash containers always keep the guarantees of `std`, and an ordered container stays ordered.
 - **What gains most:** the [classic programs](bench/classic/README.md) are short textbook ones that spend most of their time in containers and sorts. They range from 1.00× to 5.20×. Without the two that gain most, their averages are 1.60× and 1.65×. Dijkstra's algorithm uses a set in both versions, though a `priority_queue` is the usual choice. Without it the averages are 1.78× and 1.83×.
 - **What loses most:** `bedtools merge` runs at 0.94× and `bedtools closest` at 0.96×. The other losses are 2% or less.
-- **The one command** makes its own choices, so its results differ. On inputs of bedtools, HiGHS and Ninja it ran between 0.93× (Ninja's manifest parser) and 1.79× (one HiGHS input).
+- **The one command** makes its own choices, so its results differ, and some programs get slower. We are timing it again with a stricter checker.
 - **Conditions:** one core of a Ryzen 9 9950X3D, GCC 15.2, `-O3 -march=znver5`, the library at commit ff42d03. Three of the projects needed a small exception. [How we measure, and all exceptions](bench/README.md)
 
 This is a drop-in improvement for the STL, not for state-of-the-art specialised libraries. Those may be as fast or faster, and so may code rewritten around the right data structure.
