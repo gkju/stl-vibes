@@ -78,7 +78,7 @@ def install(study, layer, below, command):
 
 
 BENCH_LOCK, BUILD_LOCK = '/tmp/stl-vibes-bench.lock', '/tmp/stl-vibes-build.lock'
-SLICE, FEW, ALL = 150, {27, 29, 31}, set(range(os.cpu_count()))
+SLICE, LONGEST, FEW, ALL = 150, 270, {27, 29, 31}, set(range(os.cpu_count()))
 
 
 def lock_users(path):
@@ -89,13 +89,20 @@ def lock_users(path):
 
 
 class Turn:
-    """The build lock. Others that wait for it get it after SLICE seconds, also in the middle of a build, which stands still meanwhile."""
-    file = None
+    """The build lock. Others that wait for it get it after SLICE seconds, also in the middle of a build, which stands still meanwhile.
+
+    With STUDY_YIELD=1 this never stands in line: it takes the lock only when it is free, and leaves it for a while after LONGEST seconds."""
+    file, yields = None, os.environ.get('STUDY_YIELD') == '1'
 
     def take(self):
         if not self.file:
             file = open(BUILD_LOCK, 'a')
-            fcntl.flock(file, fcntl.LOCK_EX)
+            while True:
+                try:
+                    fcntl.flock(file, fcntl.LOCK_EX | (fcntl.LOCK_NB if self.yields else 0))
+                    break
+                except BlockingIOError:
+                    time.sleep(random.uniform(5, 10))
             self.file, self.since = file, time.monotonic()
 
     def give(self):
@@ -104,11 +111,12 @@ class Turn:
             self.file = None
 
     def due(self):
-        return self.file and time.monotonic() - self.since > SLICE and lock_users(BUILD_LOCK)[1]
+        held = time.monotonic() - self.since if self.file else 0
+        return held > SLICE and lock_users(BUILD_LOCK)[1] or self.yields and held > LONGEST
 
     def pass_on(self):
         self.give()
-        time.sleep(1)
+        time.sleep(20 if self.yields else 1)
         self.take()
 
 
