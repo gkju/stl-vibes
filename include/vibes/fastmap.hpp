@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/failure.hpp"
 #include "detail/found.hpp"
 #include "detail/lazy_leaves.hpp"
 
@@ -40,7 +41,7 @@ private:
     T* existing(const Key& k) const {
         int p;
         const index l = this->tree_.lookup(k, this->comp_, p);
-        if (l == nowhere) throw std::out_of_range("vibes: no such key");
+        if (l == nowhere) ::vibes::detail::fail<std::out_of_range>("vibes: no such key");
         return this->value_at(l, p);
     }
 };

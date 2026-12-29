@@ -2,6 +2,7 @@
 
 #include "../distribution.hpp"
 #include "bit_tree.hpp"
+#include "failure.hpp"
 #include "rest_tree.hpp"
 
 // Buckets in key order. The distribution says which bucket a key belongs to, so a
@@ -562,7 +563,7 @@ private:
     }
     // count empty buckets, in a container that has none.
     void make_buckets(std::size_t count) {
-        if (count > std::numeric_limits<std::uint32_t>::max()) throw std::length_error("vibes: too many elements");
+        if (count > std::numeric_limits<std::uint32_t>::max()) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
         occupied_.allocate(alloc_, count);
         block_ = block::allocate(alloc_, count * sizeof(bucket));
         buckets_ = reinterpret_cast<bucket*>(block_.aligned());
@@ -619,7 +620,7 @@ private:
         typename rest::cursor end;
         bool known = false;
         std::size_t i = ~std::size_t{0};
-        try { walk(first(), nullptr, [&](bits k, auto&... value) {
+        VIBES_TRY { walk(first(), nullptr, [&](bits k, auto&... value) {
             if (count) {
                 const std::size_t to = next.places_.place(k);
                 bucket& b = next.buckets_[to];
@@ -635,9 +636,9 @@ private:
             }
             if constexpr (is_map) next.rest_.append(end, known, k, std::move(value...));
             else next.rest_.append(end, known, k, Mapped());
-        }); } catch (...) {
+        }); } VIBES_CATCH(...) {
             give_back(*this, next);
-            throw;
+            VIBES_THROW_AGAIN;
         }
         next.limit_ = count <= 1 ? count * room : count * 17 / 2;
         next.failures_ = failures_;

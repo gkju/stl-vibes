@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/failure.hpp"
 #include "detail/found.hpp"
 #include "detail/segments.hpp"
 
@@ -400,7 +401,7 @@ private:
     found<const Key> key_or_nothing(spot at) const noexcept { return at ? found<const Key>(key_at(at)) : nullptr; }
     found<mapped> value_or_nothing(spot at) const noexcept requires is_map { return at ? found<mapped>(value_at(at)) : nullptr; }
     static spot existing(spot at) {
-        if (!at) throw std::out_of_range("vibes: no such key");
+        if (!at) ::vibes::detail::fail<std::out_of_range>("vibes: no such key");
         return at;
     }
     template<class F, class Self, class At>
@@ -472,7 +473,7 @@ private:
     }
 
     void rebuild(size_type n) {
-        if (n > max_size()) throw std::length_error("vibes: too many elements");
+        if (n > max_size()) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
         index_.rebuild_for(alloc_, n, hash_of());
         if constexpr (inside) changes_.moved();
     }
@@ -504,15 +505,15 @@ private:
     void copy_elements(const flat_table& o) {
         if (o.empty()) return;
         if constexpr (!inside) {
-            try {
+            VIBES_TRY {
                 store_.copy_all(alloc_, o.store_, [&](element* to, element& from) {
                     if constexpr (Move) alloc_traits::construct(alloc_, to, std::move(from));
                     else alloc_traits::construct(alloc_, to, std::as_const(from));
                 });
                 index_.template copy_all<false>(alloc_, o.index_);
-            } catch (...) {
+            } VIBES_CATCH(...) {
                 destroy();
-                throw;
+                VIBES_THROW_AGAIN;
             }
         } else index_.template copy_all<Move>(alloc_, o.index_);
         changes_.moved();
@@ -678,7 +679,7 @@ private:
     }
     std::size_t current() const {
         const std::size_t pos = place();
-        if (pos == npos) [[unlikely]] throw std::out_of_range("vibes: the element was erased");
+        if (pos == npos) [[unlikely]] ::vibes::detail::fail<std::out_of_range>("vibes: the element was erased");
         return pos;
     }
 
