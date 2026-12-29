@@ -85,6 +85,13 @@ void heap_sort(typename O::key* keys, std::size_t n) {
     const auto nodes = (n - ahead) / w;
     const vector_heap<O> heap{keys + ahead};
 
+    if constexpr (std::is_floating_point_v<T>) {
+        // Padding could take the place of keys, see has_nan().
+        for (std::size_t i = 0; i < n; i += w) {
+            const __m512i v[] = {_mm512_loadu_si512(keys + std::min(i, n - w))};
+            if (has_nan<T>(v)) return;
+        }
+    }
     alignas(64) T ends[2 * w];
     std::fill(ends, ends + w, order<T, std::same_as<O, order<T, false>>>::last_value());
     std::fill(ends + w, ends + 2 * w, O::last_value());
