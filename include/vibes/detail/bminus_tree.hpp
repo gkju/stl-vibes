@@ -991,6 +991,25 @@ public:
             e->home = home;
             return;
         }
+        if constexpr (!few::has_keys) {
+            // Only pointers move, and often none, because elements go in at the end or a copy
+            // fills the list in order. So the end marker is written and not shifted.
+            link** l = list();
+            void* home = few::tag(root_, room_);
+            seal();
+            if (n - p > 8) shift_up_many(l, p, n);
+            else {
+#if defined(__clang__)
+#pragma clang loop unroll(disable)
+#elif defined(__GNUC__)
+#pragma GCC unroll 1
+#endif
+                for (std::ptrdiff_t i = n; i > p; --i) l[i] = one_by_one(l[i - 1]);
+            }
+            l[p] = e;
+            e->home = home;
+            return;
+        }
         shift_up_some(list(), p, n + 1);
         list()[p] = e;
         few::insert_key(few::keys(root_, room_), p, n, Layout::slot_of(Layout::key_of(e)));
