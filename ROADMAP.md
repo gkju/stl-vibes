@@ -72,7 +72,7 @@ The unordered containers are in `include/vibes`, and the [wiki](wiki/our-hash-ta
 | Types | Elements | Iterators | Role |
 |---|---|---|---|
 | `unordered_set`, `unordered_map` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
-| `fast_unordered_set`, `fast_unordered_map` | Inside the table if they are small, so they move | Lazy, and they return copies | When pointers to elements need not last |
+| `fast_unordered_set`, `fast_unordered_map` | Inside the table if they are small, so they move | Lazy. `*it` refers to the element until the next change | When pointers to elements need not last |
 | `fastfast_unordered_set`, `fastfast_unordered_map` | Inside the table if they are small, so they move | None | When the caller needs no iterators |
 
 The lazy iterators already do all three steps above. The one difference is an erased element: there is no next one in order, so the iterator goes on from the saved position.

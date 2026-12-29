@@ -104,7 +104,7 @@ struct change {
 struct escape {
     loans held;
     sym where = 0, loc = 0;
-    bool named = false; // function::copies: holds no copy that has no name.
+    bool named = false; // function::copies: holds no copy that has no name. function::escapes: to a variable that a lambda shares.
     bool operator==(const escape&) const = default;
 };
 
@@ -141,10 +141,10 @@ struct edit {
     auto operator<=>(const edit&) const = default;
 };
 // Something that changes its meaning, without an error, with some of our types.
-enum class against { fast_trees, fast_tables, all };
+enum class against { fast, all };
 struct obstacle {
     sym site = 0;
-    against types = against::fast_trees;
+    against types = against::fast;
     sym why = 0, loc = 0;
     auto operator<=>(const obstacle&) const = default;
 };
@@ -169,8 +169,8 @@ struct facts {
     std::set<std::pair<sym, sym>> same;       // Sites that have to name the same type.
     std::set<std::pair<sym, sym>> holds;      // Site, key of a container with that type.
     std::map<sym, std::set<sym>> near;        // Line of the source: sites that matter there.
-    std::set<sym> shares; // Sites of containers with a shared_ptr in their elements.
-    std::set<sym> counts; // Where use_count() is called. Another copy of an element shows there.
+    std::set<sym> shares; // Sites of containers with a shared_ptr in their keys.
+    std::set<sym> counts; // Where use_count(), expired() and the like are called. Another copy of a key shows there.
     std::set<std::pair<edit, sym>> references; // What to write differently if the site gets a fast type.
     std::set<edit> algorithms;                // std:: names, with the name alone as `to`.
     std::set<obstacle> copied; // Copies of an element that `references` changes, for the notes.

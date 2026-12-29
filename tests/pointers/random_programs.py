@@ -37,6 +37,7 @@ START = """
 #include <thread>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -68,8 +69,15 @@ KINDS = [
          get=["*{c}.insert(word({k})).first", "*{c}.emplace(word({k})).first"],
          change=["{c}.insert(word(fresh()));", "{c}.erase(word(fresh()));", "for (int i = 100; i < 130; ++i) {c}.insert(word(i));"]),
     dict(type="std::unordered_map<int, long>", to="long", key="{k}", iterators=False,
-         get=["{c}[{k}]", "{c}.emplace({k}, {k}).first->second"],
+         get=["{c}[{k}]", "{c}.emplace({k}, {k}).first->second", "(*{c}.try_emplace({k}, {k}).first).second"],
          change=["{c}[fresh()] = 1;", "{c}.emplace(fresh(), 2);", "{c}.erase(fresh());", "for (int i = 100; i < 160; ++i) {c}[i] = i;"]),
+    # An insertion may end the iterators of std here, so no loops, but what they returned has to last.
+    dict(type="std::unordered_set<long>", to="const long", key="{k}", iterators=False,
+         get=["*{c}.insert({k}).first", "*{c}.emplace({k}).first"],
+         change=["{c}.insert(fresh());", "{c}.erase(fresh());", "for (int i = 100; i < 160; ++i) {c}.insert(i);"]),
+    dict(type="std::unordered_set<std::string>", to="const std::string", key="word({k})", iterators=False,
+         get=["*{c}.insert(word({k})).first", "*{c}.emplace(word({k})).first"],
+         change=["{c}.insert(word(fresh()));", "{c}.erase(word(fresh()));", "for (int i = 100; i < 160; ++i) {c}.insert(word(i));"]),
     dict(type="std::map<int, std::vector<long>>", to="long", key="{k}", iterators=True,
          get=["{c}.try_emplace({k}, 3, 7L).first->second[1]", "*{c}.try_emplace({k}, 3, 7L).first->second.begin()"],
          change=["{c}[fresh()].push_back(1);", "{c}.erase(fresh());", "for (int i = 100; i < 130; ++i) {c}[i].push_back(i);"]),

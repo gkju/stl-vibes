@@ -466,7 +466,7 @@ int main() {
     printf("%ld\n", a);
 }
 
-//# container_refwrap: check
+//# container_refwrap: stable
 int main() {
     std::map<int, long> m;
     std::reference_wrapper<std::map<int, long>> r = m;
@@ -1802,7 +1802,7 @@ int main() {
     printf("%ld\n", a);
 }
 
-//# std_bind: check
+//# std_bind: stable
 void grow(std::map<int, long>& m) { fill(m); }
 int main() {
     std::map<int, long> m;
@@ -1813,7 +1813,7 @@ int main() {
     printf("%ld\n", a);
 }
 
-//# std_bind_copy: check
+//# std_bind_copy: stable
 void grow(std::map<int, long>& m) { fill(m); }
 int main() {
     std::map<int, long> m;
@@ -2238,7 +2238,7 @@ int main() {
     printf("%d %zu\n", x, other.size());
 }
 
-//# uset_ref_kept: check, fast
+//# uset_ref_kept: fast, fast
 struct holder {
     const int* p = nullptr;
     void set(const int& x) { p = &x; }
@@ -3673,7 +3673,7 @@ int main() {
     printf("%d\n", (int)w.expired());
 }
 
-//# more_it_key_shared: check
+//# more_it_key_shared: fast
 int main() {
     std::unordered_set<std::shared_ptr<int>> m;
     m.insert(std::make_shared<int>(3));
@@ -4781,7 +4781,7 @@ int main() {
     printf("%ld\n", f(m));
 }
 
-//# end_at_throw_from_lambda: check
+//# end_at_throw_from_lambda: stable
 struct grow {
     std::map<int, long>& m;
     ~grow() { fill(m, 300); }
@@ -4978,4 +4978,257 @@ int main() {
     printf("%zu %zu %d\n", s.size(), t.size(), t.find(5)->id);
     for (auto& o : s) delete o.p;
     for (auto& o : t) delete o.p;
+}
+
+//# table_key_over_change: stable
+int main() {
+    std::unordered_set<int> s{1, 2, 3};
+    const int& k = *s.find(2); // The iterator would find its key again, but k does not move along.
+    for (int i = 10; i < 2000; ++i) s.insert(i);
+    printf("%d\n", k);
+}
+
+//# table_text_over_change: stable
+int main() {
+    std::unordered_map<std::string, int> m{{"one", 1}};
+    const std::string& k = m.find("one")->first;
+    for (int i = 10; i < 2000; ++i) m[std::to_string(i)] = i;
+    printf("%s\n", k.c_str());
+}
+
+//# table_value_over_change: stable
+int main() {
+    std::unordered_map<int, long> m{{1, 1}};
+    long& v = m.find(1)->second;
+    fill(m);
+    v = 7;
+    printf("%ld\n", m[1]);
+}
+
+//# table_half_over_change: stable
+int main() {
+    std::unordered_map<int, long> m{{1, 1}};
+    auto&& [k, v] = *m.begin();
+    fill(m);
+    v = 7;
+    printf("%d %ld\n", k, m[1]);
+}
+
+//# table_insert_in_loop: stable
+int main() {
+    std::unordered_map<int, long> m{{1, 1}};
+    m.reserve(5000);
+    for (auto& [k, v] : m) {
+        if (k != 1) break;
+        fill(m);
+        v = 7;
+    }
+    printf("%ld\n", m[1]);
+}
+
+//# table_key_returned: stable
+const std::string& name(const std::unordered_set<std::string>& s) { return *s.find("a name that is rather long"); }
+int main() {
+    std::unordered_set<std::string> s{"a name that is rather long"};
+    const std::string& k = name(s);
+    for (int i = 10; i < 2000; ++i) s.insert(std::to_string(i));
+    printf("%s\n", k.c_str());
+}
+
+//# table_key_outlives_iterator: fast, fast
+const std::string& name(const std::unordered_set<std::string>& s) { return *s.find("a name that is rather long"); }
+const std::string& name(const std::unordered_map<std::string, int>& m) { return m.find("a name that is rather long")->first; }
+int main() {
+    std::unordered_set<std::string> s{"a name that is rather long"};
+    std::unordered_map<std::string, int> m{{"a name that is rather long", 1}};
+    printf("%s %s\n", name(s).c_str(), name(m).c_str());
+}
+
+//# table_iterator_reads_again: fast
+int main() {
+    std::unordered_map<int, long> m{{1, 1}};
+    const auto it = m.find(1);
+    fill(m);
+    it->second += 6;
+    printf("%d %ld\n", it->first, m[1]);
+}
+
+//# table_writes_through: fast
+int main() {
+    std::unordered_map<int, long> m{{1, 2}, {3, 4}};
+    for (auto& p : m) p.second *= 7;
+    for (auto& [k, v] : m) v += k;
+    for (auto&& p : m) ++p.second;
+    for (auto it = m.begin(); it != m.end(); ++it) (*it).second *= 2, it->second += 1;
+    std::for_each(m.begin(), m.end(), [](auto&& p) { p.second += 100; });
+    printf("%ld %ld\n", m[1], m[3]);
+}
+
+//# table_copies: fast
+int main() {
+    std::unordered_map<int, long> m{{1, 2}, {3, 4}};
+    long n = 0;
+    for (auto p : m) p.second *= 2, n += p.second;
+    auto p = *m.find(1);
+    p.second = 50;
+    printf("%ld %ld\n", n, p.second);
+    const std::pair<const int, long> q = *m.find(3);
+    fill(m);
+    printf("%ld %ld\n", q.second, m[1]);
+}
+
+//# table_erase_by_own_key: fast, fast
+int main() {
+    std::unordered_set<std::string> s;
+    std::unordered_map<std::string, int> m;
+    for (int i = 0; i < 300; ++i) s.insert(std::to_string(i)), m[std::to_string(i)] = i;
+    while (s.size() > 7) s.erase(*s.begin());
+    while (m.size() > 7) m.erase(m.begin()->first);
+    printf("%zu %zu\n", s.size(), m.size());
+}
+
+//# picked_table_key: fast --pick
+int main() {
+    std::set<int> s{1, 2, 3};
+    const int& k = *s.find(2); // A copy with fastset, but not with a hash table.
+    for (int i = 10; i < 2000; ++i) s.insert(i);
+    printf("%d\n", k);
+}
+
+//# picked_table_argument: fast --pick
+int grow(std::set<int>& s) {
+    for (int i = 10; i < 2000; ++i) s.insert(i);
+    return 1;
+}
+int sum(const int& a, int b) { return a + b; }
+int main() {
+    std::set<int> s{1, 2, 3};
+    printf("%d\n", sum(*s.find(2), grow(s)));
+}
+
+//# lambda_keeps_argument: check
+int main() {
+    std::map<int, int> m{{1, 1}};
+    int* p = nullptr;
+    std::for_each(m.begin(), m.end(), [&](auto&& e) { p = &e.second; });
+    fill(m);
+    printf("%d\n", *p);
+}
+
+//# lambda_keeps_argument_of_call: check
+template<class T, class F>
+void with(T& x, F f) { f(x); }
+int main() {
+    std::map<int, int> m;
+    std::vector<int*> v;
+    with(m[1], [&](int& x) { v.push_back(&x); });
+    fill(m);
+    printf("%d\n", *v[0]);
+}
+
+//# lambda_keeps_table_key: check
+int main() {
+    std::unordered_set<std::string> s{"a"};
+    const std::string* p = nullptr;
+    std::ranges::for_each(s, [&](const std::string& x) { p = &x; });
+    for (int i = 0; i < 2000; ++i) s.insert(std::to_string(i));
+    printf("%s\n", p->c_str());
+}
+
+//# lambda_keeps_half: check
+int main() {
+    std::unordered_map<int, long> m{{1, 2}};
+    long* p = nullptr;
+    std::apply([&](auto&, auto& x) { p = &x; }, *m.begin());
+    fill(m);
+    printf("%ld\n", *p);
+}
+
+//# lambda_keeps_other_pointer: fast
+int main() {
+    std::unordered_map<int, int*> m{{1, new int(4)}};
+    std::unique_ptr<int> p;
+    int* q = nullptr;
+    const auto take = [&](int* x) { q = x; };
+    for (const auto& [k, x] : m) take(x);
+    m[2] = nullptr;
+    p.reset(q);
+    printf("%d\n", *q);
+}
+
+//# views_of_table_keys: stable
+int main() {
+    std::unordered_set<std::string> s{"a"};
+    std::vector<std::string_view> v(s.begin(), s.end());
+    for (int i = 0; i < 2000; ++i) s.insert(std::to_string(i));
+    printf("%c\n", v[0][0]);
+}
+
+//# views_of_table_keys_assigned: stable
+int main() {
+    std::unordered_set<std::string> s{"a"};
+    std::vector<std::string_view> v;
+    v.assign(s.begin(), s.end());
+    for (int i = 0; i < 2000; ++i) s.insert(std::to_string(i));
+    printf("%c\n", v[0][0]);
+}
+
+//# views_of_table_keys_copied: stable
+int main() {
+    std::unordered_set<std::string> s{"a"};
+    std::vector<std::string_view> v;
+    std::copy(s.begin(), s.end(), std::back_inserter(v));
+    for (int i = 0; i < 2000; ++i) s.insert(std::to_string(i));
+    printf("%c\n", v[0][0]);
+}
+
+//# views_of_table_keys_by_range: stable
+int main() {
+    std::unordered_set<std::string> s{"a"};
+    std::vector<std::string_view> v;
+    std::ranges::copy(s, std::back_inserter(v));
+    for (int i = 0; i < 2000; ++i) s.insert(std::to_string(i));
+    printf("%c\n", v[0][0]);
+}
+
+//# views_in_member: check
+struct names {
+    std::set<std::string> s{"a"};
+    std::vector<std::string_view> v;
+    void look() { v.assign(s.begin(), s.end()); }
+    void add() { for (int i = 0; i < 2000; ++i) s.insert(std::to_string(i)); }
+};
+int main() {
+    names n;
+    n.look();
+    n.add();
+    printf("%c\n", n.v[0][0]);
+}
+
+//# references_to_table_keys: stable
+int main() {
+    std::unordered_set<int> s{1};
+    std::vector<std::reference_wrapper<const int>> v(s.begin(), s.end());
+    for (int i = 0; i < 2000; ++i) s.insert(i);
+    printf("%d\n", v[0].get());
+}
+
+//# pointers_copied_from_set: stable, fast
+int main() {
+    std::map<int, int> m{{1, 1}};
+    std::set<int*> s{&m[1]};
+    std::vector<int*> v;
+    v.insert(v.end(), s.begin(), s.end());
+    fill(m);
+    printf("%d\n", *v[0]);
+}
+
+//# pointers_copied_from_table: fast
+int main() {
+    int x = 1, y = 2;
+    std::unordered_set<int*> s{&x};
+    std::vector<int*> v(s.begin(), s.end());
+    std::copy(s.begin(), s.end(), std::back_inserter(v));
+    s.insert(&y);
+    printf("%d\n", *v[0] + *v[1]);
 }

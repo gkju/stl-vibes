@@ -96,11 +96,10 @@ struct printer {
     }
     // Code that would mean something else with the fast type, without an error.
     std::set<std::pair<sym, sym>> before_switching(sym key, std::map<sym, sym>& up) const {
-        const bool hashed = a.places.at(key).kind == family::unordered_map || a.places.at(key).kind == family::unordered_set;
         const auto mine = sites_of(key, up);
         std::set<std::pair<sym, sym>> r;
         for (const auto* all : {&a.obstacles, &a.copied}) for (const auto& o : *all)
-            if (o.types == (hashed ? against::fast_tables : against::fast_trees) && mine.contains(top(up, o.site))) r.emplace(o.loc, o.why);
+            if (o.types == against::fast && mine.contains(top(up, o.site))) r.emplace(o.loc, o.why);
         return r;
     }
     void human() const {
@@ -127,7 +126,7 @@ struct printer {
             explain(r->proof);
             for (const auto& [how, at] : r->std_only) note(at, text(how));
             if (r->answer != verdict::stable) explain(r->maybe);
-            if (r->answer == verdict::unsure && (i.kind == family::ordered_set || i.kind == family::unordered_set) && !r->copies.empty()) {
+            if (r->answer == verdict::unsure && !r->copies.empty()) {
                 explain(r->copies);
                 note(r->copies.begin()->kept_at, to + "'s iterators return copies, so this pointer would be left without its key");
             }
@@ -142,9 +141,6 @@ struct printer {
             if (r->answer == verdict::movable) {
                 std::size_t n = 0;
                 for (const auto& [at, why] : before_switching(k, up)) if (everything || n++ < 3) note(at, "before switching: this " + text(why));
-            }
-            if (r->answer != verdict::stable && i.kind == family::unordered_map && !r->copies.empty()) {
-                note(r->copies.begin()->kept_at, "before switching: " + to + "'s iterators return copies, so take this reference from at() (" + std::to_string(r->copies.size()) + " place" + (r->copies.size() == 1 ? "" : "s") + ")");
             }
         }
         llvm::outs() << order.size() << (order.size() == 1 ? " container: " : " containers: ") << count[verdict::movable] << " can use a fast type, " << count[verdict::stable] << " cannot, " << count[verdict::unsure] << " to check by hand" << (none ? ", " + std::to_string(none) + " could, but there is no fast type for multisets and multimaps yet" : "") << "\n";
@@ -182,7 +178,7 @@ struct printer {
             for (const auto& [why, at] : r.std_only) only.push_back(llvm::json::Object{{"why", text(why)}, {"at", text(at)}});
             all.push_back(llvm::json::Object{{"name", text(i.name)}, {"type", text(i.type)}, {"declared", text(i.loc)},
                 {"verdict", r.answer == verdict::movable ? "fast" : r.answer == verdict::stable ? "stable" : "check"}, {"fast_type", fast(i)},
-                {"proof", list(r.proof)}, {"maybe", list(r.maybe)}, {"iterators_that_search_again", list(r.searches)}, {"references_to_copies", list(i.kind == family::ordered_map ? std::set<finding>() : r.copies)},
+                {"proof", list(r.proof)}, {"maybe", list(r.maybe)}, {"iterators_that_search_again", list(r.searches)}, {"references_to_copies", list(r.copies)},
                 {"doubts", std::move(doubts)}, {"only_std", std::move(only)}, {"before_switching", std::move(before)}, {"types", types_of(k, up)}});
         }
         llvm::outs() << llvm::formatv("{0:2}\n", llvm::json::Value(std::move(all)));

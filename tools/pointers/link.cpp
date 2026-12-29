@@ -225,7 +225,7 @@ public:
         for (auto& [k, r] : out_) {
             if (!changing.contains(k)) r.maybe.clear();
             if (a_.places.at(k).constant) r.maybe.clear(), r.doubts.clear();
-            const bool copies = !r.copies.empty() && copies_keys(a_.places.at(k)); // With maps, at() is a way out.
+            const bool copies = !r.copies.empty() && copies_keys(a_.places.at(k));
             r.answer = !r.proof.empty() || !r.std_only.empty() ? verdict::stable : !r.maybe.empty() || !r.doubts.empty() || copies ? verdict::unsure : verdict::movable;
         }
         return std::move(out_);
@@ -658,7 +658,7 @@ private:
 
     // Whether the fast type's iterators return copies of the keys, so that later
     // changes do not matter, but pointers to what they return do.
-    static bool copies_keys(const place_info& i) { return i.kind == family::unordered_set || (i.kind == family::ordered_set && i.remembers); }
+    static bool copies_keys(const place_info& i) { return i.kind == family::ordered_set && i.remembers; }
 
     void hit(const reach& r, const origin& o, sym holder, sym use, const changed& list, sym through_call) {
         if (r.index >= 0 || r.end) return;
@@ -672,7 +672,10 @@ private:
                 const auto info = a_.places.find(k);
                 if (info == a_.places.end()) continue;
                 const auto kind = info->second.kind;
-                if (r.through_iterator && copies_keys(info->second)) continue; // See `copies`.
+                if (r.through_iterator && copies_keys(info->second)) { // See `copies`.
+                    at_place(k, [&](report& x) { x.outlived.insert(n); });
+                    continue;
+                }
                 const bool searches = r.iterator && !why.moves && (kind == family::unordered_map || kind == family::unordered_set || info->second.remembers);
                 at_place(k, [&](report& x) { (searches ? x.searches : s == sameness::yes ? x.proof : x.maybe).insert(n); });
             }
@@ -759,10 +762,10 @@ private:
                 if (!nothing) for (auto& [k, i] : a_.places) if (i.declared && i.external) doubt(k, a_.text("can be reached by " + what), c.loc);
             }
         }
-        for (const auto& e : f.escapes) keep(find(id, e.held), e.where, e.loc);
+        for (const auto& e : f.escapes) if (!e.named) keep(find(id, e.held), e.where, e.loc); // The others are followed by their variable.
         for (const auto& e : f.copies) for (const auto& [r, o] : find(id, e.held)) {
             if (r.index >= 0 || !r.through_iterator) continue;
-            for (const sym k : containers(r.of.key)) if (const auto i = a_.places.find(k); i != a_.places.end() && (copies_keys(i->second) ? !e.named : i->second.kind == family::unordered_map || i->second.kind == family::ordered_map))
+            for (const sym k : containers(r.of.key)) if (const auto i = a_.places.find(k); i != a_.places.end() && copies_keys(i->second) && !e.named)
                 at_place(k, [&](report& x) { x.copies.insert({.how = o.how, .taken = o.loc, .kept = e.where, .kept_at = e.loc}); });
         }
     }

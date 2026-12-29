@@ -24,9 +24,6 @@ class typist : public RecursiveASTVisitor<typist> {
     llvm::DenseMap<const Type*, std::set<sym>> keys_;
     llvm::DenseMap<const Decl*, found> decls_;
     std::set<const Decl*> open_; // Being looked up, in case a declaration refers to itself.
-    std::map<const ValueDecl*, std::vector<const Expr*>> uses_;
-    std::vector<std::pair<const VarDecl*, const Expr*>> copies_; // auto&& x = *it, of a hash table's iterator it.
-    std::vector<const VarDecl*> passed_; // Parameters that refer to an element of a map.
     struct wrapped { std::array<edit, 2> edits; sym key, why, at; };
     std::vector<wrapped> wrapped_; // For every container with this key.
     std::map<const VarDecl*, const Expr*> each_; // The variables of range-based for loops, and the ranges.
@@ -46,11 +43,6 @@ public:
         return base::TraverseDecl(d);
     }
     void finish() {
-        for (const auto& [v, it] : copies_) {
-            if (written_to(v)) block(it, true, "changes a copy of the element, because the iterators return copies", v->getLocation());
-        }
-        for (const auto* v : passed_) if (written_to(v)) // [](auto&& x) { x.second = 1; }
-            for (const bool hashed : {false, true}) keyed(pair_of(v->getType(), hashed), against::fast_tables, "changes a copy of the element, because the iterators return copies", v->getLocation());
         compared();
         for (const auto& [k, types, why, l] : keyed_) {
             if (types == against::all) out_.keyed.emplace(k, why, l);
@@ -59,7 +51,7 @@ public:
         out_.keys.insert(all_.begin(), all_.end());
         for (const auto& w : wrapped_) for (const auto& [s, key] : all_) if (key == w.key) {
             for (const auto& x : w.edits) out_.references.insert({x, s});
-            out_.copied.insert({s, against::fast_trees, w.why, w.at});
+            out_.copied.insert({s, against::fast, w.why, w.at});
         }
         for (const auto& [k, what, l] : iterates_) for (const auto& [s, x] : all_) if (x == k) out_.iterates.emplace(s, what, l);
         for (const auto& [k, l] : order_of_) for (const auto& [s, x] : all_) if (x == k) out_.uses_order.emplace(s, l);
@@ -74,7 +66,6 @@ public:
         if (v->getInit() && v->getType()->getContainedDeducedType() && isa<DeducedTemplateSpecializationType>(v->getType()->getContainedDeducedType())) deduces(v->getInit());
         for (const auto* o : v->redecls()) if (o != v) tie({{of(v), v->getType()}, {of(o), o->getType()}});
         const Expr* init = v->getInit();
-        if (isa<ParmVarDecl>(v) && v->getType()->isLValueReferenceType() && !v->getType()->getPointeeType().isConstQualified() && pair_of(v->getType())) passed_.push_back(v);
         if (!init || isa<ParmVarDecl>(v)) return true;
         tie({{of(v), v->getType()}, {in(init), init->getType()}});
         const auto* it = dereferenced(init);
@@ -82,21 +73,19 @@ public:
         const auto how = f_.following(it->getType());
         const auto* written = v->getTypeSourceInfo();
         if (how == file::followed::other || !written) return true;
-        const bool map = is_map(it->getType()), hashed = record(it->getType())->getName().contains("Node");
         if (const auto r = written->getTypeLoc().getAs<ReferenceTypeLoc>()) {
             const QualType to = r.getPointeeLoc().getType();
-            if (r.getTypePtr()->isLValueReferenceType() && to->getContainedAutoType() && !to.isConstQualified() && !(map && hashed)) {
+            if (r.getTypePtr()->isLValueReferenceType() && to->getContainedAutoType() && !to.isConstQualified()) {
                 const auto at = f_.sm.getDecomposedLoc(r.getSigilLoc());
                 if (r.getSigilLoc().isFileID()) for (const auto& [s, k] : of(v)) out_.references.insert({{file_name(at.first), at.second, at.second + 1, f_.text("&&")}, s});
             }
-            if (r.getTypePtr()->isRValueReferenceType() && map) copies_.emplace_back(v, it);
         }
         return true;
     }
-    // auto x = *it; and for (auto x : m), which copy an element of a map. With fastmap they
-    // become value_of(*it) and values_of(m). Whether that is written down.
+    // auto x = *it; and for (auto x : m), which copy an element of a map. With the fast types
+    // they become value_of(*it) and values_of(m). Whether that is written down.
     bool copies(const VarDecl* v) {
-        if (!v->getInit() || isa<ParmVarDecl>(v) || v->isInitCapture() || v->getType()->isReferenceType() || !pair_of(v->getType())) return false;
+        if (!v->getInit() || isa<ParmVarDecl>(v) || v->isInitCapture() || v->getType()->isReferenceType() || !is_element(v->getType())) return false;
         const auto* written = v->getTypeSourceInfo();
         if (!written || !isa_and_nonnull<AutoType>(written->getType()->getContainedDeducedType())) return false;
         const auto* it = dereferenced(v->getInit());
@@ -105,7 +94,7 @@ public:
         return wrap(star(v->getInit()), "vibes::value_of(", it, pair_of(v->getType()));
     }
     // Writes call before e and ) after it.
-    bool wrap(const Expr* e, const char* call, const Expr* iterator, sym element) {
+    bool wrap(const Expr* e, const char* call, const Expr* iterator, const std::vector<sym>& element) {
         const auto range = e->getSourceRange();
         if (!range.getBegin().isFileID() || !range.getEnd().isFileID() || isa<InitListExpr>(e->IgnoreImplicit())) return false;
         const auto from = f_.sm.getDecomposedLoc(range.getBegin()), to = f_.sm.getDecomposedLoc(Lexer::getLocForEndOfToken(range.getEnd(), 0, f_.sm, f_.ast.getLangOpts()));
@@ -116,20 +105,20 @@ public:
         bool any = false;
         for (const auto& [s, key] : in(iterator)) if (k.count(key)) {
             for (const auto& x : edits) out_.references.insert({x, s});
-            out_.copied.insert({s, against::fast_trees, why, at});
+            out_.copied.insert({s, against::fast, why, at});
             any = true;
         }
-        if (!any) wrapped_.push_back({edits, element, why, at}); // Such as a parameter of a template.
+        if (!any) for (const sym k : element) wrapped_.push_back({edits, k, why, at}); // Such as a parameter of a template.
         return true;
     }
     bool VisitDecltypeTypeLoc(DecltypeTypeLoc l) { // Also in std::vector<std::decay_t<decltype(*it)>>.
         const QualType t = l.getTypePtr()->getUnderlyingType();
-        if (!t->isDependentType()) keyed(pair_of(t), against::fast_trees, "uses the type of *it, which would be a pair of references", l.getBeginLoc());
+        if (!t->isDependentType()) halved(t, "uses the type of *it, which would be a pair of references", l.getBeginLoc());
         return true;
     }
     bool VisitReferenceTypeLoc(ReferenceTypeLoc l) {
         const QualType to = l.getPointeeLoc().getType();
-        if (!to->isDependentType() && pair_of(to) && spelled(to)) keyed(pair_of(to), against::fast_trees, "refers to a std::pair, which would be a copy of the element", l.getBeginLoc());
+        if (!to->isDependentType() && is_element(to) && spelled(to)) halved(to, "refers to a std::pair, which would be a copy of the element", l.getBeginLoc());
         return true;
     }
     bool VisitFieldDecl(FieldDecl* v) {
@@ -205,7 +194,8 @@ public:
         std::vector<operand> all;
         std::vector<const Expr*> args(c->arg_begin(), c->arg_end());
         if (d && d->getOverloadedOperator() == OO_Delete) for (const auto* a : args) raw(a);
-        if (d && d->getIdentifier() && ::in(d->getName(), {"use_count", "unique"}) && isa<CXXMethodDecl>(d) && cast<CXXMethodDecl>(d)->getParent()->isInStdNamespace()) out_.counts.insert(f_.where(c->getExprLoc()));
+        if (const auto* m = dyn_cast_or_null<CXXMethodDecl>(d); m && m->getIdentifier() && m->getParent()->isInStdNamespace() && m->getParent()->getIdentifier()
+            && (::in(m->getName(), {"use_count", "unique", "expired"}) || (m->getName() == "lock" && m->getParent()->getName() == "weak_ptr"))) out_.counts.insert(f_.where(c->getExprLoc()));
         const Expr* me = nullptr;
         if (const auto* m = dyn_cast<CXXMemberCallExpr>(c)) me = m->getImplicitObjectArgument();
         else if (isa<CXXOperatorCallExpr>(c) && isa_and_nonnull<CXXMethodDecl>(d)) me = args[0], args.erase(args.begin());
@@ -216,11 +206,6 @@ public:
             order(d, me, args, c, c->getExprLoc());
             if (d) handed_over(d, me, args);
             if (d) algorithm(c, d);
-            if (d && file::in_ranges(d->getDeclContext())) for (const auto* a : args) into_ranges(a);
-            if (const auto* o = dyn_cast<CXXOperatorCallExpr>(c); o && (o->getOperator() == OO_Star || o->getOperator() == OO_Arrow) && me && is_map(me->getType()) && changes(c)) {
-                const auto parent = f_.ast.getParents(*c);
-                if (parent.empty() || !parent[0].get<VarDecl>()) block(me, true, "changes a copy of the element, because the iterators return copies", c->getExprLoc());
-            }
         } else overloaded(d, c->getExprLoc()), given(d, me, args, c->getExprLoc());
         if (d && !f_.foreign(d)) for (std::size_t i = 0; i < args.size() && i < d->getNumParams(); ++i) tie({{of(d->getParamDecl(static_cast<unsigned>(i))), d->getParamDecl(static_cast<unsigned>(i))->getType()}, {in(args[i]), args[i]->getType()}});
         return true;
@@ -228,11 +213,11 @@ public:
     bool VisitCXXConstructExpr(CXXConstructExpr* c) {
         const auto* d = c->getConstructor();
         std::vector<operand> all;
+        if (const auto* from = c->getNumArgs() ? record(c->getArg(0)->getType()) : nullptr; from && from->getIdentifier() && from->getName() == "weak_ptr" && d->getParent()->getIdentifier() && d->getParent()->getName() == "shared_ptr") out_.counts.insert(f_.where(c->getExprLoc()));
         for (unsigned i = 0; i < c->getNumArgs(); ++i) {
             if (f_.foreign(d)) all.push_back({in(c->getArg(i)), c->getArg(i)->getType()});
             else if (i < d->getNumParams()) tie({{of(d->getParamDecl(i)), d->getParamDecl(i)->getType()}, {in(c->getArg(i)), c->getArg(i)->getType()}});
         }
-        if (file::in_ranges(d->getParent())) for (const auto* a : c->arguments()) into_ranges(a);
         if (f_.foreign(d) && c->getNumArgs() > 1) order(d, nullptr, {c->getArgs(), c->getArgs() + c->getNumArgs()}, nullptr, c->getExprLoc());
         if (f_.foreign(d) && c->getNumArgs() && d->getParent()->getIdentifier() && d->getParent()->getName() == "any") handed_over(d, nullptr, {c->getArgs(), c->getArgs() + c->getNumArgs()});
         if (!f_.foreign(d)) overloaded(d, c->getExprLoc()), given(d, nullptr, {c->getArgs(), c->getArgs() + c->getNumArgs()}, c->getExprLoc());
@@ -243,10 +228,10 @@ public:
     }
     bool VisitCXXNewExpr(CXXNewExpr* n) {
         for (unsigned i = 0; i < n->getNumPlacementArgs(); ++i) raw(n->getPlacementArg(i));
-        if (n->getAllocatedTypeSourceInfo() && n->getAllocatedTypeSourceInfo()->getType()->getContainedDeducedType()) keyed(pair_of(n->getAllocatedType()), against::fast_trees, "copies an element, which would copy references to its two halves", n->getExprLoc());
+        if (n->getAllocatedTypeSourceInfo() && n->getAllocatedTypeSourceInfo()->getType()->getContainedDeducedType()) halved(n->getAllocatedType(), "copies an element, which would copy references to its two halves", n->getExprLoc());
         else copied(n->getAllocatedType(), n->getExprLoc());
         if (const auto* c = f_.container(record(n->getAllocatedType())) ? record(n->getAllocatedType()) : nullptr; c && n->getAllocatedTypeSourceInfo())
-            for (const auto& [s, k] : written(n->getAllocatedTypeSourceInfo()->getTypeLoc())) if (k == key(c)) for (const auto x : {against::fast_trees, against::fast_tables}) out_.obstacles.insert({s, x, f_.text("makes one with new, which the check does not follow"), f_.where(n->getExprLoc())});
+            for (const auto& [s, k] : written(n->getAllocatedTypeSourceInfo()->getTypeLoc())) if (k == key(c)) out_.obstacles.insert({s, against::fast, f_.text("makes one with new, which the check does not follow"), f_.where(n->getExprLoc())});
         return true;
     }
     bool VisitInitListExpr(InitListExpr* l) {
@@ -268,7 +253,6 @@ public:
     }
     bool VisitDeclRefExpr(DeclRefExpr* d) {
         near(d->getLocation(), of(d->getDecl()));
-        uses_[d->getDecl()].push_back(d);
         return true;
     }
     bool VisitMemberExpr(MemberExpr* m) {
@@ -463,10 +447,10 @@ private:
         for (const auto& [s, x] : of(d)) out_.holds.emplace(s, f_.text(x == k ? place : place + "[]"));
         // fastset returns small keys as copies, so changes to a mutable member are lost.
         const auto shared = [](const CXXRecordDecl* r) { return r->getIdentifier() && ::in(r->getName(), {"shared_ptr", "weak_ptr"}); };
-        if (outer && (inside(type_arg(outer, 0), shared) || inside(type_arg(outer, 1), shared)))
+        if (outer && inside(type_arg(outer, 0), shared))
             for (const auto& [s, x] : of(d)) if (x == k) out_.shares.insert(s);
         if (outer && inside(type_arg(outer, 0), [](const CXXRecordDecl* r) { return llvm::any_of(r->fields(), [](const FieldDecl* m) { return m->isMutable(); }); }))
-            for (const auto& [s, x] : of(d)) if (x == k) for (const auto y : {against::fast_trees, against::fast_tables}) out_.obstacles.insert({s, y, f_.text("has a key with a mutable member, and the iterators may return copies"), f_.where(d->getLocation())});
+            for (const auto& [s, x] : of(d)) if (x == k) out_.obstacles.insert({s, against::fast, f_.text("has a key with a mutable member, and the iterators may return copies"), f_.where(d->getLocation())});
     }
     // Whether an object of type t is a class that f is true for, or has one inside.
     template<class F>
@@ -501,38 +485,6 @@ private:
         }
         const auto* o = dyn_cast<CXXOperatorCallExpr>(e);
         return o && o->getOperator() == OO_Star && o->getNumArgs() == 1 ? o : nullptr;
-    }
-    // Whether v, or a name for a part of it, is used to write.
-    bool written_to(const VarDecl* v, int depth = 0) {
-        const auto any = [&](const ValueDecl* x) { return llvm::any_of(uses_[x], [&](const Expr* e) { return changes(e, depth); }); };
-        const auto* d = dyn_cast<DecompositionDecl>(v);
-        return any(v) || (d && llvm::any_of(d->bindings(), any));
-    }
-    // Whether the object that e names may be written to where it is used.
-    bool changes(const Expr* e, int depth = 0) {
-        if (depth > 12 || e->getType().isConstQualified()) return false;
-        const auto parents = f_.ast.getParents(*e);
-        if (parents.empty()) return true; // Not known, as in a generic lambda.
-        if (const auto* v = parents[0].get<VarDecl>()) {
-            const QualType t = v->getType();
-            return t->isReferenceType() && !t->getPointeeType().isConstQualified() && written_to(v, depth + 1);
-        }
-        const auto* p = parents[0].get<Expr>();
-        if (!p) return false;
-        if (isa<ParenExpr>(p) || isa<FullExpr>(p) || isa<MaterializeTemporaryExpr>(p)) return changes(p, depth + 1);
-        if (const auto* c = dyn_cast<ImplicitCastExpr>(p)) return c->getCastKind() == CK_LValueToRValue || c->getType().isConstQualified() ? false : changes(p, depth + 1);
-        if (const auto* m = dyn_cast<MemberExpr>(p)) {
-            if (const auto* f = dyn_cast<CXXMethodDecl>(m->getMemberDecl())) return !f->isConst() && !f->isStatic();
-            return changes(p, depth + 1);
-        }
-        if (const auto* b = dyn_cast<BinaryOperator>(p)) return b->isAssignmentOp() && b->getLHS() == e;
-        if (const auto* c = dyn_cast<CXXConstructExpr>(p)) return !c->getConstructor()->isCopyOrMoveConstructor() && !c->getConstructor()->getParamDecl(0)->getType().getNonReferenceType().isConstQualified();
-        if (const auto* o = dyn_cast<CXXOperatorCallExpr>(p)) if (const auto* f = dyn_cast_or_null<CXXMethodDecl>(o->getDirectCallee()); f && o->getArg(0) == e) return !f->isConst() && !(f_.foreign(f) && o->getOperator() == OO_Subscript && !changes(p, depth + 1));
-        return true;
-    }
-    void block(const Expr* iterator, bool hashed, const char* why, SourceLocation l) {
-        const auto k = keys(iterator->getType());
-        for (const auto& [s, key] : in(iterator)) if (k.count(key)) out_.obstacles.insert({s, hashed ? against::fast_tables : against::fast_trees, f_.text(why), f_.where(l)});
     }
     // e may show the order of the containers in it.
     void seen(const Expr* e, SourceLocation l) {
@@ -604,12 +556,19 @@ private:
     // ------------------------------------- what else the types take part in
 
     void keyed(sym k, against types, const char* why, SourceLocation l) { if (k) keyed_.emplace(k, types, f_.text(why), f_.where(l)); }
-    // std::pair<const K, V>: the key of its std::map.
-    sym pair_of(QualType t, bool hashed = false) {
+    // std::pair<const K, V>, which *it refers to if it is an iterator of a std::map.
+    static bool is_element(QualType t) {
         const auto* p = t.isNull() ? nullptr : record(t.getNonReferenceType());
-        if (!p || !p->isInStdNamespace() || !p->getIdentifier() || p->getName() != "pair" || !type_arg(p, 0).isConstQualified()) return 0;
-        return f_.text((hashed ? "h " : "t ") + spell(type_arg(p, 0)) + ", " + spell(type_arg(p, 1)));
+        return p && p->isInStdNamespace() && p->getIdentifier() && p->getName() == "pair" && type_arg(p, 0).isConstQualified();
     }
+    // The keys of the maps that it can be from, sorted and unordered.
+    std::vector<sym> pair_of(QualType t) {
+        if (!is_element(t)) return {};
+        const auto* p = record(t.getNonReferenceType());
+        const std::string parts = spell(type_arg(p, 0)) + ", " + spell(type_arg(p, 1));
+        return {f_.text("t " + parts), f_.text("h " + parts)};
+    }
+    void halved(QualType element, const char* why, SourceLocation l) { for (const sym k : pair_of(element)) keyed(k, against::fast, why, l); }
     // Whether t was written in the source, or is what a library type calls it, and not deduced.
     bool spelled(QualType t) {
         for (int i = 0; i < 20; ++i) {
@@ -624,13 +583,13 @@ private:
         return false;
     }
     // Something of type t takes a copy of an element. If the type was deduced from
-    // what fastmap's iterators return, it would hold references instead.
+    // what the fast types' iterators return, it would hold references instead.
     void copied(QualType t, SourceLocation l) {
         if (f_.following(t) != file::followed::other) return; // An iterator names the element's type, but holds none.
         // std::vector<std::decay_t<...>>
         if (const auto* s = t->getAs<TemplateSpecializationType>()) for (const auto& a : s->template_arguments()) if (a.getKind() == TemplateArgument::Type && !a.getAsType()->isDependentType()) copied(a.getAsType(), l);
-        if (t->isReferenceType() || !pair_of(t) || spelled(t)) return;
-        keyed(pair_of(t), against::fast_trees, "copies an element, which would copy references to its two halves", l);
+        if (t->isReferenceType() || !is_element(t) || spelled(t)) return;
+        halved(t, "copies an element, which would copy references to its two halves", l);
     }
     // A type is deduced from these: std::optional x = *it, std::make_pair(*it, 1).
     void deduces(const Expr* e) {
@@ -641,7 +600,7 @@ private:
         if (const auto* m = dyn_cast<MaterializeTemporaryExpr>(e)) return deduces(m->getSubExpr());
         if (const auto* c = dyn_cast<CXXConstructExpr>(e)) for (const auto* a : c->arguments()) deduces(a);
         if (const auto* c = dyn_cast<CXXFunctionalCastExpr>(e)) return deduces(c->getSubExpr());
-        keyed(pair_of(e->getType()), against::fast_trees, "copies an element, which would copy references to its two halves", e->getExprLoc());
+        halved(e->getType(), "copies an element, which would copy references to its two halves", e->getExprLoc());
     }
     // What the library gets. Its functions deduce types too, and std::any remembers them.
     void handed_over(const FunctionDecl* d, const Expr* me, const std::vector<const Expr*>& args) {
@@ -650,18 +609,10 @@ private:
         const bool any = (m && m->getParent()->getIdentifier() && m->getParent()->getName() == "any") || n == "make_any" || n == "any_cast";
         for (const auto* a : args) {
             if (any) for (const sym k : keys(a->getType())) keyed(k, against::all, "is put into a std::any, which is read by type", a->getExprLoc());
-            if (any || (!m && !::in(n, {"get", "forward", "move", "as_const", "invoke", "apply", "swap"}))) keyed(pair_of(a->getType()), against::fast_trees, "copies an element, which would copy references to its two halves", a->getExprLoc());
+            if (any || (!m && !::in(n, {"get", "forward", "move", "as_const", "invoke", "apply", "swap"}))) halved(a->getType(), "copies an element, which would copy references to its two halves", a->getExprLoc());
         }
         if (n == "any_cast") for (const sym k : keys(d->getReturnType())) keyed(k, against::all, "is read from a std::any by type", d->getLocation());
         (void)me;
-    }
-    // for (auto&& v : m | std::views::values) v = 1;
-    void into_ranges(const Expr* e) {
-        const auto t = e->getType().getNonReferenceType();
-        const auto* r = record(t);
-        const auto kind = f_.container(r);
-        const bool map = kind ? *kind == family::unordered_map && !t.isConstQualified() : file::iterator_like(r) && is_map(t) && r->getName().contains("Node") && !r->getName().contains("const_iterator");
-        if (map) for (const sym k : keys(t)) keyed(k, against::fast_tables, "may be changed through std::ranges, but the iterators return copies", e->getExprLoc());
     }
     // The template arguments that picked a specialisation of the program.
     void chosen(const TemplateArgumentList& args, SourceLocation l) {

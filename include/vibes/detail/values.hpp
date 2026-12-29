@@ -7,12 +7,20 @@
 
 namespace vibes {
 
-// What `auto x = *it` gives with std::map: a copy of the element. fastmap's iterators
-// return a pair of references, so there `auto x = *it` still refers to the map.
+namespace detail::hashing {
+template<class Key, class Mapped>
+struct seen_pair;
+}
+
+// What `auto x = *it` gives with std::map: a copy of the element. The iterators of fastmap
+// and fast_unordered_map return a pair of references, so there `auto x = *it` still refers to
+// the map.
 template<class T>
 constexpr std::decay_t<T> value_of(T&& x) { return std::forward<T>(x); }
 template<class K, class V>
 constexpr std::pair<const K, std::remove_cv_t<V>> value_of(std::pair<const K&, V&>&& x) { return {x.first, x.second}; }
+template<class K, class V>
+constexpr std::pair<const K, std::remove_cv_t<V>> value_of(detail::hashing::seen_pair<K, V>&& x) { return {x.first, x.second}; }
 
 namespace detail {
 

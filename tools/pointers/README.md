@@ -54,9 +54,9 @@ Only files in the program's source folder change. That is the folder CMake was g
 A container gets a `fast` type only if the answer is "can be". Otherwise it gets the type that follows the standard, whose elements stay in place, or else it stays in `std`. The tool then compiles the changed program in memory, as C++20, and takes back what does not compile, with the reason. Reading and checking takes about as long as compiling the program two to four times without optimisation.
 
 - **Types change together.** If a map is passed to a function, the parameter gets the same type, and so do the iterators, typedefs and return types that belong to it.
-- **`for (auto& p : m)` becomes `auto&& p`** for `fastmap`, whose iterators return a pair of references.
-- **Copies stay copies.** With `fastmap`, `auto p = *it` would hold references to the element. So it becomes `auto p = vibes::value_of(*it)`, and `for (auto p : m)` becomes `for (auto p : vibes::values_of(m))`. Both copy the element, as `std::map` does.
-- **Changes of meaning that would still compile** keep a container from the `fast` types: other copies of a whole element, such as `std::tuple(*it)`, a parameter `const std::pair<const K, V>&`, changing `mutable` members of a key, changing an unordered map's values through its iterators, references to what those returned, and `use_count()` of a `shared_ptr` in an unordered container. A type that is cast to `void*`, thrown, put into `std::any` or `typeid`, or chosen by an overload or a specialisation stays in `std`, because the other side would still expect that.
+- **`for (auto& p : m)` becomes `auto&& p`** for the fast maps, whose iterators return a pair of references.
+- **Copies stay copies.** With a fast map, `auto p = *it` would hold references to the element. So it becomes `auto p = vibes::value_of(*it)`, and `for (auto p : m)` becomes `for (auto p : vibes::values_of(m))`. Both copy the element, as `std::map` does.
+- **Changes of meaning that would still compile** keep a container from the `fast` types: other copies of a whole element, such as `std::tuple(*it)`, a parameter `const std::pair<const K, V>&`, `mutable` members of a key, and `use_count()` of a `shared_ptr` or `expired()` of a `weak_ptr` if the key of an unordered container has a `shared_ptr`, because the iterators hold a copy of the key. A type that is cast to `void*`, thrown, put into `std::any` or `typeid`, or chosen by an overload or a specialisation stays in `std`, because the other side would still expect that.
 - **`std::sort` and other algorithms** on numbers in contiguous memory become ours, if this checkout has them.
 - **Includes** are added. The `std` ones stay.
 
@@ -86,7 +86,6 @@ Build with C++20 or later, with Clang or GCC, and run the program's own tests. T
 
 - A build with `-DVIBES_CHECK_POINTERS -fsanitize=address` moves all elements of the `fast` types at every change. If a pointer was kept after all, the first run of that code reports it, instead of the unlucky one.
 - Hash tables have another order than those of `std`. The tool says how many of them the program walks through.
-- `const auto&` over a `fast_unordered_map` copies each element.
 - Types in macros, base classes, alias templates and `std::set s{1, 2}` without `<int>` stay in `std`. So do containers that are only made with `new` or `make_unique`, and those are not listed in the answers.
 - `fast` is not always faster, see the [benchmarks](../../bench/classic/README.md). Time the program.
 
@@ -111,13 +110,15 @@ A pointer that is gone before the next change is harmless, so `m[k] = v` and `fo
 
 - **A reference held over an insertion.** `auto& a = m[1]; m[2] = b; use(a);`
 - **Two lookups in one expression.** In `m[1] == m[2]`, the second `[]` may insert and move what the first one found. If both keys are always there, nothing moves, but the tool cannot know that. `at()` or `find()` makes it safe.
-- **`auto [k, v] = *it` on a map.** With `std::map` that is a copy. `fastmap`'s iterators return a pair of references, so there `k` and `v` point into the map. If the tool makes the switch, it writes `vibes::value_of(*it)`, but it still counts `k` and `v` as references, to be safe.
+- **`auto [k, v] = *it` on a map.** With `std::map` that is a copy. The iterators of the fast maps return a pair of references, so there `k` and `v` point into the map. If the tool makes the switch, it writes `vibes::value_of(*it)`, but it still counts `k` and `v` as references, to be safe.
 
-Iterators are judged by what ours can do. `fastset` and `fastmap` find a small key again after a change (up to 16 bytes, copied bit by bit), and `fast_unordered_*` any key. So an old iterator only counts against `fastset` and `fastmap`, and only with other keys, such as strings. If one needs a new search, a note says so, because it costs time. Iterators of `fast_unordered_*`, and those of `fastset` with small keys, return copies, so a pointer to what they return does not last either.
+Iterators are judged by what ours can do. `fastset` and `fastmap` find a small key again after a change (up to 16 bytes, copied bit by bit), and `fast_unordered_*` any key. So an old iterator only counts against `fastset` and `fastmap`, and only with other keys, such as strings. If one needs a new search, a note says so, because it costs time.
+
+What an iterator returned is judged on its own. `const auto& k = *it` and `auto& v = it->second` refer to the element, so they count like any other reference: `it` survives a change, but `k` and `v` don't. Only the iterators of `fastset` with small keys return copies. There a named copy is fine, but a pointer to one does not last.
 
 An ordered container also needs an order that depends on nothing but its keys. `fastset` and `fastmap` may compare with a key that was erased earlier, so they lose elements if the program erases a key, changes what decides its place, and inserts it again. An example is a set of node numbers sorted by a table of distances. Their iterators also compare keys on the way to the next one, so `for (auto* p : s) delete p;` fails if the comparison follows the pointers. So the answer is "check" for a comparison that reads a variable outside the keys, has members of its own, follows a pointer or reference, or is only known when the program runs. `std::string_view` keys count as pointers. Comparing the pointers themselves is fine, and so are constants. This also covers an `operator<` of the key's class, and whatever these functions call.
 
-A note that says `before switching` marks code that would mean something else with the `fast` type, although it would still compile. An example is a reference taken through an iterator of an unordered map, because `fast_unordered_map`'s iterators return copies. If you switch by hand, change those lines first. `--apply` does that where it can, and otherwise picks another type.
+A note that says `before switching` marks code that would mean something else with the `fast` type, although it would still compile. An example is `auto p = *it` on a map, where `p` would no longer be a copy. If you switch by hand, change those lines first. `--apply` does that where it can, and otherwise picks another type.
 
 ## What it guarantees
 
@@ -139,7 +140,7 @@ The tool does not run the program. It assumes that every branch can be taken and
 
 It is a program too, and may have mistakes. These tests look for them, and the first two run in `ctest`:
 
-- 403 small programs, most of which keep a pointer in a way that is hard to follow. Each is switched, built with `VIBES_CHECK_POINTERS` and AddressSanitizer, run, and compared with the original.
+- 429 small programs, most of which keep a pointer in a way that is hard to follow. Each is switched, built with `VIBES_CHECK_POINTERS` and AddressSanitizer, run, and compared with the original.
 - Random programs that keep, pass and drop pointers in many ways, tested in the same way: `tests/pointers/random_programs.py <element-pointers> --count 1000`.
 - The [real programs](#real-programs) below.
 
