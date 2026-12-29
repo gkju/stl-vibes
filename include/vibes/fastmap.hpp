@@ -54,7 +54,8 @@ private:
 // and both references are valid until the next change of the map. As in fastset, ++
 // and -- may call the comparator, on keys already visited too, so do not free or
 // change what it reads during a loop over iterators. for_each never compares while
-// it walks.
+// it walks. Keys and values must not use the map from their own constructors or
+// destructors. vibes::map allows that.
 template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
 class fastmap : public detail::bminus::map_part<detail::bminus::lazy_core<Key, T, Compare, Allocator>, Key, T> {
     using core = detail::bminus::map_part<detail::bminus::lazy_core<Key, T, Compare, Allocator>, Key, T>;

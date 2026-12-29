@@ -108,6 +108,22 @@ Sets of a few `int` keys, GCC:
 - **An iterator remembers its element and its place in the tree.** If the place has changed, the element says which leaf it is in now. This is why each element stores its leaf.
 - **It takes more memory than the fast versions.** With few elements it takes about as much as `std::set`, and up to 1.8 times as much just after the tree is made.
 
+- **An element may use the container it is in** while it is made or erased. A constructor can insert the element it depends on, as in a cache that fills itself.
+
+<details>
+<summary>What an element may do to its own container</summary>
+
+Constructors, copies, conversions and allocators may insert, erase, clear, look things up or throw while an insertion runs them. Destructors may do the same while `erase` runs them. The container is then in the state that `std` shows: a new element isn't in it yet, and an erased one is gone already.
+
+- **The element is made first.** Then the container looks at a flag that every change sets, and searches again only if it is set. If the key has been added meanwhile, the new element is dropped, and `insert_or_assign` moves its value over.
+- **Memory is kept until the outermost insertion or erasure ends**, even if `clear()` runs in between, because an element under construction is already in it.
+- **Numbers, strings, and pairs and vectors of them skip all this.** They can't call back, and their code is as before.
+- **Erasing a range takes the elements out one by one** if their destructors could look. That takes up to twice as long as at once, which is about as long as `std` needs.
+
+This is still not allowed: changing the container from a comparator, from a destructor that `clear()` or the container's own destructor runs, or from an element of a container that is being assigned to. An `erase` that removes everything at once, by range or by a key that all elements of a `multimap` share, counts as `clear()`. Swapping the container, moving it away or moving elements into it while one of its elements is being made or erased isn't either, but `m = map()` is. The first three and `erase` of everything break `std::map` too.
+
+</details>
+
 <details>
 <summary>What is missing compared with today's standard</summary>
 
@@ -225,6 +241,7 @@ for (auto it = s.begin(); it != s.end(); ++it)
 - **`fastmap` gives `pair<const Key&, T&>`**, so `it->second = 5` works. Both references last until the next change.
 - **Hints are accepted but not used**, for instance in `emplace_hint`. They are there so that code written for `std::set` and `std::map` compiles.
 - **Keys and values must be movable without exceptions**, since the tree moves them around.
+- **Keys and values must not use the container they are in** from their constructors, destructors or conversions. A constructor that inserts into the same `fastmap` damages it. This holds for all the fast versions. `vibes::set` and `vibes::map` allow it.
 
 ## `fastfastset` and `fastfastmap`
 
@@ -561,6 +578,8 @@ Very small sets of short strings are common too, such as the names of the chromo
 2. `prepare` gets every node a split could need. Nothing after it can fail, so an exception leaves the container as it was.
 3. `insert` or `erase` changes the leaf, then goes up the path as far as needed. It returns whether the path in the cursor is still right.
 4. `repair` finds the path again if it isn't.
+
+In `set` and `map`, an element that could change the container is made between steps 1 and 2, under a `watch`, and step 1 is repeated if it did.
 
 To store something new in the leaves, write another layout. `inline_layout` is the shortest example.
 

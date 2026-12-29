@@ -96,7 +96,9 @@ private:
         for (auto* p = static_cast<free_place*>(t.rest_); p; p = p->next) ++places;
         CHECK(places == t.room_ - n);
         void* b = few::block_before(t.root_);
-        for (int room = few::room_before(t.root_); b; room = few::room_before(b), b = few::block_before(b))
+        // The same goes for these. They needn't be full, as an element can have a place and
+        // not be listed yet.
+        if constexpr (sanitized) for (int room = few::room_before(t.root_); b; room = few::room_before(b), b = few::block_before(b))
             for (int i = 0; i <= room; ++i) CHECK(!Layout::is_element(few::list(b)[i]));
     }
     template<class Compare>

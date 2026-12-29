@@ -7,6 +7,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <tuple>
+#include <vector>
 
 // What vibes::set, map, multiset and multimap share. Elements live in blocks that
 // never move and the tree orders pointers to them, so references, pointers and
@@ -33,6 +34,23 @@ struct pinned_value<Key, void> {
     using type = Key;
     static const Key& key(const type& v) noexcept { return v; }
 };
+
+// Types that run no code of the user's when they are made from each other, copied or
+// destroyed. Other elements could use the container they are in while that happens.
+template<class T> inline constexpr bool quiet = std::is_scalar_v<T>;
+template<class T> inline constexpr bool quiet<const T> = quiet<T>;
+template<class T> inline constexpr bool quiet<T&> = quiet<T>;
+template<class T> inline constexpr bool quiet<T&&> = quiet<T>;
+template<class T, std::size_t N> inline constexpr bool quiet<T[N]> = quiet<T>;
+template<class T, std::size_t N> inline constexpr bool quiet<const T[N]> = quiet<T>;
+template<class C> inline constexpr bool quiet<std::basic_string<C>> = true;
+template<class C> inline constexpr bool quiet<std::basic_string_view<C>> = true;
+template<class T> inline constexpr bool quiet<std::vector<T>> = quiet<T>;
+template<class A, class B> inline constexpr bool quiet<std::pair<A, B>> = quiet<A> && quiet<B>;
+template<class... T> inline constexpr bool quiet<std::tuple<T...>> = (quiet<T> && ...);
+template<> inline constexpr bool quiet<std::piecewise_construct_t> = true;
+
+template<class Key, class Mapped> using value_of = typename pinned_value<Key, Mapped>::type;
 
 template<class Key, class Mapped, class Compare>
 struct pinned_layout {
@@ -247,6 +265,12 @@ protected:
     using few = few_layout<layout>;
     using alloc_traits = std::allocator_traits<Allocator>;
     static constexpr bool is_map = !std::is_void_v<Mapped>;
+    // Whether nothing of the user's runs while an element is made or destroyed. Asked only
+    // inside functions, where the types are complete.
+    template<class V = value_of<Key, Mapped>>
+    static constexpr bool calm = std_allocator<Allocator> && quiet<V>;
+    template<class V = value_of<Key, Mapped>>
+    static constexpr bool calm_end = calm<V> || (std::is_trivially_destructible_v<V> && !requires(Allocator& a, V* v) { a.destroy(v); });
 
     template<class> friend struct inspect; // Defined by the tests.
 
@@ -312,6 +336,8 @@ public:
         if (this == std::addressof(o)) return *this;
         clear();
         comp_ = std::move(o.comp_);
+        // As in m = map(). An element that is being made or erased keeps its memory.
+        if constexpr (!calm<>) if (tree_.restless() && o.empty() && same_alloc(o)) return *this;
         if constexpr (alloc_traits::propagate_on_container_move_assignment::value) {
             alloc_ = std::move(o.alloc_);
             steal(o);
@@ -399,7 +425,14 @@ public:
     iterator insert(const_iterator hint, P&& p) { return emplace_hint(hint, std::forward<P>(p)); }
     template<input_iterator I>
     void insert(I first, I last) {
-        if constexpr (std::forward_iterator<I>) if (empty() && first != last) expect(static_cast<size_type>(std::ranges::distance(first, last)));
+        if constexpr (std::forward_iterator<I>) if (empty() && first != last) {
+            const auto n = static_cast<size_type>(std::ranges::distance(first, last));
+            if constexpr (std_allocator<Allocator>) expect(n);
+            else {
+                const watch w(*this);
+                expect(n);
+            }
+        }
         for (; first != last; ++first) emplace_hint(end(), *first);
     }
     void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
@@ -413,7 +446,8 @@ public:
 
     iterator erase(const_iterator pos) noexcept {
         if (!pos.current()) pos.relocate();
-        return erase_run(pos, 1);
+        if constexpr (!calm_end<>) return erase_some<true>(pos, pos);
+        else return erase_run(pos, 1);
     }
     iterator erase(iterator pos) noexcept requires(is_map) { return erase(const_iterator(pos)); }
     iterator erase(const_iterator first, const_iterator last) noexcept {
@@ -421,6 +455,13 @@ public:
         if (first == begin() && last == end()) {
             clear();
             return end();
+        }
+        if constexpr (!calm_end<>) {
+            while (first != last) {
+                if (!first.current()) first.relocate();
+                first = erase_some<false>(first, last);
+            }
+            return iterator(first.item_, first.cell_);
         }
         while (first != last) {
             if (!first.current()) first.relocate();
@@ -442,16 +483,26 @@ public:
         }
         cursor c;
         if (!anywhere()(c, k)) return 0;
-        destroy(*cell(c));
-        if (tree_.small()) tree_.erase_few(c.pos, 1);
-        else {
-            tree_.erase(c, 1);
-            if (empty()) clear();
+        if constexpr (!calm_end<>) {
+            watch w(*this);
+            link* e = *cell(c);
+            unlist(w, c);
+            destroy(e);
+        } else {
+            destroy(*cell(c));
+            note_change();
+            if (tree_.small()) tree_.erase_few(c.pos, 1);
+            else {
+                tree_.erase(c, 1);
+                if (empty()) emptied();
+            }
         }
         return 1;
     }
 
+    // Destructors must not use the container here, as with std.
     void clear() noexcept {
+        if constexpr (!calm<>) if (tree_.restless()) [[unlikely]] return clear_restless();
         constexpr bool by_hand = requires(Allocator& a, value_type* v) { a.destroy(v); };
         if constexpr (!std::is_trivially_destructible_v<value_type> || by_hand) {
             const auto end = [&](link* e) { alloc_traits::destroy(alloc_, std::addressof(static_cast<element*>(e)->value)); };
@@ -516,7 +567,10 @@ protected:
     bool place(cursor& c, const Key& k) const {
         c.leaf = nullptr;
         c.pos = 0;
-        if (tree_.empty()) return false;
+        if (tree_.empty()) {
+            if constexpr (!calm<>) if (!tree_.small()) c.leaf = tree_.root();
+            return false;
+        }
         if (tree_.small()) c.pos = tree_.template rank_few<Inclusive>(k, comp_);
         else tree_.template seek<Inclusive>(c, k, comp_);
         return false;
@@ -568,6 +622,7 @@ protected:
 
     static link** end_of(leaf* l) noexcept { return l->items.at + l->keys.count; }
     link** cell(const cursor& c) const noexcept { return (c.leaf ? static_cast<leaf*>(c.leaf)->items.at : tree_.list()) + c.pos; }
+    iterator here(const cursor& c) const noexcept { return iterator(cell(c)); }
 
     template<class It>
     It first() const noexcept {
@@ -680,31 +735,119 @@ protected:
     template<class Find, class... Args>
     std::pair<iterator, bool> insert_at(Find find, const Key& k, Args&&... args) {
         cursor c;
-        if (find(c, k)) return {iterator(cell(c)), false};
-        if (reserve_element() && !empty()) tree_.place(c, c.pos);
-        if (!tree_.small()) tree_.prepare(alloc_, c);
-        put(c, create(std::forward<Args>(args)...));
-        return {iterator(cell(c)), true};
+        if (find(c, k)) return {here(c), false};
+        return add<false>(c, find, std::forward<Args>(args)...);
     }
     template<class Find, class... Args>
     std::pair<iterator, bool> emplace_at(Find find, Args&&... args) {
         // When the arguments contain the key, look before constructing anything.
         if constexpr (has_key<Key, is_map, std::remove_cvref_t<Args>...>) {
             return insert_at(find, key_in(args...), std::forward<Args>(args)...);
-        } else {
+        } else if constexpr (calm<> && (quiet<Args> && ...)) {
             reserve_element();
-            struct guard {
-                pinned_core* owner;
-                element* e;
-                ~guard() { if (e) owner->destroy(e); }
-            } made{this, create(std::forward<Args>(args)...)};
+            listing_guard made{this, create(std::forward<Args>(args)...)};
             cursor c;
-            if (find(c, layout::key_of(made.e))) return {iterator(cell(c)), false};
+            if (find(c, layout::key_of(made.e))) return {here(c), false};
             if (!tree_.small()) tree_.prepare(alloc_, c);
             put(c, std::exchange(made.e, nullptr));
-            return {iterator(cell(c)), true};
+            return {here(c), true};
+        } else if constexpr (calm<>) {
+            value_type made(std::forward<Args>(args)...);
+            return insert_at(find, layout::traits::key(made), std::move(made));
+        } else {
+            cursor c;
+            return add_watched<false, false>(c, find, std::forward<Args>(args)...);
         }
     }
+    // An element that isn't listed yet.
+    struct listing_guard {
+        pinned_core* owner;
+        element* e;
+        ~listing_guard() { if (e) owner->destroy(e); }
+    };
+
+    // Add an element at c, which find() has just filled. Making it can change the container
+    // if its types aren't quiet. Then the key may be there after all, and with Assign the
+    // element that has it takes over the new value.
+    template<bool Assign, class Find, class... Args>
+    [[gnu::always_inline]] std::pair<iterator, bool> add(cursor& c, Find& find, Args&&... args) {
+        if constexpr (calm<> && (quiet<Args> && ...)) {
+            if (reserve_element() && !empty()) tree_.place(c, c.pos);
+            if (!tree_.small()) tree_.prepare(alloc_, c);
+            put(c, create(std::forward<Args>(args)...));
+            return {here(c), true};
+        } else if constexpr (calm<>) {
+            // Only the arguments are the user's, so the value can be moved in when it is done.
+            value_type made(std::forward<Args>(args)...);
+            if (find(c, layout::traits::key(made))) return {taken<Assign>(c, made), false};
+            return add<false>(c, find, std::move(made));
+        } else return add_watched<Assign, true>(c, find, std::forward<Args>(args)...);
+    }
+    template<bool Assign, bool Found, class Find, class... Args>
+    std::pair<iterator, bool> add_watched(cursor& c, Find& find, Args&&... args) {
+        watch w(*this);
+        const bool planted = reserve_element();
+        if constexpr (Found && std_allocator<Allocator>) if (planted) {
+            if (empty()) c.leaf = tree_.root();
+            else tree_.place(c, c.pos);
+            w.settle();
+        }
+        listing_guard made{this, create(std::forward<Args>(args)...)};
+        // The place holds unless something changed. Arguments may be gone by now.
+        if constexpr (!Found) {
+            w.settle();
+            if (find(c, layout::key_of(made.e))) return {here(c), false};
+        }
+        do {
+            if (tree_.changed()) [[unlikely]] {
+                w.settle();
+                if (find_again(c, find, layout::key_of(made.e))) return {taken<Assign>(c, made.e->value), false};
+            }
+            if (!tree_.small()) tree_.prepare(alloc_, c);
+        } while (!std_allocator<Allocator> && tree_.changed());
+        w.change();
+        put(c, std::exchange(made.e, nullptr));
+        return {here(c), true};
+    }
+    template<class Find>
+    VIBES_OUT_OF_LINE bool find_again(cursor& c, Find& find, const Key& k) { return find(c, k); }
+    template<bool Assign>
+    iterator taken(const cursor& c, value_type& made) {
+        const iterator it = here(c);
+        if constexpr (Assign) if constexpr (std::is_move_assignable_v<Mapped>) it->second = std::move(made.second);
+        return it;
+    }
+
+    // While one exists, the container notes changes and keeps its memory. They nest. There
+    // are few reads of the state, since each would wait for the write before it.
+    class watch {
+        pinned_core& owner_;
+        const std::uint16_t before_;
+        bool changed_ = false;
+
+    public:
+        explicit watch(pinned_core& owner) noexcept : owner_(owner), before_(owner.tree_.swap_state(1)) {}
+        watch(const watch&) = delete;
+        // The owner of this changes the container itself.
+        void change() noexcept { changed_ = true; }
+        // Forget the changes so far, which others outside of this still have to notice.
+        void settle() noexcept { changed_ |= owner_.tree_.swap_state(1) & 2; }
+        ~watch() {
+            if (before_) [[unlikely]] {
+                settle();
+                owner_.tree_.swap_state(before_);
+                if (changed_) owner_.tree_.note_change();
+                return;
+            }
+            owner_.tree_.swap_state(0);
+            if (owner_.empty() && !owner_.tree_.small()) [[unlikely]] owner_.tree_.release(owner_.alloc_);
+        }
+    };
+    // Not inlined, because clear() would grow to many times its size.
+    VIBES_RARE void clear_restless() noexcept {
+        while (!empty()) erase(begin());
+    }
+    void note_change() noexcept { if constexpr (!calm<>) tree_.note_change(); }
     template<class A, class... Rest>
     static const Key& key_in(const A& a, const Rest&...) noexcept {
         if constexpr (std::is_same_v<A, Key>) return a;
@@ -733,7 +876,7 @@ protected:
     }
     // Get the right amount of memory for the first n elements at once.
     void expect(size_type n) {
-        if (few::fits && tree_.room() == 0 && n <= few::limit) tree_.grow_few(alloc_, few::room_for(static_cast<int>(n)));
+        if (few::fits && tree_.small() && tree_.room() == 0 && n <= few::limit) tree_.grow_few(alloc_, few::room_for(static_cast<int>(n)));
     }
     bool put(cursor& c, element* e) noexcept {
         if (tree_.small()) {
@@ -742,10 +885,56 @@ protected:
         }
         return tree_.insert(c, typename tree::hang{e});
     }
+    // Take the element at c out of the list. Returns whether the tree has any left.
+    bool unlist(watch& w, cursor& c) noexcept {
+        w.change();
+        if (tree_.small()) {
+            tree_.erase_few(c.pos, 1);
+            return true;
+        }
+        tree_.erase(c, 1);
+        if (!empty()) return true;
+        emptied();
+        return false;
+    }
+    // The last element of a tree was erased.
+    void emptied() noexcept {
+        if constexpr (!calm<>) if (tree_.restless()) return tree_.keep_root();
+        clear();
+    }
+    // Erase one element or more from a current iterator on, but not last. A destructor can
+    // use the container, so each element is taken out before it is destroyed, and the next one
+    // is known by then, as with std. If nothing else changes, the rest of the leaf follows.
+    template<bool One>
+    iterator erase_some(const const_iterator& it, const const_iterator& last) noexcept {
+        watch w(*this);
+        cursor c;
+        if (tree_.small()) {
+            c.leaf = nullptr;
+            c.pos = static_cast<int>(it.cell_ - tree_.list());
+        } else {
+            c.leaf = it.item_->home;
+            c.pos = static_cast<int>(it.cell_ - static_cast<leaf*>(c.leaf)->items.at);
+        }
+        while (true) {
+            link* e = *cell(c);
+            if (!tree_.stays_local(c, 1)) tree_.climb(c);
+            const bool left = unlist(w, c);
+            const iterator next = left ? after(c) : end();
+            destroy(e);
+            if (One || tree_.changed() || next == last || !left || next.cell_ != cell(c)) return next;
+        }
+    }
+    iterator after(const cursor& c) noexcept {
+        if (!c.leaf) return few_at<iterator>(c.pos);
+        auto* l = static_cast<leaf*>(c.leaf);
+        return c.pos < l->keys.count ? iterator(l, c.pos) : iterator::after(l);
+    }
     // Erase n elements from a current iterator on, all in the same list.
     iterator erase_run(const const_iterator& it, int n) noexcept {
         void* home = it.item_->home;
         for (int i = 0; i < n; ++i) destroy(it.cell_[i]);
+        note_change();
         if (tree_.small()) {
             const int p = static_cast<int>(it.cell_ - tree_.list());
             tree_.erase_few(p, n);
@@ -758,7 +947,7 @@ protected:
         tree_.erase(c, n);
         auto* l = static_cast<leaf*>(c.leaf);
         if (!l) {
-            clear();
+            emptied();
             return end();
         }
         return c.pos < l->keys.count ? iterator(l, c.pos) : iterator::after(l);
@@ -776,6 +965,7 @@ protected:
     template<class Values>
     void append_all(const pinned_core& o, Values value) {
         if (o.empty()) return;
+        if constexpr (!calm<>) if (tree_.restless()) [[unlikely]] return append_rest(o.begin(), o.end(), value); // It has memory already.
         cursor to;
         to.leaf = nullptr;
         to.pos = 0;
@@ -785,9 +975,18 @@ protected:
                 tree_.insert_few(to.pos, create(value(static_cast<element*>(e)->value)));
                 ++to.pos;
             };
-            if (o.tree_.small()) for (size_type i = 0; i < o.size(); ++i) add(o.tree_.list()[i]);
+            if constexpr (!calm<> && !std::is_trivially_copyable_v<value_type>) {
+                // Copying an element could add others to o.
+                auto it = o.begin();
+                for (size_type n = o.size(); n && it != o.end(); --n, ++it) add(it.item_);
+                if (it != o.end()) [[unlikely]] append_rest(it, o.end(), value);
+            } else if (o.tree_.small()) for (size_type i = 0; i < o.size(); ++i) add(o.tree_.list()[i]);
             else for (auto it = o.begin(); it != o.end(); ++it) add(it.item_);
         } else append_many(o, value);
+    }
+    template<class Values>
+    VIBES_RARE void append_rest(const_iterator it, const const_iterator& last, Values value) {
+        for (; it != last; ++it) emplace_hint(end(), value(static_cast<element*>(it.item_)->value));
     }
     template<class Values>
     VIBES_OUT_OF_LINE void append_many(const pinned_core& o, Values value) {

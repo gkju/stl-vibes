@@ -951,10 +951,30 @@ Key">Anything else</td>
 <p class="short"> Elements stay where they were first put, and the tree sorts pointers to them.</p>
 <figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 250" role="img" aria-label="The tree orders pointers to elements, and each element knows its leaf"><text x="0" y="14" class="title" text-anchor="start">vibes::set: the leaf moves things around, the elements stay put</text><text x="0" y="52" class="note" text-anchor="start">leaf</text><rect x="60" y="32" width="70" height="32" rx="4" class="data"/><text x="95.0" y="53.0" class="on-data" text-anchor="middle">23</text><rect x="132" y="32" width="70" height="32" rx="4" class="data"/><text x="167.0" y="53.0" class="on-data" text-anchor="middle">28</text><rect x="204" y="32" width="70" height="32" rx="4" class="data"/><text x="239.0" y="53.0" class="on-data" text-anchor="middle">35</text><rect x="276" y="32" width="70" height="32" rx="4" class="free"/><text x="364" y="53" class="note" text-anchor="start">copies of small keys, for searching</text><rect x="60" y="68" width="70" height="32" rx="4" class="ptr"/><rect x="132" y="68" width="70" height="32" rx="4" class="ptr"/><rect x="204" y="68" width="70" height="32" rx="4" class="ptr"/><rect x="276" y="68" width="70" height="32" rx="4" class="free"/><text x="364" y="89" class="note" text-anchor="start">pointers to the elements</text><text x="0" y="186" class="note" text-anchor="start">elements</text><path d="M95 100 L95 118 L325 118 L325 162" class="link"/><polygon points="325.0,162.0 320.0,153.0 330.0,153.0" class="head-link"/><rect x="230" y="166" width="58" height="34" rx="4" class="ptr"/><text x="259.0" y="188.0" class="on-ptr" text-anchor="middle">leaf</text><rect x="290" y="166" width="70" height="34" rx="4" class="data"/><text x="325.0" y="188.0" class="on-data" text-anchor="middle">23</text><path d="M167 100 L167 130 L495 130 L495 162" class="link"/><polygon points="495.0,162.0 490.0,153.0 500.0,153.0" class="head-link"/><rect x="400" y="166" width="58" height="34" rx="4" class="ptr"/><text x="429.0" y="188.0" class="on-ptr" text-anchor="middle">leaf</text><rect x="460" y="166" width="70" height="34" rx="4" class="data"/><text x="495.0" y="188.0" class="on-data" text-anchor="middle">28</text><path d="M239 100 L239 142 L155 142 L155 162" class="link"/><polygon points="155.0,162.0 150.0,153.0 160.0,153.0" class="head-link"/><rect x="60" y="166" width="58" height="34" rx="4" class="ptr"/><text x="89.0" y="188.0" class="on-ptr" text-anchor="middle">leaf</text><rect x="120" y="166" width="70" height="34" rx="4" class="data"/><text x="155.0" y="188.0" class="on-data" text-anchor="middle">35</text><text x="60" y="232" class="note" text-anchor="start">In the order they were added. Your pointers aim here, and nothing here ever moves.</text></svg></figure>
 <ul>
-<li><strong>Small keys are copied into the tree</strong>, so a search rarely has to visit an element.</li>
-<li><strong>An iterator remembers its element and its place in the tree.</strong> If the place has changed, the element says which leaf it is in now. This is why each element stores its leaf.</li>
-<li><strong>It takes more memory than the fast versions.</strong> With few elements it takes about as much as <code>std::set</code>, and up to 1.8 times as much just after the tree is made.</li>
+<li>
+<p><strong>Small keys are copied into the tree</strong>, so a search rarely has to visit an element.</p>
+</li>
+<li>
+<p><strong>An iterator remembers its element and its place in the tree.</strong> If the place has changed, the element says which leaf it is in now. This is why each element stores its leaf.</p>
+</li>
+<li>
+<p><strong>It takes more memory than the fast versions.</strong> With few elements it takes about as much as <code>std::set</code>, and up to 1.8 times as much just after the tree is made.</p>
+</li>
+<li>
+<p><strong>An element may use the container it is in</strong> while it is made or erased. A constructor can insert the element it depends on, as in a cache that fills itself.</p>
+</li>
 </ul>
+<details>
+<summary>What an element may do to its own container</summary>
+<p>Constructors, copies, conversions and allocators may insert, erase, clear, look things up or throw while an insertion runs them. Destructors may do the same while <code>erase</code> runs them. The container is then in the state that <code>std</code> shows: a new element isn't in it yet, and an erased one is gone already.</p>
+<ul>
+<li><strong>The element is made first.</strong> Then the container looks at a flag that every change sets, and searches again only if it is set. If the key has been added meanwhile, the new element is dropped, and <code>insert_or_assign</code> moves its value over.</li>
+<li><strong>Memory is kept until the outermost insertion or erasure ends</strong>, even if <code>clear()</code> runs in between, because an element under construction is already in it.</li>
+<li><strong>Numbers, strings, and pairs and vectors of them skip all this.</strong> They can't call back, and their code is as before.</li>
+<li><strong>Erasing a range takes the elements out one by one</strong> if their destructors could look. That takes up to twice as long as at once, which is about as long as <code>std</code> needs.</li>
+</ul>
+<p>This is still not allowed: changing the container from a comparator, from a destructor that <code>clear()</code> or the container's own destructor runs, or from an element of a container that is being assigned to. An <code>erase</code> that removes everything at once, by range or by a key that all elements of a <code>multimap</code> share, counts as <code>clear()</code>. Swapping the container, moving it away or moving elements into it while one of its elements is being made or erased isn't either, but <code>m = map()</code> is. The first three and <code>erase</code> of everything break <code>std::map</code> too.</p>
+</details>
 <details>
 <summary>What is missing compared with today's standard</summary>
 <p>The rules are those of C++11, and the code needs a C++20 compiler. GCC 13 is new enough.</p>
@@ -1202,6 +1222,7 @@ Idea">Keep equal keys in one leaf, with overflow leaves behind it</td>
 <li><strong><code>fastmap</code> gives <code>pair&lt;const Key&amp;, T&amp;&gt;</code></strong>, so <code>it-&gt;second = 5</code> works. Both references last until the next change.</li>
 <li><strong>Hints are accepted but not used</strong>, for instance in <code>emplace_hint</code>. They are there so that code written for <code>std::set</code> and <code>std::map</code> compiles.</li>
 <li><strong>Keys and values must be movable without exceptions</strong>, since the tree moves them around.</li>
+<li><strong>Keys and values must not use the container they are in</strong> from their constructors, destructors or conversions. A constructor that inserts into the same <code>fastmap</code> damages it. This holds for all the fast versions. <code>vibes::set</code> and <code>vibes::map</code> allow it.</li>
 </ul>
 <h2 id="fastfastset-and-fastfastmap"><code>fastfastset</code> and <code>fastfastmap</code></h2>
 <p class="short"> The same tree with no iterators at all.</p>
@@ -2436,6 +2457,7 @@ File in include/vibes/"><code>set.hpp</code>, <code>map.hpp</code>, <code>fastse
 <li><code>insert</code> or <code>erase</code> changes the leaf, then goes up the path as far as needed. It returns whether the path in the cursor is still right.</li>
 <li><code>repair</code> finds the path again if it isn't.</li>
 </ol>
+<p>In <code>set</code> and <code>map</code>, an element that could change the container is made between steps 1 and 2, under a <code>watch</code>, and step 1 is repeated if it did.</p>
 <p>To store something new in the leaves, write another layout. <code>inline_layout</code> is the shortest example.</p>
 </details>
 <details>

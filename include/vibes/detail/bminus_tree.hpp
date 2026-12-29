@@ -654,10 +654,13 @@ public:
         if constexpr (pinned) {
             void* blocks = root_;
             int room = room_;
-            if (!small()) {
-                blocks = rest().more.blocks;
-                room = rest().more.room;
-                release_rest(alloc);
+            remainder* r = small() ? nullptr : &rest();
+            // Another allocator may use the container again.
+            if constexpr (!std_allocator<Allocator>) forget();
+            if (r) {
+                blocks = r->more.blocks;
+                room = r->more.room;
+                release_rest(alloc, *r);
             }
             while (blocks) {
                 const int before = few::room_before(blocks);
@@ -666,19 +669,59 @@ public:
                 blocks = next;
                 room = before;
             }
-        } else if (small()) few::deallocate(alloc, nodes_, room_);
-        else release_rest(alloc);
-        forget();
+            if constexpr (std_allocator<Allocator>) forget();
+        } else {
+            if (small()) few::deallocate(alloc, nodes_, room_);
+            else release_rest(alloc, rest());
+            forget();
+        }
     }
 
-private:
-    template<class Allocator>
-    VIBES_OUT_OF_LINE void release_rest(const Allocator& alloc) noexcept {
-        rest().leaves.release(alloc);
-        rest().inners.release(alloc);
-        if constexpr (pinned) rest().more.elements.release(alloc);
-        remainder_block(rest_).deallocate(alloc);
+    // A pinned container has to notice when it is changed while it makes or destroys an
+    // element, or allocates, because the user's code can do that. It is restless meanwhile,
+    // and keeps all memory, since an element may be in it that isn't listed.
+    bool restless() const noexcept { return state_ != 0; }
+    bool changed() const noexcept { return state_ & 2; }
+    void note_change() noexcept { state_ = static_cast<std::uint16_t>((state_ & 1) * 3); }
+    std::uint16_t swap_state(std::uint16_t s) noexcept { return std::exchange(state_, s); }
+    // Searches expect a leaf when there is a tree, even without elements. Usually an empty
+    // container has none, but a restless one can't go back to that.
+    void keep_root() noexcept requires(pinned) {
+        if constexpr (few::fits) if (root_ == null) {
+            set_root(rest().front = rest().leaves.take(), 0);
+        }
     }
+    handle root() const noexcept { return root_; }
+
+private:
+    struct remainder;
+    template<class Allocator>
+    VIBES_OUT_OF_LINE static void release_rest(const Allocator& alloc, remainder& r) noexcept {
+        r.leaves.release(alloc);
+        r.inners.release(alloc);
+        if constexpr (pinned) r.more.elements.release(alloc);
+        remainder_block(&r).deallocate(alloc);
+    }
+    // While one exists, memory is allocated. Says whether the allocator changed the container.
+    template<class Allocator>
+    class allocating {
+        tree& tree_;
+        const std::uint16_t before_;
+
+    public:
+        explicit allocating(tree& t) noexcept : tree_(t), before_(t.swap_state(1)) {}
+        allocating(const allocating&) = delete;
+        bool disturbed() const noexcept { return tree_.changed(); }
+        bool was_restless() const noexcept { return before_; }
+        ~allocating() { tree_.state_ = static_cast<std::uint16_t>(before_ ? before_ | tree_.state_ : 0); }
+    };
+    template<class T>
+    struct allocating<std::allocator<T>> {
+        const tree& tree_;
+        explicit allocating(const tree& t) noexcept : tree_(t) {}
+        static constexpr bool disturbed() noexcept { return false; }
+        bool was_restless() const noexcept { return tree_.restless(); }
+    };
 
 public:
 
@@ -752,22 +795,30 @@ public:
     // gives the old positions. Changes nothing if it throws.
     template<class Allocator>
     bool prepare_few(const Allocator& alloc) {
-        if (size_ < room_) [[likely]] return moves_soon(alloc), false;
+        // In a pinned container an element that isn't listed yet can have a place.
+        if (pinned ? rest_ != nullptr : size_ < room_) [[likely]] return moves_soon(alloc), false;
         if (few::fits && room_ < few::limit) {
             if (room_ == 0) start_few(alloc);
             else grow_few(alloc, few::room_after(room_));
+            if constexpr (pinned && !std_allocator<Allocator>) return prepare_few(alloc) || !small(); // It could have done nothing.
             return false;
         }
         plant(alloc);
+        if constexpr (pinned && !std_allocator<Allocator>) if (small()) return prepare_few(alloc);
         return true;
     }
     // The first block. Its size is known when compiling, which makes this short.
     template<class Allocator>
     void start_few(const Allocator& alloc) {
         if constexpr (pinned) {
-            root_ = few::make(alloc, few::first_room, nullptr, 0, rest_);
+            const allocating<Allocator> now(*this);
+            void* b = few::allocate(alloc, few::first_room, few::first_room);
+            if (now.disturbed()) return few::block(b, few::first_room, few::first_room).deallocate(alloc);
+            few::fill(b, few::first_room, nullptr, 0, rest_);
+            root_ = b;
             room_ = few::first_room;
             seal();
+            if constexpr (!std_allocator<Allocator>) note_change(); // Even if the caller fails after that.
         } else {
             nodes_ = few::allocate(alloc, few::first_room);
             room_ = few::first_room;
@@ -788,7 +839,11 @@ public:
     }
     template<class Allocator>
     void grow_few(const Allocator& alloc, int room) requires(pinned) {
-        void* b = few::make(alloc, room, root_, room_, rest_);
+        const int places = room - room_;
+        const allocating<Allocator> now(*this);
+        void* b = few::allocate(alloc, room, places);
+        if (now.disturbed()) return few::block(b, room, places).deallocate(alloc);
+        few::fill(b, room, root_, room_, rest_);
         const int n = static_cast<int>(size_);
         if (root_) {
             few::copy_keys(few::keys(b, room), few::keys(root_, room_), n);
@@ -802,6 +857,7 @@ public:
         root_ = b;
         room_ = static_cast<std::uint8_t>(room);
         seal();
+        if constexpr (!std_allocator<Allocator>) note_change();
     }
     // To element p. With one more than there are, to where it would go.
     void place(cursor& c, int p) const noexcept {
@@ -812,12 +868,14 @@ public:
         }
         c.pos = p;
     }
-    // Turn the small form into a tree.
+    // Turn the small form into a tree. This and the functions above do nothing if the
+    // allocator changes the container meanwhile.
     template<class Allocator>
     VIBES_OUT_OF_LINE void plant(const Allocator& alloc) {
+        const allocating<Allocator> now(*this);
         auto block = raw_block<alignof(std::max_align_t)>::allocate(alloc, sizeof(remainder));
         auto* r = ::new (static_cast<void*>(block.start)) remainder;
-        if (size_) {
+        if (pinned || size_) {
             struct guard {
                 decltype(block)* made;
                 const Allocator& alloc;
@@ -828,13 +886,18 @@ public:
                 struct release {
                     remainder* r;
                     const Allocator& alloc;
-                    ~release() { if (r) r->leaves.release(alloc); }
+                    ~release() {
+                        if (!r) return;
+                        r->leaves.release(alloc);
+                        r->inners.release(alloc);
+                    }
                 } nodes{r, alloc};
-                r->leaves.reserve(alloc, static_cast<std::size_t>((n + capacity - 1) / capacity));
+                r->leaves.reserve(alloc, static_cast<std::size_t>(std::max<int>((n + capacity - 1) / capacity, now.was_restless())));
                 if (n > capacity) r->inners.reserve(alloc, 1);
+                if (now.disturbed()) return;
                 nodes.r = nullptr;
                 undo.made = nullptr;
-                link** from = list();
+                link** from = root_ ? list() : nullptr;
                 r->more.blocks = std::exchange(root_, null);
                 r->more.room = std::exchange(room_, std::uint8_t{0});
                 rest_ = r;
@@ -845,6 +908,10 @@ public:
                     c.pos += last(c);
                     insert(c, hang{from[i]});
                     from[i] = no_element();
+                }
+                if (now.was_restless()) {
+                    keep_root();
+                    note_change(); // Places are different ones now, whatever happens next.
                 }
                 return;
             } else {
@@ -1421,6 +1488,9 @@ private:
     handle root_ = null;       // Of pinned containers without a tree: the block.
     std::int8_t height_ = -1;  // Levels of inner nodes.
     std::uint8_t room_ = 0;    // How many elements fit without a tree.
+    // Of pinned containers: 1 while restless, 3 if changed since that was last asked, otherwise
+    // 0. This wide so that compilers set it together with the two before.
+    std::uint16_t state_ = 0;
     [[no_unique_address]] typename Layout::end_type end_ = make_end();
 };
 
