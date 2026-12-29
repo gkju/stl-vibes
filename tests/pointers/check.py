@@ -102,5 +102,51 @@ with tempfile.TemporaryDirectory() as tmp:
         check(f"{name}, with a file that has errors", answer, got.get(name))
 answers += 3
 
+# Long chains and deep nesting. Each of these took twice as long with every link once.
+library = """
+#include <map>
+#include <string_view>
+#include <utility>
+#include <vector>
+struct list { void* first; list& operator<<(int); list& add(int); list part(int) const; };
+struct held { int* p; };
+"""
+
+
+def nest(expression, first, links=60):
+    for _ in range(links):
+        first = expression.format(first)
+    return first
+
+
+chains = {
+    "same object, by operator": "list l; " + nest("{} << m.count(1)", "l") + ";",
+    "same object, by name": "list l; list& k = " + nest("{}.add(1)", "l") + "; k.add(2);",
+    "new objects": "list l = " + nest("{}.part(1)", "list()") + ";",
+    "views": "std::string_view v = " + nest("{}.substr(1)", 'std::string_view("a")') + ";",
+    "arguments": "auto a = " + nest("std::min({}, std::make_pair(p, 2))", "std::make_pair(p, 1)") + "; p = a.first;",
+    "braces": "p = " + nest("held{{{}}}.p", "p") + ";",
+    "braces of a container": "p = " + nest("std::vector<int*>{{{}}}[0]", "p") + ";",
+}
+with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(cpu_count()) as pool:
+    Path(tmp, "library").mkdir()
+    Path(tmp, "library", "library.hpp").write_text(library, encoding="utf-8")
+
+    def chain(c):
+        root = Path(tmp, c[0].replace(" ", "_"))
+        root.mkdir()
+        file = root / "chain.cpp"
+        # p leads into n through the whole chain, and m has no pointer into it.
+        file.write_text(f"#include <library.hpp>\nint main() {{ std::map<int, int> m, n; int* p = &n[1]; {c[1]} m[2] = 1; n[2] = 1; return *p; }}\n", encoding="utf-8")
+        try:
+            r = subprocess.run([tool, "--json", f"--root={root}", file, "--", *flags, "-isystem", f"{tmp}/library"], capture_output=True, text=True, timeout=100)
+        except subprocess.TimeoutExpired:
+            return "no answer in 100 seconds"
+        return r.stderr if r.returncode else {x["name"]: x["verdict"] for x in json.loads(r.stdout)}
+
+    for c, got in zip(chains, pool.map(chain, chains.items())):
+        check(f"A long chain ({c})", {"m": "fast", "n": "stable"}, got)
+answers += len(chains)
+
 print("\n".join(wrong) or f"All {answers} answers are as expected.")
 sys.exit(bool(wrong))

@@ -3190,6 +3190,57 @@ int main() {
     printf("%ld %zu\n", m[1].x, m.size());
 }
 
+//# elements_change_their_container: stable, stable, stable, stable, stable
+void (*act)(int) = nullptr;
+struct made {
+    int v;
+    made(int n) : v(n) { if (act && n > 0) act(n - 1); }
+};
+struct key {
+    int v;
+    key(int n);
+    bool operator<(const key& o) const { return v < o.v; }
+};
+struct ended {
+    int v = 0;
+    ~ended();
+};
+struct hashed {
+    int v = 0;
+    ~hashed();
+};
+struct copied {
+    int v = 0;
+    copied() = default;
+    copied(const copied& o);
+};
+std::map<int, made> a;
+std::set<key> b;
+std::map<int, ended> c;
+std::unordered_map<int, hashed> d;
+std::map<int, copied> e;
+key::key(int n) : v(n) { if (n > 0) b.emplace(n - 1); }
+ended::~ended() { if (v) c.erase(v + 1); }
+hashed::~hashed() { if (v) d.erase(v + 1); }
+copied::copied(const copied& o) : v(o.v) { if (v) e[v + 100].v = 1; }
+int main() {
+    act = [](int n) { a.try_emplace(n, n); };
+    for (int i = 1; i < 4; ++i) a.try_emplace(1000 * i, 300);
+    act = nullptr;
+    b.emplace(300);
+    for (int i = 1; i < 300; ++i) c[i].v = d[i].v = i;
+    c.erase(200), d.erase(200);
+    for (int i = 1; i < 300; ++i) { copied x; x.v = i; e.insert({i, x}); }
+    unsigned long sum = 0;
+    for (const auto& [k, v] : a) sum = sum * 7 + k + v.v;
+    for (const auto& k : b) sum = sum * 7 + k.v;
+    for (const auto& [k, v] : c) sum = sum * 7 + k + v.v;
+    for (const auto& [k, v] : e) sum = sum * 7 + k + v.v;
+    printf("%zu %zu %zu %zu %zu %lu\n", a.size(), b.size(), c.size(), d.size(), e.size(), sum);
+    for (auto& [k, v] : c) v.v = 0;
+    for (auto& [k, v] : d) v.v = 0;
+}
+
 //# same_reassign: check
 struct s {
     std::map<int, long> m;
@@ -5231,4 +5282,210 @@ int main() {
     std::copy(s.begin(), s.end(), std::back_inserter(v));
     s.insert(&y);
     printf("%d\n", *v[0] + *v[1]);
+}
+
+//# lambda_in_lambda_keeps_argument: check
+int main() {
+    std::set<std::string> s{"a"};
+    const std::string* p = nullptr;
+    const auto look = [&](const std::string& x) { [&] { p = &x; }(); };
+    look(*s.begin());
+    for (int i = 0; i < 2000; ++i) s.insert(std::to_string(i));
+    printf("%s\n", p->c_str());
+}
+
+//# lambda_in_lambda_returns_argument: stable
+int main() {
+    std::map<int, long> m;
+    const auto look = [&](long& x) { return [&] { return [&] { return &x; }(); }(); };
+    long* p = look(m[1]);
+    fill(m);
+    printf("%ld\n", *p);
+}
+
+//# lambda_in_lambda_reads_argument: fast
+int main() {
+    std::map<int, long> m{{1, 2}};
+    std::vector<int> v{3, 1, 2};
+    const auto order = [&](const long& x) { std::sort(v.begin(), v.end(), [&](int a, int b) { return a * x < b * x; }); };
+    order(m[1]);
+    fill(m);
+    printf("%d\n", v[0]);
+}
+
+//# lambda_keeps_in_own_capture: check, check
+int main() {
+    std::map<int, long> m, n;
+    auto last = [p = static_cast<long*>(nullptr)](long* x) mutable {
+        if (x) p = x;
+        return p;
+    };
+    auto all = [v = std::vector<long*>()](long& x) mutable {
+        v.push_back(&x);
+        return v[0];
+    };
+    long other = 0;
+    last(&m[1]), all(n[1]);
+    fill(m), fill(n);
+    printf("%ld %ld\n", *last(nullptr), *all(other));
+}
+
+//# views_of_keys_assigned: check, check, check, check
+int main() {
+    std::map<std::string, int> a{{"a", 1}}, b = a, c = a, d = a;
+    std::optional<std::string_view> v;
+    std::pair<std::string_view, int> w;
+    std::tuple<std::string_view, int> x;
+    std::string_view y;
+    int n = 0;
+    v = a.begin()->first;
+    w = *b.begin();
+    x = *c.begin();
+    std::tie(y, n) = *d.begin();
+    for (auto* m : {&a, &b, &c, &d}) for (int i = 0; i < 2000; ++i) (*m)[std::to_string(i)] = i;
+    printf("%c %c %c %c\n", (*v)[0], w.first[0], std::get<0>(x)[0], y[0]);
+}
+
+//# views_of_keys_filled_in: stable, stable, stable
+void more(std::set<std::string>& s) { for (int i = 0; i < 2000; ++i) s.insert(std::to_string(i)); }
+int main() {
+    std::set<std::string> a{"a"}, b{"b"}, c{"c"};
+    std::vector<std::string_view> v(2);
+    std::fill(v.begin(), v.end(), *a.begin());
+    std::string_view w;
+    std::exchange(w, *b.begin());
+    const auto x = std::make_unique<std::string_view>(*c.begin());
+    more(a), more(b), more(c);
+    printf("%c %c %c\n", v[1][0], w[0], (*x)[0]);
+}
+
+//# views_of_keys_by_view: stable
+int main() {
+    std::unordered_map<std::string, int> m{{"a", 1}};
+    std::vector<std::string_view> v;
+    std::ranges::copy(m | std::views::keys, std::back_inserter(v));
+    for (int i = 0; i < 2000; ++i) m[std::to_string(i)] = i;
+    printf("%c\n", v[0][0]);
+}
+
+//# copies_of_keys: fast, fast
+int main() {
+    std::set<std::string> s{"a"};
+    std::map<std::string, int> m{{"b", 1}};
+    std::optional<std::string> a;
+    std::pair<std::string, int> b;
+    std::vector<std::string> c(2), d(s.begin(), s.end()), e;
+    a = *s.begin();
+    b = *m.begin();
+    std::fill(c.begin(), c.end(), *s.begin());
+    std::ranges::copy(m | std::views::keys, std::back_inserter(e));
+    const auto f = std::make_unique<std::string>(*s.begin());
+    for (int i = 0; i < 2000; ++i) s.insert(std::to_string(i)), m[std::to_string(i)] = i;
+    printf("%s %s %s %s %s %s\n", a->c_str(), b.first.c_str(), c[1].c_str(), d[0].c_str(), e[0].c_str(), f->c_str());
+}
+
+//# emplaced_with_reference: stable, stable, stable
+struct keeps_reference {
+    keeps_reference(int& a, int b) : at(&a), more(b) {}
+    int* at;
+    int more;
+};
+int main() {
+    std::map<int, int> a{{1, 1}}, b{{1, 2}}, c{{1, 3}};
+    std::vector<keeps_reference> v;
+    v.emplace_back(a[1], 1);
+    std::optional<keeps_reference> o;
+    o.emplace(b[1], 1);
+    std::variant<int, keeps_reference> w(std::in_place_index<1>, c[1], 1);
+    for (int i = 9; i < 2000; ++i) a[i], b[i], c[i];
+    printf("%d %d %d\n", *v[0].at, *o->at, *std::get<1>(w).at);
+}
+
+//# emplaced_with_view: stable, stable, stable
+struct keeps_view {
+    keeps_view(std::string_view a, int b) : name(a), more(b) {}
+    std::string_view name;
+    int more;
+};
+int main() {
+    std::set<std::string> a{"a"}, b{"b"}, c{"c"};
+    std::vector<keeps_view> v;
+    for (const auto& x : a) v.emplace_back(x, 1);
+    const auto u = std::make_unique<keeps_view>(*b.begin(), 1);
+    const auto s = std::make_shared<keeps_view>(*c.begin(), 1);
+    for (int i = 0; i < 2000; ++i) a.insert(std::to_string(i)), b.insert(std::to_string(i)), c.insert(std::to_string(i));
+    printf("%c%c%c\n", v[0].name[0], u->name[0], s->name[0]);
+}
+
+//# emplaced_without_constructor: stable, stable
+struct plain_view {
+    std::string_view name;
+    int more;
+};
+struct plain_reference {
+    int& at;
+    int more;
+};
+int main() {
+    std::set<std::string> a{"a"};
+    std::map<int, int> b{{1, 1}};
+    std::vector<plain_view> v;
+    std::vector<plain_reference> w;
+    v.emplace_back(*a.begin(), 1);
+    w.emplace_back(b[1], 1);
+    for (int i = 9; i < 2000; ++i) a.insert(std::to_string(i)), b[i];
+    printf("%c %d\n", v[0].name[0], w[0].at);
+}
+
+//# emplaced_in_a_map: stable, fast
+struct keeps_address {
+    keeps_address(int& a) : at(&a) {}
+    int* at;
+};
+int main() {
+    std::map<int, int> s{{1, 1}};
+    std::map<int, keeps_address> m;
+    m.try_emplace(1, s[1]);
+    for (int i = 9; i < 2000; ++i) s[i];
+    printf("%d\n", *m.begin()->second.at);
+}
+
+//# made_as_its_base: stable
+struct shape {
+    virtual ~shape() = default;
+    virtual int size() const = 0;
+};
+struct square : shape {
+    square(const int& a) : side(a) {}
+    int size() const override { return side * side; }
+    const int& side;
+};
+int main() {
+    std::map<int, int> s{{1, 3}};
+    std::vector<std::unique_ptr<shape>> v;
+    v.push_back(std::make_unique<square>(s[1]));
+    for (int i = 9; i < 2000; ++i) s[i];
+    printf("%d\n", v[0]->size());
+}
+
+//# emplaced_copies: fast, fast, fast
+struct keeps_copy {
+    keeps_copy(const std::string& a, int b) : name(a), more(b) {}
+    std::string name;
+    int more;
+};
+struct plain_copy {
+    std::string name;
+    int more;
+};
+int main() {
+    std::set<std::string> a{"a"}, b{"b"};
+    std::map<int, int> c{{1, 1}};
+    std::vector<keeps_copy> v;
+    std::vector<plain_copy> w;
+    for (const auto& x : a) v.emplace_back(x, c[1]);
+    for (const auto& x : b) w.emplace_back(x, c[1]);
+    const auto u = std::make_unique<keeps_copy>(*a.begin(), c[1]);
+    for (int i = 9; i < 2000; ++i) a.insert(std::to_string(i)), b.insert(std::to_string(i)), c[i];
+    printf("%c%c%c %d\n", v[0].name[0], w[0].name[0], u->name[0], v[0].more);
 }
