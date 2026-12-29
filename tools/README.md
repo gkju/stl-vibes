@@ -75,7 +75,7 @@ CMake options go after `--`, as in `switch.py path/to/project -- -DBUILD_TESTING
 1. **It builds the project as it is and runs its tests.** It raises the language version to C++20 on the way, without touching the project's build files. If the project does not build as C++20, it stops here.
 2. **It checks every container and changes the source files in place.** A container only gets a `fast` type, whose elements may move, if the checker can follow every pointer to its elements and none outlives a change. All others get types that keep elements in place, as `std` does, or stay in `std`. [What the checker guarantees](pointers/README.md#what-it-guarantees)
 3. **It builds again.** If a changed file does not compile, that file goes back to `std` and it tries again.
-4. **It runs the same tests.** If one fails that passed before, all original files come back, and it says which test it was. The same happens if you stop it with Ctrl-C.
+4. **It runs the same tests.** If one fails that passed before, all original files come back, and it says which test it was. The same happens if you stop it with Ctrl-C. It warns about tests that fail without our library too, because they say nothing about the switch. CTest stops a test after 25 minutes, unless the project sets another limit. A test that hits its limit before the switch doesn't run again after it. While tests take long, it says which ones are running and when they are stopped.
 
 If Clang can't compile a file that your compiler accepts, that file stays as it is, and containers that it may use don't get a `fast` type. Files that you can't write to also stay as they are.
 

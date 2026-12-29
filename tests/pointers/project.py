@@ -73,8 +73,8 @@ class small:
     def text(self, file):
         return (self.folder / file).read_text()
 
-    def run(self, *args, cmake=True):
-        r = subprocess.run([sys.executable, SWITCH, self.folder, "--tool", o.tool, *args, *(["--", f"-DCMAKE_CXX_COMPILER={self.compiler}"] if cmake else [])], capture_output=True, text=True)
+    def run(self, *args, cmake=True, start=(SWITCH,)):
+        r = subprocess.run([sys.executable, *start, self.folder, "--tool", o.tool, *args, *(["--", f"-DCMAKE_CXX_COMPILER={self.compiler}"] if cmake else [])], capture_output=True, text=True)
         self.output = r.stdout + r.stderr
         return r.returncode
 
@@ -139,6 +139,49 @@ def a_test_fails(tmp):
     s.expect("does not bring back the same files", s.state() == s.before)
     s.expect("does not keep them with --keep", s.run("--keep") == 0 or s.state() != s.before)
     s.undo()
+
+
+MORE_TESTS = """add_test(NAME bad COMMAND ${CMAKE_COMMAND} -E false)
+add_test(NAME slow COMMAND ${CMAKE_COMMAND} -E sleep 30)
+set_tests_properties(slow PROPERTIES TIMEOUT 4)
+add_test(NAME off COMMAND small)
+set_tests_properties(off PROPERTIES DISABLED TRUE)
+"""
+
+
+def tests_fail_before(tmp):
+    s = small(tmp, "fail_before", **{"CMakeLists.txt": CMAKE + MORE_TESTS})
+    at_once = "import sys; sys.path.insert(0, sys.argv.pop(1)); import switch; switch.plain.quiet = 2; switch.main()" # Not after a minute.
+    s.expect("fails", s.run(start=("-B", "-c", at_once, SWITCH.parent)) == 0 and "vibes::" in s.text("names.hpp"))
+    s.expect("does not warn", re.search(r"    1 of 4 tests pass, 1 skipped\n    WARNING: These 2 tests fail without our library too, so they say nothing about the switch:\n +bad\n +slow \(stopped after 4 seconds\)\n +The output of CTest", s.output))
+    s.expect("does not say which test runs", len(re.findall(r"Still testing after \d seconds, 3 of 4 tests are done. Running now: slow \(for \d seconds?, stopped after 4 seconds\)", s.output)) == 1)
+    s.expect("does not say it again after the switch", "    1 of 4 tests pass, 2 skipped\n    Skipped, because it hit the time limit before the switch: slow\n    One of them failed before the switch too" in s.output.split("Testing the switched")[1])
+    s.undo()
+
+
+def all_tests_hang(tmp):
+    s = small(tmp, "hang", **{"CMakeLists.txt": CMAKE.replace("COMMAND small", "COMMAND ${CMAKE_COMMAND} -E sleep 30") + "set_tests_properties(small PROPERTIES TIMEOUT 1)\n"})
+    s.expect("fails", s.run() == 0 and "vibes::" in s.text("names.hpp"))
+    s.expect("runs it again", "No tests were found" in (s.work / "switched-test.log").read_text())
+    s.expect("does not say why it is skipped", "    0 of 1 tests pass, 1 skipped\n    Skipped, because it hit the time limit before the switch: small\n    WARNING: No test passed before" in s.output)
+    s.undo()
+
+
+def no_test_passes(tmp):
+    s = small(tmp, "none_passes", **{"CMakeLists.txt": CMAKE.replace("COMMAND small", "COMMAND missing")})
+    s.expect("fails", s.run() == 0)
+    s.expect("does not warn", re.search(r"0 of 1 tests pass\n    WARNING: This test fails without our library too, so it says nothing about the switch:\n +small \(could not start\)\n +No other test passes", s.output))
+    s.expect("does not warn at the end", "WARNING: No test passed before the switch either" in s.output)
+    s.undo()
+    s.expect("does not warn about a command", s.run("--test", "false") == 0 and "WARNING: This test command fails without our library too, so it says nothing about the switch: false" in s.output and "WARNING: This test command also failed" in s.output)
+    s.undo()
+
+
+def fails_once(tmp):
+    once = "import os, sys; f = sys.argv[1]; n = os.path.exists(f) and len(open(f).read()); open(f, 'a').write('x'); sys.exit(n == 1)"
+    s = small(tmp, "once", **{"CMakeLists.txt": CMAKE + f'add_test(NAME shaky COMMAND {sys.executable} -c "{once}" {tmp}/shaky.txt)\n'})
+    s.expect("fails", s.run() == 0)
+    s.expect("does not say that it passed later", "    1 of 2 tests pass\n    Passed at the second try: shaky\n" in s.output and "failed before" not in s.output)
 
 
 def edited_afterwards(tmp):
@@ -332,7 +375,7 @@ def profile(tmp):
     profile_does_not_pay_off(tmp)
 
 
-tests = [profile, plain, windows_lines, stable_only, one_file_does_not_build, fast_does_not_build, nothing_builds, a_test_fails, edited_afterwards, interrupted, stopped, first_stop_is_lost, cmake_fails_afterwards, not_committed, without_cmake, back_with_git, some_cannot_be_written, folder_deleted, folder_in_use, compiled_files]
+tests = [profile, plain, windows_lines, stable_only, one_file_does_not_build, fast_does_not_build, nothing_builds, a_test_fails, tests_fail_before, all_tests_hang, no_test_passes, fails_once, edited_afterwards, interrupted, stopped, first_stop_is_lost, cmake_fails_afterwards, not_committed, without_cmake, back_with_git, some_cannot_be_written, folder_deleted, folder_in_use, compiled_files]
 with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(cpu_count()) as pool:
     list(pool.map(lambda t: t(Path(tmp).resolve()), tests))
 print("\n".join(wrong) or f"All {len(tests)} projects end up as expected.")

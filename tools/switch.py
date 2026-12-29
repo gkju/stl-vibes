@@ -32,6 +32,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -40,6 +41,8 @@ ROOT = Path(__file__).resolve().parent.parent
 CORES = os.cpu_count() or 1
 SOURCES = {".c", ".cc", ".cpp", ".cxx", ".c++", ".C", ".cp", ".CPP"}
 MADE_BY = "stl-vibes/tools/switch.py"
+TEST_LIMIT = 25 * 60 # Seconds for each test, unless the project says another limit.
+ENDED = re.compile(r"Test\s+#\d+: (.+?) \.*\s*(Passed|\*\*\*(?:Not Run(?: \(Disabled\))?|\w+))") # In what CTest prints.
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "stl-vibes"
 BUILDS = ROOT / "build" if os.access(ROOT, os.W_OK) else CACHE / hashlib.sha256(str(ROOT).encode()).hexdigest()[:16]
 NAMES = ["c++", "g++", "clang++", *(f"g++-{n}" for n in range(11, 20)), *(f"clang++-{n}" for n in range(14, 30))]
@@ -125,6 +128,8 @@ def call(command, **more):
 class plain:
     """How the script tells what it does. tools/stl-vibes has another one."""
 
+    quiet = 60 # Seconds until something is said about tests that still run.
+
     def plan(self, count):
         self.at, self.count = 0, count
 
@@ -149,6 +154,17 @@ class plain:
     def say(self, text):
         print(text, flush=True)
 
+    def warn(self, text):
+        """The step worked, but the user has to know something."""
+        self.say("    WARNING: " + text.replace("\n", "\n    "))
+
+    def testing(self, seconds, running, done, count):
+        """Comes about once a second while tests run. running has the name, the seconds and
+        the limit of each. The first two have no count if it is one command for all tests."""
+        if seconds >= self.quiet:
+            self.quiet = seconds + 5 * 60
+            print("    " + still_testing(seconds, running, done, count), flush=True)
+
     def nothing(self, p):
         self.say("    Nothing to switch.")
 
@@ -169,6 +185,19 @@ class plain:
 
 
 shown = plain()
+
+
+def minutes(seconds):
+    n, unit = (round(seconds), "second") if seconds < 60 else (round(seconds / 60), "minute")
+    return f"{n} {unit}{'' if n == 1 else 's'}"
+
+
+def still_testing(seconds, running, done, count):
+    if not count:
+        return f"Still testing after {minutes(seconds)}, with {running[0][0]}. It has no time limit here, so if it hangs, stop it with Ctrl-C."
+    names = [f"{name} (for {minutes(t)}, " + (f"stopped after {minutes(limit)})" if limit else "no time limit)") for name, t, limit in running]
+    more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+    return f"Still testing after {minutes(seconds)}, {done} of {count} tests are done." + (f" Running now: {', '.join(names[:3])}{more}." if names else "")
 
 
 def say(text):
@@ -237,14 +266,29 @@ class project:
         self.write_state({})
         self.started = True
 
-    def run(self, name, command, cwd=None, env=None, shell=False):
-        """Runs a command with its output in a log, and tells whether it worked."""
+    def run(self, name, command, cwd=None, env=None, shell=False, watch=None):
+        """Runs a command with its output in a log, and tells whether it worked. watch is
+        called about once a second with the log."""
         log = self.work / f"{name}.log"
         shown = command if shell else shlex.join(map(str, command))
         with log.open("w") as f:
             f.write(f"$ {shown}\n")
             f.flush()
-            code, _ = call(command, cwd=cwd, env=env, shell=shell, stdout=f, stderr=subprocess.STDOUT)
+            over = threading.Event()
+
+            def look():
+                while not over.wait(1):
+                    watch(log)
+
+            looks = threading.Thread(target=look, daemon=True)
+            if watch:
+                looks.start()
+            try:
+                code, _ = call(command, cwd=cwd, env=env, shell=shell, stdout=f, stderr=subprocess.STDOUT)
+            finally:
+                over.set()
+                if watch:
+                    looks.join(5)
         return code == 0, log
 
     def write_wrapper(self, *extra):
@@ -382,18 +426,70 @@ class project:
     def has_tests(self, which):
         return bool(self.o.test) or not self.other and (self.work / which / "CTestTestfile.cmake").exists()
 
-    def test(self, which, only=None):
-        """The tests that pass and those that fail. Nothing if there are none."""
+    def test(self, which, only=None, without=()):
+        """The tests that pass and those that fail. Nothing if there are none. self.ended says
+        how each one ended, in the words of CTest."""
+        start = time.monotonic()
+        shown.quiet = plain.quiet
+        self.ended = {}
         if self.o.test:
-            ok, _ = self.run(f"{which}-test", self.o.test.replace("{build}", str(self.work / which)), cwd=self.source, shell=True,
+            def watch(log):
+                t = time.monotonic() - start
+                shown.testing(t, [(self.o.test, t, None)], 0, 0)
+
+            ok, _ = self.run(f"{which}-test", self.o.test.replace("{build}", str(self.work / which)), cwd=self.source, shell=True, watch=watch,
                              env=self.environment(which) if self.other else None) # make check often compiles the tests.
             return {self.o.test: ok}
         if not self.has_tests(which):
             return {}
         folder = self.work / which
-        pick = ["-R", "^(" + "|".join(re.escape(t) for t in only) + ")$"] if only else []
-        _, log = self.run(f"{which}-test", ["ctest", "--test-dir", folder, "--parallel", str(self.o.jobs), "--timeout", "1500", *pick])
-        return {m[1]: m[2] == "Passed" for m in re.finditer(r"Test\s+#\d+: (.+?) \.*\s*(Passed|\*\*\*\S+)", log.read_text(errors="replace"))}
+        names = lambda tests: "^(" + "|".join(re.escape(t) for t in tests) + ")$"
+        pick = ["-R", names(only)] if only else ["-E", names(without)] if without else []
+        self.limits = self.time_limits(folder)
+        count, since = len(only or self.limits) - len(without), {}
+
+        def watch(log):
+            now, text = time.monotonic(), log.read_text(errors="replace")
+            done = {m[1] for m in ENDED.finditer(text)}
+            for t in re.findall(r"^ +Start +\d+: (.+)$", text, re.M):
+                since.setdefault(t, now)
+            running = [(t, now - s, self.limits.get(t, TEST_LIMIT)) for t, s in since.items() if t not in done]
+            shown.testing(now - start, running, len(done), max(count, len(done)))
+
+        _, log = self.run(f"{which}-test", ["ctest", "--test-dir", folder, "--parallel", str(self.o.jobs), "--timeout", str(TEST_LIMIT), *pick], watch=watch)
+        self.ended = {m[1]: m[2].strip("*") for m in ENDED.finditer(log.read_text(errors="replace"))}
+        self.ended.update(dict.fromkeys(without, "Skipped"))
+        return {t: end == "Passed" for t, end in self.ended.items()}
+
+    def time_limits(self, folder):
+        """How many seconds CTest gives each test. None is for no limit."""
+        try:
+            _, found = call(["ctest", "--test-dir", folder, "--show-only=json-v1"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            return {t["name"]: next((x["value"] or None for x in t.get("properties", []) if x["name"] == "TIMEOUT"), TEST_LIMIT) for t in json.loads(found)["tests"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+
+    def tell_tests(self, tests):
+        """Says how many tests pass. Returns those that fail, which leaves out the skipped ones."""
+        skipped = [t for t, end in self.ended.items() if end in ("Skipped", "Not Run (Disabled)")]
+        say(f"    {sum(tests.values())} of {len(tests)} tests pass" + (f", {len(skipped)} skipped" if skipped else ""))
+        return [t for t, passed in tests.items() if not passed and t not in skipped]
+
+    def failed_before(self, tests, failing):
+        """The warning about tests that fail in the original."""
+        if self.o.test:
+            shown.warn(f"This test command fails without our library too, so it says nothing about the switch: {self.o.test}\nIts output is in {self.work / 'original-test.log'}.")
+            return
+        one, lines = len(failing) == 1, []
+        for t in failing[:10]:
+            end = self.ended[t]
+            limit = self.limits.get(t, TEST_LIMIT)
+            how = f"stopped after {minutes(limit)}" if end == "Timeout" and limit else "crashes" if end.startswith("Exception") else "could not start" if end == "Not Run" else ""
+            lines.append(f"    {t}" + (f" ({how})" if how else ""))
+        if len(failing) > 10:
+            lines.append(f"    and {len(failing) - 10} more")
+        shown.warn(("This test fails" if one else f"These {len(failing)} tests fail") + f" without our library too, so {'it says' if one else 'they say'} nothing about the switch:\n" + "\n".join(lines)
+                   + ("" if any(tests.values()) else "\nNo other test passes, so nothing will check the switched version.") + f"\nThe output of CTest is in {self.work / 'original-test.log'}.")
 
     def printed(self, which):
         """What the tests printed, without times."""
@@ -704,8 +800,10 @@ def switch(p):
     if p.has_tests("original"):
         shown.part("Testing the original")
     tests = p.test("original")
+    hung = [t for t, end in p.ended.items() if end == "Timeout"]
     if tests:
-        say(f"    {sum(tests.values())} of {len(tests)} tests pass")
+        if failing := p.tell_tests(tests):
+            p.failed_before(tests, failing)
         old = p.printed("original")
     if timed:
         shown.part(f"Timing {timed}")
@@ -741,10 +839,13 @@ def switch(p):
             p.give_up("None of the types that were faster can be used, {back}.")
 
     step("Testing the switched version")
-    after = p.test("switched", None)
+    after = p.test("switched", without=hung) # They would only take as long again.
+    ended = p.ended
     worse = [t for t, passed in tests.items() if passed and not after.get(t)]
+    shaky = []
     if worse and not o.test:
         again = p.test("switched", worse) # Some tests fail now and then.
+        shaky = [t for t in worse if again.get(t)]
         worse = [t for t in worse if not again.get(t)]
     if worse:
         which = ":\n" + "\n".join("    " + t for t in worse[:10]) + f"\nSee {p.work / 'switched-test.log'}."
@@ -752,9 +853,19 @@ def switch(p):
             raise failed("These tests passed before and fail now" + which)
         p.give_up("Tests that passed before fail now, {back}" + which)
     if tests:
-        say(f"    {sum(after.values())} of {len(after)} tests pass")
+        p.ended = ended # Of all tests, not only those that ran again.
+        failing = p.tell_tests(after)
+        if hung:
+            say(f"    Skipped, because {'it' if len(hung) == 1 else 'they'} hit the time limit before the switch: {', '.join(hung[:10])}" + (f" and {len(hung) - 10} more" if len(hung) > 10 else ""))
+        if not any(tests.values()) and not o.test:
+            shown.warn("No test passed before the switch either, so nothing has checked the switched version. Test it before you rely on it.")
+        elif not o.test:
+            if shaky:
+                say(f"    Passed at the second try: {', '.join(shaky[:10])}")
+            if old_ones := len([t for t in failing if t not in shaky]):
+                say(f"    {'One' if old_ones == 1 else old_ones} of them failed before the switch too")
         if o.test and not any(tests.values()):
-            say("    This test command also failed before the switch. It prints " + ("the same as before." if p.printed("switched") == old else f"something else now, so compare original-test.log and switched-test.log in {p.work}."))
+            shown.warn("This test command also failed before the switch. It prints " + ("the same as before." if p.printed("switched") == old else f"something else now, so compare original-test.log and switched-test.log in {p.work}."))
     else:
         say("    The project has no tests that this can run. Test it before you rely on it.")
     if before:
