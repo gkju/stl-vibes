@@ -719,7 +719,7 @@ private:
 
     lazy_iterator(const Table* t, std::size_t pos) : table_(t) { go(pos); }
     template<class At>
-    lazy_iterator(const Table* t, std::size_t pos, const At& at) : table_(t), pos_(pos), changes_(t->changes_.n), key_(made{[&] { return copy_of(t->key_at(at)); }}) {}
+    lazy_iterator(const Table* t, std::size_t pos, const At& at) : table_(t), pos_(pos), changes_(t->changes_.n), key_(first_copy(t->key_at(at))) {}
     void go(std::size_t pos) {
         pos_ = pos;
         changes_ = table_->changes_.n;
@@ -743,6 +743,11 @@ private:
         F f;
         operator key_type() const { return f(); }
     };
+    // Only for strings, because a key that can be made from anything would be made from the helper itself.
+    static decltype(auto) first_copy(const key_type& k) {
+        if constexpr (std::is_same_v<key_type, std::string>) return made{[&k] { return copy_of(k); }};
+        else return (k);
+    }
 
     const Table* table_ = nullptr;
     std::size_t pos_ = npos;

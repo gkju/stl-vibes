@@ -4,6 +4,7 @@
 #include "check.hpp"
 
 #include <algorithm>
+#include <any>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -1161,6 +1162,35 @@ void compared_with_own_equal() {
     }
 }
 
+// Keys that can be made from anything, and so also from any helper that is passed to them by mistake.
+struct any_number {
+    long value = 0;
+    any_number() = default;
+    template<class T> requires (!std::is_same_v<std::remove_cvref_t<T>, any_number>)
+    any_number(const T& from) { if constexpr (std::is_convertible_v<T, long>) value = static_cast<long>(from); else value = -1; }
+};
+template<template<class, class, class> class Set, class Key>
+void made_from_anything() {
+    static constexpr auto number = [](const Key& k) { if constexpr (std::is_same_v<Key, std::any>) return std::any_cast<int>(k); else return static_cast<int>(k.value); };
+    struct hash { std::size_t operator()(const Key& k) const { return std::hash<int>()(number(k)); } };
+    struct equal { bool operator()(const Key& a, const Key& b) const { return number(a) == number(b); } };
+    Set<Key, hash, equal> s;
+    for (int i = 0; i < 40; ++i) {
+        const auto [it, added] = s.insert(Key(i));
+        CHECK(added && number(*it) == i);
+        const auto again = s.emplace(Key(i));
+        CHECK(!again.second && number(*again.first) == i);
+    }
+    const auto kept = s.find(Key(1));
+    for (int i = 0; i < 40; i += 3) {
+        const auto it = s.find(Key(i));
+        CHECK(it != s.end() && number(*it) == i);
+        s.erase(it);
+        CHECK(!s.contains(Key(i)) && number(*kept) == 1);
+    }
+    CHECK(s.size() == 26);
+}
+
 // Keys that only convert to the string that the hash takes, or have a hash that isn't the standard's.
 template<template<class, class, class> class Set>
 void not_quite_strings() {
@@ -1243,6 +1273,12 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     texts<vibes::fast_unordered_map<std::string, roomy>>();
     texts<vibes::fastfast_unordered_map<std::string, int>>();
     texts<vibes::fastfast_unordered_map<std::wstring, roomy>>();
+    made_from_anything<std_set, std::any>();
+    made_from_anything<std_set, any_number>();
+    made_from_anything<stable_set, std::any>();
+    made_from_anything<stable_set, any_number>();
+    made_from_anything<fast_set, std::any>();
+    made_from_anything<fast_set, any_number>();
     not_quite_strings<std_set>();
     not_quite_strings<stable_set>();
     not_quite_strings<fast_set>();
