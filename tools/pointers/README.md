@@ -65,6 +65,7 @@ A container gets a `fast` type only if the answer is "can be". Otherwise it gets
 | `--stable-only` | Only `vibes::set`, `map` and the unordered ones, whose elements stay in place |
 | `--accept=NAME` | Let this container move its elements although the answer was not "can be", after you checked the places in the notes |
 | `--leave=PATH` | Don't change this file or folder |
+| `--report=FILE` | Also write the answers to this file as JSON, with the type that each container gets, and why not a faster one |
 | `--backup=DIR` | With `--apply`, first copy each file that changes to this folder |
 | `--keep-std` | Leave containers whose elements must stay in place in `std` |
 | `--pick` | Make a sorted container a hash table if no code sees its order, and its key is a number, pointer or string |

@@ -40,6 +40,8 @@ ROOT = Path(__file__).resolve().parent.parent
 CORES = os.cpu_count() or 1
 SOURCES = {".c", ".cc", ".cpp", ".cxx", ".c++", ".C", ".cp", ".CPP"}
 MADE_BY = "stl-vibes/tools/switch.py"
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "stl-vibes"
+BUILDS = ROOT / "build" if os.access(ROOT, os.W_OK) else CACHE / hashlib.sha256(str(ROOT).encode()).hexdigest()[:16]
 NAMES = ["c++", "g++", "clang++", *(f"g++-{n}" for n in range(11, 20)), *(f"clang++-{n}" for n in range(14, 30))]
 
 # Runs the compiler with C++20 or later, our headers, and more options. In place of a
@@ -120,8 +122,61 @@ def call(command, **more):
         raise
 
 
+class plain:
+    """How the script tells what it does. tools/stl-vibes has another one."""
+
+    def plan(self, count):
+        self.at, self.count = 0, count
+
+    def step(self, text):
+        self.at += 1
+        self.say(f"{self.at}/{self.count} {text}")
+
+    def part(self, text):
+        """The second half of a step."""
+
+    def first(self, text, indent=""):
+        """Something that is only needed once."""
+        self.say(indent + text)
+
+    def again(self):
+        """The step did not work, and comes once more."""
+        self.at -= 1
+
+    def failed(self):
+        """The step did not work, and there is no other."""
+
+    def say(self, text):
+        print(text, flush=True)
+
+    def nothing(self, p):
+        self.say("    Nothing to switch.")
+
+    def switched(self, p, files, places, used):
+        """The end, when all went well."""
+        o = p.o
+        say(f"\nSwitched {len(files)} file{'' if len(files) == 1 else 's'}. The reasons for each container are in {p.work / 'switch.log'}.")
+        if o.profile:
+            say("These types come from the recording:\n" + "\n".join(f"    {places.get(n, '?')}: {n}" for n in used))
+        choices = f" and -include {p.work / 'choices.hpp'}" if o.profile else ""
+        docker = os.environ.get("VIBES_IN_DOCKER") # Its paths mean nothing outside.
+        if p.other or docker:
+            say(f"Compile it as C++20 with -I{'<stl-vibes>' if docker else ROOT}/include{choices}.")
+        else:
+            say(f"The new build is in {p.work / 'switched'}. For your own build, compile as C++20 with our headers{choices}, for example:\n    cmake -B build -DCMAKE_CXX_COMPILER_LAUNCHER={p.work / 'launcher'}")
+        undo = "the same docker command" if docker else shlex.join(["python3", sys.argv[0], str(o.project), *(["--work", str(o.work)] if o.work else [])])
+        say(f"To undo: {undo} --undo")
+
+
+shown = plain()
+
+
 def say(text):
-    print(text, flush=True)
+    shown.say(text)
+
+
+def step(text):
+    shown.step(text)
 
 
 def log_end(path, lines=25):
@@ -129,6 +184,12 @@ def log_end(path, lines=25):
     errors = [i for i, l in enumerate(text) if re.search(r"\berror\b|Error \d", l)]
     first = max(0, errors[0] - 2) if errors else max(0, len(text) - lines)
     return "\n".join("    " + l[:220] for l in text[first : first + lines])
+
+
+def clang_folder():
+    """The newest Clang with development files, where Ubuntu and Debian put them."""
+    found = [(int(m[1]), p) for p in Path("/usr/lib").glob("llvm-*") if (m := re.fullmatch(r"llvm-(\d+)", p.name)) and (p / "lib/cmake/clang").exists()]
+    return max(found)[1] if found else None
 
 
 class project:
@@ -139,6 +200,7 @@ class project:
         self.state_file = self.work / "state.json"
         self.used = self.work / "launcher-used"
         self.started = False
+        self.snapshot = False # Whether to keep a copy of the built original, if the build is in the project.
         self.other, self.clean = bool(o.build), o.clean
         if o.undo and (state := self.state()):
             self.other, self.clean = state["in_place"], o.clean or state["clean"]
@@ -217,12 +279,11 @@ class project:
         """The compiled tools/pointers. Builds it if it is not there."""
         if self.o.tool:
             return self.o.tool.resolve()
-        built = ROOT / "build" / "pointers"
+        built = BUILDS / "pointers"
         tool = built / "element-pointers"
         if not tool.exists() or tool.stat().st_mtime < max(f.stat().st_mtime for f in (ROOT / "tools" / "pointers").iterdir()):
-            say("Building the switching tool")
-            found = [(int(m[1]), p) for p in Path("/usr/lib").glob("llvm-*") if (m := re.fullmatch(r"llvm-(\d+)", p.name)) and (p / "lib/cmake/clang").exists()]
-            where = [f"-DCMAKE_PREFIX_PATH={max(found)[1]}"] if found else []
+            shown.first("Building the switching tool")
+            where = [f"-DCMAKE_PREFIX_PATH={clang}"] if (clang := clang_folder()) else []
             ok, log = self.run("tool", ["cmake", "-S", ROOT / "tools" / "pointers", "-B", built, "-DCMAKE_BUILD_TYPE=Release", *where])
             if not ok:
                 raise failed(f"The tool needs Clang's development files. On Ubuntu and Debian:\n    apt install clang-<version> libclang-<version>-dev llvm-<version>-dev\nwith version 18 or later. See {log}.")
@@ -238,9 +299,9 @@ class project:
             return self.o.profiler.resolve()
         used = [a[7:] for e in json.loads((commands / "compile_commands.json").read_text()) for a in e["arguments"] if a.startswith("-march=")]
         arch = "native" if self.o.native else used[-1] if used else {"arm64": "armv8-a", "aarch64": "armv8-a"}.get(platform.machine(), "x86-64")
-        built = ROOT / "build" / f"profile-{arch}"
+        built = BUILDS / f"profile-{arch}"
         if not (built / "profile").exists():
-            say(f"    Building the tool that compares the types, for {arch}. This takes a few minutes, but only the first time")
+            shown.first(f"Building the tool that compares the types, for {arch}. This takes a few minutes, but only the first time", "    ")
         ok, log = self.run("profiler", ["cmake", "-S", ROOT / "tools" / "profile", "-B", built, "-DCMAKE_BUILD_TYPE=Release", f"-DVIBES_ARCH={arch}"])
         if ok:
             ok, log = self.run("profiler", ["cmake", "--build", built, "--parallel", str(self.o.jobs)])
@@ -250,10 +311,27 @@ class project:
 
     # ------------------------------------------------------ building and testing
 
+    def renamed(self, text, to):
+        """text, which is str or bytes, with another path for the project's folder. It can have
+        two names in there, if somebody got to it through a link."""
+        names = {str(self.source), os.path.abspath(self.o.project)}
+        if os.path.isabs(here := os.environ.get("PWD", "")) and os.path.realpath(here) == os.getcwd():
+            names.add(os.path.normpath(os.path.join(here, self.o.project)))
+        names = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+        # With a project in /src, $(top)/src is another folder, but -I/src is not.
+        pattern = rf"(?:(?<![^\s\0=:;,'\"`(\[{{<>|&@])|(?<=-[ILBF])|(?<=-isystem))(?:{names})(?![\w.-])"
+        if isinstance(text, bytes):
+            return re.sub(os.fsencode(pattern), lambda _: os.fsencode(to), text)
+        return re.sub(pattern, lambda _: str(to), text)
+
+    def environment(self, which):
+        """What makes a build or a test in the source folder use the wrappers."""
+        return {**os.environ, "PATH": f"{self.work / 'bin'}:{os.environ['PATH']}", "VIBES_COMMANDS": str(self.work / f"{which}-commands")}
+
     def build(self, which):
         """Builds what is in the source folder now, in a folder of its own."""
         if self.other:
-            env = {**os.environ, "PATH": f"{self.work / 'bin'}:{os.environ['PATH']}", "VIBES_COMMANDS": str(self.work / f"{which}-commands")}
+            env = self.environment(which)
             shutil.rmtree(env["VIBES_COMMANDS"], ignore_errors=True)
             if self.clean:
                 self.run(f"{which}-clean", self.clean, cwd=self.source, env=env, shell=True)
@@ -275,7 +353,7 @@ class project:
         entries = []
         if self.other:
             for f in sorted((self.work / "original-commands").glob("*")):
-                cwd, *args = f.read_bytes().decode(errors="surrogateescape").split("\0")[:-1]
+                cwd, *args = self.renamed(f.read_bytes(), self.source).decode(errors="surrogateescape").split("\0")[:-1]
                 for a in args[1:]:
                     if Path(a).suffix in SOURCES and (Path(cwd) / a).exists() and "-E" not in args and "-M" not in args and "-MM" not in args:
                         entries.append({"directory": cwd, "file": a, "arguments": [x for x in args if x == a or Path(x).suffix not in SOURCES]})
@@ -301,16 +379,18 @@ class project:
         (folder / "compile_commands.json").write_text(json.dumps(entries, indent=1))
         return folder, len({e["file"] for e in entries})
 
+    def has_tests(self, which):
+        return bool(self.o.test) or not self.other and (self.work / which / "CTestTestfile.cmake").exists()
+
     def test(self, which, only=None):
         """The tests that pass and those that fail. Nothing if there are none."""
         if self.o.test:
-            ok, _ = self.run(f"{which}-test", self.o.test.replace("{build}", str(self.work / which)), cwd=self.source, shell=True)
+            ok, _ = self.run(f"{which}-test", self.o.test.replace("{build}", str(self.work / which)), cwd=self.source, shell=True,
+                             env=self.environment(which) if self.other else None) # make check often compiles the tests.
             return {self.o.test: ok}
-        if self.other:
+        if not self.has_tests(which):
             return {}
         folder = self.work / which
-        if not (folder / "CTestTestfile.cmake").exists():
-            return {}
         pick = ["-R", "^(" + "|".join(re.escape(t) for t in only) + ")$"] if only else []
         _, log = self.run(f"{which}-test", ["ctest", "--test-dir", folder, "--parallel", str(self.o.jobs), "--timeout", "1500", *pick])
         return {m[1]: m[2] == "Passed" for m in re.finditer(r"Test\s+#\d+: (.+?) \.*\s*(Passed|\*\*\*\S+)", log.read_text(errors="replace"))}
@@ -361,13 +441,31 @@ class project:
         (self.work / "choices.hpp").write_text(text)
         return sites
 
-    def measure(self, which):
+    def keep_original(self):
+        """A copy of the project as it is, with what the build made, to compare with later."""
+        try:
+            self.copy_to(self.work / "original-tree")
+        except OSError as e: # Many errors come as one.
+            shutil.rmtree(self.work / "original-tree", ignore_errors=True)
+            say(f"    Could not keep a copy of the original to time later: {str(e)[:200]}")
+
+    def copy_to(self, copy):
+        def skip(folder, names):
+            paths = [Path(folder) / n for n in names]
+            return [f.name for f in paths if f.name == ".git" or f == self.work or not (f.is_symlink() or f.is_file() or f.is_dir())]
+
+        shutil.rmtree(copy, ignore_errors=True)
+        shutil.copytree(self.source, copy, symlinks=True, ignore=skip)
+
+    def measure(self, which, once=False):
         """The best time of three runs of --run, or more if they are short, and a hash of what it printed."""
         command = self.command(self.o.run or self.o.profile, which)
+        copy = self.work / "original-tree"
+        cwd = copy if once and self.other and which == "original" else self.source # With once, the source is switched.
         times, output = [], None
-        while len(times) < 3 or (sum(times) < 1 and len(times) < 50):
+        while not times or (not once and (len(times) < 3 or (sum(times) < 1 and len(times) < 50))):
             start = time.perf_counter()
-            code, printed = call(command, shell=True, cwd=self.source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            code, printed = call(command, shell=True, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             times.append(time.perf_counter() - start)
             if code:
                 raise failed(f"This failed in the {which} version: {command}")
@@ -387,11 +485,18 @@ class project:
                     r.append(str((Path(folder) / n).relative_to(self.source)))
         return r
 
+    def tool_options(self, commands, leave=(), stable=False, root=None):
+        """root is a copy of the project."""
+        leave = [*self.o.leave, *self.others(), *leave]
+        if root:
+            leave = [str(root / Path(f).relative_to(self.source)) if Path(f).is_relative_to(self.source) else f for f in leave]
+        return ["-p", commands, f"--root={root or self.source}", f"--vibes={ROOT / 'include'}", *([] if root and root.is_relative_to(self.work) else [f"--leave={self.work}"]), f"--report={self.work / 'report.json'}",
+                *(f"--leave={f}" for f in leave), *(f"--accept={n}" for n in self.o.accept), *(["--stable-only"] if stable or self.o.stable_only else [])]
+
     def switch(self, tool, commands, leave=(), stable=False, more=()):
         before = self.work / "before"
         shutil.rmtree(before, ignore_errors=True)
-        command = [tool, "--apply", "-p", commands, f"--root={self.source}", f"--backup={before}", f"--vibes={ROOT / 'include'}", f"--leave={self.work}",
-                   *(f"--leave={f}" for f in (*self.o.leave, *self.others(), *leave)), *(["--stable-only"] if stable or self.o.stable_only else []), *more]
+        command = [tool, "--apply", f"--backup={before}", *self.tool_options(commands, leave, stable), *more]
         self.write_state(None) # For --undo, if this is interrupted.
         ok, log = self.run("switch", command)
         text = log.read_text(errors="replace")
@@ -462,6 +567,7 @@ class project:
 
     def give_up(self, why):
         """Undoes the switch and stops."""
+        shown.failed()
         _, changed, errors = self.undo()
         left = [*(f"{c}: changed during the build" for c in changed), *errors]
         self.clean_up()
@@ -518,15 +624,7 @@ def change(p, tool, commands, which, leave=(), more=()):
         else:
             leave, stable = [], True
             say("    It does not build. Trying again with only the types that follow the standard")
-        steps[0] -= 1
-
-
-steps = [0, 4]
-
-
-def step(text):
-    steps[0] += 1
-    say(f"{steps[0]}/{steps[1]} {text}")
+        shown.again()
 
 
 def named(p, files):
@@ -593,24 +691,31 @@ def switch(p):
     p.own_folder()
     tool = p.tool()
     p.write_wrapper()
-    steps[:] = [0, 7 if o.profile else 4]
+    shown.plan(7 if o.profile else 4)
 
     step("Building the original, as C++20")
     ok, log = p.build("original")
     if not ok:
         raise failed(f"The project does not build as C++20, even before the switch:\n{log_end(log)}\nThe whole log is {log}.")
+    if timed := o.run or o.profile:
+        p.command(timed, "original") # It may not exist.
     if not p.other and not p.used.exists():
         raise failed("The project does not use the compiler launcher that CMake was given. Does it set CMAKE_CXX_COMPILER_LAUNCHER itself, for example for ccache? Turn that off with an option after --, and remove " + str(p.work) + ".")
+    if p.has_tests("original"):
+        shown.part("Testing the original")
     tests = p.test("original")
     if tests:
         say(f"    {sum(tests.values())} of {len(tests)} tests pass")
         old = p.printed("original")
-    timed = o.run or o.profile
+    if timed:
+        shown.part(f"Timing {timed}")
     before = p.measure("original") if timed else None
+    if p.snapshot and p.other:
+        p.keep_original()
 
     commands, count = p.commands()
-    step(f"Checking every container in {count} source files and switching. This can take two to four times as long as the build")
-    leave, more = [], []
+    step(f"Checking every container in {count} source file{'' if count == 1 else 's'} and switching. This can take two to four times as long as the build")
+    leave, more, places, used = [], [], {}, []
     if o.profile:
         better, places, leave = choose(p, tool, commands)
         if not better:
@@ -622,7 +727,7 @@ def switch(p):
         step("Switching to the types that were fastest")
     files, text, _ = change(p, tool, commands, "switched", leave, more)
     if not files:
-        say("    Nothing to switch.")
+        shown.nothing(p)
         if o.profile:
             p.clean_up()
         return True
@@ -653,6 +758,7 @@ def switch(p):
     else:
         say("    The project has no tests that this can run. Test it before you rely on it.")
     if before:
+        shown.part(f"Timing {timed}")
         try:
             now = p.measure("switched")
         except failed as e:
@@ -665,26 +771,17 @@ def switch(p):
         if not o.run:
             say("    That is the input it was recorded with. For a fair number, time it on another one with --run.")
 
-    say(f"\nSwitched {len(files)} files. The reasons for each container are in {p.work / 'switch.log'}.")
-    if o.profile:
-        say("These types come from the recording:\n" + "\n".join(f"    {places.get(n, '?')}: {n}" for n in used))
-    choices = f" and -include {p.work / 'choices.hpp'}" if o.profile else ""
-    docker = os.environ.get("VIBES_IN_DOCKER") # Its paths mean nothing outside.
-    if p.other or docker:
-        say(f"Compile it as C++20 with -I{'<stl-vibes>' if docker else ROOT}/include{choices}.")
-    else:
-        say(f"The new build is in {p.work / 'switched'}. For your own build, compile as C++20 with our headers{choices}, for example:\n    cmake -B build -DCMAKE_CXX_COMPILER_LAUNCHER={p.work / 'launcher'}")
-    undo = "the same docker command" if docker else shlex.join(["python3", sys.argv[0], str(o.project), *(["--work", str(o.work)] if o.work else [])])
-    say(f"To undo: {undo} --undo")
+    shown.switched(p, files, places, used)
     return True
 
 
-def main():
+def options():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("project", type=Path)
     a.add_argument("--undo", action="store_true", help="put the original files back")
     a.add_argument("--stable-only", action="store_true", help="only use types whose elements stay in place, as in std")
     a.add_argument("--leave", action="append", default=[], metavar="PATH", help="don't change this file or folder, such as a copy of another project")
+    a.add_argument("--accept", action="append", default=[], metavar="NAME", help="let this container move its elements although that is not proven to be safe, after you checked it")
     a.add_argument("--target", action="append", default=[], help="build only this CMake target")
     a.add_argument("--native", action="store_true", help="compile both versions with -march=native. The library is fastest with AVX-512")
     a.add_argument("--run", metavar="COMMAND", help="also time this command before and after, and compare what it prints. {build} is the build folder")
@@ -698,48 +795,60 @@ def main():
     a.add_argument("--tool", type=Path, help="a compiled element-pointers")
     a.add_argument("--profiler", type=Path, help="a compiled tools/profile")
     a.add_argument("--jobs", "-j", type=int, default=CORES)
+    return a
+
+
+def main():
     args = sys.argv[1:]
     cmake = []
     if "--" in args:
         cmake = args[args.index("--") + 1 :]
         args = args[: args.index("--")]
-    o = a.parse_args(args)
+    o = options().parse_args(args)
     o.cmake = cmake
-    p = project(o)
-    if not p.source.is_dir():
-        sys.exit(f"{o.project} is not a folder.")
     try:
-        if o.undo:
-            state = p.state()
-            if not state or state["files"] == {}:
-                say("Nothing to undo.")
-                return
-            n, changed, errors = p.undo()
-            say(f"{n} files are as they were." if n or changed or errors else "Every file is already as it was.")
-            p.clean_up()
-            left = ""
-            if changed:
-                left += "These have changed since the switch, so they stay:\n" + "\n".join("    " + c for c in changed) + "\n"
-            if errors:
-                left += "These could not be put back. Run this again when they can be written:\n" + "\n".join("    " + e for e in errors) + "\n"
-            if left:
-                sys.exit(left + f"The originals are in {p.work / 'before'}.")
-            return
-        for s in ways_to_stop():
-            signal.signal(s, stop)
-        try:
-            switch(p)
-        except failed:
-            raise
-        except BaseException as e: # Ctrl-C, or something that nobody expected.
-            stopping.last = time.monotonic()
-            if not isinstance(e, KeyboardInterrupt):
-                traceback.print_exc()
-            if p.started:
-                p.give_up("Stopped, {back}.")
-            raise failed("Stopped. Nothing was changed.")
+        go(project(o))
     except failed as e:
         sys.exit(f"\n{e}")
+
+
+def undo(p):
+    state = p.state()
+    if not state or state["files"] == {}:
+        say("Nothing to undo.")
+        return
+    n, changed, errors = p.undo()
+    say(f"{n} file{' is' if n == 1 else 's are'} as {'it was' if n == 1 else 'they were'}." if n or changed or errors else "Every file is already as it was.")
+    p.clean_up()
+    left = ""
+    if changed:
+        left += "These have changed since the switch, so they stay:\n" + "\n".join("    " + c for c in changed) + "\n"
+    if errors:
+        left += "These could not be put back. Run this again when they can be written:\n" + "\n".join("    " + e for e in errors) + "\n"
+    if left:
+        sys.exit(left + f"The originals are in {p.work / 'before'}.")
+
+
+def go(p, act=None):
+    """Does what the options say, and puts the files back if that fails or is stopped.
+    act is done in place of switch()."""
+    if not p.source.is_dir():
+        sys.exit(f"{p.o.project} is not a folder.")
+    if p.o.undo:
+        return undo(p)
+    for s in ways_to_stop():
+        signal.signal(s, stop)
+    try:
+        return (act or switch)(p)
+    except failed:
+        raise
+    except BaseException as e: # Ctrl-C, or something that nobody expected.
+        stopping.last = time.monotonic()
+        if not isinstance(e, KeyboardInterrupt):
+            traceback.print_exc()
+        if p.started:
+            p.give_up("Stopped, {back}.")
+        raise failed("Stopped. Nothing was changed.")
 
 
 if __name__ == "__main__":

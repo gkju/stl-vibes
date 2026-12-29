@@ -1,4 +1,53 @@
-# Switch a project with one command
+# The command `stl-vibes`
+
+It moves a C++ project from the containers and sorts of `std` to ours, and can go back. You don't edit code, and no language model is involved.
+
+```sh
+sudo apt install cmake ninja-build g++ clang-18 libclang-18-dev llvm-18-dev   # Ubuntu 24.04. On 26.04, 21 instead of 18
+pipx install git+https://github.com/gkju/stl-vibes
+cd path/to/project
+stl-vibes check
+stl-vibes switch
+```
+
+Without `pipx`, clone this repository and run `stl-vibes/tools/stl-vibes`, which needs nothing but Python.
+
+| Command | What it does |
+| --- | --- |
+| `switch` | Build, test, switch to our types, then build and test again. If something fails, the original files come back |
+| `pogo -- PROGRAM ARGUMENTS` | The same, with types picked from a recording of this program, see [pogo++](#pogo-types-made-for-your-data) |
+| `undo` | Put the original files back |
+| `time -- PROGRAM ARGUMENTS` | Time the program with the original and with our types, in turns |
+| `check` | Show what `switch` would do, and write it to a patch. `-p build` uses a `compile_commands.json` that you have, and builds nothing |
+| `why NAME` | Show the code that keeps a container from the `fast` type. Without a name, list all of them |
+| `wrap COMMAND` | Use our types in one build only, without a change to the code, see [drop-in](drop-in/README.md) |
+| `doctor` | Look for what is missing on this computer |
+
+This is `why` on bedtools:
+
+```
+$ stl-vibes why chromToId
+
+chromToId  map<string, int>  src/bedpeToBam/bedpeToBam.cpp:168
+gets vibes::map, not vibes::fastmap
+
+  src/bedpeToBam/bedpeToBam.cpp
+    256 | if(chromToId[bedpe.chrom1] == chromToId[bedpe.chrom2]){
+        |    ^~~~~~~~~~~~~~~~~~~~~~~    ^~~~~~~~~~~~~~~~~~~~~~~
+        |    |                          may insert, which can move the elements
+        |    a reference to an element
+
+If the key is always there, at() or find() in place of [] makes it safe, because
+they never insert.
+```
+
+It finds out how to build a project with CMake, a Makefile or Ninja. For others, give the commands with `--build`, `--clean` and `--test`. `stl-vibes switch --help` lists all options. A Makefile needs a target `clean`, or `--clean` with a command that deletes what it builds.
+
+A project that builds in its own folder is built there by `switch`, with `make clean` before each build. It also checks and switches what `make check` compiles, which `check` does not see. `check` builds in a copy, which it deletes again, and leaves the project alone. The copy is next to the project, because a build may use `../common`, and has no `.git`. `switch` also keeps a copy of the built original in `project-vibes`, so that `time` has something to compare with.
+
+`stl-vibes switch`, `pogo` and `undo` run `switch.py`, which the rest of this page describes. It also works by itself.
+
+# Switch a project with `switch.py`
 
 `switch.py` moves a C++ project from the containers and sorts of `std` to ours. You don't edit code, and no language model is involved. It is a fixed set of rules, so the same project always gives the same result.
 
@@ -87,6 +136,7 @@ If you use the compiler's own PGO, use it for both versions when you compare the
 | --- | --- |
 | `--undo` | Put the original files back. Files that changed since the switch stay as they are, and it says which |
 | `--stable-only` | Only use types whose elements stay in place |
+| `--accept=NAME` | Give this container a `fast` type although the checker could not prove that it's safe. It has no effect if the checker is sure that it isn't |
 | `--leave=PATH` | Don't change this file or folder. Git submodules and copies of common test frameworks are always left alone |
 | `--target=NAME` | Build only this CMake target |
 | `--run=COMMAND` | Time this command before and after. `{build}` is the build folder |
