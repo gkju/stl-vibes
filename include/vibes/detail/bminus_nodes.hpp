@@ -220,6 +220,33 @@ void close_cell(S* a, int p) noexcept {
     if constexpr (sizeof(S) == 4) store_lanes(a + i, to >> i, _mm512_maskz_loadu_epi32(static_cast<__mmask16>(all >> i), a + i + 1), false);
     else store_lanes(a + i, to >> i, _mm512_maskz_loadu_epi64(static_cast<__mmask8>(all >> i), a + i + 1), false);
 }
+// Take out cell p of a whole array of 32. The cells after it move down by one, and the 31st
+// gets 'filler'. The last one stays, or counts one less. It reads and writes the same blocks
+// each time, so that the next call can read them before they have reached the cache. That
+// wouldn't work with memmove(), which reads across the blocks that it has just written.
+template<class S>
+void take_out_cell(S* a, int p, S filler, bool count_down) noexcept {
+    constexpr int lanes = 64 / sizeof(S), blocks = slots / lanes;
+    __m512i v[blocks + 1];
+    for (int i = 0; i < blocks; ++i) v[i] = _mm512_loadu_si512(a + i * lanes);
+    v[blocks] = v[blocks - 1];
+    const std::uint32_t moved = 0x3fffffff & ~std::uint32_t{0} << p;
+    for (int i = 0; i < blocks; ++i) {
+        __m512i to;
+        if constexpr (sizeof(S) == 4) to = _mm512_mask_alignr_epi32(v[i], static_cast<__mmask16>(moved >> i * lanes), v[i + 1], v[i], 1);
+        else to = _mm512_mask_alignr_epi64(v[i], static_cast<__mmask8>(moved >> i * lanes), v[i + 1], v[i], 1);
+        if (i == blocks - 1) {
+            if constexpr (sizeof(S) == 4) {
+                to = _mm512_mask_mov_epi32(to, 0x4000, _mm512_set1_epi32(std::bit_cast<int>(filler)));
+                if (count_down) to = _mm512_mask_sub_epi32(to, 0x8000, to, _mm512_set1_epi32(1));
+            } else {
+                to = _mm512_mask_mov_epi64(to, 0x40, _mm512_set1_epi64(std::bit_cast<long long>(filler)));
+                if (count_down) to = _mm512_mask_sub_epi64(to, 0x80, to, _mm512_set1_epi64(1));
+            }
+        }
+        _mm512_storeu_si512(a + i * lanes, to);
+    }
+}
 #else
 template<class S, int N>
 inline constexpr bool moves_as_vectors = false;

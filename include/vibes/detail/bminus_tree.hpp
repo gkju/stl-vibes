@@ -451,8 +451,8 @@ public:
                 return nullptr;
             }
             inner& in = *static_cast<inner*>(up);
-            const int i = find_cell(in.children, in.keys.count + 1, child);
-            if (Next ? i < in.keys.count : i > 0) {
+            if (in.children[Next ? in.keys.count : 0] != child) {
+                const int i = find_cell(in.children, in.keys.count + 1, child);
                 child = in.children[Next ? i + 1 : i - 1];
                 while (h-- > 0) {
                     inner& below = *static_cast<inner*>(child);
@@ -590,7 +590,22 @@ public:
     bool stays_local(const cursor& c, int n) const noexcept {
         if (small()) return true;
         const int count = at(c.leaf).keys.count;
-        return height_ == 0 || (count - n >= leaf_least && !(Layout::tight && c.pos + n == count));
+        return height_ == 0 || (count - n >= leaf_least && !(Layout::tight && c.pos + n == count && !last_leaf(c.leaf)));
+    }
+    // Whether no leaf comes after this one, so that no inner node holds its last key. Says no
+    // without looking where that would take a search.
+    bool last_leaf(handle i) const noexcept {
+        if constexpr (pinned) {
+            const void* child = i;
+            const void* up = above(at(i));
+            for (int h = 0; h < height_; ++h) {
+                const inner& in = *static_cast<const inner*>(up);
+                if (in.children[in.keys.count] != child) return false;
+                child = up;
+                up = in.children[slots - 1];
+            }
+            return true;
+        } else return false;
     }
     // Close the gap that n destroyed elements left at c, which then refers to
     // the element after them. Returns whether the path in c still holds.
@@ -598,10 +613,20 @@ public:
         size_ -= static_cast<std::size_t>(n);
         leaf& l = at(c.leaf);
         const int count = l.keys.count - n;
-        Layout::close(l, c.pos, n);
-        l.keys.count = static_cast<std::uint8_t>(count);
-        l.keys.pad(count, n);
-        if constexpr (pinned) l.wipe(count, count + n);
+        bool closed = false;
+        if constexpr (requires { Layout::take_out(l, 0); }) if (n == 1) {
+            // With the last element nothing moves. Writing one cell of each array is enough then,
+            // and a loop that erases from the back doesn't wait for the whole node each time.
+            if (c.pos == count) Layout::drop_last(l);
+            else Layout::take_out(l, c.pos);
+            closed = true;
+        }
+        if (!closed) {
+            Layout::close(l, c.pos, n);
+            l.keys.count = static_cast<std::uint8_t>(count);
+            l.keys.pad(count, n);
+            if constexpr (pinned) l.wipe(count, count + n);
+        }
         if (height_ == 0) {
             if (count == 0) {
                 rest().leaves.give(root_);
@@ -610,7 +635,7 @@ public:
             return true;
         }
         if (count >= leaf_least) [[likely]] {
-            if constexpr (Layout::tight) if (c.pos == count) set_separator(c, 0, c.slot[0], c.leaf);
+            if constexpr (Layout::tight) if (c.pos == count && !last_leaf(c.leaf)) set_separator(c, 0, c.slot[0], c.leaf);
             return true;
         }
         balance_leaf(c);
@@ -1383,7 +1408,13 @@ private:
             balance_inner(c, 1);
             return;
         }
-        const int want = (a + b) / 2;
+        // How many the left one gets. Half, unless the program seems to erase in order from
+        // one end. Then the leaf there gets most, so that it lasts longer.
+        int want = (a + b) / 2;
+        if constexpr (pinned) {
+            if (c.leaf == left && c.pos == 0) want = std::min(a + b - leaf_least, leaf_capacity);
+            else if (c.leaf == right && c.pos == b) want = std::max(a + b - leaf_capacity, leaf_least);
+        }
         if (a < want) {
             const int n = want - a;
             shift(left, a, right, 0, n);

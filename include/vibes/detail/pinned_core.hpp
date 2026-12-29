@@ -140,6 +140,22 @@ struct pinned_layout {
         l.keys.move_down(p + n, l.keys.count, n);
         l.items.move_down(p + n, l.keys.count, n);
     }
+#if VIBES_BMINUS_AVX512
+    // Take out one element, with all that belongs to it. For keys whose free cells are padded.
+    static constexpr bool one_at_once = (leaf_guide == guide::number || leaf_guide == guide::prefix) && moves_as_vectors<inner_slot, capacity>;
+    static void take_out(leaf& l, int p) noexcept requires(one_at_once) {
+        static_assert(sizeof(l.keys) == slots * sizeof(inner_slot)); // The count is in the last cell.
+        take_out_cell(l.keys.at, p, padding<inner_slot, dir>(), true);
+        take_out_cell(l.items.at, p, no_element(), false);
+    }
+    static void drop_last(leaf& l) noexcept requires(one_at_once) {
+        const int p = --l.keys.count;
+        l.keys.at[p] = padding<inner_slot, dir>();
+        l.items.at[p] = no_element();
+    }
+#else
+    static constexpr bool one_at_once = false;
+#endif
     static void move(leaf& to, int p, leaf& from, int i, int n, void* to_handle) noexcept {
         to.keys.take(p, from.keys, i, n);
         to.items.take(p, from.items, i, n);
