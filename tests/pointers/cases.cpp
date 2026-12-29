@@ -5545,3 +5545,24 @@ int main() {
     printf("%d %d %d %d\n", *std::next(a.begin()), *std::next(a.begin(), a.size() / 2), i->second, *--a.end());
     for (auto r = std::make_reverse_iterator(a.end()); r != std::make_reverse_iterator(a.begin()); ++r) printf("%d\n", *r);
 }
+
+//# emplaced_with_wrapper: stable, stable, stable, stable
+struct plain_wrapper {
+    std::reference_wrapper<int> at;
+    int more;
+};
+struct perhaps_wrapper {
+    std::optional<std::reference_wrapper<int>> at;
+    int more;
+};
+int main() {
+    std::map<int, int> a{{1, 1}}, b{{1, 2}}, c{{1, 3}}, d{{1, 4}};
+    std::vector<plain_wrapper> v;
+    v.emplace_back(a[1], 1);
+    const auto u = std::make_unique<plain_wrapper>(b[1], 1);
+    std::vector<perhaps_wrapper> w;
+    w.emplace_back(c[1], 1);
+    const auto x = std::make_unique<std::reference_wrapper<int>>(d[1]);
+    for (int i = 9; i < 2000; ++i) a[i], b[i], c[i], d[i];
+    printf("%d %d %d %d\n", v[0].at.get(), u->at.get(), w[0].at->get(), x->get());
+}

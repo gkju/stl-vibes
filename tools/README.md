@@ -108,7 +108,7 @@ python3 stl-vibes/tools/switch.py path/to/project --build "make -j8" --clean "ma
 python3 stl-vibes/tools/switch.py path/to/project --build "ninja" --clean "ninja -t clean"
 ```
 
-This works if the build calls the compiler by a name such as `g++` or `c++`, not by its full path.
+This works if the build calls the compiler by a name such as `g++` or `c++`, not by its full path. The commands can't ask you anything in the terminal, such as a password for `sudo`.
 
 Such a build puts its compiled files into the project itself. So every undo also runs the `--clean` command, and you build again afterwards. Without that command, delete the compiled files yourself after an undo, because old ones may not fit the original source.
 
