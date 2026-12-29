@@ -1,0 +1,15 @@
+# The header with the choices for odd_names.cpp names the containers that have a name of their own.
+cmake_minimum_required(VERSION 3.20)
+file(READ ${FILE} header)
+foreach(name a-b a+b times large library::shelf::books_)
+  string(FIND "${header}" "vibes::choice<\"${name}\">" at)
+  if(at EQUAL -1)
+    message(FATAL_ERROR "No choice for ${name}")
+  endif()
+endforeach()
+file(READ ${SITES} sites) # The recording has the container without a name.
+if(NOT sites MATCHES "\"odd_names.cpp:[0-9]+\"")
+  message(FATAL_ERROR "The container without a name was not recorded")
+elseif(header MATCHES "odd_names.cpp:" OR header MATCHES "choice<\"shared\">")
+  message(FATAL_ERROR "A choice for a container that cannot have one")
+endif()

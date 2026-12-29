@@ -69,3 +69,5 @@ chosen_test(odd_names 9155845339658825785)
 # The same choices in the form for other tools. Each site has to have a pick.
 add_test(NAME choices_json COMMAND ${CMAKE_COMMAND} -DFILE=${CMAKE_CURRENT_BINARY_DIR}/tuned.json -P ${CMAKE_CURRENT_SOURCE_DIR}/choices.cmake)
 add_test(NAME odd_names_json COMMAND ${CMAKE_COMMAND} -DFILE=${CMAKE_CURRENT_BINARY_DIR}/odd_names.json -P ${CMAKE_CURRENT_SOURCE_DIR}/odd_names.cmake)
+# Every name has a line in the header, but no place in the source has.
+add_test(NAME odd_names_header COMMAND ${CMAKE_COMMAND} -DFILE=${CMAKE_CURRENT_BINARY_DIR}/odd_names.hpp -DSITES=${CMAKE_CURRENT_BINARY_DIR}/odd_names.json -P ${CMAKE_CURRENT_SOURCE_DIR}/header.cmake)

@@ -352,6 +352,13 @@ int unordered(const std::vector<timing>& t, int best) {
 }
 std::string unordered_name(int id, bool map) { return std::string(id == fast_hash_ ? "fast_" : "") + "unordered_" + (map ? "map" : "set"); }
 
+// Whether a name is a place in the source, such as bank.cpp:12, which the recorder writes for
+// a container without a name. Names in tuned.hpp can have colons too, as in bank::accounts.
+bool is_place(const std::string& name) {
+    const auto colon = name.rfind(':');
+    return colon != name.npos && colon + 1 < name.size() && name.find_first_not_of("0123456789", colon + 1) == name.npos;
+}
+
 std::string identifier(const std::string& name) {
     std::string s = "keys_of_";
     for (const char c : name) s += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
@@ -546,7 +553,7 @@ int main(int argc, char** argv) try {
             print("other run");
             std::printf("     the choice has %.2f times the speed of the faster tree there and %.2f of std\n", t[static_cast<std::size_t>(tree_of(t))].ns / t[static_cast<std::size_t>(best)].ns, t[std_].ns / t[static_cast<std::size_t>(best)].ns);
         }
-        if (s->name.find(':') != s->name.npos) continue; // Not from tuned.hpp.
+        if (is_place(s->name)) continue; // Not from tuned.hpp.
         // A choice is for a name, so it has to suit every container with that name.
         bool mixed = false;
         for (const site& o : r.sites) mixed |= o.name == s->name && (o.kind != s->kind || o.order != s->order);
