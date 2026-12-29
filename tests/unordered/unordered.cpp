@@ -1238,6 +1238,64 @@ void failed_steps() {
     CHECK(failures == 39);
 }
 
+// The returned iterator copies the key. If that throws, nothing has been added or erased, as in std.
+struct rationed {
+    int value;
+    static inline int copies = -1; // Until one fails, or -1 for never.
+    explicit rationed(int v) : value(v) {}
+    rationed(const rationed& o) : value(o.value) { use(); }
+    rationed& operator=(const rationed& o) { use(); value = o.value; return *this; }
+    friend bool operator==(const rationed& a, const rationed& b) { return a.value == b.value; }
+    static void use() { if (copies >= 0 && copies-- == 0) throw std::bad_alloc(); }
+};
+void failed_iterators() {
+    struct hash { std::size_t operator()(const rationed& k) const { return std::hash<int>()(k.value); } };
+    using map = vibes::fast_unordered_map<rationed, std::string, hash>;
+    using set = vibes::fast_unordered_set<rationed, hash>;
+    int failures = 0;
+    // Runs change with the first copy failing, then the second, and so on until it works.
+    const auto until_it_works = [&](auto& c, int key, bool before, auto change) {
+        for (int copies = 0;; ++copies) {
+            const std::size_t n = c.size();
+            rationed::copies = copies;
+            bool worked = true;
+            try { change(); } catch (const std::bad_alloc&) { worked = false; }
+            rationed::copies = -1;
+            CHECK(c.contains(rationed(key)) == (worked != before) && c.size() == (!worked ? n : before ? n - 1 : n + 1));
+            std::size_t seen = 0;
+            c.for_each([&](const auto&...) { ++seen; });
+            CHECK(seen == c.size());
+            if (worked) return;
+            ++failures;
+        }
+    };
+    map m;
+    set s;
+    const std::string text = "a value that is too long to be stored inside the string";
+    for (int i = 0; i < 200; ++i) { // Through several growths.
+        const rationed k(i);
+        const typename map::value_type pair(k, text);
+        until_it_works(m, i, false, [&] {
+            switch (i % 5) {
+            case 0: CHECK(m.try_emplace(k, text).second); break;
+            case 1: CHECK(m.insert(pair).second); break;
+            case 2: CHECK(m.emplace(k, text).second); break;
+            case 3: CHECK(m.insert_or_assign(k, text).second); break;
+            default: CHECK((*m.try_emplace(m.cend(), rationed(k), text)).second == text);
+            }
+        });
+        until_it_works(s, i, false, [&] { CHECK(i % 2 ? s.insert(k).second : s.emplace(k).second); });
+        CHECK(m.at(k) == text);
+    }
+    for (int i = 0; i < 200; ++i) {
+        const auto in_map = m.find(rationed(i));
+        const auto in_set = s.find(rationed(i));
+        until_it_works(m, i, true, [&] { m.erase(in_map); });
+        until_it_works(s, i, true, [&] { s.erase(in_set); });
+    }
+    CHECK(m.empty() && s.empty() && failures > 800);
+}
+
 // Keys that only convert to the string that the hash takes, or have a hash that isn't the standard's.
 template<template<class, class, class> class Set>
 void not_quite_strings() {
@@ -1323,6 +1381,7 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     texts<vibes::fastfast_unordered_map<std::string, int>>();
     texts<vibes::fastfast_unordered_map<std::wstring, roomy>>();
     failed_steps();
+    failed_iterators();
     references_from_set_iterators<int>();
     references_from_set_iterators<std::string>();
     references_from_iterators<int>();

@@ -913,20 +913,20 @@ public:
     [[gnu::always_inline]] std::pair<iterator, bool> insert_or_assign(Key&& k, M&& m) { return at_new(this->put_or_assign(std::move(k), std::forward<M>(m))); }
 
     // With a hint, which a hash table has no use for.
-    iterator insert(const const_iterator&, const value_type& v) { return insert(v).first; }
-    iterator insert(const const_iterator&, value_type&& v) { return insert(std::move(v)).first; }
+    iterator insert(const const_iterator&, const value_type& v) { return seen_now(this->put_value(v)); }
+    iterator insert(const const_iterator&, value_type&& v) { return seen_now(this->put_value(std::move(v))); }
     template<class P> requires (is_map && std::is_constructible_v<value_type, P&&> && !std::is_same_v<std::remove_cvref_t<P>, value_type>)
-    iterator insert(const const_iterator&, P&& p) { return emplace(std::forward<P>(p)).first; }
+    iterator insert(const const_iterator&, P&& p) { return seen_now(this->put_made(std::forward<P>(p))); }
     template<class... Args>
-    iterator emplace_hint(const const_iterator&, Args&&... args) { return emplace(std::forward<Args>(args)...).first; }
+    iterator emplace_hint(const const_iterator&, Args&&... args) { return seen_now(this->put_made(std::forward<Args>(args)...)); }
     template<class... Args> requires is_map
-    iterator try_emplace(const const_iterator&, const Key& k, Args&&... args) { return try_emplace(k, std::forward<Args>(args)...).first; }
+    iterator try_emplace(const const_iterator&, const Key& k, Args&&... args) { return seen_now(this->put(k, std::forward<Args>(args)...)); }
     template<class... Args> requires is_map
-    iterator try_emplace(const const_iterator&, Key&& k, Args&&... args) { return try_emplace(std::move(k), std::forward<Args>(args)...).first; }
+    iterator try_emplace(const const_iterator&, Key&& k, Args&&... args) { return seen_now(this->put(std::move(k), std::forward<Args>(args)...)); }
     template<class M> requires is_map
-    iterator insert_or_assign(const const_iterator&, const Key& k, M&& m) { return insert_or_assign(k, std::forward<M>(m)).first; }
+    iterator insert_or_assign(const const_iterator&, const Key& k, M&& m) { return seen_now(this->put_or_assign(k, std::forward<M>(m))); }
     template<class M> requires is_map
-    iterator insert_or_assign(const const_iterator&, Key&& k, M&& m) { return insert_or_assign(std::move(k), std::forward<M>(m)).first; }
+    iterator insert_or_assign(const const_iterator&, Key&& k, M&& m) { return seen_now(this->put_or_assign(std::move(k), std::forward<M>(m))); }
 
     using base::erase;
     // Returns the element after it. Does nothing if it is already gone.
@@ -962,11 +962,55 @@ private:
             if constexpr (std::is_same_v<I, iterator>) return ++after; // Not `return after`, or GCC would work out the result even if nobody uses it.
             else return as_mutable(++after);
         }
-        const std::size_t next = this->next(pos);
-        base::erase(it.key());
-        return iterator(this, next);
+        return erase_seen_at(it.key(), pos);
     }
-    std::pair<iterator, bool> at_new(const typename base::placed& at) const { return {iterator(this, this->position(at.first, at.hash), at.first), at.second}; }
+    // On its own, because GCC builds a result in its place only if a function always returns the same variable.
+    iterator erase_seen_at(const Key& k, std::size_t pos) {
+        iterator after(this, this->next(pos)); // First, because it copies a key, which can throw.
+        base::erase(k);
+        after.changes_ = this->changes_.n;
+        return after;
+    }
+    // Lets a pair make its iterator right where it is kept. Moving a short text costs a call with Clang.
+    template<class F>
+    struct in_place {
+        const F& f;
+        operator iterator() const { return f(); }
+    };
+    // An iterator copies the key, which can throw. A new element is then taken out again, as if it had never been added.
+    template<class R>
+    R made_new(const typename base::placed& at) const {
+        const auto make = [&] { return iterator(this, this->position(at.first, at.hash), at.first); };
+        if constexpr (std::is_same_v<R, iterator>) return make();
+        else return R(in_place{make}, at.second);
+    }
+    // Compilers remove the copy of a short text if nobody uses the iterator, but not if it has to be watched.
+    bool copies_quietly(const typename base::placed& at) const noexcept {
+        if constexpr (std::is_same_v<Key, std::string>) return this->key_at(at.first).size() <= 15;
+        else return std::is_nothrow_copy_constructible_v<Key>;
+    }
+    template<class R>
+#if defined(__GNUC__)
+    [[gnu::noinline]]
+#endif
+    R made_or_undone(const typename base::placed& at) {
+        struct undo {
+            fast_table& table;
+            const typename base::placed& at;
+            bool wanted;
+            ~undo() { if (wanted) table.erase_at(at.first, at.hash); }
+        } if_it_throws{*this, at, at.second};
+        R made = made_new<R>(at);
+        if_it_throws.wanted = false;
+        return made;
+    }
+    template<class R>
+    [[gnu::always_inline]] R handed(const typename base::placed& at) {
+        if (copies_quietly(at)) [[likely]] return made_new<R>(at);
+        return made_or_undone<R>(at);
+    }
+    [[gnu::always_inline]] std::pair<iterator, bool> at_new(const typename base::placed& at) { return handed<std::pair<iterator, bool>>(at); }
+    [[gnu::always_inline]] iterator seen_now(const typename base::placed& at) { return handed<iterator>(at); }
 };
 
 } // namespace detail::hashing
