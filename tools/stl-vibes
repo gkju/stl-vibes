@@ -697,7 +697,7 @@ def doctor():
 
     cxx = next((c for c in (*shlex.split(os.environ.get("CXX", ""))[-1:], "c++", "g++", "clang++") if shutil.which(c)), None)
     works = cxx and not subprocess.run([cxx, "-std=c++20", f"-I{ROOT / 'include'}", "-fsyntax-only", "-x", "c++", "-"], input="#include <vibes/fastmap.hpp>\n#include <vibes/map.hpp>\nint main() {}", text=True, capture_output=True).returncode
-    tell(bool(works), f"{name(cxx)} compiles our containers" if works else f"{name(cxx)} can't compile our containers" if cxx else "A C++ compiler", install("g++") if not cxx else paint("Needs GCC 13 or Clang 18, or a later version. CXX chooses another compiler", "dim"))
+    tell(bool(works), f"{name(cxx)} compiles our containers" if works else f"{name(cxx)} can't compile our containers" if cxx else "A C++ compiler", install("g++") if not cxx else paint("Needs GCC 12 or Clang 16, or a later version. CXX chooses another compiler", "dim"))
     tell(bool(shutil.which("cmake")), name("cmake") if shutil.which("cmake") else "CMake", install("cmake"))
     tell(bool(shutil.which("ninja")), name("ninja") if shutil.which("ninja") else "Ninja, which builds faster than make", install("ninja-build"), needed=False)
     built = switch.BUILDS / "pointers" / "element-pointers"

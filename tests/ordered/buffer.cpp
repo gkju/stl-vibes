@@ -253,7 +253,9 @@ void small_things() {
     static_assert(sizeof(vibes::fastwriteset<int>) == sizeof(vibes::fastfastset<int>));
     static_assert(sizeof(vibes::fastbufferset<int>) > sizeof(vibes::fastwriteset<int>));
 #endif
+#if !defined(_MSC_VER) || defined(__clang__) // MSVC ignores [[no_unique_address]].
     static_assert(sizeof(vibes::fastbufferset<std::string>) == sizeof(vibes::fastwriteset<std::string>));
+#endif
     static_assert(std::is_nothrow_move_constructible_v<vibes::fastbufferset<int>>);
 }
 

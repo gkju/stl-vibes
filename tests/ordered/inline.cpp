@@ -420,7 +420,10 @@ void element_requirements() {
 // Taking the address of a key must not compile, for small keys or large ones.
 template<class S>
 concept gives_address = requires(S s) { &*s.begin(); };
-static_assert(!gives_address<vibes::fastset<int>> && !gives_address<vibes::fastset<std::string>> && !gives_address<vibes::fastmap<int, int>>);
+static_assert(!gives_address<vibes::fastset<int>>);
+#if !defined(_MSC_VER) || defined(__clang__) // MSVC gives the address of any temporary object of a class.
+static_assert(!gives_address<vibes::fastset<std::string>> && !gives_address<vibes::fastmap<int, int>>);
+#endif
 static_assert(std::is_same_v<decltype(*vibes::fastset<int>().begin()), int>);
 static_assert(std::bidirectional_iterator<vibes::fastset<int>::iterator> && std::bidirectional_iterator<vibes::fastset<std::string>::iterator>);
 template<class S>

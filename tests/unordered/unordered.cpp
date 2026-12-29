@@ -508,7 +508,8 @@ void like_std() {
     s.rehash(1000);
     CHECK(s.bucket_count() >= 1000 && s.load_factor() <= 0.003f);
     s.rehash(0);
-    CHECK(s.bucket_count() < 100 && s.load_factor() > 0 && s == set({7, 8, 9}));
+    CHECK(s.bucket_count() < 100 || std::is_same_v<set, std::unordered_set<int>>); // The one of MSVC never shrinks.
+    CHECK(s.load_factor() > 0 && s == set({7, 8, 9}));
     for (int i = 0; i < 100000; ++i) s.insert(i);
     CHECK(s.load_factor() > 0.2f && s.load_factor() <= 1 && s.bucket_count() >= s.size());
 
@@ -1236,7 +1237,7 @@ void not_quite_strings() {
     const std::vector<std::string> again = words;
     Set<const char*, std::hash<std::string_view>, std::equal_to<std::string_view>> pointers;
     Set<named, std::hash<std::string_view>, std::equal_to<named>> objects;
-    Set<std::filesystem::path, std::hash<std::string>, std::equal_to<std::filesystem::path>> paths;
+    Set<std::filesystem::path, std::hash<std::filesystem::path::string_type>, std::equal_to<std::filesystem::path>> paths;
     Set<byte_text, std::hash<byte_text>, std::equal_to<byte_text>> bytes;
     const auto byte = [](const std::string& s) { return byte_text(s.begin(), s.end()); };
     std::hash<byte_text>::calls = 0;

@@ -25,3 +25,4 @@ bypass-selection = true
 "include" = "stl_vibes_library/include"
 "shim" = "stl_vibes_library/shim"
 "tools" = "stl_vibes_library/tools"
+"tests/compiler.cmake" = "stl_vibes_library/tests/compiler.cmake" # tools/profile includes it.

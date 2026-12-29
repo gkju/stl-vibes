@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 project(vibes_classic_tests CXX)
 
 option(VIBES_SANITIZE "Build with address and undefined behaviour sanitizers" OFF)
-set(VIBES_ARCH native CACHE STRING "The -march of the vector builds")
+include(${CMAKE_CURRENT_SOURCE_DIR}/../compiler.cmake)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -13,7 +13,7 @@ foreach(library 0 2 3) # std, vibes and fast, as numbered in bench/classic/conta
   add_executable(${name} classic.cpp)
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
   target_compile_definitions(${name} PRIVATE LIBRARY=${library})
-  target_compile_options(${name} PRIVATE -Wall -Wextra -march=${VIBES_ARCH})
+  target_compile_options(${name} PRIVATE ${VIBES_WARNINGS} ${VIBES_VECTOR})
   if(VIBES_SANITIZE)
     target_compile_options(${name} PRIVATE -fsanitize=address,undefined -g)
     target_link_options(${name} PRIVATE -fsanitize=address,undefined)

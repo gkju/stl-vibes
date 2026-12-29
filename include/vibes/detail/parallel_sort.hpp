@@ -135,7 +135,7 @@ class team_sort {
         auto& mine = *work[me];
         tree.dispatch([&](auto log, auto equal) {
             const auto bucket_of = [&](const T* p) {
-                const auto b = _mm512_castsi512_si128(tree.template classify<log(), equal()>(_mm512_loadu_si512(p)));
+                const auto b = _mm512_castsi512_si128(tree.template classify<decltype(log)::value, decltype(equal)::value>(_mm512_loadu_si512(p)));
                 return static_cast<std::size_t>(static_cast<unsigned>(_mm_cvtsi128_si32(b)));
             };
             T *held = mine.swap[0], *spare = mine.swap[1];
