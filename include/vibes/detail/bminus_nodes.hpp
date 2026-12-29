@@ -39,10 +39,13 @@
 // caller otherwise, and programs with many containers grow by megabytes.
 #if defined(__GNUC__)
 #define VIBES_OUT_OF_LINE [[gnu::noinline]]
+#define VIBES_RARE [[gnu::noinline, gnu::cold]] // Compiled for size, away from the rest.
 #elif defined(_MSC_VER)
 #define VIBES_OUT_OF_LINE __declspec(noinline)
+#define VIBES_RARE __declspec(noinline)
 #else
 #define VIBES_OUT_OF_LINE
+#define VIBES_RARE
 #endif
 
 namespace vibes::detail::bminus {

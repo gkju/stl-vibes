@@ -502,10 +502,7 @@ public:
 
     // Destructors must not use the container here, as with std.
     void clear() noexcept {
-        if constexpr (!calm<>) if (tree_.restless()) {
-            while (!empty()) erase(begin());
-            return;
-        }
+        if constexpr (!calm<>) if (tree_.restless()) [[unlikely]] return clear_restless();
         constexpr bool by_hand = requires(Allocator& a, value_type* v) { a.destroy(v); };
         if constexpr (!std::is_trivially_destructible_v<value_type> || by_hand) {
             const auto end = [&](link* e) { alloc_traits::destroy(alloc_, std::addressof(static_cast<element*>(e)->value)); };
@@ -846,6 +843,10 @@ protected:
             if (owner_.empty() && !owner_.tree_.small()) [[unlikely]] owner_.tree_.release(owner_.alloc_);
         }
     };
+    // Not inlined, because clear() would grow to many times its size.
+    VIBES_RARE void clear_restless() noexcept {
+        while (!empty()) erase(begin());
+    }
     void note_change() noexcept { if constexpr (!calm<>) tree_.note_change(); }
     template<class A, class... Rest>
     static const Key& key_in(const A& a, const Rest&...) noexcept {
@@ -964,10 +965,7 @@ protected:
     template<class Values>
     void append_all(const pinned_core& o, Values value) {
         if (o.empty()) return;
-        if constexpr (!calm<>) if (tree_.restless()) { // It has memory already.
-            for (auto it = o.begin(); it != o.end(); ++it) emplace_hint(end(), value(static_cast<element*>(it.item_)->value));
-            return;
-        }
+        if constexpr (!calm<>) if (tree_.restless()) [[unlikely]] return append_rest(o.begin(), o.end(), value); // It has memory already.
         cursor to;
         to.leaf = nullptr;
         to.pos = 0;
@@ -981,10 +979,14 @@ protected:
                 // Copying an element could add others to o.
                 auto it = o.begin();
                 for (size_type n = o.size(); n && it != o.end(); --n, ++it) add(it.item_);
-                for (; it != o.end(); ++it) emplace_hint(end(), value(static_cast<element*>(it.item_)->value));
+                if (it != o.end()) [[unlikely]] append_rest(it, o.end(), value);
             } else if (o.tree_.small()) for (size_type i = 0; i < o.size(); ++i) add(o.tree_.list()[i]);
             else for (auto it = o.begin(); it != o.end(); ++it) add(it.item_);
         } else append_many(o, value);
+    }
+    template<class Values>
+    VIBES_RARE void append_rest(const_iterator it, const const_iterator& last, Values value) {
+        for (; it != last; ++it) emplace_hint(end(), value(static_cast<element*>(it.item_)->value));
     }
     template<class Values>
     VIBES_OUT_OF_LINE void append_many(const pinned_core& o, Values value) {
