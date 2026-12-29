@@ -47,7 +47,7 @@ tool=build/pointers/element-pointers
 2. **Look.** `$tool -p <build>` lists every container, with places where a pointer outlives a change.
 3. **Preview.** `$tool --rewrite -p <build> > switch.patch` prints a patch. It changes files in the source folder that CMake was given, or in `--root`. Leave out submodules and copies of other projects with `--leave=<folder>`. The reasons for each choice go to stderr. Read them.
 4. **Apply** with `--apply` instead of `--rewrite`.
-5. **Build with C++20 or later and `-I<stl-vibes>/include`.** GCC 13 to 15 and Clang 18 and 21 are tested. Add `-march=native`, or a CPU with AVX-512, for most of the speed. A project that sets `CMAKE_CXX_STANDARD` itself needs that line changed.
+5. **Build with C++20 or later and `-I<stl-vibes>/include`.** GCC 12 to 15, Clang 16, 18 and 21, and MSVC 2026 are tested. Add `-march=native`, or a CPU with AVX-512, for most of the speed. A project that sets `CMAKE_CXX_STANDARD` itself needs that line changed.
 6. **Test.** Run the program's own tests, compare its output with the original's, and run once with `-fsanitize=address`. Add `-DVIBES_CHECK_POINTERS` to that run: the `fast` types then move their elements at every change, so a kept pointer fails at once. The tool only picks a `fast` type if it could follow every use, but it cannot see code outside of `compile_commands.json`.
 7. **Time it** against the original with the same flags. Report what got slower too.
 

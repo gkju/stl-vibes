@@ -192,6 +192,15 @@ def clang_folder():
     return max(found)[1] if found else None
 
 
+def choice(name, key, distribution):
+    """The C++ that gives the containers with this name their distribution."""
+    line = f'template<> struct vibes::choice<"{name}"> {{ using distribution = {distribution}; }};\n'
+    # As in tools/profile. Before version 18, Clang has no floating-point template arguments. It keeps the tree.
+    if key.startswith("f") and re.fullmatch(r"vibes::dist::(uniform|dense)<.+>", distribution):
+        return f"#if !defined(__clang__) || __clang_major__ >= 18\n{line}#endif\n"
+    return line
+
+
 class project:
     def __init__(self, o):
         self.o = o
@@ -437,7 +446,7 @@ class project:
             if s["distribution"]:
                 table = re.search(r"struct (\w+)", s["definitions"])
                 unique = lambda t: re.sub(rf"\b{table[1]}\b", f"{table[1]}_{i}", t) if table else t
-                text += unique(s["definitions"]) + f'template<> struct vibes::choice<"{name}"> {{ using distribution = {unique(s["distribution"])}; }};\n'
+                text += unique(s["definitions"]) + choice(name, s["key"], unique(s["distribution"]))
         (self.work / "choices.hpp").write_text(text)
         return sites
 
