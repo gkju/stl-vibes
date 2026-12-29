@@ -218,11 +218,14 @@ public:
         return first_from(i + 1);
     }
     spot first() const { return count_ ? first_from(0) : anywhere(rest_.first()); }
-    spot next(spot s) const {
+    [[gnu::always_inline]] spot next(const spot& s) const {
+        if (s.leaf == bminus::nowhere && count_ && s.pos + 1 < buckets_[s.where].count) [[likely]] return {s.where, s.pos + 1};
+        return next_bucket(s);
+    }
+    [[gnu::noinline]] spot next_bucket(spot s) const {
         if (!count_) [[unlikely]] return anywhere(rest_.next({s.leaf, s.pos}));
         const bucket& b = buckets_[s.where];
         if (s.leaf == bminus::nowhere) {
-            if (s.pos + 1 < b.count) [[likely]] return {s.where, s.pos + 1};
             if (b.spilled) [[unlikely]] if (const spot t = in_rest(s.where, rest_.template bound<false>(b.keys[b.count - 1])); !t.at_end()) return t;
         } else if (const spot t = in_rest(s.where, rest_.next({s.leaf, s.pos})); !t.at_end()) return t;
         return first_from(s.where + 1);

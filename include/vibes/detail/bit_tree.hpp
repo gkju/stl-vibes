@@ -85,6 +85,12 @@ public:
         }
         return none;
     }
+    // The same, but none if it isn't in the word that i is in.
+    std::size_t near(std::size_t i) const noexcept {
+        if (i >= places_) return none;
+        const word w = level_[0][i / 64] >> (i % 64);
+        return w ? i + static_cast<std::size_t>(std::countr_zero(w)) : none;
+    }
     // The last set place before i.
     std::size_t previous(std::size_t i) const noexcept {
         for (int l = 0; l < levels_; ++l) {

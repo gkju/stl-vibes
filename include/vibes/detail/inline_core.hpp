@@ -538,12 +538,6 @@ class lazy_iterator {
     static constexpr bool is_map = !std::is_same_v<Mapped, none>;
     struct key_only { using value_type = Key; };
     struct both { using value_type = std::pair<Key, Mapped>; };
-    // Whether ++ is inlined by force. Clang gains from that for all keys, but GCC loses in sets of narrow ones.
-#if defined(__GNUC__) && !defined(__clang__)
-    static constexpr bool short_step = is_map || (sizeof(Key) >= 4 && !std::is_same_v<Key, float>);
-#else
-    static constexpr bool short_step = true;
-#endif
 
 public:
     static constexpr bool remembers = plain<Key> && sizeof(Key) <= 16 && std::is_default_constructible_v<Key> && std::is_copy_assignable_v<Key>;
@@ -577,7 +571,6 @@ public:
     // Inlined by force, with real calls only for the rare steps. If those saw the
     // iterator's address, it would have to live in memory in every loop.
     [[gnu::always_inline]] lazy_iterator& operator++() {
-        if constexpr (!short_step) return step();
         if (version_ == core_->version_) [[likely]] {
             if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] {
 #if defined(__GNUC__) || defined(__clang__)
@@ -589,33 +582,31 @@ public:
                 if constexpr (remembers) key_ = here();
                 return *this;
             }
-            if (core_->tree_.small()) return set(nowhere, 0);
-            return set(core_->template bound_in_tree<true>(here()));
+            const auto [l, p] = next_leaf(core_, leaf_, pos_);
+            return set(l, p);
         }
         const auto [l, p] = look<true>(core_, leaf_, pos_, remembered());
         return set(l, p);
     }
-    lazy_iterator& operator--() {
+    // std::reverse_iterator copies the iterator for each element, through memory unless this is inlined.
+    [[gnu::always_inline]] lazy_iterator& operator--() {
         const auto [l, p] = place();
-        if (l != nowhere && p > 0) return set(l, p - 1);
-        auto c = Core::past_end();
-        if (l != nowhere) c = core_->template bound<false>(core_->tree_.keys(l)[p]);
-        core_->tree_.retreat(c);
-        return set(c);
-    }
-    lazy_iterator& step() {
-        if (version_ == core_->version_) [[likely]] {
-            if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] return set(leaf_, pos_ + 1);
-            if (core_->tree_.small()) return set(nowhere, 0);
-            return set(core_->template bound<true>(here()));
+        if (l != nowhere && p > 0) [[likely]] return set(l, p - 1);
+        if (l == nowhere) {
+            auto c = Core::past_end();
+            core_->tree_.retreat(c);
+            return set(c);
         }
-        const auto [l, p] = look<true>(core_, leaf_, pos_, remembered());
-        return set(l, p);
+        const auto [m, q] = leaf_before(core_, l, p);
+        return set(m, q);
     }
     lazy_iterator operator++(int) { auto old = *this; ++*this; return old; }
     lazy_iterator operator--(int) { auto old = *this; --*this; return old; }
 
     [[gnu::always_inline]] friend bool operator==(const lazy_iterator& a, const lazy_iterator& b) {
+#if defined(__clang__) // It doesn't find this shorter way itself. GCC does, and gets slower with it.
+        if (b.leaf_ == nowhere) [[likely]] return a.leaf_ == nowhere || (a.version_ != a.core_->version_ && a.place().leaf == nowhere);
+#endif
         const auto [l, p] = a.place();
         const auto [m, q] = b.place();
         return l == m && p == q;
@@ -640,8 +631,23 @@ private:
     }
     // Where the iterator is now. Leaves it unchanged, so reading stays thread-safe.
     [[gnu::always_inline]] spot place() const {
-        if (!core_ || leaf_ == nowhere || version_ == core_->version_) [[likely]] return {leaf_, pos_};
+        if (leaf_ == nowhere || version_ == core_->version_) [[likely]] return {leaf_, pos_}; // Without a container it is nowhere.
         return look<false>(core_, leaf_, pos_, remembered());
+    }
+    // The place after the last element of leaf l. GCC keeps loops short only if this is a call.
+#if defined(__GNUC__) && !defined(__clang__)
+    [[gnu::noinline]]
+#endif
+    static spot next_leaf(const Core* core, index l, int p) {
+        if (core->tree_.small()) return {nowhere, 0};
+        const auto c = core->template bound_in_tree<true>(core->tree_.keys(l)[p]);
+        return {c.leaf, c.pos};
+    }
+    // The place before the first element of leaf l, or before the end.
+    [[gnu::noinline]] static spot leaf_before(const Core* core, index l, int p) {
+        auto c = core->template bound<false>(core->tree_.keys(l)[p]);
+        core->tree_.retreat(c);
+        return {c.leaf, c.pos};
     }
     // Not inlined, and the key is passed by value: otherwise every comparison of
     // iterators carries a search, and loops that change nothing get slower.

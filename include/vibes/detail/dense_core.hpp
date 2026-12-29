@@ -76,7 +76,11 @@ public:
         return in_rest(rest_.template bound<Inclusive>(k));
     }
     spot first() const { return below(rest_.first()); }
-    spot next(const spot& s) const {
+    [[gnu::always_inline]] spot next(const spot& s) const {
+        if (s.leaf == bminus::nowhere) if (const std::size_t i = here_.near(s.where + 1); i != bit_tree::none) [[likely]] return spot{i};
+        return next_far(s);
+    }
+    [[gnu::noinline]] spot next_far(const spot& s) const {
         if (s.leaf == bminus::nowhere) {
             const std::size_t i = here_.next(s.where + 1);
             return i != bit_tree::none ? spot{i} : above();

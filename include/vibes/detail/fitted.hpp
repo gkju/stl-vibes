@@ -58,9 +58,10 @@ public:
     }
     pointer operator->() const { return pointer{**this}; }
 
-    fitted_iterator& operator++() {
+    // Inlined by force, with calls for the rare steps, as in inline_core.hpp.
+    [[gnu::always_inline]] fitted_iterator& operator++() {
         if (version_ == owner_->version_) [[likely]] return set(owner_->core_.next(at_));
-        return set(owner_->core_.template bound<true>(key_));
+        return set(look<true>(owner_, key_));
     }
     fitted_iterator& operator--() {
         const spot s = now();
@@ -69,7 +70,12 @@ public:
     fitted_iterator operator++(int) { auto old = *this; ++*this; return old; }
     fitted_iterator operator--(int) { auto old = *this; --*this; return old; }
 
-    friend bool operator==(const fitted_iterator& a, const fitted_iterator& b) { return a.now() == b.now(); }
+    [[gnu::always_inline]] friend bool operator==(const fitted_iterator& a, const fitted_iterator& b) {
+#if defined(__clang__) // As in inline_core.hpp.
+        if (b.at_.at_end()) [[likely]] return a.at_.at_end() || (a.version_ != a.owner_->version_ && a.now().at_end());
+#endif
+        return a.now() == b.now();
+    }
 
 private:
     template<class, bool> friend class fitted_iterator;
@@ -77,18 +83,19 @@ private:
 
     fitted_iterator(const Owner* owner, const spot& s) : owner_(owner) { set(s); }
     fitted_iterator(const Owner* owner, const spot& s, bits k) noexcept : owner_(owner), version_(owner->version_), at_(s), key_(k) {}
-    fitted_iterator& set(const spot& s) {
+    [[gnu::always_inline]] fitted_iterator& set(const spot& s) {
         version_ = owner_->version_;
         at_ = s;
         if (!s.at_end()) key_ = owner_->core_.key(s);
         return *this;
     }
     // Where it is after any changes. The end stays the end.
-    spot now() const {
-        if (!owner_ || at_.at_end() || version_ == owner_->version_) [[likely]] return at_;
-        return look(owner_, key_);
+    [[gnu::always_inline]] spot now() const {
+        if (at_.at_end() || version_ == owner_->version_) [[likely]] return at_;
+        return look<false>(owner_, key_);
     }
-    [[gnu::noinline]] static spot look(const Owner* o, bits k) { return o->core_.template bound<false>(k); }
+    template<bool Inclusive>
+    [[gnu::noinline]] static spot look(const Owner* o, bits k) { return o->core_.template bound<Inclusive>(k); }
 
     const Owner* owner_ = nullptr;
     std::size_t version_ = 0;
