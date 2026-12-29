@@ -141,6 +141,12 @@ template<class Key, class Hash, class Equal>
 inline constexpr bool keys_suffice = library_key<Key> && std::is_same_v<Hash, std::hash<Key>> &&
     (std::is_same_v<Equal, std::equal_to<Key>> || std::is_same_v<Equal, std::equal_to<>>);
 
+// a == b for strings. In large functions, GCC leaves the standard's as a call.
+template<class Text>
+[[gnu::always_inline]] inline bool same_text(const Text& a, const Text& b) noexcept {
+    return a.size() == b.size() && !Text::traits_type::compare(a.data(), b.data(), a.size());
+}
+
 // ----------------------------------------------------------------- storage
 
 // Aligned raw memory from any allocator. A small header in front remembers what
