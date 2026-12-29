@@ -477,9 +477,9 @@ public:
 
     friend bool operator==(const stable_table& a, const stable_table& b) {
         if (a.size() != b.size()) return false;
-        for (const value_type& v : a) {
-            const const_iterator it = b.find(types::key_of(v));
-            if (it == b.end() || !(*it == v)) return false;
+        for (const_iterator x = a.begin(); x != a.end(); ++x) {
+            const const_iterator it = b.find_same(*x.at_);
+            if (it == b.end() || !(*it == *x)) return false;
         }
         return true;
     }
@@ -742,8 +742,8 @@ private:
     }
     // Looks for a key that is to be added, and sets h if link() will need it.
     place_of look_before_adding(const Key& k, std::uint64_t& h) const {
-        // The table that the element after the last of a few needs takes the hash of a text anyway.
-        const bool by_key = only_keys && (!standard_text_hash<Hash> || size() < most_few || long_text(k));
+        // The hash of a text is quick, comparing hashes takes no branches, and a new element needs its hash anyway.
+        const bool by_key = only_keys && (!standard_text_hash<Hash> || size() < 2 || long_text(k));
         if (by_key) if (const place_of e = look_by_key(k); e.get()) return e;
         if (saves_hash || !by_key || !most_unplaced || index_.allocated()) h = hash_with(hash_, k);
         return by_key ? place_of() : look_for(k, h);
@@ -777,6 +777,13 @@ private:
             const place_of e = look_up(k);
             return e.get() ? It(e) : It();
         }
+    }
+    // An element of another container of this type. A text has the same hash there.
+    const_iterator find_same(const element& x) const {
+        const Key& k = types::key_of(x.value);
+        if constexpr (saves_hash && standard_text_hash<Hash>)
+            if (size() > most_few) return to(look_up(k, x.hash));
+        return find(k);
     }
     static iterator to(place_of e) noexcept { return e.get() ? iterator(e) : iterator(); }
     place_of existing(const Key& k) const {
