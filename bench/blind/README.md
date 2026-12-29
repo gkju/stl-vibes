@@ -113,6 +113,8 @@ Each project of the study ends in the first of these that applies:
 
 The main result is the share of the study that ends as **faster** with the compliant types on `znver5`, with its 95% Wilson interval. Wherever it is stated, the filter is stated with it: "of N popular C++ packages that are limited by the processor and spend at least 10% of their time in STL containers, sorts and searches", together with the share of candidates that passed. The same table is given for the relaxed types and for `x86-64-v3`. Wherever a mean is given, the number of projects behind it is given too.
 
+**The mean** is the geometric mean of the projects' speedups, where 1.10 means that the original takes 1.10 times as long. A project in which nothing was switched is the same program as before and counts as 1.00. Projects that end in outcome 1 to 4 have no usable switched program. They are left out of the mean, listed by name with the reason, and count as not faster in every share.
+
 The output of a workload is compared between builds where it is the same in two runs of the original. A difference is reported, and counts as a failed test unless it is only the order of an unordered container.
 
 ## Timing
@@ -127,7 +129,7 @@ Also reported for each build: peak memory, size of the project's programs and li
 
 ## Interim report
 
-The first 10 projects of the study, in the order in which they were drawn, are reported as soon as each of them has its outcome and all candidates drawn before the tenth have been profiled. If the 65 candidates have fewer than 10 that pass the filter, it is all that pass.
+`report.py DIR 10` writes it to `blind.json`, for the compliant types on `znver5`. The first 10 projects of the study, in the order in which they were drawn, are reported as soon as each of them has its outcome and all candidates drawn before the tenth have been profiled. If the 65 candidates have fewer than 10 that pass the filter, it is all that pass.
 
 - It has every one of these projects, with its outcome and its time, whatever they are. None is left out, replaced or shown alone as an example of the study.
 - It gives the shares with their intervals, the geometric mean of the ratios with the number of projects behind it, and how many projects have no time because they could not be switched. With 10 projects the interval is wide: 5 of 10 gives 24% to 76%.
@@ -152,3 +154,4 @@ The first 10 projects of the study, in the order in which they were drawn, are r
 - **29 December 2026, before anything was built, profiled or switched:** the version of the tool and the library was fixed. Later changes to either do not enter the study.
 - **29 December 2026, during the pilot:** options with names like `BUILD_MINIMAL_TESTS` are no longer switched on, because in Qt they leave the benchmarks out. No candidate had been built.
 - **29 December 2026, before any candidate was profiled, switched or timed:** the interim report and its size were added. At that point 23 of the 65 candidates had been tried in their original form, in drawn order, and it was known which of them build. Nothing had been timed or profiled, in the pilot either.
+- **29 December 2026, before any candidate was profiled, switched or timed:** it is now written down how the mean treats projects without a usable switched program and projects in which nothing was switched. The threshold for "faster" is unchanged since the first version.
