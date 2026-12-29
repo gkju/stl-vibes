@@ -242,6 +242,7 @@ The container counts its erasures and its moves. An iterator remembers the count
 | `include/vibes/unordered.hpp` | The blocks (`arena`), the iterators and `stable_table` |
 | `include/vibes/fast_unordered.hpp` | `flat_table`, which both fast ones share, then `fastfast_table`, `lazy_iterator` and `fast_table` |
 | `tests/unordered/unordered.cpp` | Random operations replayed against `std`, plus exceptions, allocators and the rules below |
+| `tests/unordered/nested.cpp` | Elements and allocators that use the table while it works on them |
 | `bench/unordered/bench.cpp`, `bench/unordered/run.py` | One timing, and the script that runs all of them |
 | `bench/unordered/sizes.cpp`, `bench/unordered/sizes.py` | The same for elements of different sizes, compared with Boost and with an older version of ours |
 
@@ -256,7 +257,7 @@ Run them with `-DVIBES_SANITIZE=ON` too. Each test is also built with `VIBES_DIS
 <details>
 <summary>Rules the code relies on</summary>
 
-The tests check most of these after random operations, in `inspect` at the top of `tests/unordered/unordered.cpp`.
+The tests check most of these after random operations, in `tests/unordered/inspect.hpp`.
 
 **The table of `unordered`**
 
@@ -266,6 +267,7 @@ The tests check most of these after random operations, in `inspect` at the top o
 - Filter bits are never cleared one by one. So each erasure from a group with any bit set lowers `limit_` by one. When the limit is reached, the table is rebuilt. It keeps its size if it was less than three quarters of the way to its normal limit.
 - `size_ <= limit_` always. Several groups are at most 7/8 full. A single group may fill up completely, and with tags it can have room for just 3 or 7 cells.
 - `place()` can't fail. The element is built first, since its constructor may throw, and the table gets the pointer last.
+- An element's own code can use the table while the element is built or destroyed, for example in a cache that fills itself. So the element takes its place in the block first, but isn't listed yet. If the table notes a change meanwhile, it searches for the key again. `erase` takes an element off the list before destroying it. Numbers, strings, and pairs and vectors of them can't do that, so they skip all of this. Elements still can't use the table while it is being cleared or assigned to, and can't swap it or move it away.
 - A table without memory points at a shared empty group, so searches need no special case. Nothing may ever write to it.
 
 **`unordered`**
