@@ -1047,6 +1047,20 @@ public:
                 return;
             }
         }
+        if constexpr (!few::has_keys) {
+            // Mostly few pointers follow, and calling memmove() takes longer than moving them.
+            if (k == 1 && n - p <= 9) {
+#if defined(__clang__)
+#pragma clang loop unroll(disable)
+#elif defined(__GNUC__)
+#pragma GCC unroll 1
+#endif
+                for (std::ptrdiff_t i = p + 1; i < n; ++i) l[i - 1] = one_by_one(l[i]);
+                --size_;
+                seal();
+                return;
+            }
+        }
         for (int i = p + k; i <= n; ++i) l[i - k] = l[i];
         for (int i = n - k + 1; i < n; ++i) l[i] = no_element();
         few::close_keys(few::keys(root_, room_), p, n, k);
