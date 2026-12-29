@@ -1,5 +1,7 @@
 # Unordered container benchmarks
 
+**The aim is an easy, all-inclusive package that improves on the STL**, not a contest with state-of-the-art specialised libraries. Those may be as fast or faster. The comparisons with Boost below show where that is so for hash tables.
+
 `vibes::unordered_*`, `fast_unordered_*` and `fastfast_unordered_*` against `std::unordered_set` and `std::unordered_map` (libstdc++ 15.2) and `eastl::hash_set` and `eastl::hash_map` (EASTL 3.27.01). The [wiki page](../../wiki/our-hash-tables.md) explains the designs and discusses the results. [9950x3d.csv](9950x3d.csv) has every median and its spread, with `vibes::unordered_*` in the column `vibes`.
 
 **The columns `fast` and `fastfast` are from the first version of their table.** They have a new one since. [Elements of different sizes](#elements-of-different-sizes) compares the two, and also Boost.
