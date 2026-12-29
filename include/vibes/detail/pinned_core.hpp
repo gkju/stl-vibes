@@ -336,6 +336,8 @@ public:
         if (this == std::addressof(o)) return *this;
         clear();
         comp_ = std::move(o.comp_);
+        // As in m = map(). An element that is being made or erased keeps its memory.
+        if constexpr (!calm<>) if (tree_.restless() && o.empty() && same_alloc(o)) return *this;
         if constexpr (alloc_traits::propagate_on_container_move_assignment::value) {
             alloc_ = std::move(o.alloc_);
             steal(o);

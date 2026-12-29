@@ -413,7 +413,7 @@ struct chain {
     };
     static void run() {
         for (int n : {0, 1, 2, 3, 4, 7, 8, 15, 16, 31, 32, 47, 48, 49, 50, 100, 1000, 5000}) {
-            for (int before : {0, 1, 5, 47, 48, 49, 200}) for (int way = 0; way < 5; ++way) {
+            for (int before : {0, 1, 5, 47, 48, 49, 200}) for (int way = 0; way < 6; ++way) {
                 map m;
                 all = &m;
                 bottom = {};
@@ -425,11 +425,12 @@ struct chain {
                     if (way == 1) throw thrown();
                     if (way == 2) m.clear();
                     if (way == 3) while (!m.empty()) m.erase(m.begin());
+                    if (way == 5) m = map();
                     if (way == 4) {
                         const map other(m);
                         m = other;
                     }
-                    CHECK(m.empty() == (way == 2 || way == 3 || others == 0) && (m.begin() == m.end()) == m.empty());
+                    CHECK(m.empty() == (way == 2 || way == 3 || way == 5 || others == 0) && (m.begin() == m.end()) == m.empty());
                 };
                 bool threw = false;
                 try {
@@ -439,7 +440,7 @@ struct chain {
                 }
                 CHECK(threw == (way == 1));
                 check_tree(m);
-                const std::size_t left = way == 2 || way == 3 ? 0 : others;
+                const std::size_t left = way == 2 || way == 3 || way == 5 ? 0 : others;
                 CHECK(m.size() == left + (threw ? 0 : static_cast<std::size_t>(n) + 1));
                 for (int i = 0; i <= n; ++i) CHECK(m.count(i) == !threw);
                 bottom = {};

@@ -120,7 +120,7 @@ Constructors, copies, conversions and allocators may insert, erase, clear, look 
 - **Numbers, strings, and pairs and vectors of them skip all this.** They can't call back, and their code is as before.
 - **Erasing a range takes the elements out one by one** if their destructors could look. That takes up to twice as long as at once, which is about as long as `std` needs.
 
-This is still not allowed: changing the container from a comparator, from a destructor that `clear()` or the container's own destructor runs, or from an element of a container that is being assigned to. Swapping the container or moving it away or into it while one of its elements is being made isn't either. The first three break `std::map` too.
+This is still not allowed: changing the container from a comparator, from a destructor that `clear()` or the container's own destructor runs, or from an element of a container that is being assigned to. An `erase` that removes everything at once, by range or by a key that all elements of a `multimap` share, counts as `clear()`. Swapping the container, moving it away or moving elements into it while one of its elements is being made or erased isn't either, but `m = map()` is. The first three and `erase` of everything break `std::map` too.
 
 </details>
 

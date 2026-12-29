@@ -973,7 +973,7 @@ Key">Anything else</td>
 <li><strong>Numbers, strings, and pairs and vectors of them skip all this.</strong> They can't call back, and their code is as before.</li>
 <li><strong>Erasing a range takes the elements out one by one</strong> if their destructors could look. That takes up to twice as long as at once, which is about as long as <code>std</code> needs.</li>
 </ul>
-<p>This is still not allowed: changing the container from a comparator, from a destructor that <code>clear()</code> or the container's own destructor runs, or from an element of a container that is being assigned to. Swapping the container or moving it away or into it while one of its elements is being made isn't either. The first three break <code>std::map</code> too.</p>
+<p>This is still not allowed: changing the container from a comparator, from a destructor that <code>clear()</code> or the container's own destructor runs, or from an element of a container that is being assigned to. An <code>erase</code> that removes everything at once, by range or by a key that all elements of a <code>multimap</code> share, counts as <code>clear()</code>. Swapping the container, moving it away or moving elements into it while one of its elements is being made or erased isn't either, but <code>m = map()</code> is. The first three and <code>erase</code> of everything break <code>std::map</code> too.</p>
 </details>
 <details>
 <summary>What is missing compared with today's standard</summary>
