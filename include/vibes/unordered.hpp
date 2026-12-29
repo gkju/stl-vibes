@@ -481,7 +481,9 @@ public:
             // The key is known only once the element exists.
             pending made(*this, std::forward<Args>(args)...);
             std::uint64_t h = 0;
-            if (const place_of e = look_before_adding(types::key_of(made.at->value), h); e.get()) return {iterator(e), false};
+            const Key& k = types::key_of(made.at->value);
+            const place_of e = keeps_keys || few() ? look_before_adding(k, h) : look_up(k, h = hash_with(hash_, k));
+            if (e.get()) return {iterator(e), false};
             return {link(made, h), true};
         }
     }
@@ -519,13 +521,14 @@ public:
 
     // ------------------------------------------------------ removal
 
-    iterator erase(const_iterator pos) noexcept {
+    // Inlined, because a call takes the iterator from memory, where it was often written only just before.
+    [[gnu::always_inline]] iterator erase(const_iterator pos) noexcept {
         const_iterator after = pos;
         ++after;
         remove(pos.get());
         return writable(after);
     }
-    iterator erase(iterator pos) noexcept requires is_map { return erase(const_iterator(pos)); }
+    [[gnu::always_inline]] iterator erase(iterator pos) noexcept requires is_map { return erase(const_iterator(pos)); }
     iterator erase(const_iterator first, const_iterator last) noexcept {
         while (first != last) first = erase(first);
         return writable(first);
