@@ -16,9 +16,10 @@ struct effects {
     std::set<const FunctionDecl*> cleanup;                        // or to destroy something.
     bool indirect = false; // Calls a function that it was given.
     bool cleans_up = false; // Calls something from `cleanup`.
+    bool overridden = false; // Calls a virtual function of the library, such as those of std::streambuf, which the program may override.
     bool opaque = false;   // Its source is not there.
     bool threads = false;  // Starts one.
-    bool none() const { return calls.empty() && destroys.empty() && changes.empty() && later.empty() && cleanup.empty() && !indirect && !cleans_up && !opaque && !threads; }
+    bool none() const { return calls.empty() && destroys.empty() && changes.empty() && later.empty() && cleanup.empty() && !indirect && !cleans_up && !overridden && !opaque && !threads; }
 };
 
 class outside {

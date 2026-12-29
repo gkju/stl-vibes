@@ -22,6 +22,14 @@ bool cleanup(const FunctionDecl* d) {
     return c.starts_with("__shared_") || c.starts_with("_Sp_") || c.starts_with("__weak_") || in(c, {"shared_ptr", "weak_ptr"});
 }
 
+// Whether a program can have its own version of the virtual functions of r. Classes
+// such as _Sp_counted_base are only for the library, except for some with facets.
+bool open(const CXXRecordDecl* r) {
+    if (!r->hasDefinition() || !r->isPolymorphic() || r->isEffectivelyFinal() || !r->getIdentifier()) return false;
+    const auto n = r->getName();
+    return !n.starts_with("_") || n.starts_with("__codecvt") || n.starts_with("__ctype");
+}
+
 } // namespace
 
 class outside::walker : public RecursiveASTVisitor<walker> {
@@ -29,6 +37,7 @@ class outside::walker : public RecursiveASTVisitor<walker> {
     step& to_;
     const FunctionDecl* in_;
     std::set<const Expr*> callees_;
+    std::set<const VarDecl*> tables_;
 
 public:
     walker(outside& o, step& to, const FunctionDecl* in) : o_(o), to_(to), in_(in) {}
@@ -71,6 +80,7 @@ public:
             if (cleanup(in_)) to_.own.cleans_up = true;
             else if (!m->getParent()->isInStdNamespace()) to_.own.indirect = true;
         } else called(d);
+        if (m && m->isVirtual() && o_.f_.foreign(m) && open(m->getParent())) to_.own.overridden = true;
         return true;
     }
     bool VisitCXXConstructExpr(CXXConstructExpr* c) {
@@ -88,9 +98,12 @@ public:
     bool VisitCXXBindTemporaryExpr(CXXBindTemporaryExpr* c) { return o_.destroy(c->getType(), to_), true; }
     bool VisitVarDecl(VarDecl* v) { return v->getType()->isReferenceType() || isa<ParmVarDecl>(v) ? true : (o_.destroy(v->getType(), to_), true); }
     bool VisitDeclRefExpr(DeclRefExpr* e) {
+        // A table of functions, such as that of std::visit.
+        if (const auto* v = dyn_cast<VarDecl>(e->getDecl()); v && v->hasGlobalStorage() && o_.f_.foreign(v) && tables_.insert(v->getCanonicalDecl()).second)
+            if (const auto* i = v->getAnyInitializer()) return TraverseStmt(const_cast<Expr*>(i));
         const auto* d = dyn_cast<FunctionDecl>(e->getDecl());
         if (!d || callees_.count(e)) return true;
-        if (o_.f_.foreign(d)) (d->getIdentifier() && in(d->getName(), {"_M_manager", "_S_manage", "_M_manage"}) ? to_.own.cleanup : to_.own.later).insert(d);
+        if (o_.f_.foreign(d)) (d->getIdentifier() && in(d->getName(), {"_M_manager", "_S_manage", "_M_manage", "__dest_thunk"}) ? to_.own.cleanup : to_.own.later).insert(d);
         else to_.own.calls.insert(d);
         return true;
     }
@@ -122,7 +135,7 @@ bool outside::known(const FunctionDecl* d) const {
 // Whether a class of the library was made for something of the program.
 bool outside::about_the_program(const CXXRecordDecl* r, int depth) {
     if (!r || depth > 6) return depth > 6;
-    if (!f_.foreign(r)) return true;
+    if (!f_.foreign(r) || open(r)) return true;
     return file::any_type_arg(r, [&](QualType a) {
         while (!a.isNull() && (a->isPointerType() || a->isReferenceType())) a = a->getPointeeType();
         return !a.isNull() && (a->isFunctionType() || a->isMemberPointerType() || about_the_program(record(a), depth + 1));
@@ -139,6 +152,7 @@ void outside::destroy(QualType t, step& to, int depth) {
         to.own.destroys.insert(r);
         return;
     }
+    if (const auto* d = r->getDestructor(); d && d->isVirtual() && open(r)) to.own.overridden = true;
     if (const auto* d = r->getDestructor(); d && body_of(d) && !d->isDefaulted()) to.then.push_back(d);
     const auto part = [&](QualType a) { destroy(a, to, depth + 1); return false; };
     file::parts(r, part);
@@ -149,12 +163,18 @@ const outside::step& outside::look(const FunctionDecl* d) {
     if (const auto it = steps_.find(d); it != steps_.end()) return it->second;
     step s;
     const auto* b = body_of(d);
+    if (const auto* m = dyn_cast<CXXMethodDecl>(d); m && m->isVirtual() && f_.foreign(m) && open(m->getParent())) s.own.overridden = true;
     const auto name = d->getIdentifier() ? d->getName() : "";
     if (in(name, {"_M_start_thread", "pthread_create", "thrd_create"})) s.own.threads = s.own.indirect = true;
     if (!b) {
         if (!known(d)) s.own.opaque = s.own.indirect = true;
         for (const auto* p : d->parameters()) // qsort
             if (const auto t = p->getType(); t->isFunctionPointerType() && !name.starts_with("__builtin")) s.own.indirect = true;
+        if (class_of(d) == "exception_ptr") s.own.cleans_up = true; // It may hold the last exception of its kind.
+        // Compiled functions for streams, locales and errors call virtual functions of these.
+        const auto calls = [&](const CXXRecordDecl* r) { return r && f_.foreign(r) && (open(r) || (r->getIdentifier() && in(r->getName(), {"locale", "error_code", "error_condition"}))); };
+        const auto* m = dyn_cast<CXXMethodDecl>(d);
+        s.own.overridden |= (m && calls(m->getParent())) || llvm::any_of(d->parameters(), [&](const ParmVarDecl* p) { return calls(record(p->getType()->isPointerType() ? p->getType()->getPointeeType() : p->getType())); });
     } else {
         walker w(*this, s, b);
         if (const auto* c = dyn_cast<CXXConstructorDecl>(b)) for (const auto* i : c->inits()) if (i->getInit()) w.TraverseStmt(const_cast<Expr*>(i->getInit()));
@@ -177,7 +197,7 @@ effects outside::closure(step from) {
         r.changes.insert(s.own.changes.begin(), s.own.changes.end());
         r.later.insert(s.own.later.begin(), s.own.later.end());
         r.cleanup.insert(s.own.cleanup.begin(), s.own.cleanup.end());
-        r.indirect |= s.own.indirect, r.cleans_up |= s.own.cleans_up, r.opaque |= s.own.opaque, r.threads |= s.own.threads;
+        r.indirect |= s.own.indirect, r.cleans_up |= s.own.cleans_up, r.overridden |= s.own.overridden, r.opaque |= s.own.opaque, r.threads |= s.own.threads;
         open.insert(open.end(), s.then.begin(), s.then.end());
     }
     return r;

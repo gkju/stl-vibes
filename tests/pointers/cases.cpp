@@ -22,6 +22,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <memory_resource>
 #include <mutex>
 #include <new>
 #include <numeric>
@@ -4518,6 +4519,189 @@ int main() {
     int x = 1;
     a.insert({1, salted{1}}), b.insert({1, ranked{1}}), c.insert({pointing{&x}, 1}), d.insert({salted{1}}), e.insert({1, plain{1}}), f.insert({{&x, plain{1}}, 1});
     printf("%zu %zu %zu %zu %zu %zu\n", a.size(), b.size(), c.size(), d.size(), e.size(), f.size());
+}
+
+//# visits_two_variants: stable, stable, stable
+std::map<int, long> m;
+struct grower { template<class A, class B> void operator()(A, B) const { fill(m); } };
+int main() {
+    std::variant<int, long> v = 3, w = 2L;
+    m[1] = 5;
+    long& a = m[1];
+    std::visit(grower(), v, w);
+    std::map<int, long> n;
+    n[1] = 6;
+    long& b = std::visit([&](auto, auto) -> long& { return n[1]; }, v, w);
+    fill(n);
+    std::map<int, long> o;
+    std::vector<long*> kept;
+    o[1] = 7;
+    std::visit([&](auto, auto, auto) { kept.push_back(&o[1]); }, v, w, v);
+    fill(o);
+    printf("%ld %ld %ld\n", a, b, *kept[0]);
+}
+
+//# variants_of_many_types: stable
+std::map<int, long> m;
+struct odd {
+    odd() = default;
+    odd(const odd&) { fill(m); }
+    odd& operator=(const odd&) { return fill(m), *this; }
+    bool operator==(const odd&) const { return fill(m), true; }
+};
+using many = std::variant<int, char, short, long, bool, float, double, unsigned, signed char, unsigned char, long long, unsigned long, odd>;
+int main() {
+    many v, w;
+    v.emplace<12>(), w.emplace<12>();
+    long sum = 0;
+    const auto keeps = [&](auto change) {
+        m.clear();
+        m[1] = 5;
+        long& a = m[1];
+        change();
+        sum += a;
+    };
+    keeps([&] { std::visit([](auto&&) { fill(m); }, v); });
+    keeps([&] { many x = v; });
+    keeps([&] { v = w; });
+    keeps([&] { sum += v == w; });
+    printf("%ld\n", sum);
+}
+
+//# overrides_a_streambuf: stable, stable, check
+std::map<int, long> m, n;
+struct counts : std::streambuf {
+    int overflow(int c) override { return fill(m), c; }
+    ~counts() { fill(n); }
+};
+struct keeps : std::streambuf {
+    const char* last = nullptr;
+    std::streamsize xsputn(const char* s, std::streamsize size) override { return last = s, size; }
+};
+int main() {
+    m[1] = 5, n[1] = 6;
+    long &a = m[1], &b = n[1];
+    std::unique_ptr<std::streambuf> p(new counts);
+    std::ostream(p.get()) << 12;
+    p.reset();
+    keeps k;
+    std::ostream out(&k);
+    std::map<int, std::string> names;
+    names[1] = "abc";
+    out << names[1];
+    for (int i = 9; i < 999; ++i) names[i] = "x";
+    printf("%ld %ld %s\n", a, b, k.last);
+}
+
+//# overrides_a_facet: stable, stable, stable
+std::map<int, long> m, n, o;
+struct grouping : std::numpunct<char> { std::string do_grouping() const override { return fill(m), "\3"; } };
+struct category : std::error_category {
+    const char* name() const noexcept override { return "mine"; }
+    std::string message(int) const override { return fill(n), "text"; }
+};
+struct error : std::exception { const char* what() const noexcept override { return fill(o), "error"; } };
+int main() {
+    std::ostringstream s;
+    s.imbue(std::locale(std::locale::classic(), new grouping));
+    m[1] = n[1] = o[1] = 5;
+    long &a = m[1], &b = n[1], &c = o[1];
+    s << 12345;
+    const category mine;
+    const std::string text = std::error_code(1, mine).message();
+    const error e;
+    const std::exception& x = e;
+    const std::string what = x.what();
+    printf("%s %s %s %ld %ld %ld\n", s.str().c_str(), text.c_str(), what.c_str(), a, b, c);
+}
+
+//# override_keeps_itself: stable
+struct error : std::exception {
+    long n = 7;
+    const char* what() const noexcept override;
+};
+const error* last;
+const char* error::what() const noexcept { return last = this, "error"; }
+int main() {
+    std::map<int, error> m;
+    const std::exception& e = m[1];
+    e.what();
+    for (int i = 9; i < 999; ++i) m[i].n = i;
+    printf("%ld\n", last->n);
+}
+
+//# stream_calls_back: stable
+std::map<int, long> m;
+void changed(std::ios_base::event, std::ios_base&, int) { fill(m); }
+int main() {
+    std::ostringstream s;
+    s.register_callback(changed, 0);
+    m.clear();
+    m[1] = 5;
+    long& a = m[1];
+    s.imbue(std::locale::classic());
+    printf("%ld\n", a);
+}
+
+//# overrides_a_memory_resource: stable, stable
+std::map<int, long> m, n;
+struct counts : std::pmr::memory_resource {
+    void* do_allocate(std::size_t size, std::size_t) override { return std::malloc(size); }
+    void do_deallocate(void* p, std::size_t, std::size_t) override { fill(m), std::free(p); }
+    bool do_is_equal(const std::pmr::memory_resource& o) const noexcept override { return this == &o; }
+};
+struct error : std::exception { ~error() { fill(n); } };
+int main() {
+    counts c;
+    std::pmr::unsynchronized_pool_resource pool(&c);
+    static_cast<void>(pool.allocate(100));
+    std::shared_ptr<std::exception> e(static_cast<std::exception*>(new error));
+    m[1] = 5;
+    long& a = m[1];
+    pool.release();
+    n[1] = 6;
+    long& b = n[1];
+    e.reset();
+    printf("%ld %ld\n", a, b);
+}
+
+//# exception_ptr_ends_one: stable, stable
+std::map<int, long> m, n;
+struct error : std::exception { ~error() { fill(m); } };
+struct other { ~other() { fill(n); } };
+int main() {
+    std::exception_ptr p = std::make_exception_ptr(error()), q;
+    try {
+        throw other();
+    } catch (...) {
+        q = std::current_exception();
+    }
+    m.clear(), n.clear();
+    m[1] = 5, n[1] = 6;
+    long &a = m[1], &b = n[1];
+    p = nullptr, q = nullptr;
+    printf("%ld %ld\n", a, b);
+}
+
+//# streams_change_nothing: fast, fast
+struct counts : std::streambuf { int n = 0; int overflow(int c) override { return ++n, c; } };
+int main() {
+    std::map<int, long> m;
+    m[1] = 5;
+    long& a = m[1];
+    counts c;
+    std::ostream out(&c);
+    out << a << "x" << std::string("y") << 1.5 << std::endl;
+    std::ostringstream s;
+    s << a << out.rdbuf() << m.size();
+    a = 6;
+    printf("%ld %zu\n", a, m.size());
+    fill(m);
+    std::map<int, int> visited;
+    std::variant<int, long> v = 3, w = 2L;
+    int& b = visited[1];
+    std::visit([&](auto x, auto y) { b += int(x + y); }, v, w);
+    printf("%d\n", b);
 }
 
 //# end_at_break: check
