@@ -1069,6 +1069,14 @@ void local_iterators(std::size_t largest = 3000) {
     while (s.size() < 1000) s.insert(fresh(s));
     CHECK(count >= 1000 && s.bucket_count() == count);
 }
+// Too large to sit in the table.
+struct roomy {
+    int number;
+    char more[300]{};
+    roomy(int n) : number(n) {}
+    operator int() const noexcept { return number; }
+};
+
 // Strings of every length, with any characters. The tables hash them in their own way.
 template<class Map>
 void texts() {
@@ -1096,7 +1104,9 @@ void texts() {
             const std::vector<letter> copy(words[i].begin(), words[i].end());
             const key k(copy.data(), copy.size());
             CHECK(m.contains(k) == (i < most));
-            if (i < most) CHECK(m.at(k) == static_cast<int>(i) && !m.try_emplace(k, -1).second);
+            if (i >= most) continue;
+            CHECK(m.at(k) == static_cast<int>(i) && !m.try_emplace(k, -1).second);
+            if constexpr (requires { m.find(k)->first; }) CHECK(m.find(k)->first == k && m.find(k)->second == static_cast<int>(i));
         }
         for (std::size_t i = 0; i < words.size(); ++i) CHECK(m.erase(key(words[i])) == (i < most));
         CHECK(m.empty());
@@ -1230,6 +1240,9 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     compared<vibes::unordered_map<double, int>>();
     compared_with_own_equal<std_set>();
     compared_with_own_equal<stable_set>();
+    texts<vibes::fast_unordered_map<std::string, roomy>>();
+    texts<vibes::fastfast_unordered_map<std::string, int>>();
+    texts<vibes::fastfast_unordered_map<std::wstring, roomy>>();
     not_quite_strings<std_set>();
     not_quite_strings<stable_set>();
     not_quite_strings<fast_set>();
