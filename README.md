@@ -212,6 +212,13 @@ build/pointers/element-pointers --rewrite -p <folder with compile_commands.json>
 
 For coding agents there is a [skill](skills/stl-vibes/SKILL.md) that explains the library and this tool.
 
+## Future work
+
+None of this is started. The [roadmap](ROADMAP.md) has the details, and what comes before it.
+
+- **Dense linear algebra:** the BLAS routines and similar libraries.
+- **Other languages:** ports to Rust, Node.js and Go.
+
 ## Licence
 
 Copyright 2026 the stl-vibes authors. Licensed under the [Apache License 2.0](LICENSE). The library itself, in `include/`, needs only the C++ standard library. A few benchmark programs, and one test, contain code or data from elsewhere under its own terms, listed in [bench/classic/LICENSES.md](bench/classic/LICENSES.md).
