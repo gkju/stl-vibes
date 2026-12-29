@@ -3,14 +3,17 @@
 It moves a C++ project from the containers and sorts of `std` to ours, and can go back. You don't edit code, and no language model is involved.
 
 ```sh
-sudo apt install cmake ninja-build g++ clang-18 libclang-18-dev llvm-18-dev   # Ubuntu 24.04. On 26.04, 21 instead of 18
+# Ubuntu 26.04. On 24.04, 18 instead of 21
+sudo apt install git pipx cmake ninja-build g++ clang-21 libclang-21-dev llvm-21-dev
 pipx install git+https://github.com/gkju/stl-vibes
+pipx ensurepath   # once, and then open a new terminal
+
 cd path/to/project
 stl-vibes check
 stl-vibes switch
 ```
 
-Without `pipx`, clone this repository and run `stl-vibes/tools/stl-vibes`, which needs nothing but Python.
+Without `pipx`, clone this repository and run `stl-vibes/tools/stl-vibes`, which needs nothing but Python. `uv` can't install it from GitHub yet, because this repository uses SHA-256 for its commits.
 
 | Command | What it does |
 | --- | --- |
