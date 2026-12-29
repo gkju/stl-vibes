@@ -56,12 +56,13 @@ struct hash {
             u32 w[3];
             std::memcpy(w, &k, sizeof w);
             return mix((u64{w[0]} << 32 | w[1]) ^ mix(w[2] + u64{0x1234567}));
-        } else if constexpr (sizeof(K) == 4) return mix(std::bit_cast<u32>(k));
+        } else if constexpr (std::is_same_v<K, std::string>) return mix(std::hash<K>()(k));
+        else if constexpr (sizeof(K) == 4) return mix(std::bit_cast<u32>(k));
         else return mix(std::bit_cast<u64>(k));
     }
 };
-// Numbers and pointers get std::hash where that is what a program would use.
-template<class K> using usual_hash = std::conditional_t<std::is_scalar_v<K>, std::hash<K>, hash>;
+// Numbers, pointers and strings get std::hash where that is what a program would use.
+template<class K> using usual_hash = std::conditional_t<std::is_scalar_v<K> || std::is_same_v<K, std::string>, std::hash<K>, hash>;
 
 template<class K> struct buffered : vibes::fastbufferset<K> { // Doesn't say what a change did.
     void insert(K k) { this->only_insert(k); }
@@ -73,12 +74,12 @@ struct std_unordered { template<class K> using set = std::unordered_set<K, usual
 struct vibes_ordered { template<class K> using set = vibes::set<K>; template<class K, class V> using map = vibes::map<K, V>; };
 struct vibes_unordered { template<class K> using set = vibes::unordered_set<K, usual_hash<K>>; template<class K, class V> using map = vibes::unordered_map<K, V, usual_hash<K>>; };
 struct fast { template<class K> using set = vibes::fastset<K>; template<class K, class V> using map = vibes::fastmap<K, V>; };
-struct fastfast { template<class K> using set = vibes::fastfastset<K>; };
+struct fastfast { template<class K> using set = vibes::fastfastset<K>; template<class K, class V> using map = vibes::fastfastmap<K, V>; };
 struct lazy { template<class K> using set = vibes::lazyset<K>; template<class K, class V> using map = vibes::lazymap<K, V>; };
-struct fastwrite { template<class K> using set = vibes::fastwriteset<K>; };
+struct fastwrite { template<class K> using set = vibes::fastwriteset<K>; template<class K, class V> using map = vibes::fastwritemap<K, V>; };
 struct fastbuffer { template<class K> using set = buffered<K>; };
 struct fast_unordered { template<class K> using set = vibes::fast_unordered_set<K, usual_hash<K>>; template<class K, class V> using map = vibes::fast_unordered_map<K, V, usual_hash<K>>; };
-struct fastfast_unordered { template<class K> using set = vibes::fastfast_unordered_set<K, usual_hash<K>>; };
+struct fastfast_unordered { template<class K> using set = vibes::fastfast_unordered_set<K, usual_hash<K>>; template<class K, class V> using map = vibes::fastfast_unordered_map<K, V, usual_hash<K>>; };
 struct grow { template<class K> using set = vibes::growset<K>; template<class K, class V> using map = vibes::growmap<K, V>; };
 struct small { template<class K, class V> using map = vibes::smallmap<K, V, 2, vibes::fast_unordered_map<K, V, usual_hash<K>>>; };
 #ifdef WITH_BOOST
@@ -231,6 +232,109 @@ void operations() {
     }
 }
 
+// ------------------------------------------------------- the same on maps, with and without iterators
+
+// What find() gave: an iterator, or something like a pointer to the value.
+template<class M, class F>
+bool is_there(M& m, const F& found) {
+    if constexpr (has_iterators<M>) return found != m.end();
+    else return static_cast<bool>(found);
+}
+template<class F>
+auto& value_of(const F& found) {
+    if constexpr (requires { found->second; }) return found->second;
+    else return *found;
+}
+
+template<class M, class K>
+void map_operations(const std::string& name, const std::vector<K>& keys, std::size_t n) {
+    std::mt19937_64 r(9);
+    const std::string end = "_" + std::to_string(n);
+    const std::size_t maps = std::max<std::size_t>(1, 3000 / n), all = n * maps;
+    const std::vector<K> in(keys.begin(), keys.begin() + static_cast<long>(n)), out(keys.begin() + static_cast<long>(n), keys.begin() + static_cast<long>(2 * n));
+    std::vector<K> asked = in, others = out; // Copies, so that strings don't lie in the order they are asked for.
+    std::shuffle(asked.begin(), asked.end(), r);
+    std::shuffle(others.begin(), others.end(), r);
+    std::vector<M> s(maps);
+    const auto fill = [&] {
+        for (M& m : s) {
+            m.clear();
+            for (const K& k : in) m.try_emplace(k, 1);
+        }
+    };
+    row(name + "fill" + end, all, [&] {
+        std::vector<M> fresh(maps);
+        return timed([&] {
+            for (M& m : fresh) for (const K& k : in) m.try_emplace(k, 1);
+            return 0;
+        });
+    });
+    fill();
+    for (const bool hit : {true, false}) row(name + (hit ? "find" : "find_missing") + end, all, [&] {
+        return timed([&] {
+            long sum = 0;
+            for (M& m : s) for (const K& k : hit ? asked : others) if (const auto at = m.find(k); is_there(m, at)) sum += value_of(at);
+            return sum;
+        });
+    });
+    if constexpr (requires(M m, K k) { m.get(k); }) row(name + "get" + end, all, [&] { // find() without an iterator, in every fast_unordered map.
+        return timed([&] {
+            long sum = 0;
+            for (M& m : s) for (const K& k : asked) if (const auto at = m.get(k)) sum += *at;
+            return sum;
+        });
+    });
+    row(name + "add_to" + end, all, [&] {
+        return timed([&] {
+            for (M& m : s) for (const K& k : asked) m[k] += 1;
+            return 0;
+        });
+    });
+    if constexpr (requires(M m, K k) { m.lower_bound(k); }) row(name + "lower_bound" + end, all, [&] {
+        return timed([&] {
+            long sum = 0;
+            for (M& m : s) for (const K& k : others) {
+                const auto at = m.lower_bound(k);
+                if constexpr (has_iterators<M>) { if (at != m.end()) sum += at->second; }
+                else if (at) sum += *at.value;
+            }
+            return sum;
+        });
+    });
+    if constexpr (requires(M m, K k) { m.erase(k); }) row(name + "change" + end, 2 * all, [&] {
+        fill();
+        return timed([&] {
+            for (M& m : s) for (std::size_t i = 0; i < n; ++i) {
+                m.try_emplace(out[i], 1);
+                m.erase(in[i]);
+            }
+            return 0;
+        });
+    });
+    fill();
+    row(name + "sum" + end, all, [&] {
+        return timed([&] {
+            long sum = 0;
+            for (M& m : s) {
+                if constexpr (requires { m.for_each([](const K&, int) {}); }) m.for_each([&](const K&, int v) { sum += v; });
+                else for (auto&& e : m) sum += e.second;
+            }
+            return sum;
+        });
+    });
+}
+
+template<class T>
+void on_maps() {
+    std::mt19937_64 r(7);
+    std::vector<long> numbers(2000000);
+    for (long& k : numbers) k = static_cast<long>(r());
+    for (const std::size_t n : {8u, 100u, 3000u, 100000u, 1000000u}) map_operations<typename T::template map<long, int>>("map_", numbers, n);
+    std::vector<std::string> names(200000);
+    for (std::string& k : names) k = "a/path/that/doesnt/fit/in/the/object/" + std::to_string(r());
+    for (const std::size_t n : {8u, 3000u, 100000u}) map_operations<typename T::template map<std::string, int>>("string_map_", names, n);
+}
+
 // ------------------------------------------- what meshes, solvers and graph programs do
 
 struct mesh {
@@ -356,19 +460,23 @@ void lives() {
         row("map_find" + end, n * maps, [&] {
             return timed([&] {
                 double sum = 0;
-                for (M& m : all) for (const int k : keys) if (const auto it = m.find(k); it != m.end()) sum += it->second.b;
+                for (M& m : all) for (const int k : keys) if (const auto at = m.find(k); is_there(m, at)) sum += value_of(at).b;
                 return sum;
             });
         });
     }
 }
 
+template<class T, class... Ts> constexpr bool any_of = (std::is_same_v<T, Ts> || ...);
 template<class T, class K> concept sets = requires { typename std::type_identity_t<typename T::template set<K>>; };
 template<class T, class K, class V> concept maps = requires { typename std::type_identity_t<typename T::template map<K, V>>; };
 template<class T>
 void run() {
     if constexpr (sets<T, long>) operations<typename T::template set<long>>();
-    if constexpr (sets<T, long> && maps<T, long, int>) programs<T>();
+    if constexpr (sets<T, long> && maps<T, long, int>) {
+        if constexpr (has_iterators<typename T::template map<long, int>>) programs<T>(); // They use the iterator that try_emplace returns.
+    }
+    if constexpr (any_of<T, fast, fastfast, lazy, fastwrite, fast_unordered, fastfast_unordered>) on_maps<T>();
     if constexpr (maps<T, int, pair_of_doubles>) lives<typename T::template map<int, pair_of_doubles>>();
 }
 
