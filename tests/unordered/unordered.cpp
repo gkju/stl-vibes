@@ -1296,6 +1296,43 @@ void failed_iterators() {
     CHECK(m.empty() && s.empty() && failures > 800);
 }
 
+// A single integer needs no table. The second one brings it, and nothing that refers to the first may notice.
+template<class Map>
+void single_numbers() {
+    using K = typename Map::key_type;
+    for (const K first : {K(0), K(7), std::numeric_limits<K>::max()}) {
+        for (int way = 0; way < 4; ++way) {
+            Map m;
+            CHECK(!m.contains(first) && m.find(first) == m.end() && !m.erase(first) && m.begin() == m.end());
+            auto& value = m[first];
+            value = 5;
+            const auto it = m.find(first);
+            CHECK(m.size() == 1 && it != m.end() && m.count(first) && !m.contains(K(3)) && !m.try_emplace(first, 6).second);
+            CHECK(!m.insert({first, 6}).second && !m.insert_or_assign(first, 5).second && !m.erase(K(3)));
+            CHECK(m.load_factor() <= m.max_load_factor() && m.bucket_size(m.bucket(first)) == 1 && m.begin(m.bucket(first))->first == first);
+            const Map copy = m;
+            Map assigned;
+            for (K i = 10; i < 30; ++i) assigned[i] = 1;
+            assigned = m;
+            CHECK(copy == m && assigned == m && copy.at(first) == 5 && copy.size() == 1 && assigned.size() == 1);
+            switch (way) {
+            case 0: m[K(3)] = 1; break;
+            case 1: m.reserve(100); break;
+            case 2: m.rehash(5), m.emplace(K(3), 1), m.emplace(K(4), 1); break;
+            default: for (K i = 10; i < 120; ++i) m[i] = 1;
+            }
+            CHECK(&value == &m.at(first) && it == m.find(first) && it->second == 5 && value == 5);
+            const auto after = m.erase(it);
+            CHECK(way == 1 ? after == m.end() : after->first == (way == 3 ? K(10) : K(3)));
+            CHECK(!m.contains(first));
+            m = copy;
+            CHECK(m.erase(first) == 1 && m.empty() && !m.contains(first) && m.begin() == m.end());
+            m[K(9)] = 2;
+            CHECK(m.size() == 1 && m.at(K(9)) == 2);
+        }
+    }
+}
+
 // Keys that only convert to the string that the hash takes, or have a hash that isn't the standard's.
 template<template<class, class, class> class Set>
 void not_quite_strings() {
@@ -1382,6 +1419,8 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     texts<vibes::fastfast_unordered_map<std::wstring, roomy>>();
     failed_steps();
     failed_iterators();
+    single_numbers<vibes::unordered_map<std::uint32_t, int>>();
+    single_numbers<vibes::unordered_map<std::uint64_t, long>>();
     references_from_set_iterators<int>();
     references_from_set_iterators<std::string>();
     references_from_iterators<int>();

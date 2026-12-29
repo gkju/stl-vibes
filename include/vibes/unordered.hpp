@@ -471,7 +471,8 @@ class stable_table : public stable_types<Key, Mapped> {
     static constexpr bool keeps_keys = plain_key<Key, Hash, Equal>;
     static constexpr std::size_t most_few = VIBES_MOST_WITHOUT_HASH;
     // Up to so many elements need no table either, only their block. index_ then has no memory and just counts them.
-    static constexpr std::size_t most_unplaced = keeps_keys ? 0 : most_few;
+    // With integer keys a table compares many at once, so only a single one does better without.
+    static constexpr std::size_t most_unplaced = keeps_keys ? 1 : most_few;
     // Otherwise a few elements are compared by hash as well.
     static constexpr bool only_keys = keys_suffice<Key, Hash, Equal>;
     static constexpr bool saves_hash = hashing::saves_hash<Key, Hash, Equal>;
@@ -628,7 +629,7 @@ public:
     [[gnu::always_inline]] iterator find(const Key& k) { return find_here<iterator>(k); }
     [[gnu::always_inline]] const_iterator find(const Key& k) const { return find_here<const_iterator>(k); }
     bool contains(const Key& k) const {
-        if constexpr (keeps_keys) return index_.template lookup_key<false>(hash_with(hash_, k), k);
+        if constexpr (keeps_keys) return index_.allocated() ? index_.template lookup_key<false>(hash_with(hash_, k), k) : look_at_lone(k).get() != nullptr;
         else return find_key<const_iterator>(k) != const_iterator();
     }
     // Count each query that is present, including repeated keys.
@@ -769,9 +770,16 @@ public:
     }
     size_type erase(const Key& k) {
         if constexpr (keeps_keys) {
-            auto* cell = index_.remove_key(hash_with(std::as_const(hash_), k), k);
-            if (!cell) return 0;
-            const place_of e = *cell; // By value, as a destructor may change the table.
+            place_of e; // By value, as a destructor may change the table.
+            if (!index_.allocated()) [[unlikely]] {
+                e = look_at_lone(k);
+                if (!e.get()) return 0;
+                index_.uncount_one();
+            } else {
+                auto* cell = index_.remove_key(hash_with(std::as_const(hash_), k), k);
+                if (!cell) return 0;
+                e = *cell;
+            }
             destroy_element(spot(e));
         } else if (index_.allocated() && standard_text_hash<Hash> ? size() <= 20 && long_text(k) : few()) {
             // Not look_up(), because after an erasure the elements are rarely side by side.
@@ -1130,6 +1138,11 @@ private:
         if (b && !(b->live & 1)) [[unlikely]] i = static_cast<std::size_t>(std::countr_zero(b->live));
         return {b, i};
     }
+    // An integer key, while there is no table for it.
+    place_of look_at_lone(const Key& k) const {
+        const auto [b, i] = single();
+        return b && types::key_of(b->at(i)->value) == k ? place_of(b->at(i), i) : place_of();
+    }
     // Comparing long texts mostly ends at the length or the first bytes. Hashing reads all of them.
     template<class Q>
     static bool long_text([[maybe_unused]] const Q& q) noexcept {
@@ -1179,6 +1192,7 @@ private:
     place_of look_before_adding(const Key& k, std::uint64_t& h) const {
         if constexpr (keeps_keys) {
             h = hash_with(hash_, k);
+            if (!index_.allocated()) [[unlikely]] return look_at_lone(k);
             auto* const p = index_.template lookup_key<true>(h, k);
             return p ? *p : place_of();
         }
@@ -1264,6 +1278,10 @@ private:
     It find_other(const Key& k) const {
 #endif
         if constexpr (keeps_keys) {
+            if (!index_.allocated()) [[unlikely]] {
+                const place_of e = look_at_lone(k);
+                return e.get() ? It(e) : It();
+            }
             auto* p = index_.template lookup_key<true>(hash_with(hash_, k), k);
 #if (VIBES_HASH_AVX512 && defined(__GNUC__)) || (VIBES_NARROW == 32 && defined(__clang__))
             // A cell in use is never null. Knowing that, find(k) != end() doesn't wait for it.
@@ -1318,7 +1336,9 @@ private:
         std::uint64_t h = 0;
         if constexpr (keeps_keys) {
             h = hash_with(hash_, k);
-            if (auto* const p = index_.template lookup_key<true>(h, k)) return {iterator(*p), false};
+            if (!index_.allocated()) [[unlikely]] {
+                if (const place_of e = look_at_lone(k); e.get()) return {iterator(e), false};
+            } else if (auto* const p = index_.template lookup_key<true>(h, k)) return {iterator(*p), false};
         } else if (const place_of e = look_before_first(k, h); e.get()) return {iterator(e), false};
         if constexpr (!busy() && (quiet<Args> && ...)) { // What add() does. GCC makes slower code from a call.
             pending made(*this, std::forward<Args>(args)...);
@@ -1451,20 +1471,41 @@ private:
     // The same, always inlined. GCC would call it from the loop that copies a table.
     template<bool Copying>
     [[gnu::always_inline]] iterator link_here(pending& made, std::uint64_t h) {
-        const bool no_table = most_unplaced && !index_.allocated(), unplaced = no_table && size() < most_unplaced, first_table = no_table && !unplaced;
-        if (first_table) index_.allocate(alloc_, std::max(index::cells_for(size() + 1), index::width));
-        else if (!unplaced && index_.size() >= index_.limit()) [[unlikely]] rebuild(index_.cells_for_one_more());
-        const spot at(std::exchange(made.at, {}));
-        if constexpr (saves_hash) at.e->hash = h;
-        arena_.template commit<Copying>(at);
-        if (unplaced) index_.count_one();
-        else if (!first_table) place(index_, at.packed(), h, types::key_of(at.e->value));
-        else if constexpr (most_unplaced != 0) {
-            if (index_.groups() == 1) index_.fill([&](auto put) { for_each([&](place_of x) { put(hash_of(x.get()), x); }); });
+        if constexpr (keeps_keys) {
+            bool lone = false;
+            if (size() >= index_.limit()) [[unlikely]] {
+                if (Copying || index_.allocated()) rebuild(index_.cells_for_one_more()); // take_elements() has made a table.
+                else if (empty()) lone = true;
+                else place_lone();
+            }
+            const spot at(std::exchange(made.at, {}));
+            if constexpr (saves_hash) at.e->hash = h; // A hash function that may throw.
+            arena_.template commit<Copying>(at);
+            if (lone) index_.count_one();
+            else place(index_, at.packed(), h, types::key_of(at.e->value));
+            note_change();
+            return iterator(at);
+        } else {
+            const bool no_table = !index_.allocated(), unplaced = no_table && size() < most_unplaced, first_table = no_table && !unplaced;
+            if (first_table) index_.allocate(alloc_, std::max(index::cells_for(size() + 1), index::width));
+            else if (!unplaced && index_.size() >= index_.limit()) [[unlikely]] rebuild(index_.cells_for_one_more());
+            const spot at(std::exchange(made.at, {}));
+            if constexpr (saves_hash) at.e->hash = h;
+            arena_.template commit<Copying>(at);
+            if (unplaced) index_.count_one();
+            else if (!first_table) place(index_, at.packed(), h, types::key_of(at.e->value));
+            else if (index_.groups() == 1) index_.fill([&](auto put) { for_each([&](place_of x) { put(hash_of(x.get()), x); }); });
             else for_each([&](place_of x) { place(index_, x, hash_of(x.get()), types::key_of(x->value)); });
+            note_change();
+            return iterator(at);
         }
-        note_change();
-        return iterator(at);
+    }
+    // The second integer key gets the first table, and the one that is there goes into it.
+    [[gnu::noinline]] void place_lone() {
+        const auto [b, i] = single();
+        const place_of e(b->at(i), i);
+        index_.allocate(alloc_, index::width);
+        place(index_, e, hash_of(e.get()), types::key_of(e->value));
     }
     static void place(index& in, place_of e, std::uint64_t h, const Key& k) noexcept {
         in.place(h, k, e);
@@ -1515,7 +1556,8 @@ private:
             fresh.table.set_state(index_.state());
         }
         if constexpr (keeps_keys) {
-            index_.for_each([&](std::size_t pos) {
+            if (!index_.allocated()) for_each([&](place_of e) { place(fresh.table, e, hash_of(e.get()), types::key_of(e->value)); });
+            else index_.for_each([&](std::size_t pos) {
                 const Key& k = index_.key(pos);
                 place(fresh.table, *index_.cell(pos), hash_with(hash_, k), k);
             });
@@ -1556,7 +1598,14 @@ private:
     }
     template<class Pass>
     void take_elements(const stable_table& o, Pass pass) {
-        reserve(o.size());
+        if constexpr (busy()) reserve(o.size());
+        else if (index_.allocated()) reserve(o.size());
+        else if (o.size() > most_unplaced) index_.allocate(alloc_, index::cells_for(o.size())); // Without the copies that rebuild() makes.
+        else if constexpr (keeps_keys)
+            return o.for_each([&](place_of e) { // At most one.
+                pending made(*this, pass(e->value));
+                link(made, hash_of(e.get()));
+            });
         o.for_each_hashed(index_, [&](place_of e, std::uint64_t h) {
             pending made(*this, pass(e->value));
             link_here<true>(made, h);
