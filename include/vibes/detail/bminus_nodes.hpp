@@ -35,6 +35,16 @@
 // The parts every ordered container shares: what a node compares against, the
 // arrays inside a node, the search in one node, and the memory behind nodes.
 // The layout follows Sergey Slotin's B- tree, as wiki/bminus.md explains.
+// For steps that few calls take, such as splitting a node. Compilers inline them in every
+// caller otherwise, and programs with many containers grow by megabytes.
+#if defined(__GNUC__)
+#define VIBES_OUT_OF_LINE [[gnu::noinline]]
+#elif defined(_MSC_VER)
+#define VIBES_OUT_OF_LINE __declspec(noinline)
+#else
+#define VIBES_OUT_OF_LINE
+#endif
+
 namespace vibes::detail::bminus {
 
 using index = std::uint32_t;           // Nodes are named by their place in an array.
@@ -531,11 +541,17 @@ int rank_compare(int lo, int hi, const Q& q, const Compare& comp, At at) {
     }
     return lo;
 }
-// The same for small containers. Nobody can predict the outcomes, so no step
-// branches on its own, and how many steps there are depends only on the size. In a
-// tree, guessing is better: it starts to load the next key from memory early.
+// The same for small containers. Up to four keys are compared from the front. Programs
+// often look for the same few keys again, and then the CPU guesses the outcomes right.
+// With more keys, no step branches on its own, and how many steps there are depends only
+// on the size: wrong guesses would cost too much when the keys are random. In a tree,
+// guessing is better, because it starts to load the next key from memory early.
 template<bool Inclusive, class Q, class Compare, class At>
 int rank_compare_few(int lo, int hi, const Q& q, const Compare& comp, At at) {
+    if (hi - lo <= 4) {
+        while (lo < hi && (Inclusive ? !comp(q, at(lo)) : comp(at(lo), q))) ++lo;
+        return lo;
+    }
     int n = hi - lo + 1; // Possible answers.
     while (n > 1) {
         const int middle = n / 2;
