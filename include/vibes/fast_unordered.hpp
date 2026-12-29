@@ -302,6 +302,15 @@ protected:
             const spot at = index_.single();
             return same(at) ? at : spot();
         }
+        // Long strings of equal length often start the same, as the paths of files do, but seldom also end the same.
+        if constexpr (texts) if (q.size() > 128) {
+            const auto same_end = [&](spot at) {
+                const Key& k = key_at(at);
+                constexpr std::size_t end = 8 / sizeof(*q.data());
+                return k.size() == q.size() && !std::memcmp(k.data() + q.size() - end, q.data() + q.size() - end, 8) && same(at);
+            };
+            return index_.find_in_only(same_end);
+        }
         return index_.find_in_only(same);
     }
     struct place_and_hash {

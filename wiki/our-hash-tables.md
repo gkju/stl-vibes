@@ -281,7 +281,7 @@ The tests check most of these after random operations, in `inspect` at the top o
 
 **The table of `fast` and `fastfast`**
 
-- With a single group, no operation needs a hash except looking for a tag. So up to 4 strings, or up to 20 if the one looked for has more than 128 characters, are compared directly, as in `unordered`.
+- With a single group, no operation needs a hash except looking for a tag. So up to 4 strings, or up to 20 if the one looked for has more than 128 characters, are compared directly, as in `unordered`. For the long ones, the lengths and the last 8 bytes come first, because many start the same.
 - The first table has room for 4 elements if it uses tags, and for 3 otherwise.
 - The hash is 64 bits after mixing. In its lower 32 bits, the top ones pick the segment and the bottom ones the home group, and bits 14 to 21 pick the counter. The top 16 bits of all 64 are the tag.
 - All segments have the same number of groups, a power of two. Only a table with a single segment changes that number, by doubling.

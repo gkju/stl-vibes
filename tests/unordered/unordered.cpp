@@ -1268,6 +1268,8 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     compared<vibes::unordered_map<std::string, int, std::hash<std::string>, std::equal_to<>>>();
     compared<vibes::unordered_map<int, int>>();
     compared<vibes::unordered_map<double, int>>();
+    compared<vibes::fast_unordered_map<std::string, int>>();
+    compared<vibes::fastfast_unordered_map<std::string, int>>();
     compared_with_own_equal<std_set>();
     compared_with_own_equal<stable_set>();
     texts<vibes::fast_unordered_map<std::string, roomy>>();

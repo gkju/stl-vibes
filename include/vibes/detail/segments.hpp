@@ -595,7 +595,7 @@ public:
     bool lone() const noexcept { return !(mask_ | depth_); }
     // Goes through the cells of the only group and asks same(cell) about each.
     template<class Same>
-    spot find_in_only(Same same) const {
+    spot find_in_only(const Same& same) const {
         const unsigned used = Line::used(one_);
         if (used == (1u << size_) - 1) [[likely]] { // As long as nothing was erased.
             for (unsigned i = 0, n = static_cast<unsigned>(size_); i != n; ++i)
