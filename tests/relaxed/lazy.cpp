@@ -138,10 +138,54 @@ void maps(int range, int steps, int rounds = 20) {
     }
 }
 
+// A range between iterators from find(), in leaves that nothing has sorted yet. Looking up one end sorts its leaf.
+void ranges() {
+    for (unsigned round = 0; round < 3000; ++round) {
+        engine r(round);
+        vibes::lazymap<int, int> m;
+        std::map<int, int> s;
+        for (int i = static_cast<int>(r() % 400) + 2; i > 0; --i) {
+            const int k = static_cast<int>(r() % 1000);
+            m.try_emplace(k, i);
+            s.try_emplace(k, i);
+        }
+        int a = std::next(s.begin(), static_cast<long>(r() % s.size()))->first, b = std::next(s.begin(), static_cast<long>(r() % s.size()))->first;
+        if (a > b) std::swap(a, b);
+        const auto from = m.find(a), to = m.find(b);
+        const auto next = m.erase(from, to);
+        s.erase(s.find(a), s.find(b));
+        CHECK(next->first == b && m.size() == s.size());
+        auto j = s.begin();
+        for (auto&& [k, v] : m) {
+            CHECK(k == j->first && v == j->second);
+            ++j;
+        }
+    }
+}
+
+// The result of erase() only looks for the next element when it is used.
+void put_back() {
+    vibes::lazyset<int> s;
+    for (int i = 0; i < 1000; ++i) s.insert(i);
+    int steps = 0;
+    for (auto it = s.begin(); it != s.end(); ++steps) {
+        const int k = *it;
+        it = s.erase(it);
+        s.insert(k);
+        CHECK(steps < 1000);
+    }
+    CHECK(steps == 1000 && s.size() == 1000);
+    auto it = s.erase(s.find(500));
+    s.insert(500);
+    CHECK(*it == 501 && *--it == 500);
+}
+
 } // namespace
 
 int main() {
     if (in_part(0)) {
+        ranges();
+        put_back();
         maps<int, int>(5000, 20000);
         maps<int, int>(60, 5000); // Without a tree at times.
         maps<long, std::string, std::greater<long>>(3000, 15000);

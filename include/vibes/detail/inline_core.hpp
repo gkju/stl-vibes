@@ -655,7 +655,7 @@ public:
         return set(l, p);
     }
     lazy_iterator& operator--() {
-        if constexpr (unsorted) if (leaf_ != nowhere) set(core_->template bound<false>(key_));
+        if constexpr (unsorted) if (leaf_ != nowhere) set(version_ == erased ? core_->template bound<true>(key_) : core_->template bound<false>(key_));
         const auto [l, p] = place();
         if (l != nowhere && p > 0) return set(l, p - 1);
         auto c = Core::past_end();
@@ -708,6 +708,7 @@ private:
     // Where the iterator is now. Leaves it unchanged, so reading stays thread-safe.
     [[gnu::always_inline]] spot place() const {
         if (!core_ || leaf_ == nowhere || (version_ == core_->version_ && here_still())) [[likely]] return {leaf_, pos_};
+        if constexpr (unsorted) if (version_ == erased) return look<true>(core_, leaf_, pos_, key_); // The key may be back.
         return look<false>(core_, leaf_, pos_, remembered());
     }
     [[gnu::always_inline]] bool here_still() const noexcept {
@@ -738,7 +739,7 @@ private:
     }
     [[gnu::always_inline]] lazy_iterator now() const requires unsorted {
         if (!core_ || leaf_ == nowhere || version_ == core_->version_) [[likely]] return *this;
-        const auto [l, p] = look<false>(core_, leaf_, pos_, key_);
+        const auto [l, p] = place();
         return lazy_iterator(core_, l, p);
     }
     // Not inlined, and the key is passed by value: otherwise every comparison of
@@ -842,11 +843,19 @@ public:
     iterator erase(const_iterator it) { return erase_from(it, 1); }
     iterator erase(iterator it) requires(core::is_map) { return erase_from(it, 1); }
     iterator erase(const_iterator from, const_iterator to) {
-        const auto [l, p] = from.place();
-        const auto [m, q] = to.place();
         cursor a = core::past_end(), b = core::past_end();
-        if (l != nowhere) a = this->template bound<false>(this->tree_.keys(l)[p]);
-        if (m != nowhere) b = this->template bound<false>(this->tree_.keys(m)[q]);
+        if constexpr (core::tree::lazy) {
+            // Every search may sort a leaf, so a place is only good until the next one.
+            const auto [l, p] = from.place();
+            if (l != nowhere) a = this->template bound<false>(Key(this->tree_.keys(l)[p]));
+            const auto [m, q] = to.place();
+            if (m != nowhere) b = this->template bound<false>(Key(this->tree_.keys(m)[q]));
+        } else {
+            const auto [l, p] = from.place();
+            const auto [m, q] = to.place();
+            if (l != nowhere) a = this->template bound<false>(this->tree_.keys(l)[p]);
+            if (m != nowhere) b = this->template bound<false>(this->tree_.keys(m)[q]);
+        }
         size_type n = 0;
         this->tree_.each_leaf(a, b, [&](index, int first, int last) {
             n += static_cast<size_type>(last - first);
