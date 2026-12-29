@@ -47,6 +47,40 @@ python3 stl-vibes/tools/switch.py path/to/project --native --run '{build}/myprog
 
 `--run` times a command before and after, and compares what it prints. `--native` compiles both versions for this computer's processor. The library is fastest with AVX-512.
 
+## pogo++: types made for your data
+
+Sets and maps of numbers can be much faster if their layout fits the keys that your program really uses. Give a command that runs the program on typical input, and `switch.py` finds out by itself:
+
+```sh
+python3 stl-vibes/tools/switch.py path/to/project --profile '{build}/myprogram typical-input.txt'
+```
+
+```
+3/7 Building the recording version
+4/7 Recording {build}/small
+    2 sets and maps of numbers, 1 of them used enough to compare types
+    main.cpp:4: table::hot: vibes::distmap with vibes::dist::uniform<>, N times the speed of std in the replay
+5/7 Switching to the types that were fastest
+    1 vibes::fastset, 1 vibes::tuned_map, 0 left in std, 0 algorithm calls replaced, in 1 file.
+6/7 Building the switched version
+7/7 Testing the switched version
+```
+
+1. **It builds a version that records** what the command does with each set and map of numbers, runs the command, and puts the original files back.
+2. **It replays the recording** on `std`, our trees and the types that are made for a [distribution of keys](../wiki/profiled-sets.md), and picks the fastest. A special type has to be at least 10% faster than our trees.
+3. **It switches the project** as above, but with those types. The rules for pointers to elements stay the same.
+4. **It runs the tests, and times the command before and after.** The time also covers all other containers and sorts that were switched.
+
+The project stays as it was if no special type is faster, if none can be used, or if the program is not faster in the end. Without `--profile` you still get our ordinary types.
+
+- **Compile with the choices.** They are in `project-vibes/choices.hpp`. The CMake line at the end of the output includes that file. In your own build, add `-include choices.hpp` for every C++ file. Without it the program still works, but those containers are plain trees.
+- **Time it on other input.** Add `--run` with input that was not recorded. The end result then depends on that command.
+- **Record one run of one program.** If the command starts the program several times, only the last one counts. The recording stops after 1024 MB, or `VIBES_TRACE_LIMIT`.
+- **A sorted container never becomes a hash table** unless you add `--hash-tables`. Even then, the code must never use the order.
+- **The first time takes a few minutes longer**, because it builds the tool that does the replay.
+
+If you use the compiler's own PGO, use it for both versions when you compare them.
+
 ## Options
 
 | Option | Effect |
@@ -56,11 +90,14 @@ python3 stl-vibes/tools/switch.py path/to/project --native --run '{build}/myprog
 | `--leave=PATH` | Don't change this file or folder. Git submodules and copies of common test frameworks are always left alone |
 | `--target=NAME` | Build only this CMake target |
 | `--run=COMMAND` | Time this command before and after. `{build}` is the build folder |
+| `--profile=COMMAND` | Record this command and use the types that are fastest for it, see above |
+| `--hash-tables` | With `--profile`, also use a hash table for a sorted container whose order is never used |
 | `--native` | Compile both versions with `-march=native` |
 | `--build`, `--clean`, `--test` | Commands for a project without CMake, see below |
 | `--keep` | Keep the switched files even if a test fails |
 | `--work=DIR` | Use this folder instead of `project-vibes`. It has to be empty, or from an earlier run on the same project |
 | `--tool=FILE` | Use this `element-pointers` instead of building it |
+| `--profiler=FILE` | Use this `tools/profile` instead of building it |
 
 ## Without CMake
 

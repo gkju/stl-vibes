@@ -5,6 +5,7 @@ does not build, gives up when a test fails, and puts every file back as it was.
 """
 
 import argparse
+import re
 import shutil
 import subprocess
 import sys
@@ -232,7 +233,52 @@ def without_cmake(tmp):
     s.undo()
 
 
-tests = [plain, windows_lines, stable_only, one_file_does_not_build, fast_does_not_build, nothing_builds, a_test_fails, edited_afterwards, interrupted, not_committed, without_cmake, back_with_git, some_cannot_be_written, folder_deleted, folder_in_use, compiled_files]
+# Random keys in a map in a class, which a table finds much faster than a tree, and one
+# set with too few calls to matter.
+HOT = """#include <cstdio>
+#include <map>
+#include <set>
+struct table { std::map<unsigned, unsigned> hot; };
+int main(int n, char**) {
+    table t;
+    auto& hot = t.hot;
+    std::set<int> cold;
+    unsigned x = 1, sum = 0;
+    const auto next = [&] { x ^= x << 13, x ^= x >> 17, x ^= x << 5; return x; };
+    for (int i = 0; i < 200000 / (n * n * n); ++i) hot[next()] = 1;
+    for (int i = 0; i < 2000000 / (n * n * n); ++i) if (const auto it = hot.lower_bound(next()); it != hot.end()) sum += it->first;
+    for (int i = 0; i < 9; ++i) cold.insert(i);
+    for (const auto& e : hot) sum = sum * 31 + e.first;
+    std::printf("%u %zu\\n", sum, cold.size());
+}
+"""
+
+
+def profile_pays_off(tmp):
+    s = small(tmp, "profile", **{"main.cpp": HOT})
+    if s.run("--profile", "{build}/small") or "Nothing changes" in s.output:
+        return s.expect("fails", False)
+    s.expect("does not name the map", 'vibes::tuned_map<"table::hot", unsigned, unsigned> hot' in s.text("main.cpp"))
+    s.expect("is not compiled with the choice", all(bool(re.search(rb"4dist\d", (s.work / which / "small").read_bytes())) == (which == "switched") for which in ("recording", "switched"))) # In the names of functions.
+    s.expect("gives the set a choice", "vibes::fastset<int> cold" in s.text("main.cpp"))
+    s.expect("does not say so", "main.cpp:4: table::hot: vibes::distmap with " in s.output and "CHANGED" not in s.output)
+    s.undo()
+
+
+def profile_does_not_pay_off(tmp):
+    s = small(tmp, "profile_without_gain", **{"main.cpp": HOT})
+    s.expect("fails", s.run("--profile", "{build}/small 1 2 3 4 5 6 7 8 9 1 2 3 4 5 6 7 8 9") == 0) # Few calls.
+    s.expect("changes something", s.state() == s.before and "Nothing changes" in s.output)
+    s.expect("does not fail with a wrong command", s.run("--profile", "{build}/small && test -z $VIBES_TRACE") != 0 and s.state() == s.before and "while recording" in s.output)
+
+
+def profile(tmp):
+    # One after the other, because the first one builds tools/profile.
+    profile_pays_off(tmp)
+    profile_does_not_pay_off(tmp)
+
+
+tests = [profile, plain, windows_lines, stable_only, one_file_does_not_build, fast_does_not_build, nothing_builds, a_test_fails, edited_afterwards, interrupted, not_committed, without_cmake, back_with_git, some_cannot_be_written, folder_deleted, folder_in_use, compiled_files]
 with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(cpu_count()) as pool:
     list(pool.map(lambda t: t(Path(tmp).resolve()), tests))
 print("\n".join(wrong) or f"All {len(tests)} projects end up as expected.")
