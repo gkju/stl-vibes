@@ -2,6 +2,7 @@
 #include <vibes/priority_queue.hpp>
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -13,6 +14,7 @@
 #include <memory_resource>
 #include <queue>
 #include <random>
+#include <ranges>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -337,6 +339,39 @@ void which_are_vectors() {
     static_assert(!is_vector<std::string, std::less<>>);
 }
 
+// An order that the program gives to pairs with pointers to its own type.
+struct job { int due; };
+struct task { int due; };
+struct step { int due; };
+bool operator<(const std::pair<job*, int>& a, const std::pair<job*, int>& b) { return a.first->due < b.first->due; }
+[[maybe_unused]] std::strong_ordering operator<=>(const std::tuple<task*, int>& a, const std::tuple<task*, int>& b) { return std::get<0>(a)->due <=> std::get<0>(b)->due; }
+void own_orders() {
+    static_assert(!is_vector<std::pair<job*, int>, std::less<>>);
+    static_assert(!is_vector<std::pair<int, std::pair<job*, int>>, std::less<>>);
+    static_assert(!is_vector<std::tuple<task*, int>, std::greater<>>);
+    static_assert(!is_vector<step*, std::less<step*>>); // std::less could be specialised.
+    static_assert(is_vector<step*, std::less<>> == with_vectors);
+    static_assert(is_vector<std::pair<int, step*>, std::greater<std::pair<int, step*>>> == with_vectors);
+    static_assert(is_vector<std::pair<int, job*>, std::greater<>> == with_vectors);
+    job jobs[] = {{3}, {1}, {4}, {2}};
+    vibes::priority_queue<std::pair<job*, int>> q;
+    for (auto& x : jobs) q.push({&x, 0});
+    for (int due = 4; due > 0; --due, q.pop()) CHECK(q.top().first->due == due);
+}
+
+void failures() {
+    using queue = vibes::priority_queue<int>;
+    static_assert(!std::is_nothrow_copy_assignable_v<queue>);
+#ifdef __cpp_lib_containers_ranges
+    queue q;
+    int left = 3;
+    try {
+        q.push_range(std::array{1, 2, 9, 4, 5} | std::views::transform([&](int x) { if (left-- == 0) throw 1; return x; }));
+    } catch (int) {}
+    CHECK(q.empty());
+#endif
+}
+
 void plain_queues() {
     // A comparison with a state, and an allocator with one.
     vibes::priority_queue<int, std::vector<int>, backwards> q(backwards{true});
@@ -367,6 +402,8 @@ int main() {
     deduction();
     exact_floats();
     plain_queues();
+    own_orders();
+    failures();
     interface<int, std::less<int>>();
     interface<std::pair<double, int>, std::greater<>>();
     interface<std::string, std::less<>>();

@@ -16,7 +16,9 @@
 // vibes::priority_queue takes the same parameters as std::priority_queue. Numbers,
 // pointers, and pairs, tuples and arrays of them, of up to 128 bits and ordered by
 // std::less or std::greater, are kept in a heap that uses vector instructions. Every other
-// queue is std::priority_queue itself, because nobody can look into a comparison.
+// queue is std::priority_queue itself, because nobody can look into a comparison. That
+// includes pairs with a pointer to your type for which you have written an operator<.
+// A std::less<std::pair<int, your_type*>> of your own isn't noticed.
 //
 // Elements come out in the same order as from std::priority_queue. Only -0.0 and 0.0,
 // which are equal, may trade places. The one difference in the interface is that a class

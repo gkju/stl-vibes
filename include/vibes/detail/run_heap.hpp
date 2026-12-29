@@ -364,7 +364,16 @@ public:
         o.copy_to(waiting_);
     }
     run_heap(run_heap&& o) noexcept { swap(o); }
-    run_heap& operator=(run_heap o) noexcept { swap(o); return *this; }
+    run_heap& operator=(const run_heap& o) { // Not noexcept, unlike one that takes a copy.
+        run_heap copy(o);
+        swap(copy);
+        return *this;
+    }
+    run_heap& operator=(run_heap&& o) noexcept {
+        run_heap taken(std::move(o));
+        swap(taken);
+        return *this;
+    }
     ~run_heap() { release(waiting_, front_room_, room_); }
     void swap(run_heap& o) noexcept {
         std::swap(waiting_, o.waiting_);
@@ -397,13 +406,14 @@ public:
     }
 
     // Fill an empty queue with the n codes that next() returns one by one, in O(n) steps.
+    // It stays empty if next() throws.
     template<class Next>
     void assign(std::size_t n, Next next) {
-        if (n <= front_size) {
-            for (; n; --n) push(next());
-            return;
-        }
         run_heap built;
+        if (n <= front_size) {
+            for (; n; --n) built.push(next());
+            return swap(built);
+        }
         built.resize(front_size, n / W + 2);
         const auto heap = built.waiting_;
         for (std::size_t i = 1; i <= n / W; ++i) {

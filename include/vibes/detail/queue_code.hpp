@@ -141,9 +141,30 @@ inline constexpr bool pops_largest = std::same_as<C, std::less<>> || std::same_a
 template<class C, class T>
 inline constexpr bool pops_smallest = std::same_as<C, std::greater<>> || std::same_as<C, std::greater<T>> || std::same_as<C, std::ranges::greater>;
 
+// A pair, tuple or array with a pointer to the user's type in it can have an operator of the
+// user's, which std::less finds and which wins against the one of the library. The calls below
+// are ambiguous then. Only an operator that is a template itself isn't noticed.
+template<class T>
+struct like : T {
+    friend void operator<(const T&, const T&) {}
+    friend void operator>(const T&, const T&) {}
+    friend void operator<=>(const T&, const T&) {}
+};
+template<class T> inline constexpr bool ordered_by_library = true;
+template<class T, class... Part>
+inline constexpr bool parts_ordered_by_library = requires(const like<T>& x) { x < x; x > x; x <=> x; } && (ordered_by_library<Part> && ...);
+template<class A, class B> inline constexpr bool ordered_by_library<std::pair<A, B>> = parts_ordered_by_library<std::pair<A, B>, A, B>;
+template<class... Part> inline constexpr bool ordered_by_library<std::tuple<Part...>> = parts_ordered_by_library<std::tuple<Part...>, Part...>;
+template<class T, std::size_t N> inline constexpr bool ordered_by_library<std::array<T, N>> = parts_ordered_by_library<std::array<T, N>, T>;
+// They may also have specialised std::less for a pointer to it.
+template<class T, class C> inline constexpr bool may_be_specialised = false;
+template<class T, class C> requires(std::same_as<C, std::less<T*>> || std::same_as<C, std::greater<T*>>)
+inline constexpr bool may_be_specialised<T*, C> = std::is_class_v<T> || std::is_union_v<T> || std::is_enum_v<T>;
+
 template<class T, class C>
 concept has_code = field<T>::bits > 0 && field<T>::bits <= 128 && std::is_trivially_destructible_v<T> &&
-                   std::is_default_constructible_v<T> && std::is_copy_assignable_v<T> && (pops_largest<C, T> || pops_smallest<C, T>);
+                   std::is_default_constructible_v<T> && std::is_copy_assignable_v<T> && (pops_largest<C, T> || pops_smallest<C, T>) &&
+                   ordered_by_library<T> && !may_be_specialised<T, C>;
 
 // The element that pops first has the smallest code.
 template<class T, class C>
