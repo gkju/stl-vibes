@@ -72,7 +72,7 @@ The unordered containers are in `include/vibes`, and the [wiki](wiki/our-hash-ta
 | Types | Elements | Iterators | Role |
 |---|---|---|---|
 | `unordered_set`, `unordered_map` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
-| `fast_unordered_set`, `fast_unordered_map` | Inside the table if they are small, so they move | Lazy, and they return copies | When pointers to elements need not last |
+| `fast_unordered_set`, `fast_unordered_map` | Inside the table if they are small, so they move | Lazy. `*it` refers to the element until the next change | When pointers to elements need not last |
 | `fastfast_unordered_set`, `fastfast_unordered_map` | Inside the table if they are small, so they move | None | When the caller needs no iterators |
 
 The lazy iterators already do all three steps above. The one difference is an erased element: there is no next one in order, so the iterator goes on from the saved position.
@@ -94,7 +94,7 @@ The baseline is the compiler's own auto-vectorised code. An algorithm is `tuned`
 | 2. Numeric | `<numeric>` and the [raw storage algorithms](include/vibes/memory.hpp) in progress, then `<bitset>` | Small and regular; `reduce` and the scans allow reordering | C++20 names are `done` |
 | 3. Text | `<string>`, `<charconv>` | Search and number parsing are hard for compilers to vectorise | C++20 names are `done` |
 | 4. Lookup | Ordered and unordered sets and maps, each in a conforming, a fast and a `fastfast` version. The ordered ones and a first version of the unordered ones are in the repository. Then `<flat_map>` and `<flat_set>` | Best fit for the profile-guided and distribution-aware work | The fast types beat their `std::` counterparts, and the C++23 names in these headers are `done` |
-| 5. Other containers | `<deque>`, `<list>`, `<forward_list>`, `<queue>`, `<stack>` | Mostly conformance work with little to gain from SIMD | C++20 names are `done` |
+| 5. Other containers | `<deque>`, `<list>`, `<forward_list>`, `<queue>`, `<stack>` | Mostly conformance work with little to gain from SIMD. The exception is `priority_queue`, and a vectorised one is in progress | C++20 names are `done` |
 | 6. Newer standards | Remaining C++23 names, then `<inplace_vector>`, `<hive>`, parallel `ranges::` algorithms and other C++26 names | Wait for C++26 to be published | Each version page has no `todo` left |
 
 Phases 2 and 3 do not depend on each other and can run in parallel with phase 1.
@@ -102,6 +102,23 @@ Phases 2 and 3 do not depend on each other and can run in parallel with phase 1.
 ## Sequence coverage
 
 [CTest](tests/sequence/CMakeLists.txt) now checks the C++20 algorithm and numeric function names against [the inventory](conformance/api.csv), with feature-gated C++23 tests. The [sequence guide](bench/sequence/README.md#current-coverage) distinguishes SIMD specialisations and host fallbacks. Next steps are to verify the remaining overload constraints, add complexity and exception tests, and measure each new kernel against native optimised baselines on both CCDs before marking it tuned.
+
+## Instruction sets
+
+Our own vector code is written for AVX-512. The compiler's flags decide at build time what is used, and only the [shim](shim/README.md) checks the processor when a program starts.
+
+| | Today |
+|---|---|
+| AVX-512 F, BW and VL | The base of all vector code. The trees need only F and BW |
+| DQ, VBMI, VBMI2, VP2INTERSECT | Used where present: multiplying 64-bit integers, sets of bytes, packing 8- and 16-bit elements, and operations on sorted ranges |
+| SSE2 | The hash tables, if there is no AVX-512 |
+| Everything else, such as AVX2 | No code of its own. The same results from the standard library, plain loops and a branch-free binary search |
+
+Planned, and not started:
+
+- **AVX2**, for the many processors without AVX-512. It has no mask registers and no instruction that packs selected elements together, so sorting and filtering need other kernels, not just narrower ones.
+- **The other AVX-512 extensions of Zen 5:** CD, IFMA, VNNI, BF16, VPOPCNTDQ and BITALG, and next to them GFNI, VAES and VPCLMULQDQ. Each has to beat the code it replaces, as under [Performance bar](#performance-bar).
+- **AVX10.2.** It includes the instructions above except VP2INTERSECT, always with 512-bit vectors, and adds others, such as minimum and maximum with the rules of IEEE 754-2019. Zen 5 doesn't have it, so timing it needs another processor.
 
 ## Beyond the standard library
 

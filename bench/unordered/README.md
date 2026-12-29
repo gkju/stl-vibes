@@ -349,6 +349,10 @@ g++ -std=c++20 -O3 -DNDEBUG -march=native -Iinclude bench/unordered/sizes.cpp -o
 python3 bench/unordered/sizes.py ours=./build-sizes:fastfast boost=./build-sizes:boost --cpu 12 --out sizes.csv
 ```
 
+`loops.cpp` times loops, searches, insertions and erasures that go through iterators, in `std`, `vibes` and fast containers with 1 to 100,000 elements. The comment at its top says how to build and run it.
+
+`changes.cpp` times everything that adds, copies or erases elements of `unordered_map` and `unordered_set`, for numbers, strings, smart pointers and the user's own types.
+
 `few_strings.py` compares maps with 1 to 100 strings between commits and with `std`. It builds each commit's headers with both compilers and three alignments of the code, and runs every container in a process of its own, because in a shared one the memory that one container has freed slows down the next. `few_strings.py --help` has more.
 
 ```sh

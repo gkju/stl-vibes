@@ -111,6 +111,7 @@ public:
     }
     bool TraverseUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr*) { return true; }
     bool TraverseCXXNoexceptExpr(CXXNoexceptExpr*) { return true; }
+    bool TraverseInitListExpr(InitListExpr* l) { return TraverseSynOrSemInitListExpr(converted(l)); }
 
     bool VisitUnaryOperator(UnaryOperator* u) {
         if (u->getOpcode() == UO_AddrOf && !argument_of.count(u)) if (const auto* v = named(u->getSubExpr())) shared.insert(v), changed.insert(v);
@@ -214,6 +215,9 @@ class reader {
     state all_;   // Everything that each variable ever holds.
     const Expr* initial_ = nullptr;
     bool writing_ = false;
+    llvm::DenseMap<llvm::PointerIntPair<const Expr*, 2>, loans> answers_; // See answer().
+    const state* asking_ = nullptr;
+    int asked_ = 0;
     static constexpr char this_ = 0, result_ = 0;
 
 public:
@@ -333,6 +337,7 @@ public:
         }
         // Forwards once more, to write down what is needed at each change and call.
         writing_ = true;
+        if (fn_) for (const auto* p : fn_->parameters()) if (const auto it = start.find(p); captured_.count(p) && it != start.end()) remember(p, it->second);
         for (const auto* b : order) {
             std::vector<vars> after(b->size());
             vars v = lost.count(b) ? vars{} : at_end(b);
@@ -374,7 +379,8 @@ public:
 
 private:
     bool method() const { const auto* m = dyn_cast_or_null<CXXMethodDecl>(fn_); return m && m->isInstance() && !m->getParent()->isLambda(); }
-    bool mine(const VarDecl* v) const { return fn_ && v->getDeclContext() == fn_; }
+    // What a lambda made for itself, as in [p = f()], stays from one call to the next.
+    bool mine(const VarDecl* v) const { return fn_ && v->getDeclContext() == fn_ && !v->isInitCapture(); }
 
     int number(const loan& l) {
         const auto [it, added] = numbers_.try_emplace(l, static_cast<int>(to_.table.size()));
@@ -766,12 +772,34 @@ private:
         // function sees what lambdas put in.
         if (!mine(v) || captured_.count(v)) if (v->hasLocalStorage() && (f_.carries(v->getType()) || halves(v)))
             add(r, {number({.from = loan::captured, .variable = f_.text((mine(v) ? "in " : "out ") + f_.key(v))})});
+        if (v->isInitCapture() && f_.carries(v->getType())) add(r, {number({.from = loan::captured, .variable = f_.text("in " + f_.key(v))})});
         return r;
     }
+    // The questions below ask each other about the parts of an expression, often more
+    // than once. So answers are kept until the first question has its answer. Without
+    // that, the time doubles with each call in a.add(1).add(2).add(3).
+    enum class question { content, location, value, result };
+    template<class F>
+    loans answer(question q, const Expr* e, const state& s, F find) {
+        if (!asking_) asking_ = &s;
+        else if (asking_ != &s) return find();
+        else if (const auto it = answers_.find({e, static_cast<unsigned>(q)}); it != answers_.end()) return it->second;
+        const bool first = asked_++ == 0;
+        auto r = find();
+        --asked_;
+        if (first) answers_.clear(), asking_ = nullptr;
+        else answers_.try_emplace({e, static_cast<unsigned>(q)}, r);
+        return r;
+    }
+    loans content(const Expr* e, const state& s) { return answer(question::content, e, s, [&] { return find_content(e, s); }); }
+    loans location(const Expr* e, const state& s) { return answer(question::location, e, s, [&] { return find_location(e, s); }); }
+    loans value(const Expr* e, const state& s) { return answer(question::value, e, s, [&] { return find_value(e, s); }); }
+    loans result(const CallExpr* c, const state& s) { return answer(question::result, c, s, [&] { return find_result(c, s); }); }
+
     // What the object that e names points to, if it is a pointer, an iterator or holds some.
     // Objects that no variable here holds need no answer: whatever was put there was
     // written down as an escape.
-    loans content(const Expr* e, const state& s) {
+    loans find_content(const Expr* e, const state& s) {
         e = e->IgnoreParens();
         if (e->isPRValue()) return value(e, s);
         if (const auto* c = dyn_cast<FullExpr>(e)) return content(c->getSubExpr(), s);
@@ -813,7 +841,7 @@ private:
     loans starts(const Expr* e, const Decl* of) { return call_result(e, of); }
 
     // The elements that a name for an object may refer to, or lie in.
-    loans location(const Expr* e, const state& s) {
+    loans find_location(const Expr* e, const state& s) {
         e = e->IgnoreParens();
         if (e->isPRValue()) return value(e, s);
         if (const auto* c = dyn_cast<CastExpr>(e)) return location(c->getSubExpr(), s);
@@ -856,7 +884,7 @@ private:
         return r;
     }
     // What a value (not a name) points to.
-    loans value(const Expr* e, const state& s) {
+    loans find_value(const Expr* e, const state& s) {
         e = e->IgnoreParens();
         if (!e->isPRValue()) return location(e, s);
         if (isa<CXXThisExpr>(e)) {
@@ -928,13 +956,31 @@ private:
             loans r;
             for (const auto* a : c->arguments()) {
                 add(r, value_or_content(a, s));
+                add(r, made_from(a, e->getType(), s));
                 if (views(e->getType())) add(r, itself(location(a, s)));
             }
+            add(r, from_constructors(c, d, {c->arg_begin(), c->arg_end()}, nullptr, e->getType(), s));
             return r;
         }
         if (const auto* c = dyn_cast<CallExpr>(e)) return f_.carries(e->getType()) ? result(c, s) : loans{};
         if (!f_.carries(e->getType()) || isa<CXXNullPtrLiteralExpr, ImplicitValueInitExpr, CXXScalarValueInitExpr, GNUNullExpr, IntegerLiteral, SourceLocExpr>(e)) return {};
         return anything_in(e, s);
+    }
+    // What an iterator points to. That of a std::set<int*> is an int*.
+    QualType element(QualType iterator) { return f_.following(iterator) == file::followed::other ? file::pointee(iterator) : type_arg(record(iterator), 0); }
+    // Pointers to the elements of the range e, or from the iterator e on, in an object of the
+    // library that is made from them: std::vector<std::string_view>(s.begin(), s.end()).
+    // Or to e itself, if it is a string and the object a std::optional<std::string_view>.
+    loans made_from(const Expr* e, QualType to, const state& s) {
+        const auto at = e->getType().getNonReferenceType();
+        const auto* r = record(at);
+        if (to.isNull() || !r || file::iterator_like(record(to)) || f_.contains(to, at)) return {};
+        if (file::in_ranges(r) && !file::iterator_like(r)) return record(to) && file::in_ranges(record(to)) ? loans{} : follow(value_or_content(e, s));
+        if (!e->isPRValue() && f_.carries(to) && !f_.carries(at) && !f_.container(r) && !file::iterator_like(r)) return itself(location(e, s));
+        if (f_.container(r)) return f_.carries(at) && !views(to) ? loans{} : elements(which(e), false, false, name(e), e->getExprLoc());
+        if (!file::iterator_like(r)) return {};
+        const auto p = element(at);
+        return !p.isNull() && f_.carries(p) && !views(to) ? loans{} : follow(value_or_content(e, s));
     }
     loans value_or_content(const Expr* e, const state& s) { return e->isPRValue() ? value(e, s) : content(e, s); }
     // Library types that keep a reference to what they are made from.
@@ -1024,8 +1070,33 @@ private:
         if (e.overridden) add(r, call_result(x, any_override));
         return r;
     }
+    // What the objects of the program keep that the library makes from its arguments, for
+    // something of type `to`: v.emplace_back(name, 1), std::make_unique<token>(name, 1).
+    loans from_constructors(const Expr* x, const FunctionDecl* d, const std::vector<const Expr*>& args, const Expr* me, QualType to, const state& s) {
+        loans r;
+        const bool own = isa<CallExpr>(x) && container_method(cast<CallExpr>(x)); // A set moves its own elements too.
+        for (const auto* g : effect_of(x, d, args, me).calls) {
+            const auto* c = dyn_cast<CXXConstructorDecl>(g);
+            if (c && c->getNumParams() && !(own && c->isCopyOrMoveConstructor()) && f_.carries(f_.ast.getTypeDeclType(c->getParent()))) add(r, call_result(x, g));
+        }
+        // Without a constructor, the arguments go into the members.
+        for (const auto* a : args) if (!a->isPRValue() && keeps(to, a->getType())) add(r, itself(location(a, s)));
+        return r;
+    }
+    // Whether t has an object without constructors in it that a reference or a view to an `of` can go into.
+    bool keeps(QualType t, QualType of, int depth = 0) {
+        const auto* r = record(t);
+        if (!r || !r->hasDefinition() || depth > 5) return false;
+        if (f_.foreign(r)) return file::any_type_arg(r, [&](QualType a) { return keeps(a, of, depth + 1); });
+        if (!r->isAggregate()) return false;
+        return file::parts(r, [&](QualType p) {
+            if (p->isReferenceType()) return f_.contains(of, p->getPointeeType());
+            const auto* m = record(p);
+            return m && !same(p, of) && ((record(of) && f_.carries(p) && !f_.carries(of)) || keeps(p, of, depth + 1));
+        });
+    }
 
-    loans result(const CallExpr* c, const state& s) {
+    loans find_result(const CallExpr* c, const state& s) {
         const auto* d = c->getDirectCallee();
         const QualType t = c->getType();
         const bool names = !c->isPRValue(); // Returns a reference.
@@ -1058,6 +1129,8 @@ private:
         std::vector<const Expr*> args;
         for (const auto* a : c->arguments()) if (a != me || !isa<CXXOperatorCallExpr>(c)) args.push_back(a);
         loans r = from_callbacks(c, d, args, me);
+        const bool made = !r.empty(); // By a function of the program.
+        if (!names) add(r, from_constructors(c, d, args, me, t, s));
         if (me) {
             const auto* o = record(me->getType()->isPointerType() ? me->getType()->getPointeeType() : me->getType());
             const bool returns_self = names && same(t, me->getType()) && op != OO_Star;
@@ -1084,6 +1157,8 @@ private:
             } else {
                 const bool by_reference = !a->isPRValue() && !copies && (t->isPointerType() ? f_.contains(at, t->getPointeeType()) || t->isVoidPointerType() : views(t) || file::iterator_like(record(t)));
                 if (by_reference) add(r, itself(location(a, s)));
+                if (!made && !copies) add(r, made_from(a, t, s));
+                if (in(n, {"make_unique", "make_shared"})) if (const auto p = type_arg(record(t), 0); !p.isNull() && (!record(p) || f_.foreign(record(p)))) add(r, made_from(a, p, s));
                 if (f_.carries(at)) {
                     const auto h = value_or_content(a, s);
                     add(r, in(n, {"prev", "next", "make_reverse_iterator"}) ? moved(h) : h);
@@ -1204,6 +1279,8 @@ private:
     void remember(const VarDecl* v, const loans& l) {
         if (!writing_ || l.empty() || (mine(v) && !captured_.count(v))) return;
         f_.out.stored[f_.text((mine(v) ? "out " : "in ") + f_.key(v))].emplace_back(f_.text(id_), l);
+        // What a lambda was given: each([&](int& x) { p = &x; }). Its caller has to know.
+        if (!mine(v)) to_.escapes.push_back({l, f_.text("the variable " + v->getNameAsString()), f_.where(v->getLocation()), true});
     }
     void escaped(const loans& l, const std::string& where, SourceLocation at) {
         if (writing_ && !l.empty()) to_.escapes.push_back({l, f_.text(where), f_.where(at)});
@@ -1212,7 +1289,9 @@ private:
         const QualType t = left->getType();
         if (f_.container_in(t) && t->isPointerType()) if (const auto k = alias(left); !k.empty()) name_for(k, right);
         if (!f_.carries(t)) return;
-        store(left, value_or_content(right, s), s, true);
+        auto l = value_or_content(right, s);
+        if (const auto* r = record(t); r && f_.foreign(r) && !same(t, right->getType())) add(l, made_from(right, t, s));
+        store(left, l, s, true);
     }
     // Something is put into the object that e names.
     void store(const Expr* e, const loans& l, state& s, bool replace) {
@@ -1258,15 +1337,18 @@ private:
                 for (std::size_t i = 0; i < args.size(); ++i) {
                     if (inserts && file::iterator_like(record(args[i]->getType()))) { // Where to insert, or what to copy.
                         if (args.size() > 2 || i == 0) if (i == 0 && args.size() != 2) continue;
-                        const auto p = file::pointee(args[i]->getType());
+                        const auto p = element(args[i]->getType());
                         if (i == 0 && args.size() == 2 && !file::iterator_like(record(args[1]->getType()))) continue;
+                        add(l, made_from(args[i], t, s));
                         if (!p.isNull() && !f_.carries(p)) continue;
                         if (f_.following(args[i]->getType()) != file::followed::other) { add(l, stored(give(i))); continue; }
                     }
                     add(l, give(i));
+                    if (llvm::StringRef(n).ends_with("_range")) add(l, made_from(args[i], t, s));
                     // Something that keeps a reference: optional<reference_wrapper<T>>::emplace.
                     if (views(t) && !args[i]->isPRValue()) add(l, itself(location(args[i], s)));
                 }
+                add(l, from_constructors(call, d, args, me, t, s));
                 if (!l.empty()) me->getType()->isPointerType() ? store_through(me, l, s, call) : store(me, l, s, false);
             }
         }
@@ -1290,7 +1372,11 @@ private:
             if (!to.isNull() && !reference && f_.container(record(to))) continue; // An inserter: into a container, by elements.
             if (d->isExternC() && w_.others.known(d) && !to.isNull() && !to->isPointerType()) continue; // They keep nothing, but strtol writes to a char**.
             loans l = from_callbacks(call, d, args, me);
-            for (std::size_t j = 0; j < args.size(); ++j) if (j != i) add(l, give(j));
+            const bool made = !l.empty(); // By a function of the program.
+            for (std::size_t j = 0; j < args.size(); ++j) if (j != i) {
+                add(l, give(j));
+                if (!made) add(l, made_from(args[j], to, s));
+            }
             if (me && f_.carries(me->getType().getNonReferenceType())) add(l, value_or_content(me, s));
             const auto old = reference ? content(a, s) : value_or_content(a, s);
             loans fresh;
@@ -1398,22 +1484,32 @@ private:
     }
     // What the variables hold that are needed after element i of block b.
     void variables_after(const state& s, const vars& after, const CFGBlock* b, std::size_t i, std::vector<live_loan>& r) {
-        for (const auto& [v, l] : s) if (after.count(v)) {
+        // Several may hold the same pointer, and a note names one. So always in this order,
+        // which begins with the last variable.
+        const auto place = [&](const void* v) -> std::pair<int, unsigned> {
+            if (v == &this_) return {1, 0};
+            if (temporaries_.count(v)) return {2, static_cast<const Expr*>(v)->getBeginLoc().getRawEncoding()};
+            return v == &result_ ? std::pair{3, 0u} : std::pair{0, ~static_cast<const VarDecl*>(v)->getLocation().getRawEncoding()};
+        };
+        std::map<std::pair<int, unsigned>, std::vector<const void*>> holders;
+        for (const auto& [v, l] : s) if (after.count(v)) holders[place(v)].push_back(v);
+        for (const auto& [p, same] : holders) for (const auto* v : same) {
+            const auto& l = s.at(v);
             if (v == &result_) need(r, l, "the result", 0);
             else if (v == &this_) need(r, l, "this", first_use(v, b, i));
             else if (temporaries_.count(v)) need(r, l, "a temporary object", 0);
             else need(r, l, static_cast<const VarDecl*>(v)->getNameAsString(), first_use(v, b, i));
         }
         // Variables that lambdas fill in.
-        for (const auto* v : captured_) if (!s.count(v) && f_.carries(v->getType())) need(r, of_variable(v, s), v->getNameAsString(), 0);
+        holders.clear();
+        for (const auto* v : captured_) if (f_.carries(v->getType())) holders[place(v)].push_back(v);
+        for (const auto& [p, same] : holders) for (const auto* v : same) need(r, of_variable(static_cast<const VarDecl*>(v), s), static_cast<const VarDecl*>(v)->getNameAsString(), 0);
     }
     std::vector<live_loan> needed_at(const Expr* x, const state& s, const vars& after, const CFGBlock* b, std::size_t i) {
         std::vector<live_loan> r;
         // Parts of the same expression that are ready before x and read after it.
         const auto ready = [&](const Expr* e, bool unordered) {
             if (e == nullptr) return;
-            const auto* it = dereferenced(e);
-            if (it && f_.following(it->getType()) == file::followed::copy) return;
             loans l = passed(e, s);
             if (unordered) if (const auto* c = dyn_cast<ImplicitCastExpr>(e->IgnoreParens()); c && c->getCastKind() == CK_LValueToRValue) add(l, location(c->getSubExpr(), s));
             need(r, l, "", f_.where(e->getBeginLoc()));
@@ -1893,6 +1989,7 @@ public:
     bool shouldVisitTemplateInstantiations() const { return true; }
     bool shouldVisitImplicitCode() const { return true; }
     bool shouldVisitLambdaBody() const { return true; }
+    bool TraverseInitListExpr(InitListExpr* l) { return TraverseSynOrSemInitListExpr(converted(l)); }
 
     bool TraverseDecl(Decl* d) {
         if (d && !isa<TranslationUnitDecl, NamespaceDecl, LinkageSpecDecl>(d) && f_.foreign(d)) return true;

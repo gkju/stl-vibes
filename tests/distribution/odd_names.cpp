@@ -1,5 +1,6 @@
 // Names and keys that are hard for tools/profile: one name with two types of key, names
-// that differ only in signs, infinity, and large whole numbers that are close together.
+// that differ only in signs, a member of a class, a container without a name, infinity,
+// and large whole numbers that are close together.
 // As in tuned.cpp, the program is recorded and then built with the choices.
 #include <vibes/tuned.hpp>
 
@@ -13,6 +14,13 @@ using times = vibes::tuned_set<"times", double>;
 using walked = vibes::tuned_set<"walked", int>;
 using large = vibes::tuned_set<"large", std::int64_t>;
 std::uint64_t sum = 0;
+
+struct library {
+    struct shelf {
+        vibes::tuned_set<"library::shelf::books_", int> books_;
+    };
+    shelf first;
+};
 
 template<class Set, class Make>
 void fill(Set& s, Make make) {
@@ -44,5 +52,12 @@ int main() {
     fill(w, [](std::uint64_t r) { return static_cast<int>(r >> 33); });
     w.for_each([](int k) { sum = sum * 31 + static_cast<std::uint64_t>(k); });
     fill(l, [](std::uint64_t r) { return (std::int64_t{1} << 62) + static_cast<std::int64_t>(r % 20000000); });
+    library lib;
+    std::mt19937_64 rng(2);
+    for (int i = 0; i < 20000; ++i) lib.first.books_.insert(static_cast<int>(rng() >> 33));
+#ifdef VIBES_RECORD
+    vibes::recorded<vibes::fastset<int>> unnamed; // Known by its file and line, so nothing can be chosen for it.
+    for (int i = 0; i < 20000; ++i) unnamed.insert(static_cast<int>(rng() >> 33));
+#endif
     std::printf("%llu\n", static_cast<unsigned long long>(sum));
 }

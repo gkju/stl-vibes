@@ -431,7 +431,11 @@ public:
         while (limit_of(groups * width) < n) groups *= 2;
         return groups * width;
     }
-    std::size_t cells() const noexcept { return allocated() ? cells_ : 0; }
+    std::size_t cells() const noexcept { return allocated() ? static_cast<std::size_t>(cells_) : 0; }
+
+    // For the container on top. Only release() forgets it.
+    unsigned state() const noexcept { return state_; }
+    void set_state(unsigned s) noexcept { state_ = static_cast<std::uint16_t>(s); }
 
     // Erasing next to an overflowed group lowers limit_, because the overflow
     // filter keeps its bits. If that is why we ran out, the same size will do.
@@ -439,7 +443,7 @@ public:
         const std::size_t most = limit_of(cells());
         // Automatic growth buys a whole group of pointers. Avoid rehashing at 4 and 8.
         if (most < width) return width;
-        return size_ < most - most / 4 ? cells_ : cells_for(most + 1);
+        return size_ < most - most / 4 ? cells() : cells_for(most + 1);
     }
 
     // ------------------------------------------------------- memory
@@ -463,7 +467,7 @@ public:
         size_ = 0;
         if (!allocated()) return;
         this->empty_groups(groups());
-        limit_ = limit_of(cells_);
+        limit_ = limit_of(cells());
     }
     // A container may keep its first few elements out of the table. While the
     // table has no memory, it only counts them.
@@ -473,7 +477,7 @@ public:
     void uncount_one() noexcept { --size_; }
     // Byte for byte, from a table with as many cells. For trivially copyable cells.
     void copy_bytes(const table& o) noexcept {
-        std::memcpy(this->base(), o.base(), Groups::bytes(groups(), cells_));
+        std::memcpy(this->base(), o.base(), Groups::bytes(groups(), cells()));
         size_ = o.size_;
         limit_ = o.limit_;
     }
@@ -600,7 +604,8 @@ private:
         return npos;
     }
 
-    std::size_t cells_ = 0;
+    std::uint64_t cells_ : 48 = 0; // So that the state takes no extra space.
+    std::uint16_t state_ = 0;
 };
 
 } // namespace vibes::detail::hashing

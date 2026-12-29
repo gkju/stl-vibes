@@ -12,6 +12,8 @@ Twenty-three well-known algorithms, each written once with ordinary STL containe
 
 ## Results
 
+These results are from an older run, published on 27 December 2026 with commit b9f0e72, while the averages in the [main README](../../README.md#results) come from a newer one, at commit ff42d03.
+
 Speed relative to std, large inputs first, then small. Above 1 is faster. Each cell is GCC / Clang.
 
 | Program | std ms | EASTL | vibes | fast | std ms, small | EASTL | vibes | fast |
@@ -94,7 +96,7 @@ Peak is the most elements held in containers at once, small then large input. It
 | [closest_pair](closest_pair.cpp) | `set`, `sort` | 20, 104 | KACTL |
 | [intervals](intervals.cpp) | `set` | 438, 805,817 | KACTL, changed |
 | [longest_increasing](longest_increasing.cpp) | `set` | 68, 3,429 | TheAlgorithms |
-| [dijkstra](dijkstra.cpp) | `set` | 643, 184,591 | Wikipedia description |
+| [dijkstra](dijkstra.cpp) | `set` in both versions. A `priority_queue` is the usual choice | 643, 184,591 | Wikipedia description |
 | [window_median](window_median.cpp) | `set` | 126, 1,002 | TheAlgorithms, changed |
 | [manhattan_mst](manhattan_mst.cpp) | `map`, `sort` | 76, 1,027 | KACTL |
 | [word_index](word_index.cpp) | `map` | 401, 35,331 | Textbook exercise |

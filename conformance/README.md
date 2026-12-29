@@ -61,7 +61,7 @@ These trade conformance for speed on purpose, so they have no entries in `api.cs
 | `fastfastset`, `fastfastmap` | The same, when no iterators are needed | All of the above, and iterators altogether | First version in `include/vibes` |
 | `fastwriteset`, `fastwritemap` | The same, when changes are far more common than walks in order | All of the above, and reading from several threads without `sort_leaves()` | First version in `include/vibes` |
 | `fastbufferset`, `fastbuffermap` | The same, for large sets | All of the above, and an answer from the inserts and erases that wait | First version in `include/vibes` |
-| `fast_unordered_set`, `fast_unordered_map` | `std::unordered_set` and `std::unordered_map` | Pointer stability, standard iterators (they are lazy and return copies), buckets, node handles | In `include/vibes`, with a table that grows piece by piece |
+| `fast_unordered_set`, `fast_unordered_map` | `std::unordered_set` and `std::unordered_map` | Pointer stability, standard iterators (they are lazy, and those of maps return a pair of references), buckets, node handles | In `include/vibes`, with a table that grows piece by piece |
 | `fastfast_unordered_set`, `fastfast_unordered_map` | The same, when no iterators are needed | All of the above, and iterators altogether | In `include/vibes`, with a table that grows piece by piece |
 
 ## Updating it

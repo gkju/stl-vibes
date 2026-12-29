@@ -2,6 +2,7 @@
 
 #include "detail/failure.hpp"
 #include "detail/hash_table.hpp"
+#include "detail/quiet.hpp"
 
 #include <algorithm>
 #include <concepts>
@@ -21,8 +22,11 @@ namespace detail::hashing {
 template<bool> struct saved_hash { std::uint64_t hash; };
 template<> struct saved_hash<false> {};
 
-template<class Value, bool SavesHash>
+template<class Value, bool SavesHash, class Allocator>
 struct element : saved_hash<SavesHash> {
+    // Whether code of the user's may run while an element is made or destroyed. It can use
+    // the container, so everything has to be in order by then.
+    static constexpr bool busy = !(std_allocator<Allocator> && quiet<Value>);
     union { Value value; };
     element() noexcept {}
     ~element() {}
@@ -56,11 +60,16 @@ public:
     friend bool operator==(const located&, const located&) = default;
 };
 
+// Busy elements take their place before they are made, and give it back after they are
+// destroyed. Their blocks have a bit for each place that is taken.
+template<bool> struct taken_places { std::uint64_t taken; };
+template<> struct taken_places<false> {};
+
 // Up to 64 elements that never move, and a bit for each one that is alive.
 // Every block on the main list has a live element, so walking that list costs
 // time in proportion to the elements, however many were erased.
 template<class Element>
-struct block {
+struct block : taken_places<Element::busy> {
     block *next, *prev;           // All blocks, oldest first.
     block *open_next, *open_prev; // Blocks with room.
     std::uint64_t live, full;     // Close to the first element, which is often on the same cache line.
@@ -69,6 +78,11 @@ struct block {
     static constexpr std::size_t header() noexcept { return (sizeof(block) + align - 1) / align * align; }
 
     Element* at(std::size_t i) noexcept { return reinterpret_cast<Element*>(reinterpret_cast<std::byte*>(this) + header()) + i; }
+    // The places that a new element can't have.
+    std::uint64_t used() const noexcept {
+        if constexpr (Element::busy) return this->taken;
+        else return live;
+    }
     static block* of(located<Element> e) noexcept {
         return reinterpret_cast<block*>(reinterpret_cast<std::byte*>(e.get() - e.place()) - header());
     }
@@ -93,12 +107,17 @@ public:
     // that takes a new block, and says how many elements to make room for.
     template<class A, class Size>
     located<Element> reserve(const A& alloc, Size size) {
-        if (!open_) [[unlikely]] add_block(alloc, size());
-        const auto i = static_cast<std::size_t>(std::countr_zero(~open_->live));
-        return {::new (static_cast<void*>(open_->at(i))) Element, i};
+        while (!open_) [[unlikely]] add_block(alloc, size());
+        block* const b = open_;
+        const auto i = static_cast<std::size_t>(std::countr_zero(~b->used()));
+        if constexpr (Element::busy) {
+            b->taken |= std::uint64_t{1} << i;
+            if (b->taken == b->full) close(b);
+        }
+        return {::new (static_cast<void*>(b->at(i))) Element, i};
     }
     void commit(located<Element> e) noexcept {
-        block* b = open_;
+        block* const b = Element::busy ? block::of(e) : open_;
         if (!b->live) [[unlikely]] {
             b->prev = last_;
             b->next = nullptr;
@@ -106,34 +125,55 @@ public:
             last_ = b;
         }
         b->live |= std::uint64_t{1} << e.place();
-        if (b->live == b->full) close(b);
+        if (!Element::busy && b->live == b->full) close(b);
     }
     template<class A>
     void remove(const A& alloc, located<Element> e) noexcept {
         block* b = block::of(e);
         if (b->live == b->full) open(b);
+        unlist(e);
+        if (!b->live) [[unlikely]] give_up(alloc, b);
+    }
+    // For busy elements the same in two steps, before and after one is destroyed.
+    void unlist(located<Element> e) noexcept {
+        block* b = block::of(e);
         b->live &= ~(std::uint64_t{1} << e.place());
         if (b->live) [[likely]] return;
         (b->prev ? b->prev->next : first_) = b->next;
         (b->next ? b->next->prev : last_) = b->prev;
-        if (b == open_ && !b->open_next) return; // Still the block to fill next.
-        close(b);
-        if (spare_) deallocate(alloc, b);
-        else spare_ = b;
+    }
+    template<class A>
+    void give_back(const A& alloc, located<Element> e) noexcept {
+        block* b = block::of(e);
+        if (b->taken == b->full) open(b);
+        b->taken &= ~(std::uint64_t{1} << e.place());
+        if (!b->taken) [[unlikely]] give_up(alloc, b);
     }
     // Frees the blocks. The values must be gone already.
     template<class A>
     void release(const A& alloc) noexcept {
-        if (open_ && !open_->live) deallocate(alloc, open_);
+        if (open_ && !open_->used()) deallocate(alloc, open_);
         if (spare_) deallocate(alloc, spare_);
         for (block* b = first_; b;) deallocate(alloc, std::exchange(b, b->next));
         *this = arena();
     }
 
 private:
+    // Nothing is left in an open block.
+    template<class A>
+    void give_up(const A& alloc, block* b) noexcept {
+        if (b == open_ && !b->open_next) return; // Still the block to fill next.
+        close(b);
+        keep(alloc, b);
+    }
+    template<class A>
+    void keep(const A& alloc, block* b) noexcept {
+        if (spare_) deallocate(alloc, b);
+        else spare_ = b;
+    }
     // Only the first open block may be empty, so release() can find it.
     void open(block* b) noexcept {
-        block* before = open_ && !open_->live ? open_ : nullptr;
+        block* before = open_ && !open_->used() ? open_ : nullptr;
         b->open_prev = before;
         b->open_next = before ? before->open_next : open_;
         if (b->open_next) b->open_next->open_prev = b;
@@ -149,7 +189,8 @@ private:
         if (!b) {
             const std::size_t n = std::min(most, wanted);
             b = static_cast<block*>(hashing::allocate(alloc, block::header() + n * sizeof(Element), block::align));
-            ::new (static_cast<void*>(b)) block{nullptr, nullptr, nullptr, nullptr, 0, ~std::uint64_t{0} >> (64 - n)};
+            ::new (static_cast<void*>(b)) block{{}, nullptr, nullptr, nullptr, nullptr, 0, ~std::uint64_t{0} >> (64 - n)};
+            if (Element::busy && open_) return keep(alloc, b); // The allocator has used the container.
         }
         open(b);
     }
@@ -240,7 +281,7 @@ class stable_table : public stable_types<Key, Mapped> {
     static constexpr bool only_keys = keys_suffice<Key, Hash, Equal>;
     static constexpr bool saves_hash = !std::is_nothrow_invocable_v<const Hash&, const Key&> || !(keeps_keys || std::is_scalar_v<Key>);
 
-    using element = hashing::element<value, saves_hash>;
+    using element = hashing::element<value, saves_hash, Allocator>;
     using block = hashing::block<element>;
     using place_of = located<element>;
     using index = table<std::conditional_t<keeps_keys, key_groups<Key, place_of>, tag_groups<place_of>>>;
@@ -304,7 +345,8 @@ public:
 
     stable_table& operator=(const stable_table& o) {
         if (this == std::addressof(o)) return *this;
-        destroy();
+        if (restless()) clear();
+        else destroy();
         if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) alloc_ = o.alloc_;
         hash_ = o.hash_;
         equal_ = o.equal_;
@@ -314,10 +356,18 @@ public:
     stable_table& operator=(stable_table&& o) noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_move_assignable_v<Hash> &&
                                                        std::is_nothrow_move_assignable_v<Equal>) {
         if (this == std::addressof(o)) return *this;
-        destroy();
+        constexpr bool new_alloc = alloc_traits::propagate_on_container_move_assignment::value;
+        // As in m = map(). An element that is being made or erased keeps its memory.
+        const bool reset = restless() && o.empty() && (!new_alloc || same_alloc(o));
+        if (reset) clear();
+        else destroy();
         hash_ = std::move(o.hash_);
         equal_ = std::move(o.equal_);
-        if constexpr (alloc_traits::propagate_on_container_move_assignment::value) {
+        if (reset) {
+            note_change(); // The hash function may be another one.
+            return *this;
+        }
+        if constexpr (new_alloc) {
             alloc_ = std::move(o.alloc_);
             steal(o);
         } else if (same_alloc(o)) steal(o);
@@ -425,13 +475,13 @@ public:
     std::pair<iterator, bool> emplace(Args&&... args) {
         if constexpr (just_one<value_type, Args...>) return insert(std::forward<Args>(args)...);
         else if constexpr (is_map && first_of_two<Key, Args...>) return try_emplace(std::forward<Args>(args)...);
+        else if constexpr (busy<>) return add_busy<false, false>(0, std::forward<Args>(args)...);
+        else if constexpr (!(quiet<Args> && ...)) return insert(value(std::forward<Args>(args)...));
         else {
             // The key is known only once the element exists.
             pending made(*this, std::forward<Args>(args)...);
-            const Key& k = types::key_of(made.at->value);
             std::uint64_t h = 0;
-            const place_of e = few() ? look_before_adding(k, h) : look_up(k, h = hash_with(hash_, k));
-            if (e.get()) return {iterator(e), false};
+            if (const place_of e = look_before_adding(types::key_of(made.at->value), h); e.get()) return {iterator(e), false};
             return {link(made, h), true};
         }
     }
@@ -451,9 +501,17 @@ public:
     template<class... Args> requires is_map
     iterator try_emplace(const_iterator, Key&& k, Args&&... args) { return try_emplace(std::move(k), std::forward<Args>(args)...).first; }
     template<class M> requires is_map
-    std::pair<iterator, bool> insert_or_assign(const Key& k, M&& m) { return assign(try_emplace(k, std::forward<M>(m)), std::forward<M>(m)); }
+    std::pair<iterator, bool> insert_or_assign(const Key& k, M&& m) {
+        std::uint64_t h = 0;
+        if (const place_of e = look_before_adding(k, h); e.get()) return assign(e, std::forward<M>(m));
+        return add<true>(h, std::piecewise_construct, std::forward_as_tuple(k), std::forward_as_tuple(std::forward<M>(m)));
+    }
     template<class M> requires is_map
-    std::pair<iterator, bool> insert_or_assign(Key&& k, M&& m) { return assign(try_emplace(std::move(k), std::forward<M>(m)), std::forward<M>(m)); }
+    std::pair<iterator, bool> insert_or_assign(Key&& k, M&& m) {
+        std::uint64_t h = 0;
+        if (const place_of e = look_before_adding(k, h); e.get()) return assign(e, std::forward<M>(m));
+        return add<true>(h, std::piecewise_construct, std::forward_as_tuple(std::move(k)), std::forward_as_tuple(std::forward<M>(m)));
+    }
     template<class M> requires is_map
     iterator insert_or_assign(const_iterator, const Key& k, M&& m) { return insert_or_assign(k, std::forward<M>(m)).first; }
     template<class M> requires is_map
@@ -476,7 +534,8 @@ public:
         if constexpr (keeps_keys) {
             auto* cell = index_.remove_key(hash_with(std::as_const(hash_), k), k);
             if (!cell) return 0;
-            destroy_element(*cell);
+            const place_of e = *cell; // By value, as a destructor may change the table.
+            destroy_element(e);
         } else if (index_.allocated() && standard_text_hash<Hash> ? size() <= 20 && long_text(k) : few()) {
             // Not look_up(), because after an erasure the elements are rarely side by side.
             const place_of e = only_keys ? look_through_keys(k) : look_for(k);
@@ -490,7 +549,9 @@ public:
         return 1;
     }
 
+    // Destructors must not use the container here, as with std.
     void clear() noexcept {
+        if (restless()) [[unlikely]] return clear_restless();
         destroy_values();
         arena_.release(alloc_);
         index_.forget_all();
@@ -665,18 +726,51 @@ private:
         return n < 8 ? std::max<size_type>(2 * n, 4) : n;
     }
 
-    // A constructed element that is not in the set yet.
-    struct pending {
+    // Asked only inside functions, where the types are complete.
+    template<class E = element> static constexpr bool busy = E::busy;
+
+    // A place that is not an element's yet.
+    struct vacancy {
         stable_table& table;
         place_of at;
 
-        template<class... Args>
-        pending(stable_table& t, Args&&... args) : table(t), at(t.arena_.reserve(t.alloc_, [&] { return t.next_block(); })) {
-            alloc_traits::construct(t.alloc_, std::addressof(at->value), std::forward<Args>(args)...);
-        }
-        ~pending() { if (at.get()) alloc_traits::destroy(table.alloc_, std::addressof(at->value)); }
-        pending(const pending&) = delete;
+        explicit vacancy(stable_table& t) : table(t), at(t.arena_.reserve(t.alloc_, [&] { return t.next_block(); })) {}
+        ~vacancy() { if constexpr (busy<>) if (at.get()) table.arena_.give_back(table.alloc_, at); }
+        vacancy(const vacancy&) = delete;
     };
+    // A constructed element that is not in the set yet.
+    struct pending : vacancy {
+        template<class... Args>
+        pending(stable_table& t, Args&&... args) : vacancy(t) {
+            alloc_traits::construct(t.alloc_, std::addressof(this->at->value), std::forward<Args>(args)...);
+        }
+        ~pending() { if (this->at.get()) alloc_traits::destroy(this->table.alloc_, std::addressof(this->at->value)); }
+    };
+
+    // While one exists, the container notes changes, and clear() keeps the blocks. They nest.
+    class watch {
+        stable_table& table_;
+        const unsigned before_;
+        bool changed_ = false;
+
+    public:
+        explicit watch(stable_table& t) noexcept : table_(t), before_(t.index_.state()) { t.index_.set_state(1); }
+        watch(const watch&) = delete;
+        // Whether something has changed since the last time. The owner's own changes don't count.
+        bool changed() noexcept {
+            if (!(table_.index_.state() & 2)) [[likely]] return false;
+            table_.index_.set_state(1);
+            return changed_ = true;
+        }
+        // The owner changes the container, which others outside of it have to notice.
+        void change() noexcept { changed_ = true; }
+        ~watch() { table_.index_.set_state(before_ && (changed_ || changed()) ? 3 : before_); }
+    };
+    bool restless() const noexcept {
+        if constexpr (busy<>) return index_.state() != 0;
+        else return false;
+    }
+    void note_change() noexcept { if constexpr (busy<>) index_.set_state((index_.state() & 1) * 3); }
 
     std::uint64_t hash_of(const element* e) const noexcept(saves_hash || std::is_nothrow_invocable_v<const Hash&, const Key&>) {
         if constexpr (saves_hash) return e->hash;
@@ -789,6 +883,12 @@ private:
     }
     // Looks for a key that is to be added, and sets h if link() will need it.
     place_of look_before_adding(const Key& k, std::uint64_t& h) const {
+        if constexpr (keeps_keys) {
+            h = hash_with(hash_, k);
+            auto* const p = index_.template lookup_key<true>(h, k);
+            return p ? *p : place_of();
+        }
+        if (!few()) return look_up(k, h = hash_with(hash_, k));
         // The hash of a text is quick, comparing hashes takes no branches, and a new element needs its hash anyway.
         const bool by_key = only_keys && (!standard_text_hash<Hash> || size() < 2 || long_text(k));
         if (by_key) if (const place_of e = look_by_key(k); e.get()) return e;
@@ -879,9 +979,9 @@ private:
         return {it, after};
     }
     template<class M>
-    static std::pair<iterator, bool> assign(std::pair<iterator, bool> at, M&& m) {
-        if (!at.second) at.first->second = std::forward<M>(m);
-        return at;
+    static std::pair<iterator, bool> assign(place_of e, M&& m) {
+        e->value.second = std::forward<M>(m);
+        return {iterator(e), false};
     }
 
     template<class... Args>
@@ -890,17 +990,72 @@ private:
         if constexpr (keeps_keys) {
             h = hash_with(hash_, k);
             if (auto* const p = index_.template lookup_key<true>(h, k)) return {iterator(*p), false};
-        } else if (few()) {
-            if (const place_of e = look_before_adding(k, h); e.get()) return {iterator(e), false};
+        } else if (const place_of e = look_before_adding(k, h); e.get()) return {iterator(e), false};
+        if constexpr (!busy<> && (quiet<Args> && ...)) { // What add() does. GCC makes slower code from a call.
+            pending made(*this, std::forward<Args>(args)...);
+            return {link(made, h), true};
+        } else return add<false>(h, std::forward<Args>(args)...);
+    }
+    // Adds an element whose key isn't there. Making it can change that, if its types or the
+    // arguments aren't quiet. With Assign the element that has the key then takes the value.
+    template<bool Assign, class... Args>
+    std::pair<iterator, bool> add(std::uint64_t h, Args&&... args) {
+        if constexpr (busy<>) return add_busy<Assign, true>(h, std::forward<Args>(args)...);
+        else if constexpr ((quiet<Args> && ...)) {
+            pending made(*this, std::forward<Args>(args)...);
+            return {link(made, h), true};
         } else {
-            h = hash_with(hash_, k);
-            if (const place_of e = look_up(k, h); e.get()) return {iterator(e), false};
+            // Only the arguments are the user's, so the value can be moved in when it is done.
+            value made(std::forward<Args>(args)...);
+            if (const place_of e = look_before_adding(types::key_of(made), h); e.get()) return late<Assign>(e, made);
+            return add<Assign>(h, std::move(made));
         }
+    }
+    template<bool Assign, bool Hashed, class... Args>
+    std::pair<iterator, bool> add_busy(std::uint64_t h, Args&&... args) {
+        watch w(*this);
         pending made(*this, std::forward<Args>(args)...);
-        return {link(made, h), true};
+        // Whatever ran meanwhile may have added this key, or changed the size of the table.
+        bool ask = w.changed() || !Hashed;
+        do {
+            if (Hashed && ask) [[unlikely]] {
+                const auto [e, hash] = look_again(types::key_of(made.at->value));
+                if (e.get()) return late<Assign>(e, made.at->value);
+                h = hash;
+            } else if (ask) if (const place_of e = look_before_adding(types::key_of(made.at->value), h); e.get()) return late<Assign>(e, made.at->value);
+            const bool no_table = most_unplaced && !index_.allocated();
+            if (no_table ? size() >= most_unplaced : size() >= index_.limit()) [[unlikely]] {
+                rebuild(no_table ? std::max(index::cells_for(size() + 1), index::width) : index_.cells_for_one_more());
+                if (no_table) h = hash_with(hash_, types::key_of(made.at->value)); // Nobody needed it so far.
+            }
+            ask = !std_allocator<Allocator> && w.changed();
+        } while (ask);
+        w.change();
+        const place_of e = std::exchange(made.at, {});
+        if constexpr (saves_hash) e->hash = h;
+        arena_.commit(e);
+        if (most_unplaced && !index_.allocated()) index_.count_one();
+        else place(index_, e, h, types::key_of(e->value));
+        return {iterator(e), true};
+    }
+    // The rare cases are kept out of the usual ones, which would grow a lot.
+    [[gnu::noinline, gnu::cold]] std::pair<place_of, std::uint64_t> look_again(const Key& k) {
+        std::uint64_t h = 0;
+        const place_of e = look_before_adding(k, h);
+        return {e, h};
+    }
+    [[gnu::noinline, gnu::cold]] void clear_restless() noexcept {
+        while (!empty()) erase(begin());
+    }
+    template<bool Assign>
+    static std::pair<iterator, bool> late(place_of e, value& made) {
+        if constexpr (Assign) if constexpr (std::is_move_assignable_v<typename types::mapped_type>) e->value.second = std::move(made.second);
+        return {iterator(e), false};
     }
     // Nothing can fail once the table has room.
-    iterator link(pending& made, std::uint64_t h) {
+    iterator link(pending& made, std::uint64_t h) { return link_here(made, h); }
+    // The same, always inlined. GCC would call it from the loop that copies a table.
+    [[gnu::always_inline]] iterator link_here(pending& made, std::uint64_t h) {
         const bool no_table = most_unplaced && !index_.allocated(), unplaced = no_table && size() < most_unplaced, first_table = no_table && !unplaced;
         if (first_table) index_.allocate(alloc_, std::max(index::cells_for(size() + 1), index::width));
         else if (!unplaced && index_.size() >= index_.limit()) [[unlikely]] rebuild(index_.cells_for_one_more());
@@ -913,6 +1068,7 @@ private:
             if (index_.groups() == 1) index_.fill([&](auto put) { for_each([&](place_of x) { put(hash_of(x.get()), x); }); });
             else for_each([&](place_of x) { place(index_, x, hash_of(x.get()), types::key_of(x->value)); });
         }
+        note_change();
         return iterator(e);
     }
     static void place(index& in, place_of e, std::uint64_t h, const Key& k) noexcept {
@@ -929,9 +1085,18 @@ private:
         index_.remove(pos);
         destroy_element(e);
     }
+    // It is no longer in the table.
     void destroy_element(place_of e) noexcept {
-        alloc_traits::destroy(alloc_, std::addressof(e->value));
-        arena_.remove(alloc_, e);
+        if constexpr (busy<>) {
+            watch w(*this);
+            w.change();
+            arena_.unlist(e);
+            alloc_traits::destroy(alloc_, std::addressof(e->value));
+            arena_.give_back(alloc_, e);
+        } else {
+            alloc_traits::destroy(alloc_, std::addressof(e->value));
+            arena_.remove(alloc_, e);
+        }
     }
 
     // The elements stay where they are. The old table survives an exception.
@@ -942,6 +1107,11 @@ private:
             ~owner() { table.release(alloc); }
         } fresh{{}, alloc_};
         fresh.table.allocate(alloc_, cells);
+        if constexpr (busy<>) {
+            // The allocator could have changed the container. Whoever called this then asks again.
+            if (cells < index::cells_for(size())) return;
+            fresh.table.set_state(index_.state());
+        }
         if constexpr (keeps_keys) {
             index_.for_each([&](std::size_t pos) {
                 const Key& k = index_.key(pos);
@@ -951,6 +1121,7 @@ private:
             for_each_hashed(fresh.table, [&](place_of e, std::uint64_t h) { place(fresh.table, e, h, types::key_of(e->value)); });
         }
         std::swap(index_, fresh.table);
+        if constexpr (busy<>) note_change();
     }
 
     // f(place, hash) for every element, a block at a time. Its order has
@@ -982,7 +1153,7 @@ private:
         reserve(o.size());
         o.for_each_hashed(index_, [&](place_of e, std::uint64_t h) {
             pending made(*this, pass(e->value));
-            link(made, h);
+            link_here(made, h);
         });
     }
 
@@ -1027,6 +1198,12 @@ private:
 // survive every insertion too, but not a rehash(0) that makes the table smaller,
 // and not a swap or a move of the container. Iteration follows the arena, which
 // is insertion order until something is erased.
+//
+// Elements may use the table they are in from their constructors, copies and destructors,
+// except while it is being cleared or assigned to. std::unordered_map only allows some
+// of this: libstdc++'s try_emplace and operator[] lose elements if the table grows meanwhile.
+// Hash functions and comparisons must not change the table. While an element is being made or
+// erased, nothing may swap the table, move it away or move elements into it, but m = map() works.
 template<class Key, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>, class Allocator = std::allocator<Key>>
 using unordered_set = detail::hashing::stable_table<Key, void, Hash, Equal, Allocator>;
 

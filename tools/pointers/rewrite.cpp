@@ -249,35 +249,35 @@ private:
             for (const sym p : g.places) {
                 const auto& r = reports_.at(p);
                 if (!r.std_only.empty()) only = shown(t(r.std_only.begin()->second)) + " " + t(r.std_only.begin()->first);
-                copies |= !r.copies.empty();
+                copies |= !r.copies.empty() || !r.outlived.empty();
                 if (r.answer != verdict::unsure || !accepted(p)) worst = std::max(worst, r.answer);
             }
             const auto here = [&](sym s) { return group_of_.count(s) && &groups_[static_cast<std::size_t>(group_of_[s])] == &g; };
-            std::array<std::string, 3> obstacle; // Fast trees, fast hash tables, all of our types.
-            for (const auto& o : a_.obstacles) if (here(o.site)) obstacle[static_cast<std::size_t>(o.types)] = shown(t(o.loc)) + " " + t(o.why);
-            for (const sym s : g.sites) if (const auto it = unwritten_.find(s); it != unwritten_.end()) obstacle[0] = obstacle[1] = "code that would have to change with it is in " + shown(t(it->second)) + ", which has to stay as it is";
-            for (const sym s : g.sites) if (const auto it = named_.find(s); it != named_.end()) obstacle[2] = shown(t(it->second.second)) + " " + t(it->second.first);
-            for (const auto& [f, s, l] : a_.given) if (!a_.functions.contains(f) && here(s)) obstacle[2] = shown(t(l)) + " passes it to code that is not among the files";
-            if (!a_.counts.empty() && std::any_of(g.sites.begin(), g.sites.end(), [&](sym s) { return a_.shares.count(s) != 0; })) obstacle[1] = shown(t(*a_.counts.begin())) + " calls use_count(), and the fast type's iterators return copies of a shared_ptr";
+            std::string fast_obstacle, any_obstacle, counted; // For the fast types, for all of ours, and only for fast hash tables.
+            for (const auto& o : a_.obstacles) if (here(o.site)) (o.types == against::all ? any_obstacle : fast_obstacle) = shown(t(o.loc)) + " " + t(o.why);
+            for (const sym s : g.sites) if (const auto it = unwritten_.find(s); it != unwritten_.end()) fast_obstacle = "code that would have to change with it is in " + shown(t(it->second)) + ", which has to stay as it is";
+            for (const sym s : g.sites) if (const auto it = named_.find(s); it != named_.end()) any_obstacle = shown(t(it->second.second)) + " " + t(it->second.first);
+            for (const auto& [f, s, l] : a_.given) if (!a_.functions.contains(f) && here(s)) any_obstacle = shown(t(l)) + " passes it to code that is not among the files";
+            if (!a_.counts.empty() && std::any_of(g.sites.begin(), g.sites.end(), [&](sym s) { return a_.shares.count(s) != 0; })) counted = shown(t(*a_.counts.begin())) + " asks whether a shared_ptr has other owners, and the fast type's iterators hold a copy of the key, which has a shared_ptr";
             const auto try_type = [&](const std::string& name) { if (!header_of(name).empty()) g.types.push_back("vibes::" + name); };
             const bool basic = all([&](const type_site& s) { return s.written == (map ? 2 : 1); });
             const auto order_seen = std::find_if(g.sites.begin(), g.sites.end(), [&](sym s) { return a_.uses_order.count(s) != 0; });
             const bool multi = has(was, "multi");
             if (!only.empty()) g.why.insert(only);
-            else if (!obstacle[2].empty()) g.why.insert(obstacle[2]);
+            else if (!any_obstacle.empty()) g.why.insert(any_obstacle);
             else {
                 if (o_.stable_only) {}
                 else if (worst == verdict::stable) g.why.insert("elements have to stay in place");
                 else if (worst == verdict::unsure) g.why.insert("elements may have to stay in place"), g.offer = !header_of(plain(was)).empty();
                 else if (multi) try_type(plain(was));
                 else if (hashed) {
-                    if (copies) g.why.insert("a reference is taken from an iterator, and the fast type's iterators return copies");
-                    else if (!obstacle[1].empty()) g.why.insert(obstacle[1]);
+                    if (!fast_obstacle.empty()) g.why.insert(fast_obstacle);
+                    else if (!counted.empty()) g.why.insert(counted);
                     else try_type(plain(was));
                 } else {
                     const bool numbers = basic && all([](const type_site& s) { return s.number && s.default_order; });
                     rewrite_options::fastest best;
-                    if ((o_.tuned || !o_.measured.empty()) && numbers && obstacle[0].empty()) {
+                    if ((o_.tuned || !o_.measured.empty()) && numbers && fast_obstacle.empty()) {
                         name(g);
                         if (const auto it = o_.measured.find(g.label); it != o_.measured.end()) best = it->second;
                     }
@@ -285,8 +285,9 @@ private:
                     const auto needs_tree = [&](bool fast) -> std::string {
                         if (order_seen != g.sites.end()) return "its order is used at " + t(a_.uses_order.at(*order_seen));
                         if (!basic || !all([](const type_site& s) { return s.hashable && s.default_order; })) return "it has its own order or a key without a hash";
-                        if (fast && copies) return "a reference is taken from an iterator, and the fast type's iterators return copies";
-                        return fast ? obstacle[1] : "";
+                        if (!fast) return "";
+                        if (copies) return "a reference that an iterator returned is used after a change, or kept";
+                        return fast_obstacle.empty() ? counted : fast_obstacle;
                     };
                     if (!best.unordered.empty()) {
                         const std::string no = needs_tree(best.unordered.starts_with("vibes::fast"));
@@ -296,8 +297,8 @@ private:
                     if (o_.tuned || best.type.starts_with("vibes::dist")) if (!g.label.empty()) try_type(map ? "tuned_map" : "tuned_set");
                     if (o_.pick && needs_tree(true).empty()) try_type(map ? "fast_unordered_map" : "fast_unordered_set");
                     if (best.type == "vibes::" + was && !o_.stable_in_std) g.why.insert(best.type + " was faster than vibes::" + plain(was) + " in the recording");
-                    else if (obstacle[0].empty()) try_type(plain(was));
-                    else g.why.insert(obstacle[0]);
+                    else if (fast_obstacle.empty()) try_type(plain(was));
+                    else g.why.insert(fast_obstacle);
                 }
                 if (!o_.stable_in_std) try_type(was);
             }

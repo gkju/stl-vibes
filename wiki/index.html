@@ -3155,7 +3155,7 @@ File"><code>bench/distribution/</code></td>
 
 ">Iterators</td>
 <td data-l="unordered_*">The usual ones. They even survive growth</td>
-<td data-l="fast_unordered_*">Lazy ones that return copies</td>
+<td data-l="fast_unordered_*">Lazy ones, which find their element again after a change</td>
 <td data-l="fastfast_unordered_*">None. <code>for_each</code> instead</td>
 </tr>
 <tr>
@@ -3928,18 +3928,19 @@ Against Boost">Memory after replacing everything</td>
 <summary>What <code>fast</code> and <code>fastfast</code> give up as well</summary>
 <ul>
 <li>Small elements move when the table grows, and it is up to the types which ones those are. What <code>get</code>, <code>at</code> and <code>operator[]</code> give you is good until the next insertion, erasure or <code>reserve</code>.</li>
-<li><code>*it</code> copies the element, and <code>it-&gt;second</code> copies the value. Use <code>get</code> for large values.</li>
-<li>Each <code>fast</code> iterator holds a copy of its key. With strings of more than 15 characters, every <code>find</code>, <code>insert</code> and <code>++</code> may allocate, so <code>find</code> in a container with a few of them takes several times as long as in <code>std</code>. <code>contains</code>, <code>get</code>, <code>at</code> and <code>operator[]</code> copy nothing. A loop copies every key twice, once into the iterator and once into the element that <code>*it</code> returns. <code>it-&gt;second</code> and <code>it.key()</code> save the second copy, and <code>for_each</code> saves both.</li>
+<li>What <code>*it</code> and <code>it-&gt;</code> give you refers to the element, as in <code>std</code>, but is only good until the next insertion, erasure or <code>reserve</code>. The iterator itself stays usable. <code>it.key()</code> is the iterator's own copy of the key, which lasts as long as the iterator.</li>
+<li>With a <code>fast_unordered_map</code>, <code>*it</code> is a pair of references, as with <a href="#fastset-and-fastmap"><code>fastmap</code></a>. So <code>it-&gt;second = 5</code> works, but <code>auto e = *it</code> is no copy. <code>vibes::value_of(*it)</code> is one.</li>
+<li>Each <code>fast</code> iterator holds a copy of its key. With strings of more than 15 characters, every <code>find</code>, <code>insert</code> and <code>++</code> may allocate, so <code>find</code> in a container with a few of them takes several times as long as in <code>std</code>. <code>contains</code>, <code>get</code>, <code>at</code> and <code>operator[]</code> copy nothing. A loop copies every key once, and <code>for_each</code> copies nothing.</li>
 <li>There are no buckets. <code>bucket_count()</code> is the number of elements the table has room for, and <code>bucket(key)</code> and iterators over one bucket don't exist.</li>
 <li><code>begin()</code> skips over empty cells, so repeatedly erasing the first element of a big table is slow. <code>unordered</code> doesn't have this problem.</li>
 </ul>
 </details>
 <details>
 <summary>What a lazy iterator does when things change</summary>
-<p>These rules differ from the ones for <a href="#fastset-and-fastmap"><code>fastset</code> and <code>fastmap</code></a>, because a hash table has no next larger key to go to, and an iterator over a map gives a copy of the value here.</p>
+<p>These rules differ from the ones for <a href="#fastset-and-fastmap"><code>fastset</code> and <code>fastmap</code></a>, because a hash table has no next larger key to go to, and an iterator finds any kind of key again here.</p>
 <p>The container counts its erasures and its moves. An iterator remembers the count from when it last looked. If the count is the same, its place is still right. If not, it checks whether its key is still there, and searches for it only if it isn't.</p>
 <ul>
-<li><strong>Its key was erased:</strong> <code>*it</code> still returns the key for a set, and throws <code>std::out_of_range</code> for a map. <code>++it</code> goes on from the old place.</li>
+<li><strong>Its key was erased:</strong> <code>*it</code> returns the iterator's own copy of the key for a set, and throws <code>std::out_of_range</code> for a map. <code>++it</code> goes on from the old place.</li>
 <li><strong>Its key was erased and the table has grown since:</strong> the place is lost, and <code>++it</code> gives <code>end()</code>.</li>
 <li><strong>You insert during a loop:</strong> if the table grows, the order changes, so the loop may skip or repeat elements.</li>
 </ul>
@@ -3994,6 +3995,12 @@ File"><code>tests/unordered/unordered.cpp</code></td>
 <tr>
 <td data-l="
 
+File"><code>tests/unordered/nested.cpp</code></td>
+<td data-l="What is in it">Elements and allocators that use the table while it works on them</td>
+</tr>
+<tr>
+<td data-l="
+
 File"><code>bench/unordered/bench.cpp</code>, <code>bench/unordered/run.py</code></td>
 <td data-l="What is in it">One timing, and the script that runs all of them</td>
 </tr>
@@ -4011,7 +4018,7 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 </details>
 <details>
 <summary>Rules the code relies on</summary>
-<p>The tests check most of these after random operations, in <code>inspect</code> at the top of <code>tests/unordered/unordered.cpp</code>.</p>
+<p>The tests check most of these after random operations, in <code>tests/unordered/inspect.hpp</code>.</p>
 <p><strong>The table of <code>unordered</code></strong></p>
 <ul>
 <li>The number of groups is a power of two. The low bits of the mixed hash pick the first group, and the top bits make the tag and choose the filter bit.</li>
@@ -4020,6 +4027,7 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 <li>Filter bits are never cleared one by one. So each erasure from a group with any bit set lowers <code>limit_</code> by one. When the limit is reached, the table is rebuilt. It keeps its size if it was less than three quarters of the way to its normal limit.</li>
 <li><code>size_ &lt;= limit_</code> always. Several groups are at most 7/8 full. A single group may fill up completely, and with tags it can have room for just 3 or 7 cells.</li>
 <li><code>place()</code> can't fail. The element is built first, since its constructor may throw, and the table gets the pointer last.</li>
+<li>An element's own code can use the table while the element is built or destroyed, for example in a cache that fills itself. So the element takes its place in the block first, but isn't listed yet. If the table notes a change meanwhile, it searches for the key again. <code>erase</code> takes an element off the list before destroying it. Numbers, strings, and pairs and vectors of them can't do that, so they skip all of this. Elements still can't use the table while it is being cleared or assigned to, and can't swap it or move it away.</li>
 <li>A table without memory points at a shared empty group, so searches need no special case. Nothing may ever write to it.</li>
 </ul>
 <p><strong><code>unordered</code></strong></p>

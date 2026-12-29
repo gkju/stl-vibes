@@ -7,7 +7,7 @@
 | Follows the standard | Yes, C++11, with the exceptions below | No | No |
 | Where elements are | In separate blocks. They never move | Small ones in the table, others in blocks | Small ones in the table, others in blocks |
 | Pointers to elements | Good until the element is erased | Good until the next change | Good until the next change |
-| Iterators | The usual ones. They even survive growth | Lazy ones that return copies | None. `for_each` instead |
+| Iterators | The usual ones. They even survive growth | Lazy ones, which find their element again after a change | None. `for_each` instead |
 | Header, in `vibes/` | `unordered.hpp` | `fast_unordered.hpp` | `fast_unordered.hpp` |
 
 How the usual ones work is on the [hash tables](unordered.md) page.
@@ -208,8 +208,9 @@ The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordere
 <summary>What <code>fast</code> and <code>fastfast</code> give up as well</summary>
 
 - Small elements move when the table grows, and it is up to the types which ones those are. What `get`, `at` and `operator[]` give you is good until the next insertion, erasure or `reserve`.
-- `*it` copies the element, and `it->second` copies the value. Use `get` for large values.
-- Each `fast` iterator holds a copy of its key. With strings of more than 15 characters, every `find`, `insert` and `++` may allocate, so `find` in a container with a few of them takes several times as long as in `std`. `contains`, `get`, `at` and `operator[]` copy nothing. A loop copies every key twice, once into the iterator and once into the element that `*it` returns. `it->second` and `it.key()` save the second copy, and `for_each` saves both.
+- What `*it` and `it->` give you refers to the element, as in `std`, but is only good until the next insertion, erasure or `reserve`. The iterator itself stays usable. `it.key()` is the iterator's own copy of the key, which lasts as long as the iterator.
+- With a `fast_unordered_map`, `*it` is a pair of references, as with [`fastmap`](bminus.md#fastset-and-fastmap). So `it->second = 5` works, but `auto e = *it` is no copy. `vibes::value_of(*it)` is one.
+- Each `fast` iterator holds a copy of its key. With strings of more than 15 characters, every `find`, `insert` and `++` may allocate, so `find` in a container with a few of them takes several times as long as in `std`. `contains`, `get`, `at` and `operator[]` copy nothing. A loop copies every key once, and `for_each` copies nothing.
 - There are no buckets. `bucket_count()` is the number of elements the table has room for, and `bucket(key)` and iterators over one bucket don't exist.
 - `begin()` skips over empty cells, so repeatedly erasing the first element of a big table is slow. `unordered` doesn't have this problem.
 
@@ -218,11 +219,11 @@ The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordere
 <details>
 <summary>What a lazy iterator does when things change</summary>
 
-These rules differ from the ones for [`fastset` and `fastmap`](bminus.md#fastset-and-fastmap), because a hash table has no next larger key to go to, and an iterator over a map gives a copy of the value here.
+These rules differ from the ones for [`fastset` and `fastmap`](bminus.md#fastset-and-fastmap), because a hash table has no next larger key to go to, and an iterator finds any kind of key again here.
 
 The container counts its erasures and its moves. An iterator remembers the count from when it last looked. If the count is the same, its place is still right. If not, it checks whether its key is still there, and searches for it only if it isn't.
 
-- **Its key was erased:** `*it` still returns the key for a set, and throws `std::out_of_range` for a map. `++it` goes on from the old place.
+- **Its key was erased:** `*it` returns the iterator's own copy of the key for a set, and throws `std::out_of_range` for a map. `++it` goes on from the old place.
 - **Its key was erased and the table has grown since:** the place is lost, and `++it` gives `end()`.
 - **You insert during a loop:** if the table grows, the order changes, so the loop may skip or repeat elements.
 
@@ -241,6 +242,7 @@ The container counts its erasures and its moves. An iterator remembers the count
 | `include/vibes/unordered.hpp` | The blocks (`arena`), the iterators and `stable_table` |
 | `include/vibes/fast_unordered.hpp` | `flat_table`, which both fast ones share, then `fastfast_table`, `lazy_iterator` and `fast_table` |
 | `tests/unordered/unordered.cpp` | Random operations replayed against `std`, plus exceptions, allocators and the rules below |
+| `tests/unordered/nested.cpp` | Elements and allocators that use the table while it works on them |
 | `bench/unordered/bench.cpp`, `bench/unordered/run.py` | One timing, and the script that runs all of them |
 | `bench/unordered/sizes.cpp`, `bench/unordered/sizes.py` | The same for elements of different sizes, compared with Boost and with an older version of ours |
 
@@ -255,7 +257,7 @@ Run them with `-DVIBES_SANITIZE=ON` too. Each test is also built with `VIBES_DIS
 <details>
 <summary>Rules the code relies on</summary>
 
-The tests check most of these after random operations, in `inspect` at the top of `tests/unordered/unordered.cpp`.
+The tests check most of these after random operations, in `tests/unordered/inspect.hpp`.
 
 **The table of `unordered`**
 
@@ -265,6 +267,7 @@ The tests check most of these after random operations, in `inspect` at the top o
 - Filter bits are never cleared one by one. So each erasure from a group with any bit set lowers `limit_` by one. When the limit is reached, the table is rebuilt. It keeps its size if it was less than three quarters of the way to its normal limit.
 - `size_ <= limit_` always. Several groups are at most 7/8 full. A single group may fill up completely, and with tags it can have room for just 3 or 7 cells.
 - `place()` can't fail. The element is built first, since its constructor may throw, and the table gets the pointer last.
+- An element's own code can use the table while the element is built or destroyed, for example in a cache that fills itself. So the element takes its place in the block first, but isn't listed yet. If the table notes a change meanwhile, it searches for the key again. `erase` takes an element off the list before destroying it. Numbers, strings, and pairs and vectors of them can't do that, so they skip all of this. Elements still can't use the table while it is being cleared or assigned to, and can't swap it or move it away.
 - A table without memory points at a shared empty group, so searches need no special case. Nothing may ever write to it.
 
 **`unordered`**

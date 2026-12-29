@@ -278,7 +278,7 @@ void unordered_reference() {
     x = 2;
 }
 void unordered_reserve() {
-    std::unordered_set<int> s; // expect: check
+    std::unordered_set<int> s; // expect: stable
     const int* x = &*s.insert(1).first;
     s.reserve(1000);
     use(*x);

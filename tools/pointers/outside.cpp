@@ -44,6 +44,7 @@ public:
     bool shouldVisitImplicitCode() const { return true; }
     bool TraverseUnaryExprOrTypeTraitExpr(UnaryExprOrTypeTraitExpr*) { return true; }
     bool TraverseCXXNoexceptExpr(CXXNoexceptExpr*) { return true; }
+    bool TraverseInitListExpr(InitListExpr* l) { return TraverseSynOrSemInitListExpr(converted(l)); }
     // As written, the body of a generic lambda does not say what it calls. Calls of
     // the lambda lead to a copy of it for their types, and that one does.
     bool TraverseLambdaExpr(LambdaExpr* l) {

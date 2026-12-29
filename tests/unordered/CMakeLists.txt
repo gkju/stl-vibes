@@ -11,9 +11,9 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 enable_testing()
-function(unordered_test part suffix)
-  set(name unordered_${part}${suffix})
-  add_executable(${name} unordered.cpp)
+function(unordered_test file part suffix)
+  set(name ${file}_${part}${suffix})
+  add_executable(${name} ${file}.cpp)
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../include)
   target_compile_definitions(${name} PRIVATE VIBES_TEST_PART=${part})
   target_compile_options(${name} PRIVATE -Wall -Wextra ${ARGN})
@@ -25,7 +25,11 @@ function(unordered_test part suffix)
 endfunction()
 
 foreach(part RANGE 3) # Parts only spread the compile time.
-  unordered_test(${part} "" -march=${VIBES_ARCH})
-  unordered_test(${part} "_scalar" -DVIBES_DISABLE_SIMD)
-  unordered_test(${part} "_small_segments" -march=${VIBES_ARCH} -DVIBES_SEGMENT_BYTES=2048) # Splits much earlier.
+  unordered_test(unordered ${part} "" -march=${VIBES_ARCH})
+  unordered_test(unordered ${part} "_scalar" -DVIBES_DISABLE_SIMD)
+  unordered_test(unordered ${part} "_small_segments" -march=${VIBES_ARCH} -DVIBES_SEGMENT_BYTES=2048) # Splits much earlier.
+endforeach()
+foreach(part RANGE 2)
+  unordered_test(nested ${part} "" -march=${VIBES_ARCH})
+  unordered_test(nested ${part} "_scalar" -DVIBES_DISABLE_SIMD)
 endforeach()
