@@ -4,6 +4,7 @@
 #include "sort_base.hpp"
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -28,6 +29,23 @@
 
 #if VIBES_VECTOR_QUEUE
 namespace vibes::detail::queue {
+
+// Two codes in order, without a branch.
+template<class C>
+VIBES_SORT_INLINE std::pair<C, C> in_order(C a, C b) {
+    // Otherwise GCC takes a vector minimum and maximum, which take longer than two moves.
+    __asm__("" : "+r"(a), "+r"(b));
+    return {b < a ? b : a, b < a ? a : b};
+}
+template<class C> requires std::derived_from<C, wide>
+VIBES_SORT_INLINE std::pair<C, C> in_order(C a, C b) {
+    bool later;
+    if constexpr (std::same_as<C, wide>) later = b.number() < a.number(); else later = b < a;
+    const auto swap = -static_cast<std::uint64_t>(later);
+    const auto high = (a.high ^ b.high) & swap, low = (a.low ^ b.low) & swap;
+    a.high ^= high; a.low ^= low; b.high ^= high; b.low ^= low;
+    return {a, b};
+}
 
 // The vector operations for one kind of code. A part is one register of codes in memory.
 // Only the parts of large queues are aligned.
@@ -72,26 +90,28 @@ struct lanes {
     template<std::size_t X, std::size_t High> static reg exchange_lanes(reg v) { return sorting::exchange_lanes<order, X, High>(v); }
 };
 
-template<>
-struct lanes<wide> {
+template<class C>
+struct wide_lanes {
     using half = std::uint64_t;
     static constexpr std::size_t w = 8;
-    static constexpr wide last_code{~half{0}, ~half{0}};
+    static constexpr C make(half high, half low) { if constexpr (std::same_as<C, wide>) return {high, low}; else return {{high, low}}; }
+    static constexpr C last_code = make(~half{0}, ~half{0});
     struct part { half high[w], low[w]; };
     struct reg { __m512i high, low; };
 
-    static wide get(const part& p, std::size_t i) { return {p.high[i], p.low[i]}; }
-    static void set(part& p, std::size_t i, wide c) { p.high[i] = c.high; p.low[i] = c.low; }
+    static C get(const part& p, std::size_t i) { return make(p.high[i], p.low[i]); }
+    static void set(part& p, std::size_t i, C c) { p.high[i] = c.high; p.low[i] = c.low; }
     static reg load(const part& p) { return {_mm512_loadu_si512(p.high), _mm512_loadu_si512(p.low)}; }
     static void store(part& p, reg v) { _mm512_storeu_si512(p.high, v.high); _mm512_storeu_si512(p.low, v.low); }
     static reg load_from(const part& p, std::size_t first) {
         const auto m = static_cast<__mmask8>(0xffu << first);
         return {_mm512_maskz_loadu_epi64(m, p.high), _mm512_maskz_loadu_epi64(m, p.low)};
     }
-    static reg fill(wide c) { return {sorting::broadcast(c.high), sorting::broadcast(c.low)}; }
+    static reg fill(C c) { return {sorting::broadcast(c.high), sorting::broadcast(c.low)}; }
     static reg fill_from(reg v, std::size_t first, reg x) { return pick(static_cast<__mmask8>(0xffu << first), v, x); }
-    static wide lowest(reg v) { return {lanes<half>::lowest(v.high), lanes<half>::lowest(v.low)}; }
+    static C lowest(reg v) { return make(lanes<half>::lowest(v.high), lanes<half>::lowest(v.low)); }
     static __mmask8 before(reg a, reg b) {
+        if constexpr (!std::same_as<C, wide>) return _mm512_cmplt_epu64_mask(a.high, b.high);
         const auto less = _mm512_cmplt_epu64_mask(a.high, b.high), same = _mm512_cmpeq_epi64_mask(a.high, b.high);
         return static_cast<__mmask8>(less | (same & _mm512_cmplt_epu64_mask(a.low, b.low)));
     }
@@ -112,9 +132,18 @@ struct lanes<wide> {
     template<std::size_t X, std::size_t High> static reg exchange_lanes(reg v) {
         constexpr __mmask8 upper = High == 1 ? 0xaa : High == 2 ? 0xcc : 0xf0;
         const reg other{sorting::swap_lanes<half, X>(v.high), sorting::swap_lanes<half, X>(v.low)};
+        if constexpr (!std::same_as<C, wide>) {
+            // Equal keys have to stay where they are in both lanes.
+            auto down = _mm512_mask_cmplt_epu64_mask(static_cast<__mmask8>(~upper), other.high, v.high);
+            // Clang would join both masks in a vector register, which takes longer.
+            __asm__("" : "+Yk"(down));
+            return pick(static_cast<__mmask8>(down | _mm512_mask_cmplt_epu64_mask(upper, v.high, other.high)), v, other);
+        }
         return pick(static_cast<__mmask8>(before(other, v) ^ upper), v, other);
     }
 };
+template<> struct lanes<wide> : wide_lanes<wide> {};
+template<> struct lanes<keyed> : wide_lanes<keyed> {};
 
 // Sorted runs of R registers.
 template<class L, std::size_t R>
@@ -190,11 +219,20 @@ private:
     }
 };
 
-template<class C>
+// The choices that decide the speed. bench/queue/variants.cpp compares others.
+struct tuning {
+    static constexpr std::size_t registers = 2;      // in a node, a power of two
+    static constexpr std::size_t few = 8;            // Shorter fronts are changed code by code.
+    static constexpr std::size_t aligned_nodes = 8;  // Smaller blocks are not aligned.
+    static constexpr std::size_t far = 32768;        // bytes from the root, from where nodes are prefetched
+    static constexpr bool inlines = true;            // Short fronts are changed without a call.
+    static constexpr bool keeps_gap = true;          // The root stays empty until the next node comes.
+    static constexpr bool prepends = true;           // Check whether a new code is the first one.
+};
+
+template<class C, class Tuning = tuning, class L = lanes<C>>
 class run_heap {
-    using L = lanes<C>;
-    static constexpr std::size_t registers = 2; // in a node
-    using run = queue::run<L, registers>;
+    using run = queue::run<L, Tuning::registers>;
     using node = typename run::node;
     using part = typename L::part;
     static constexpr std::size_t w = L::w, W = run::size;
@@ -203,12 +241,15 @@ class run_heap {
     // One block of memory. The codes of the front end where the waiting node begins, and
     // the heap follows it. A small queue has only the last registers of the front.
     node* waiting_ = nullptr; // Node i of the heap is waiting_[i], with the root at 1.
-    std::size_t nodes_ = 0;   // of the heap
+    std::size_t stored_ = 0;  // codes in the heap
     std::size_t room_ = 0;    // for nodes, with the waiting one
     C limit_ = L::last_code;  // Codes up to this one belong in the front.
     std::uint8_t front_ = 0, front_room_ = 0, waits_ = 0; // codes. At most 64
+    static constexpr std::size_t few = std::min(Tuning::few, w), aligned_nodes = Tuning::aligned_nodes;
+    bool gap_ = false;        // The root has given all its codes to the front.
     static_assert(front_size <= 255);
 
+    std::size_t nodes() const { return stored_ / W + gap_; } // The last one.
     part* front_end() const { return reinterpret_cast<part*>(waiting_); }
     // The n-th code from the end of the front.
     C from_end(std::size_t n) const { return L::get(front_end()[-1 - static_cast<std::ptrdiff_t>((n - 1) / w)], (0 - n) % w); }
@@ -217,20 +258,20 @@ class run_heap {
         const auto ahead = front / w * sizeof(part);
         const auto bytes = ahead + nodes * sizeof(node);
         // Asking for alignment is slow, and for a small queue it matters little.
-        const auto memory = static_cast<char*>(nodes ? ::operator new(bytes, std::align_val_t{64}) : ::operator new(bytes));
+        const auto memory = static_cast<char*>(nodes >= aligned_nodes ? ::operator new(bytes, std::align_val_t{64}) : ::operator new(bytes));
         return reinterpret_cast<node*>(memory + ahead);
     }
     static void release(node* waiting, std::size_t front, std::size_t nodes) noexcept {
         if (!waiting) return;
         const auto memory = reinterpret_cast<char*>(waiting) - front / w * sizeof(part);
-        if (nodes) ::operator delete(memory, std::align_val_t{64});
+        if (nodes >= aligned_nodes) ::operator delete(memory, std::align_val_t{64});
         else ::operator delete(memory);
     }
     // Copy everything to the new block.
     void copy_to(node* to) const noexcept {
         if (!waiting_) return;
         const auto front = (front_ + w - 1) / w * sizeof(part);
-        const auto heap = nodes_ || waits_ ? (nodes_ + 1) * sizeof(node) : 0;
+        const auto heap = stored_ || waits_ ? (nodes() + 1) * sizeof(node) : 0;
         std::memcpy(reinterpret_cast<char*>(to) - front, reinterpret_cast<const char*>(waiting_) - front, front + heap);
     }
     VIBES_SORT_APART void resize(std::size_t front, std::size_t nodes) {
@@ -242,7 +283,7 @@ class run_heap {
         room_ = nodes;
     }
     void reserve_node() {
-        if (nodes_ + 2 > room_) resize(front_size, room_ ? 2 * room_ + front_nodes : front_nodes);
+        if (nodes() + 2 > room_) resize(front_size, room_ > 1 ? 2 * room_ + front_nodes : front_nodes);
     }
 
     // The path from 'hole' up to 'top' is sorted. Move x up to its place in it.
@@ -260,16 +301,16 @@ class run_heap {
     // Give the empty node 'hole' and the run x their places in the subtree at 'hole'.
     VIBES_SORT_INLINE void place(std::size_t hole, const run& x) {
         const auto heap = waiting_;
-        const auto top = hole;
+        const auto top = hole, last = nodes();
         // Fill the hole with the first codes of its two children. The rest goes to the
         // child with the later last code, because everything below that child comes after
         // this code. The other child is the new hole. Choosing it takes two scalar loads,
         // so the merges of all levels overlap in the pipeline.
         std::size_t child;
-        while ((child = 2 * hole) < nodes_) {
+        while ((child = 2 * hole) < last) {
             const std::size_t left_is_later = run::get(heap[child + 1], W - 1) < run::get(heap[child], W - 1);
             // The nodes this far down may not be in the first cache.
-            if (hole * sizeof(node) >= 32768 && 4 * hole + 3 <= nodes_)
+            if (hole * sizeof(node) >= Tuning::far && 4 * hole + 3 <= last)
                 for (std::size_t i = 0; i < 4 * sizeof(node); i += 64) _mm_prefetch(reinterpret_cast<const char*>(heap + 4 * hole) + i, _MM_HINT_T0);
             auto first = run::load(heap[child]), rest = run::load(heap[child + 1]);
             run::merge(first, rest);
@@ -277,20 +318,29 @@ class run_heap {
             hole = child + left_is_later;
             rest.store(heap[child + 1 - left_is_later]);
         }
-        if (child == nodes_) {
+        if (child == last) {
             run::load(heap[child]).store(heap[hole]);
             hole = child;
         }
         rise(hole, x, top);
     }
     VIBES_SORT_INLINE void add(const run& x) {
-        ++nodes_;
-        rise(nodes_, x, 1);
+        stored_ += W;
+        if (gap_) {
+            gap_ = false;
+            place(1, x);
+        } else rise(nodes(), x, 1);
+    }
+    // The last node goes to the root if that is empty.
+    VIBES_SORT_INLINE void close_gap() {
+        const auto x = run::load(waiting_[nodes()]);
+        gap_ = false;
+        place(1, x);
     }
 
     // The front has no room for one more code.
     VIBES_SORT_APART void make_room() {
-        if (front_room_ < front_size) return resize(front_room_ ? 2 * front_room_ : w, 0);
+        if (front_room_ < front_size) return resize(front_room_ ? 2 * front_room_ : w, room_);
         // The later half becomes a node of the heap.
         reserve_node();
         const auto front = waiting_ - front_nodes;
@@ -307,6 +357,7 @@ class run_heap {
     }
     // The front is empty and the heap is not.
     VIBES_SORT_APART void refill() {
+        if (gap_) close_gap();
         auto first = run::load(waiting_[1]);
         if (waits_) {
             // The first of the codes in the root and the waiting ones, however few wait.
@@ -318,9 +369,12 @@ class run_heap {
         }
         first.store(waiting_[-1]);
         front_ = W;
-        const auto x = run::load(waiting_[nodes_]);
-        if (--nodes_) place(1, x);
-        limit_ = nodes_ || waits_ ? from_end(1) : L::last_code;
+        // The gap can wait for the next new node. One trip down the heap then does for the
+        // new node and for the last one, which stays where it is.
+        stored_ -= W;
+        gap_ = stored_ > 0;
+        if (gap_ && !Tuning::keeps_gap) close_gap();
+        limit_ = stored_ || waits_ ? from_end(1) : L::last_code;
     }
     // Only codes that wait are left.
     VIBES_SORT_APART void refill_from_waiting() {
@@ -334,15 +388,36 @@ class run_heap {
         limit_ = L::last_code;
     }
 
+    // Every place takes the earlier one of c and the next code, and c becomes the later one.
+    // So the branches depend only on the number of codes.
+    VIBES_SORT_INLINE bool insert_few(C c) {
+        auto& last = front_end()[-1];
+        for (std::size_t i = w - 1 - front_; i < w - 1; ++i) {
+            const auto next = L::get(last, i + 1);
+            const auto [earlier, later] = in_order(c, next);
+            L::set(last, i, earlier);
+            c = later;
+        }
+        L::set(last, w - 1, c);
+        ++front_;
+        return true;
+    }
     // Put c into the front. It may not belong there any more after the front made room.
     VIBES_SORT_APART bool insert(C c) {
         if (front_ == front_room_) {
+            // Codes that come in order wait, so that the front doesn't grow for them.
+            if (front_ && front_ < front_size && !(c < from_end(1))) {
+                if (!room_) resize(std::max<std::size_t>(front_, W), 1);
+                limit_ = from_end(1);
+                return false;
+            }
             make_room();
             if (!(c <= limit_)) return false;
         }
-        if (front_ == 0) {
-            L::set(front_end()[-1], w - 1, c);
-            front_ = 1;
+        if (front_ < few) return insert_few(c);
+        if (Tuning::prepends && c <= first()) {
+            ++front_;
+            L::set(front_end()[-1 - static_cast<std::ptrdiff_t>((front_ - 1) / w)], (0 - std::size_t(front_)) % w, c);
             return true;
         }
         const auto x = L::fill(c);
@@ -361,9 +436,9 @@ class run_heap {
 
 public:
     run_heap() noexcept = default;
-    run_heap(const run_heap& o) : nodes_(o.nodes_), limit_(o.limit_), front_(o.front_), waits_(o.waits_) {
+    run_heap(const run_heap& o) : stored_(o.stored_), limit_(o.limit_), front_(o.front_), waits_(o.waits_), gap_(o.gap_) {
         if (o.empty()) return;
-        room_ = nodes_ || waits_ ? nodes_ + 2 : 0;
+        room_ = o.room_ ? nodes() + 2 : 0;
         front_room_ = static_cast<std::uint8_t>(room_ ? front_size : std::bit_ceil((front_ + w - 1) / w) * w);
         waiting_ = allocate(front_room_, room_);
         o.copy_to(waiting_);
@@ -382,21 +457,32 @@ public:
     ~run_heap() { release(waiting_, front_room_, room_); }
     void swap(run_heap& o) noexcept {
         std::swap(waiting_, o.waiting_);
-        std::swap(nodes_, o.nodes_);
+        std::swap(stored_, o.stored_);
         std::swap(room_, o.room_);
         std::swap(front_, o.front_);
         std::swap(front_room_, o.front_room_);
         std::swap(waits_, o.waits_);
         std::swap(limit_, o.limit_);
+        std::swap(gap_, o.gap_);
     }
 
     bool empty() const noexcept { return front_ == 0; }
-    std::size_t size() const noexcept { return front_ + waits_ + nodes_ * W; }
+    std::size_t size() const noexcept { return stored_ + front_ + waits_; }
     C first() const { return from_end(front_); }
+    // The code that leaves n pops after the first one, or the last one of the front.
+    C ahead(std::size_t n) const { return from_end(front_ > n ? front_ - n : 1); }
+    // Calls f with every code, always in the same order.
+    template<class F>
+    void each(F f) const {
+        for (std::size_t i = 1; i <= front_; ++i) f(from_end(i));
+        for (std::size_t i = 0; i < waits_; ++i) f(run::get(*waiting_, i));
+        for (std::size_t n = 1 + gap_; n <= nodes(); ++n)
+            for (std::size_t i = 0; i < W; ++i) f(run::get(waiting_[n], i));
+    }
 
     // Returns whether the first code may have changed.
     VIBES_SORT_INLINE bool push(C c) {
-        if (c <= limit_ && insert(c)) return true;
+        if (c <= limit_ && (front_ < few && front_room_ && Tuning::inlines ? insert_few(c) : insert(c))) return true;
         if (waits_ + 1 == W) reserve_node();
         L::set(waiting_->p[waits_ / w], waits_ % w, c);
         if (++waits_ == W) add_waiting();
@@ -404,7 +490,7 @@ public:
     }
     void pop() {
         if (--front_ == 0) [[unlikely]] {
-            if (nodes_) refill();
+            if (stored_) refill();
             else if (waits_) refill_from_waiting();
             else limit_ = L::last_code;
         }
@@ -427,9 +513,9 @@ public:
             x.sort();
             x.store(heap[i]);
         }
-        built.nodes_ = n / W;
+        built.stored_ = n / W * W;
         for (; built.waits_ < n % W; ++built.waits_) L::set(heap->p[built.waits_ / w], built.waits_ % w, next());
-        for (auto i = built.nodes_ / 2; i > 0; --i) built.place(i, run::load(heap[i]));
+        for (auto i = built.nodes() / 2; i > 0; --i) built.place(i, run::load(heap[i]));
         built.refill();
         swap(built);
     }

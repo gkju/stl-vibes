@@ -88,6 +88,33 @@ struct event { // Many events are equal but not the same.
 };
 template<> struct maker<event> { static event make(int kind) { return {maker<double>::make(kind), static_cast<int>(rng())}; } };
 
+// Ordered by vibes::by. Equal elements may leave in any order, so == only looks at the key.
+// The sum of all ids shows whether every element left once.
+struct small { // The key and the id fill 64 bits.
+    int id, key;
+    bool operator==(const small& o) const { return key == o.key; }
+};
+struct middle { // 128 bits
+    double key;
+    float extra;
+    int id;
+    bool operator==(const middle& o) const { return key == o.key && extra == static_cast<float>(id) && o.extra == static_cast<float>(o.id); }
+};
+struct large {
+    std::string name;
+    int id;
+    float key;
+    bool operator==(const large& o) const { return key == o.key && name == std::to_string(id) + " is a long name" && o.name == std::to_string(o.id) + " is a long name"; }
+};
+template<> struct maker<small> { static small make(int kind) { return {static_cast<int>(rng()), maker<int>::make(kind)}; } };
+template<> struct maker<middle> {
+    static middle make(int kind) { const int id = static_cast<int>(rng()); return {maker<double>::make(kind), static_cast<float>(id), id}; }
+};
+template<> struct maker<large> {
+    static large make(int kind) { const int id = static_cast<int>(rng()); return {std::to_string(id) + " is a long name", id, maker<float>::make(kind)}; }
+};
+template<class T> std::uint64_t id_of(const T& x) { if constexpr (requires { x.id; }) return static_cast<std::uint64_t>(x.id) * 0x9e3779b97f4a7c15u; else return 0; }
+
 // ---- The queues ----
 
 template<class T, class Compare, class Container = std::vector<T>>
@@ -95,10 +122,14 @@ void check_same(std::priority_queue<T, Container, Compare>& a, vibes::priority_q
     CHECK(a.size() == b.size() && a.empty() == b.empty());
     if (!a.empty()) CHECK(a.top() == b.top());
 }
+// 'ids' is the difference that earlier pops made. Equal elements may have left in another order.
 template<class A, class B>
-void check_drain(A a, B b) {
-    for (; !a.empty(); a.pop(), b.pop()) CHECK(!b.empty() && a.size() == b.size() && a.top() == b.top());
-    CHECK(b.empty() && b.size() == 0);
+void check_drain(A a, B b, std::uint64_t ids = 0) {
+    for (; !a.empty(); a.pop(), b.pop()) {
+        CHECK(!b.empty() && a.size() == b.size() && a.top() == b.top());
+        ids += id_of(a.top()) - id_of(b.top());
+    }
+    CHECK(b.empty() && b.size() == 0 && ids == 0);
 }
 
 template<class T, class Compare, class Container = std::vector<T>>
@@ -108,6 +139,7 @@ void random_calls(int steps) {
     for (int kind = 0; kind < 4; ++kind) {
         std_queue a;
         our_queue b;
+        std::uint64_t gone = 0;
         const auto make = [&] { return maker<T>::make(kind == 3 ? static_cast<int>(below(3)) : kind); };
         for (int phase = 0; phase < 30; ++phase) {
             const auto pushes = below(101);
@@ -122,13 +154,14 @@ void random_calls(int steps) {
                     else if (i % 3 == 1) { a.emplace(x); b.emplace(x); }
                     else { auto y = x; a.push(std::move(x)); b.push(std::move(y)); }
                 } else {
+                    gone += id_of(a.top()) - id_of(b.top());
                     a.pop();
                     b.pop();
                 }
                 check_same(a, b);
             }
             if (phase % 3 == 0) {
-                check_drain(a, b);
+                check_drain(a, b, gone);
                 our_queue copy(b), assigned;
                 assigned.push(make());
                 assigned = b;
@@ -137,10 +170,10 @@ void random_calls(int steps) {
                 copy.push(a.empty() ? make() : a.top()); // A queue can be used again after it was moved from.
                 CHECK(copy.size() == 1);
                 copy = std::move(moved);
-                check_drain(a, copy);
-                check_drain(a, assigned);
+                check_drain(a, copy, gone);
+                check_drain(a, assigned, gone);
                 swap(assigned, moved);
-                check_drain(a, moved);
+                check_drain(a, moved, gone);
                 assigned.swap(b);
                 b = std::move(assigned);
                 auto& self = b;
@@ -162,8 +195,9 @@ void random_calls(int steps) {
         check_drain(pushed, c);
         check_drain(pushed, our_queue(c));
         // After a few pops the front is partly used.
-        for (std::size_t k = 0; k < n / 3; ++k) { pushed.pop(); c.pop(); }
-        check_drain(pushed, our_queue(c));
+        std::uint64_t gone = 0;
+        for (std::size_t k = 0; k < n / 3; ++k) { gone += id_of(pushed.top()) - id_of(c.top()); pushed.pop(); c.pop(); }
+        check_drain(pushed, our_queue(c), gone);
     }
     {
         std::vector<T> in(static_cast<std::size_t>(steps) * 10000);
@@ -359,6 +393,87 @@ void own_orders() {
     for (int due = 4; due > 0; --due, q.pop()) CHECK(q.top().first->due == due);
 }
 
+// ---- vibes::by ----
+
+struct only_moves { long key; std::unique_ptr<int> value; };
+void by_a_part() {
+    using std::greater, vibes::by;
+    static_assert(is_vector<small, by<&small::key>> == with_vectors);
+    static_assert(is_vector<large, by<&large::key, greater<>>> == with_vectors);
+    static_assert(is_vector<large, by<[](const large& x) { return std::pair(x.key, short(x.id)); }>> == with_vectors);
+    static_assert(!is_vector<large, by<&large::name>>); // The key is not a number.
+    static_assert(!is_vector<large, by<&large::key, backwards>>);
+    static_assert(!is_vector<large, by<[](const large& x) { return std::pair(x.key, long(x.id)); }>>); // The key is too long.
+    constexpr by<&small::key> less;
+    static_assert(less(small{9, 1}, small{1, 2}) && !less(small{1, 2}, small{9, 1}));
+    vibes::priority_queue<only_moves, std::vector<only_moves>, by<&only_moves::key>> q;
+    for (int i = 0; i < 1000; ++i) q.push({i * 7919 % 1000, std::make_unique<int>(i * 7919 % 1000)});
+    auto moved = std::move(q);
+    for (int i = 999; i >= 0; --i, moved.pop()) CHECK(moved.top().key == i && *moved.top().value == i);
+    // Elements of the queue itself, also when it has to grow.
+    vibes::priority_queue<large, std::vector<large>, by<&large::key>> own;
+    own.push(maker<large>::make(0));
+    for (int i = 0; i < 300; ++i) own.push(own.top());
+    for (; own.size() > 1; own.pop()) { const auto x = own.top(); own.pop(); CHECK(own.top() == x && own.top().id == x.id); if (own.size() == 1) break; }
+}
+
+// ---- Errors ----
+
+#if VIBES_TEST_PART == 5
+int until_error = -1; // Counts down with every copy and every block of memory.
+int alive = 0;
+void may_fail() { if (until_error > 0 && --until_error == 0) throw std::bad_alloc(); }
+struct fragile {
+    int key, id;
+    fragile(int k, int i) : key(k), id(i) { ++alive; }
+    fragile(const fragile& o) : key(o.key), id(o.id) { may_fail(); ++alive; }
+    fragile& operator=(const fragile&) = default;
+    ~fragile() { --alive; }
+    bool operator==(const fragile& o) const { return key == o.key; }
+};
+// A call that fails leaves the queue as it was.
+template<class T, class Compare, class Make>
+void failing_calls(Make make) {
+    {
+        std::priority_queue<T, std::vector<T>, Compare> a;
+        vibes::priority_queue<T, std::vector<T>, Compare> b;
+        int failed = 0;
+        std::uint64_t gone = 0;
+        for (int i = 0; i < 60000; ++i) {
+            const bool grows = i / 5000 % 2 == 0;
+            if (a.empty() || below(100) < (grows ? 60 : 40)) {
+                const T x = make();
+                until_error = below(3) == 0 ? static_cast<int>(1 + below(20)) : -1;
+                bool pushed = false;
+                try { b.push(x); pushed = true; } catch (const std::bad_alloc&) { ++failed; }
+                until_error = -1;
+                if (pushed) a.push(x);
+            } else {
+                gone += id_of(a.top()) - id_of(b.top());
+                a.pop();
+                b.pop();
+            }
+            check_same(a, b);
+            if (i % 50 == 0) {
+                const std::vector<T> in(20 + below(200), make());
+                until_error = static_cast<int>(1 + below(i % 100 == 0 ? 2 * a.size() + 2 : 5));
+                try {
+                    decltype(b) other(in.begin(), in.end());
+                    auto copy = b;
+                    other = b;
+                    b.swap(other);
+                } catch (const std::bad_alloc&) { ++failed; }
+                until_error = -1;
+                check_drain(a, b, gone);
+            }
+        }
+        CHECK(failed > 100);
+        check_drain(a, b, gone);
+    }
+    CHECK(alive == 0);
+}
+#endif
+
 void failures() {
     using queue = vibes::priority_queue<int>;
     static_assert(!std::is_nothrow_copy_assignable_v<queue>);
@@ -396,6 +511,23 @@ void plain_queues() {
 
 } // namespace
 
+#if VIBES_TEST_PART == 5
+[[gnu::noinline]] void* operator new(std::size_t n) {
+    may_fail();
+    if (void* const p = std::malloc(n)) return p;
+    throw std::bad_alloc();
+}
+[[gnu::noinline]] void* operator new(std::size_t n, std::align_val_t a) {
+    may_fail();
+    if (void* const p = std::aligned_alloc(static_cast<std::size_t>(a), (n + static_cast<std::size_t>(a) - 1) & -static_cast<std::size_t>(a))) return p;
+    throw std::bad_alloc();
+}
+[[gnu::noinline]] void operator delete(void* p) noexcept { std::free(p); }
+[[gnu::noinline]] void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+[[gnu::noinline]] void operator delete(void* p, std::align_val_t) noexcept { std::free(p); }
+[[gnu::noinline]] void operator delete(void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
+#endif
+
 int main() {
 #if VIBES_TEST_PART == 0
     which_are_vectors();
@@ -403,6 +535,7 @@ int main() {
     exact_floats();
     plain_queues();
     own_orders();
+    by_a_part();
     failures();
     interface<int, std::less<int>>();
     interface<std::pair<double, int>, std::greater<>>();
@@ -440,6 +573,17 @@ int main() {
     random_calls<int, std::less<int>, std::deque<int>>(6);
     random_calls<std::string, std::greater<>>(6);
     random_calls<std::shared_ptr<int>, std::less<>>(6);
+#elif VIBES_TEST_PART == 5
+    random_calls<small, vibes::by<&small::key>>(10);
+    random_calls<small, vibes::by<&small::key, std::greater<int>>>(6);
+    random_calls<middle, vibes::by<&middle::key, std::greater<>>>(10);
+    random_calls<large, vibes::by<&large::key>>(10);
+    random_calls<large, vibes::by<[](const large& x) { return static_cast<double>(x.key); }, std::ranges::greater>>(6);
+#if VIBES_VECTOR_QUEUE // std::priority_queue may lose an element when a copy fails.
+    failing_calls<fragile, vibes::by<&fragile::key>>([] { return fragile(static_cast<int>(below(1000)), static_cast<int>(rng())); });
+    failing_calls<int, std::less<>>([] { return static_cast<int>(rng()); });
+    failing_calls<std::pair<double, int>, std::greater<>>([] { return maker<std::pair<double, int>>::make(0); });
+#endif
 #endif
     std::puts("ok");
 }

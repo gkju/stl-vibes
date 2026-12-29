@@ -27,8 +27,15 @@ __extension__ using u128 = unsigned __int128;
 // The code of an element of more than 64 bits, compared by its high half first.
 struct wide {
     std::uint64_t high, low;
+    u128 number() const { return static_cast<u128>(high) << 64 | low; }
     friend bool operator<(const wide& a, const wide& b) { return a.high < b.high || (a.high == b.high && a.low < b.low); }
     friend bool operator<=(const wide& a, const wide& b) { return !(b < a); }
+};
+
+// The same, but only the high half counts.
+struct keyed : wide {
+    friend bool operator<(const keyed& a, const keyed& b) { return a.high < b.high; }
+    friend bool operator<=(const keyed& a, const keyed& b) { return a.high <= b.high; }
 };
 
 template<class B>

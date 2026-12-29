@@ -1,6 +1,6 @@
 #pragma once
 
-#include "detail/run_heap.hpp"
+#include "detail/queue_store.hpp"
 
 #include <concepts>
 #include <cstddef>
@@ -20,7 +20,15 @@
 // includes pairs with a pointer to your type for which you have written an operator<.
 // A std::less<std::pair<int, your_type*>> of your own isn't noticed.
 //
-// Elements come out in the same order as from std::priority_queue. Only -0.0 and 0.0,
+// For other types, vibes::by names the part that decides, if that is a number, a pointer or
+// a pair, tuple or array of them of up to 64 bits:
+//
+//     vibes::priority_queue<event, std::vector<event>, vibes::by<&event::time, std::greater<>>> queue;
+//
+// The heap then holds the keys, and the elements stay in one place until they leave. As in
+// std::priority_queue, elements with equal keys leave in any order, but not in the same one.
+//
+// Without vibes::by, elements come out in the same order as from std::priority_queue. Only -0.0 and 0.0,
 // which are equal, may trade places. The one difference in the interface is that a class
 // derived from a queue of the first kind has no protected members 'c' and 'comp'.
 
@@ -28,30 +36,57 @@ namespace vibes {
 namespace detail::queue {
 
 #if VIBES_VECTOR_QUEUE
-template<class T, class Container, class Compare>
+template<class T, class Container, class Compare, class... Choice>
 class vector_queue {
-    using coder = queue::coder<T, Compare>;
+    using store = queue::store<T, Compare>;
     using allocator = typename Container::allocator_type;
 
-    run_heap<typename coder::code> heap_;
-    T top_{}; // A copy of the first element, because top() returns a reference.
+    run_heap<typename store::code, Choice...> heap_;
+    store store_;
 
-    void read_top() { top_ = coder::from(heap_.first()); }
-    void take(const Container& c) {
-        if (c.empty()) return;
-        heap_.assign(c.size(), [at = c.data()]() mutable { return coder::to(*at++); });
+    VIBES_SORT_INLINE void read_top() {
+        store_.show(heap_.first());
+        if constexpr (store::owns) store_.expect(heap_.ahead(4));
+    }
+    // Fill an empty queue with n elements.
+    template<class Next>
+    void assign(std::size_t n, Next next) {
+        if constexpr (store::owns) {
+            store_.clear();
+            store_.reserve(n);
+            VIBES_TRY {
+                heap_.assign(n, [&] { return store_.put(next(), heap_); });
+            } VIBES_CATCH(...) {
+                store_.clear(true);
+                VIBES_THROW_AGAIN;
+            }
+        } else heap_.assign(n, [&] { return store_.put(next(), heap_); });
         read_top();
+    }
+    template<class U>
+    VIBES_SORT_INLINE void add(U&& x) {
+        const auto code = store_.put(std::forward<U>(x), heap_);
+        if constexpr (store::owns) {
+            VIBES_TRY {
+                if (heap_.push(code)) read_top();
+            } VIBES_CATCH(...) {
+                store_.drop(code);
+                VIBES_THROW_AGAIN;
+            }
+        } else if (heap_.push(code)) read_top();
+    }
+    void take(const Container& c) {
+        if (!c.empty()) assign(c.size(), [at = c.data()]() mutable -> const T& { return *at++; });
     }
     template<class I, class S>
     void take(I first, S last) {
         if constexpr (std::forward_iterator<I> && std::sized_sentinel_for<S, I>) {
             if (first == last) return;
-            heap_.assign(static_cast<std::size_t>(last - first), [&] {
-                const auto code = coder::to(static_cast<T>(*first));
+            assign(static_cast<std::size_t>(last - first), [&] {
+                T x(*first);
                 ++first;
-                return code;
+                return x;
             });
-            read_top();
         } else {
             for (; first != last; ++first) emplace(*first);
         }
@@ -71,14 +106,22 @@ public:
     using const_reference = typename Container::const_reference;
 
     vector_queue() = default;
-    vector_queue(const vector_queue&) = default;
-    vector_queue(vector_queue&& o) noexcept : top_(o.top_) { heap_.swap(o.heap_); }
-    vector_queue& operator=(const vector_queue&) = default;
-    vector_queue& operator=(vector_queue&& o) noexcept {
-        heap_ = std::move(o.heap_);
-        top_ = o.top_;
+    vector_queue(const vector_queue& o) : heap_(o.heap_) {
+        if constexpr (store::owns) store_.copy(o.store_, heap_);
+        else store_ = o.store_;
+    }
+    vector_queue(vector_queue&& o) noexcept { swap(o); }
+    vector_queue& operator=(const vector_queue& o) {
+        vector_queue copy(o);
+        swap(copy);
         return *this;
     }
+    vector_queue& operator=(vector_queue&& o) noexcept {
+        vector_queue taken(std::move(o));
+        swap(taken);
+        return *this;
+    }
+    ~vector_queue() { if constexpr (store::owns) store_.destroy(heap_); }
 
     // The comparison has no state, and the allocator is always std::allocator.
     explicit vector_queue(const Compare&) {}
@@ -111,20 +154,22 @@ public:
 
     [[nodiscard]] bool empty() const noexcept { return heap_.empty(); }
     [[nodiscard]] size_type size() const noexcept { return heap_.size(); }
-    [[nodiscard]] const_reference top() const noexcept { return top_; }
+    [[nodiscard]] const_reference top() const noexcept { return store_.first(); }
 
-    VIBES_SORT_INLINE void push(const value_type& x) {
-        if (heap_.push(coder::to(x))) read_top();
-    }
+    VIBES_SORT_INLINE void push(const value_type& x) { add(x); }
+    VIBES_SORT_INLINE void push(value_type&& x) { add(std::move(x)); }
     template<class... Args>
-    void emplace(Args&&... args) { push(value_type(std::forward<Args>(args)...)); }
+    void emplace(Args&&... args) { add(value_type(std::forward<Args>(args)...)); }
     void pop() {
         heap_.pop();
+        if constexpr (store::owns) store_.drop_first();
         if (!heap_.empty()) read_top();
+        else if constexpr (store::owns) store_.clear();
     }
     void swap(vector_queue& o) noexcept {
         heap_.swap(o.heap_);
-        std::swap(top_, o.top_);
+        if constexpr (store::owns) store_.swap(o.store_);
+        else std::swap(store_, o.store_);
     }
 };
 
@@ -133,7 +178,7 @@ public:
 template<class T, class Container, class Compare>
 struct pick_queue { using type = std::priority_queue<T, Container, Compare>; };
 #if VIBES_VECTOR_QUEUE
-template<class T, class Compare> requires(!std::same_as<T, bool> && has_code<T, Compare>) // vector<bool> is special.
+template<class T, class Compare> requires(!std::same_as<T, bool> && !std::is_void_v<store<T, Compare>>) // vector<bool> is special.
 struct pick_queue<T, std::vector<T>, Compare> { using type = vector_queue<T, std::vector<T>, Compare>; };
 #endif
 

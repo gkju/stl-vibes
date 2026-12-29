@@ -85,11 +85,13 @@ With GCC even an empty `stack` allocates 576 bytes, because an empty `deque` doe
 
 - **The front:** up to 32 or 64 sorted elements, the next ones to leave. `top` and `pop` only look here.
 - **The waiting room:** new elements that don't belong in the front yet, in any order. When there are enough for a node, they are sorted and join the heap.
-- **The heap:** no element of a node leaves before an element of its parent. When the front is empty, it takes the whole root. The gap moves down the heap, and on every level one vector merge of the two children fills it.
+- **The heap:** no element of a node leaves before an element of its parent. When the front is empty, it takes the whole root. The next new node fills the gap at the top: the gap moves down the heap, and on every level one vector merge of the two children fills it. If no new node is ready in time, the last node of the heap goes there.
 
 So 16 or 32 pops share one trip down the heap, and the trip never has to guess which child is larger. `std` makes one trip per pop, with a guess on every level.
 
 It works for numbers, pointers, and pairs, tuples and arrays of them, of up to 128 bits. Each element is turned into one unsigned number that sorts the same way, and back when it leaves. With your own comparison, nobody can look into it, so the queue is `std::priority_queue` itself.
+
+If one member of your type decides, `vibes::by<&event::time>` names it. The heap then holds only that key and the place where the element waits, so large elements never move. Small elements of 16 bytes, such as a distance and a vertex, travel with their key.
 
 <details>
 <summary>What we tried and left out</summary>
@@ -108,6 +110,9 @@ Nanoseconds to pop one element and push a later one, for 64-bit numbers, on a cl
 - **Eight children** make the heap a third as tall, but there is still one trip per pop, and every level waits for the one above it.
 - **The B-tree** gives away its first element cheaply, but every push searches the tree.
 - **Any comparison, with fewer branches:** 1.2 to 1.8 times as fast as `std` for random elements in medium queues, but up to 2 times slower when they come in order, which a processor learns to predict. So we left it out.
+- **Elements over 64 bits, exchanged by minimum and maximum:** 2 to 5% slower on average on the Xeon. Other processors may prefer it, so [variants.cpp](../bench/queue/variants.cpp) still times it.
+
+**Why AVX-512?** The same design with AVX2 took 1.14 times as long on average with Clang and 1.43 times with GCC. With plain loops it took twice as long, and `std::priority_queue` 2.3 to 2.6 times.
 
 </details>
 

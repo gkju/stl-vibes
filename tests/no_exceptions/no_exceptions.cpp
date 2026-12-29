@@ -47,6 +47,16 @@ void try_map(const char* name) {
     check(m.at(1) == 2, name);
 }
 
+struct job { std::uint32_t due; std::string name; };
+template<class Queue, class Make>
+void try_queue(const char* name, Make make) {
+    Queue q;
+    for (std::uint32_t i = 0; i < 5000; ++i) q.push(make(i));
+    Queue copy(q);
+    q.pop();
+    check(q.size() == 4999 && copy.size() == 5000, name);
+}
+
 } // namespace
 
 int main(int argc, char**) {
@@ -60,6 +70,8 @@ int main(int argc, char**) {
     try_text_set<vibes::fast_unordered_set>("fast_unordered_set");
     try_text_set<vibes::fastfast_unordered_set>("fastfast_unordered_set");
     try_text_set<vibes::set>("set");
+    try_queue<vibes::priority_queue<std::uint32_t>>("priority_queue", [](std::uint32_t i) { return i * 7; });
+    try_queue<vibes::priority_queue<job, std::vector<job>, vibes::by<&job::due>>>("priority_queue", [](std::uint32_t i) { return job{i * 7, text(i)}; });
     try_text_set<vibes::multiset>("multiset");
     try_text_set<vibes::fastset>("fastset");
     try_map<vibes::unordered_map>("unordered_map");

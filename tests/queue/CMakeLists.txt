@@ -25,7 +25,7 @@ function(queue_test part suffix)
   add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
-foreach(part 0 1 2 3 4) # Parts only spread the compile time.
+foreach(part 0 1 2 3 4 5) # Parts only spread the compile time.
   queue_test(${part} "" -march=${VIBES_ARCH})
   queue_test(${part} "_scalar" -DVIBES_DISABLE_SIMD)
 endforeach()
