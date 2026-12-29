@@ -981,7 +981,7 @@ private:
 
     template<class Q>
     static constexpr bool coded = Layout::leaf_guide == guide::number ? std::is_same_v<Q, Key>
-        : Layout::leaf_guide == guide::prefix && (std::is_same_v<Q, Key> || std::is_convertible_v<const Q&, std::string_view>);
+        : Layout::leaf_guide == guide::prefix && plain_text<Q>;
 
     template<class Q>
     static auto code_of(const Q& q) noexcept {

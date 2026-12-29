@@ -91,6 +91,10 @@ consteval guide pick_guide(std::size_t largest_copy) {
     return guide::follow;
 }
 
+// Queries that std::less<> compares with a string by their characters. Other types that
+// convert to std::string_view may have their own operator<, so the comparator must see them.
+template<class Q> constexpr bool plain_text = is_text<Q> || std::is_same_v<std::decay_t<Q>, char*> || std::is_same_v<std::decay_t<Q>, const char*>;
+
 // Ordered like the text itself wherever the first 8 bytes differ. Shorter text
 // is filled up with zeros.
 inline std::uint64_t prefix_of(std::string_view s) noexcept {
