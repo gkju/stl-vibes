@@ -124,6 +124,12 @@ Sets, maps and hash tables come in three versions, so you decide what to give up
 | `fastset`, `fastmap`, `fast_unordered_*` | Valid only until the container next changes, because elements move | Find their element again after a change. Not in `fastset` and `fastmap` with keys that aren't plain data of up to 16 bytes, such as strings |
 | `fastfastset`, `fastfastmap`, `fastfast_unordered_*` | Valid only until the container next changes | None. `for_each` visits the elements |
 
+Three more types give up something else, and win only where that fits. Their names are the opt-in, and [the benchmark page](bench/relaxed/README.md) says when to use which:
+
+- `growset` and `growmap` can't erase, and take only numbers, pointers, and pairs, arrays or structs of them as keys. Keys that are close stay close in memory.
+- `lazyset` and `lazymap` keep the order, but sort a part of it only when something walks there. For large sets that change more often than they are walked.
+- `smallmap` keeps its first two elements in the object itself, for programs with very many tiny maps.
+
 The iterators of the `fast` types differ from those of `std` in other ways too. The [ordered](wiki/bminus.md) and [hash](wiki/our-hash-tables.md) pages have the full rules. A relaxed type isn't always faster, so time both.
 
 ## pogo++: PGO for data structures
@@ -192,9 +198,10 @@ The [roadmap](ROADMAP.md) has the details.
 | Header | Contents |
 | --- | --- |
 | [set.hpp](include/vibes/set.hpp), [map.hpp](include/vibes/map.hpp) | `vibes::set`, `multiset`, `map` and `multimap`, following C++23 |
-| [fastset.hpp](include/vibes/fastset.hpp), [fastmap.hpp](include/vibes/fastmap.hpp), [fastbuffer.hpp](include/vibes/fastbuffer.hpp) | `fastset` and `fastfastset`, their maps, and [versions for sets that mostly change](wiki/bminus.md) |
+| [fastset.hpp](include/vibes/fastset.hpp), [fastmap.hpp](include/vibes/fastmap.hpp), [fastbuffer.hpp](include/vibes/fastbuffer.hpp) | `fastset` and `fastfastset`, their maps, and [versions for sets that mostly change](wiki/bminus.md), such as `lazyset` |
 | [unordered.hpp](include/vibes/unordered.hpp) | `vibes::unordered_set`, `unordered_multiset`, `unordered_map` and `unordered_multimap`, following C++23 |
 | [fast_unordered.hpp](include/vibes/fast_unordered.hpp) | `fast_unordered_*` and `fastfast_unordered_*`. They grow piece by piece, without long pauses. [Where they are slower than `std`](bench/unordered/README.md) |
+| [grow.hpp](include/vibes/grow.hpp), [small.hpp](include/vibes/small.hpp) | `growset` and `growmap`, which only grow, and `smallmap` for very many tiny maps. [When to use them](bench/relaxed/README.md) |
 | [distset.hpp](include/vibes/distset.hpp), [distmap.hpp](include/vibes/distmap.hpp) | Sorted containers for numbers that follow a pattern. Keys that don't follow it go to a tree inside. [Measurements](bench/distribution/README.md) |
 | [record.hpp](include/vibes/record.hpp), [tuned.hpp](include/vibes/tuned.hpp) | A recorder for the calls a program makes, and `tuned_set` and `tuned_map`, whose type [pogo++](tools/profile/profile.cpp) picks from the recording |
 | [algorithm.hpp](include/vibes/algorithm.hpp) | Search, filters, replacement, transforms, merges and sort. [What is vectorised](bench/sequence/README.md#current-coverage) |

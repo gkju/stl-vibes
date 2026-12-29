@@ -44,6 +44,7 @@ All versions use one B-tree that builds on Sergey Slotin's [B− tree](https://e
 | `fastset`, `fastmap` | Inside the tree, so they move | Lazy, not standard iterators | The default |
 | `fastfastset`, `fastfastmap` | Inside the tree, so they move | None | When the caller needs no iterators |
 | `fastwriteset`, `fastwritemap` | Inside the tree, and also moved by walks | None | When changes are far more common than walks in order |
+| `lazyset`, `lazymap` | The same | Lazy. The first walk after a change sorts the leaves it gets to | The same, for code that needs iterators |
 | `fastbufferset`, `fastbuffermap` | The same, and 16 changes wait outside the tree | None | The same for large sets, when nobody needs to know if a change did anything |
 | `set`, `map`, `multiset`, `multimap` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
 
@@ -74,6 +75,8 @@ The unordered containers are in `include/vibes`, and the [wiki](wiki/our-hash-ta
 | `unordered_set`, `unordered_map` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
 | `fast_unordered_set`, `fast_unordered_map` | Inside the table if they are small, so they move | Lazy. `*it` refers to the element until the next change | When pointers to elements need not last |
 | `fastfast_unordered_set`, `fastfast_unordered_map` | Inside the table if they are small, so they move | None | When the caller needs no iterators |
+| `growset`, `growmap` | Inside the table, near those with close keys | Lazy. `*it` has a copy of the key | When nothing is erased and keys are plain data |
+| `smallmap` | The first two in the object, and with more all of them in a `fast_unordered_map` | End with every change | For very many maps of up to two elements |
 
 The lazy iterators already do all three steps above. The one difference is an erased element: there is no next one in order, so the iterator goes on from the saved position.
 
