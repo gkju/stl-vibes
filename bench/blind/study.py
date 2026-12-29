@@ -313,8 +313,8 @@ def all_dependencies(study, package, version):
 # Building
 
 def jobs():
-    """Three jobs while somebody measures, else half of the machine."""
-    return 3 if lock_users(BENCH_LOCK)[0] else 16
+    """Few, because one compiler can take 5 GB, and a paused build keeps its memory."""
+    return 3
 
 
 def build_system(study, package, build):
