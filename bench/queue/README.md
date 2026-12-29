@@ -73,8 +73,8 @@ The CSV also has `double`, pairs of `int`, Clang, and Boost's heap with four chi
 
 ## Where it is slower
 
-- **Pushing elements in the order in which they leave**, in small and medium queues: up to 2.05 times the time of `std`, in a queue of 80 `int` with Clang (3.0 → 6.2 ns). `std` only compares with one parent there. From 1,500 elements GCC takes at most 1.13 times as long and Clang 1.5 times. The pops that follow are faster. Push and pop together take at most 1.11 times as long, for pairs of `double` and `int` in queues of 4 and 20 elements, and less time than `std` in every other row.
-- **Popping and pushing in a queue of 4 elements** of 64 bits or more: up to 1.12 times as long. Boost's heap is faster than both there.
+- **Pushing elements in the order in which they leave**, in small and medium queues: up to 2.05 times the time of `std` in the table above, in a queue of 80 `int` with Clang (3.0 → 6.2 ns). `std` only compares with one parent there. From 1,500 elements GCC takes at most 1.13 times as long and Clang 1.5 times. The pops that follow are faster. A second run with more sizes found worse ones: 2.6 times for pushes of pairs of `double` and `int` into a queue of 30, and for push and pop together 1.4 to 1.5 times just after such a queue passes 32 elements, when it allocates its first nodes. For `int`, push and pop together take at most 1.21 times as long from 2 elements on.
+- **Popping and pushing in a queue of 1 to 4 elements.** `std` needs only 0.6 to 6 ns with 1 to 3 elements. Ours needs 3 to 18 ns, so up to 5 times as long, and up to 7 times when a single number is replaced by a random one. With random new elements ours stays slower up to about 20 elements, by at most 5 ns from 6 elements on. With 4 elements of 64 bits or more, Boost's heap is faster than both.
 - **Pushing 2 million falling elements to pop only 10** with Clang: 0.68×. With GCC it is 1.38×.
 - **Huffman codes of 256 symbols** with GCC: 0.92×. With Clang it is faster.
 - **Top 10 of a stream** with GCC: 0.93×. Almost no element gets into that queue.

@@ -340,6 +340,11 @@ class run_heap {
             make_room();
             if (!(c <= limit_)) return false;
         }
+        if (front_ == 0) {
+            L::set(front_end()[-1], w - 1, c);
+            front_ = 1;
+            return true;
+        }
         const auto x = L::fill(c);
         auto at = -1 - static_cast<std::ptrdiff_t>(front_ / w);
         const auto front = front_end();
