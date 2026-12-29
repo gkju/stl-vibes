@@ -5283,3 +5283,103 @@ int main() {
     s.insert(&y);
     printf("%d\n", *v[0] + *v[1]);
 }
+
+//# lambda_in_lambda_keeps_argument: check
+int main() {
+    std::set<std::string> s{"a"};
+    const std::string* p = nullptr;
+    const auto look = [&](const std::string& x) { [&] { p = &x; }(); };
+    look(*s.begin());
+    for (int i = 0; i < 2000; ++i) s.insert(std::to_string(i));
+    printf("%s\n", p->c_str());
+}
+
+//# lambda_in_lambda_returns_argument: stable
+int main() {
+    std::map<int, long> m;
+    const auto look = [&](long& x) { return [&] { return [&] { return &x; }(); }(); };
+    long* p = look(m[1]);
+    fill(m);
+    printf("%ld\n", *p);
+}
+
+//# lambda_in_lambda_reads_argument: fast
+int main() {
+    std::map<int, long> m{{1, 2}};
+    std::vector<int> v{3, 1, 2};
+    const auto order = [&](const long& x) { std::sort(v.begin(), v.end(), [&](int a, int b) { return a * x < b * x; }); };
+    order(m[1]);
+    fill(m);
+    printf("%d\n", v[0]);
+}
+
+//# lambda_keeps_in_own_capture: check, check
+int main() {
+    std::map<int, long> m, n;
+    auto last = [p = static_cast<long*>(nullptr)](long* x) mutable {
+        if (x) p = x;
+        return p;
+    };
+    auto all = [v = std::vector<long*>()](long& x) mutable {
+        v.push_back(&x);
+        return v[0];
+    };
+    long other = 0;
+    last(&m[1]), all(n[1]);
+    fill(m), fill(n);
+    printf("%ld %ld\n", *last(nullptr), *all(other));
+}
+
+//# views_of_keys_assigned: check, check, check, check
+int main() {
+    std::map<std::string, int> a{{"a", 1}}, b = a, c = a, d = a;
+    std::optional<std::string_view> v;
+    std::pair<std::string_view, int> w;
+    std::tuple<std::string_view, int> x;
+    std::string_view y;
+    int n = 0;
+    v = a.begin()->first;
+    w = *b.begin();
+    x = *c.begin();
+    std::tie(y, n) = *d.begin();
+    for (auto* m : {&a, &b, &c, &d}) for (int i = 0; i < 2000; ++i) (*m)[std::to_string(i)] = i;
+    printf("%c %c %c %c\n", (*v)[0], w.first[0], std::get<0>(x)[0], y[0]);
+}
+
+//# views_of_keys_filled_in: stable, stable, stable
+void more(std::set<std::string>& s) { for (int i = 0; i < 2000; ++i) s.insert(std::to_string(i)); }
+int main() {
+    std::set<std::string> a{"a"}, b{"b"}, c{"c"};
+    std::vector<std::string_view> v(2);
+    std::fill(v.begin(), v.end(), *a.begin());
+    std::string_view w;
+    std::exchange(w, *b.begin());
+    const auto x = std::make_unique<std::string_view>(*c.begin());
+    more(a), more(b), more(c);
+    printf("%c %c %c\n", v[1][0], w[0], (*x)[0]);
+}
+
+//# views_of_keys_by_view: stable
+int main() {
+    std::unordered_map<std::string, int> m{{"a", 1}};
+    std::vector<std::string_view> v;
+    std::ranges::copy(m | std::views::keys, std::back_inserter(v));
+    for (int i = 0; i < 2000; ++i) m[std::to_string(i)] = i;
+    printf("%c\n", v[0][0]);
+}
+
+//# copies_of_keys: fast, fast
+int main() {
+    std::set<std::string> s{"a"};
+    std::map<std::string, int> m{{"b", 1}};
+    std::optional<std::string> a;
+    std::pair<std::string, int> b;
+    std::vector<std::string> c(2), d(s.begin(), s.end()), e;
+    a = *s.begin();
+    b = *m.begin();
+    std::fill(c.begin(), c.end(), *s.begin());
+    std::ranges::copy(m | std::views::keys, std::back_inserter(e));
+    const auto f = std::make_unique<std::string>(*s.begin());
+    for (int i = 0; i < 2000; ++i) s.insert(std::to_string(i)), m[std::to_string(i)] = i;
+    printf("%s %s %s %s %s %s\n", a->c_str(), b.first.c_str(), c[1].c_str(), d[0].c_str(), e[0].c_str(), f->c_str());
+}

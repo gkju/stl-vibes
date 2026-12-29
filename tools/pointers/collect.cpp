@@ -337,6 +337,7 @@ public:
         }
         // Forwards once more, to write down what is needed at each change and call.
         writing_ = true;
+        if (fn_) for (const auto* p : fn_->parameters()) if (const auto it = start.find(p); captured_.count(p) && it != start.end()) remember(p, it->second);
         for (const auto* b : order) {
             std::vector<vars> after(b->size());
             vars v = lost.count(b) ? vars{} : at_end(b);
@@ -378,7 +379,8 @@ public:
 
 private:
     bool method() const { const auto* m = dyn_cast_or_null<CXXMethodDecl>(fn_); return m && m->isInstance() && !m->getParent()->isLambda(); }
-    bool mine(const VarDecl* v) const { return fn_ && v->getDeclContext() == fn_; }
+    // What a lambda made for itself, as in [p = f()], stays from one call to the next.
+    bool mine(const VarDecl* v) const { return fn_ && v->getDeclContext() == fn_ && !v->isInitCapture(); }
 
     int number(const loan& l) {
         const auto [it, added] = numbers_.try_emplace(l, static_cast<int>(to_.table.size()));
@@ -770,6 +772,7 @@ private:
         // function sees what lambdas put in.
         if (!mine(v) || captured_.count(v)) if (v->hasLocalStorage() && (f_.carries(v->getType()) || halves(v)))
             add(r, {number({.from = loan::captured, .variable = f_.text((mine(v) ? "in " : "out ") + f_.key(v))})});
+        if (v->isInitCapture() && f_.carries(v->getType())) add(r, {number({.from = loan::captured, .variable = f_.text("in " + f_.key(v))})});
         return r;
     }
     // The questions below ask each other about the parts of an expression, often more
@@ -966,10 +969,13 @@ private:
     QualType element(QualType iterator) { return f_.following(iterator) == file::followed::other ? file::pointee(iterator) : type_arg(record(iterator), 0); }
     // Pointers to the elements of the range e, or from the iterator e on, in an object of the
     // library that is made from them: std::vector<std::string_view>(s.begin(), s.end()).
+    // Or to e itself, if it is a string and the object a std::optional<std::string_view>.
     loans made_from(const Expr* e, QualType to, const state& s) {
         const auto at = e->getType().getNonReferenceType();
         const auto* r = record(at);
         if (to.isNull() || !r || file::iterator_like(record(to)) || f_.contains(to, at)) return {};
+        if (file::in_ranges(r) && !file::iterator_like(r)) return record(to) && file::in_ranges(record(to)) ? loans{} : follow(value_or_content(e, s));
+        if (!e->isPRValue() && f_.carries(to) && !f_.carries(at) && !f_.container(r) && !file::iterator_like(r)) return itself(location(e, s));
         if (f_.container(r)) return f_.carries(at) && !views(to) ? loans{} : elements(which(e), false, false, name(e), e->getExprLoc());
         if (!file::iterator_like(r)) return {};
         const auto p = element(at);
@@ -1125,6 +1131,7 @@ private:
                 const bool by_reference = !a->isPRValue() && !copies && (t->isPointerType() ? f_.contains(at, t->getPointeeType()) || t->isVoidPointerType() : views(t) || file::iterator_like(record(t)));
                 if (by_reference) add(r, itself(location(a, s)));
                 if (!made && !copies) add(r, made_from(a, t, s));
+                if (in(n, {"make_unique", "make_shared"})) if (const auto p = type_arg(record(t), 0); !p.isNull() && (!record(p) || f_.foreign(record(p)))) add(r, made_from(a, p, s));
                 if (f_.carries(at)) {
                     const auto h = value_or_content(a, s);
                     add(r, in(n, {"prev", "next", "make_reverse_iterator"}) ? moved(h) : h);
@@ -1255,7 +1262,9 @@ private:
         const QualType t = left->getType();
         if (f_.container_in(t) && t->isPointerType()) if (const auto k = alias(left); !k.empty()) name_for(k, right);
         if (!f_.carries(t)) return;
-        store(left, value_or_content(right, s), s, true);
+        auto l = value_or_content(right, s);
+        if (const auto* r = record(t); r && f_.foreign(r) && !same(t, right->getType())) add(l, made_from(right, t, s));
+        store(left, l, s, true);
     }
     // Something is put into the object that e names.
     void store(const Expr* e, const loans& l, state& s, bool replace) {
