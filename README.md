@@ -67,7 +67,7 @@ Our headline numbers follow these rules:
 - **Hash containers are always the ones that keep the guarantees of `std`.** Real programs use those guarantees. An LRU cache, for example, keeps pointers to its elements.
 - **Ordered containers use the best of the three versions** for each program, because a relaxed one isn't always faster.
 - **An ordered container stays ordered.** Where a program never uses the order, a hash table can be faster, but swapping one in would compare two different things. No headline number does that.
-- **An ordered container is relaxed only where the code allows it.** A checker built on Clang reads the program and looks for pointers, references and iterators that are used after a change. We use a relaxed type only where it finds none, and only if the program's output stays the same. The checker can miss a use, for example in code that it doesn't read, so it is strong evidence but not a proof.
+- **An ordered container is relaxed only where the code allows it.** A [checker](tools/README.md) built on Clang reads the program and looks for pointers, references and iterators that are used after a change. We use a relaxed type only where it finds none, and only if the program's output stays the same. The checker can miss a use, for example in code that it doesn't read, so it is strong evidence but not a proof.
 - **Chosen on one input, timed on another.** The choice is made on training inputs, and stays fixed when we time.
 - **Both averages.** Next to the headline number we give the average with only the types that keep the guarantees of `std`.
 
@@ -106,7 +106,7 @@ With only the versions that keep the guarantees of `std`:
 - **Version:** the library at commit ff42d03. Changes merged after it are not in these numbers.
 - **Only the types change, with three exceptions:**
   - Assimp got one `reserve(64)`. It has an equality that calls some vertices equal although their hashes differ, which the standard forbids. Without the `reserve`, our smallest tables find one more match than `std`, and the output has one vertex fewer in 435,698.
-  - OpenFst is built without exceptions, so two `throw` statements in our library were changed to call the function that `std` calls there.
+  - OpenFst is built without exceptions, so two `throw` statements in our library were changed to call the function that `std` calls there. The library now compiles without exceptions as it is.
   - Gmsh keeps the hash containers of `std`, because its mesh depends on the order in which they are walked.
 
 </details>
