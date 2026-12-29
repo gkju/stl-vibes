@@ -45,6 +45,7 @@ With only the versions that keep the guarantees of `std`:
 - **Averages:** the geometric mean over the inputs of a program, then over the programs, so every program counts the same.
 - **Small differences can come from code layout.** Where the linker puts a function can change the time by several percent. So we take the median of five link orders for eight of the real programs. fastBPE, OpenFst, Clipper2 and the classic programs have one, so differences of a few percent there may mean nothing.
 - **Machine:** one core of a Ryzen 9 9950X3D with 32 MB of L3 cache, under WSL, with GCC 15.2 and `-O3 -march=znver5`. Gmsh also has `-ffp-contract=off`, in both versions.
+- **The clock wasn't fixed.** The CPU ran with boost on and its default power management. In every round the versions of a program ran back to back in random order, so slow changes of the clock should affect them about equally.
 - **Version:** the library at commit ff42d03. Changes merged after it are not in these numbers.
 - **Only the types change, with three exceptions.** The first two are no longer needed:
   - Assimp got one `reserve(64)`. It has an equality that calls some vertices equal although their hashes differ, which the standard forbids. Without the `reserve`, our smallest tables found one more match than `std` at that commit, and the output had one vertex fewer in 435,698. They now compare the hashes as well. At 34270aa Assimp runs unchanged, gives the same vertices as with `std`, and is 1.23× as fast.
