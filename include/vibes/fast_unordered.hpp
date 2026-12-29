@@ -691,8 +691,16 @@ public:
     // A copy of the element. Throws std::out_of_range if it is a map's and it
     // has been erased. A set's key is right here and needs no look at the table.
     reference operator*() const {
-        if constexpr (!is_map) return key();
-        else return reference(key(), table_->value_at(table_->seen_at(current())));
+        if constexpr (!is_map) return first_copy(key());
+        else {
+            if constexpr (std::is_same_v<key_type, std::string>)
+                if (changes_ == table_->changes_.n) [[likely]] {
+                    // The string here has just been written, so reading the same one in the table takes less time.
+                    decltype(auto) at = table_->seen_at(pos_);
+                    return reference(first_copy(table_->key_at(at)), table_->value_at(at));
+                }
+            return reference(key(), table_->value_at(table_->seen_at(current())));
+        }
     }
     pointer operator->() const {
         if constexpr (!is_map) return std::addressof(key());
@@ -732,7 +740,15 @@ private:
     void go(std::size_t pos) {
         pos_ = pos;
         changes_ = table_->changes_.n;
-        if (pos != npos) key_ = table_->key_at(table_->seen_at(pos));
+        if (pos != npos) take(table_->key_at(table_->seen_at(pos)));
+    }
+    void take(const key_type& k) {
+        if constexpr (std::is_same_v<key_type, std::string>)
+            if (k.size() <= 15) [[likely]] {
+                key_.emplace(first_copy(k));
+                return;
+            }
+        key_ = k; // Uses the memory of the key before.
     }
     // Where the element is now, or npos.
     std::size_t place() const {

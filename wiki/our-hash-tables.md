@@ -209,7 +209,7 @@ The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordere
 
 - Small elements move when the table grows, and it is up to the types which ones those are. What `get`, `at` and `operator[]` give you is good until the next insertion, erasure or `reserve`.
 - `*it` copies the element, and `it->second` copies the value. Use `get` for large values.
-- Each `fast` iterator holds a copy of its key. With strings of more than 15 characters, every `find`, `insert` and `++` may allocate, so `find` in a container with a few of them takes several times as long as in `std`. `contains`, `get`, `at` and `operator[]` copy nothing.
+- Each `fast` iterator holds a copy of its key. With strings of more than 15 characters, every `find`, `insert` and `++` may allocate, so `find` in a container with a few of them takes several times as long as in `std`. `contains`, `get`, `at` and `operator[]` copy nothing. A loop copies every key twice, once into the iterator and once into the element that `*it` returns. `it->second` and `it.key()` save the second copy, and `for_each` saves both.
 - There are no buckets. `bucket_count()` is the number of elements the table has room for, and `bucket(key)` and iterators over one bucket don't exist.
 - `begin()` skips over empty cells, so repeatedly erasing the first element of a big table is slow. `unordered` doesn't have this problem.
 
