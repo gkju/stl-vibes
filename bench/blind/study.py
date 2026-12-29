@@ -258,9 +258,24 @@ def make_tool(study, repository, commit):
     (study.work / 'tool' / 'commit').write_text(subprocess.run(['git', '-C', repository, 'rev-parse', commit], check=True, capture_output=True, text=True).stdout)
 
 
+def uncover(study, package):
+    """A folder that a layer creates hides the same folder in layers below. Where both llvm and the project's packages have it, both have to show."""
+    layers, count = study.work / 'layers', 0
+    for folder, names, _ in os.walk(layers / 'llvm'):
+        for name in names:
+            path = (pathlib.Path(folder) / name).relative_to(layers / 'llvm')
+            mine = layers / 'deps' / package / path
+            if mine.is_dir() and not mine.is_symlink() and not any((layers / below / path).exists() for below in ('base', 'packages')):
+                if 'user.overlay.opaque' in os.listxattr(mine):
+                    os.removexattr(mine, 'user.overlay.opaque')
+                    count += 1
+    return count
+
+
 def dependencies(study, package, version):
     if 'dependencies' not in study.state(package):
         done = install(study, f'deps/{package}', ['base', 'packages'], f'fakeroot-sysv apt-get -y -P nodoc --arch-only build-dep {package}={version}')
+        uncover(study, package)
         study.record(package, version=version, dependencies='ok' if done.returncode == 0 else done.stderr[-2000:])
     return study.state(package)['dependencies'] == 'ok'
 
@@ -427,7 +442,8 @@ def apply_tool(study, package, kind, options, leave):
     difference = subprocess.run(['diff', '-ru', '--no-dereference', source, tree], capture_output=True, text=True, errors='replace').stdout
     (logs / 'patch').write_text(difference)
     text = (logs / 'log').read_text(errors='replace')
-    facts = {'exit': done.returncode, 'cpu_s': round(done.cpu, 1), 'lines': len(re.findall(r'^\+(?!\+\+)', difference, re.M)),
+    unread = re.search(r'^(\d+ of \d+) files had errors', text, re.M)
+    facts = {'exit': done.returncode, 'cpu_s': round(done.cpu, 1), 'files_with_errors': unread[1] if unread else '', 'lines': len(re.findall(r'^\+(?!\+\+)', difference, re.M)),
              'becomes': {name: text.count(f'becomes {name}') for name in sorted(set(re.findall(r'becomes (vibes::\w+)', text)))}}
     return facts, [str(pathlib.Path(name).relative_to(tree)) for name in re.findall(rf'^\+\+\+ ({re.escape(str(tree))}/[^\t\n]+)', difference, re.M)]
 

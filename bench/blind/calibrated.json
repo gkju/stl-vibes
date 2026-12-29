@@ -58,5 +58,37 @@
     ]
    ]
   }
+ ],
+ "libgav1": [
+  {
+   "name": "gav1_decode",
+   "folder": "/study/build",
+   "measure": "wall",
+   "threads": 1,
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "commands": [
+    [
+     "/study/build/gav1_decode",
+     "-o",
+     "/study/scratch/out.yuv",
+     "/study/src/tests/data/five-frames.ivf"
+    ],
+    [
+     "/study/build/gav1_decode",
+     "-o",
+     "/study/scratch/out.yuv",
+     "/study/src/tests/data/one-frame-large-timestamp.ivf"
+    ],
+    [
+     "/study/build/gav1_decode",
+     "-o",
+     "/study/scratch/out.yuv",
+     "/study/src/tests/data/one-frame.ivf"
+    ]
+   ],
+   "repeat": 188
+  }
  ]
 }
