@@ -104,7 +104,7 @@ struct change {
 struct escape {
     loans held;
     sym where = 0, loc = 0;
-    bool named = false; // function::copies: holds no copy that has no name.
+    bool named = false; // function::copies: holds no copy that has no name. function::escapes: to a variable that a lambda shares.
     bool operator==(const escape&) const = default;
 };
 

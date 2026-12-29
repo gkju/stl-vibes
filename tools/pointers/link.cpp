@@ -762,7 +762,7 @@ private:
                 if (!nothing) for (auto& [k, i] : a_.places) if (i.declared && i.external) doubt(k, a_.text("can be reached by " + what), c.loc);
             }
         }
-        for (const auto& e : f.escapes) keep(find(id, e.held), e.where, e.loc);
+        for (const auto& e : f.escapes) if (!e.named) keep(find(id, e.held), e.where, e.loc); // The others are followed by their variable.
         for (const auto& e : f.copies) for (const auto& [r, o] : find(id, e.held)) {
             if (r.index >= 0 || !r.through_iterator) continue;
             for (const sym k : containers(r.of.key)) if (const auto i = a_.places.find(k); i != a_.places.end() && copies_keys(i->second) && !e.named)
