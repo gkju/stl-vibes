@@ -3,11 +3,13 @@
 // several levels deep. std::unordered_map::emplace allows most of this.
 #include "inspect.hpp"
 
+#include <array>
 #include <functional>
 #include <memory_resource>
 #include <optional>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifndef VIBES_TEST_PART
@@ -99,6 +101,8 @@ struct play {
     using Key = typename C::key_type;
     using value = typename C::value_type;
     static constexpr bool is_map = !std::is_same_v<Key, value>;
+    // Whether the end of an element runs the script. Here, because MSVC needs it outside of functions.
+    static constexpr bool tells = std::is_same_v<typename C::allocator_type, nosy<value>> || requires(value v) { v.serial; } || requires(value v) { v.second.serial; };
     static constexpr bool stable = requires(const C& c) { c.bucket_count(); c.begin(0); }; // Elements never move.
     static constexpr bool walks = requires(const C& c) { c.begin(); };
 
@@ -330,7 +334,6 @@ struct play {
     }
 
     static void remove(int k) {
-        constexpr bool tells = std::is_same_v<typename C::allocator_type, nosy<value>> || requires(value v) { v.serial; } || requires(value v) { v.second.serial; };
         restore<bool> e{erasing};
         const auto run = [&](auto f) {
             erasing = true;
@@ -343,7 +346,10 @@ struct play {
         };
         if (!erasable(k)) return;
         const std::size_t there = model->contains(k);
-        if (!walks || random(3) == 0) return run([&, q = search_for(k)] { CHECK(static_cast<std::size_t>(s->erase(q)) == there); });
+        if (!walks || random(3) == 0) {
+            const Key q = search_for(k); // Not in the lambda, because a copy of it could run the script.
+            return run([&] { CHECK(static_cast<std::size_t>(s->erase(q)) == there); });
+        }
         if constexpr (walks) {
             auto it = quietly([&] { return s->find(search_for(k)); });
             if (it == s->end()) return;

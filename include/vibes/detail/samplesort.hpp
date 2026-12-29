@@ -255,8 +255,8 @@ void permute(const classifier<O>& c, typename O::key* keys, std::size_t n, std::
         read[i] = std::max(write[i], std::min(round_up(at.begin[i + 1], size), filled));
     }
     c.dispatch([&](auto log, auto equal) {
-        const auto bucket_of = [&](const T* p) {
-            const auto b = _mm512_castsi512_si128(c.template classify<log(), equal()>(_mm512_loadu_si512(p)));
+        const auto bucket_of = [&](const T* p) { // MSVC can't call log and equal in here.
+            const auto b = _mm512_castsi512_si128(c.template classify<decltype(log)::value, decltype(equal)::value>(_mm512_loadu_si512(p)));
             return static_cast<std::size_t>(static_cast<unsigned>(_mm_cvtsi128_si32(b)));
         };
         T *held = work.swap[0], *spare = work.swap[1];

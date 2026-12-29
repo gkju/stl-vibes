@@ -623,20 +623,7 @@ public:
     }
     friend void swap(stable_table& a, stable_table& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
-    friend bool operator==(const stable_table& a, const stable_table& b) {
-        if (a.size() != b.size()) return false;
-        for (const_iterator x = a.begin(); x != a.end(); ++x) {
-            const const_iterator it = b.find_same(*x.at_);
-            if (it == b.end()) return false;
-            // The search has compared the keys with ==, unless the program chose something else.
-            if constexpr (!only_keys) {
-                if (!(*it == *x)) return false;
-            } else if constexpr (is_map) {
-                if (!(it->second == x->second)) return false;
-            }
-        }
-        return true;
-    }
+    friend bool operator==(const stable_table& a, const stable_table& b) { return a.equals(b); }
     template<class Pred>
     friend size_type erase_if(stable_table& t, Pred pred) {
         const size_type before = t.size();
@@ -650,6 +637,22 @@ public:
     // ------------------------------------------------------ buckets
 
 private:
+    // Not in the operator, because a friend of the table is no friend of its iterators.
+    bool equals(const stable_table& o) const {
+        if (size() != o.size()) return false;
+        for (const_iterator x = begin(); x != end(); ++x) {
+            const const_iterator it = o.find_same(*x.at_);
+            if (it == o.end()) return false;
+            // The search has compared the keys with ==, unless the program chose something else.
+            if constexpr (!only_keys) {
+                if (!(*it == *x)) return false;
+            } else if constexpr (is_map) {
+                if (!(it->second == x->second)) return false;
+            }
+        }
+        return true;
+    }
+
     // The table has no chains, so buckets are made up. There are exactly as many
     // as the table takes elements before it grows, so the standard's promises
     // about bucket_count() and max_load_factor() hold. All keys of a bucket have
@@ -712,9 +715,9 @@ public:
         friend class stable_table;
         const_local_iterator(const stable_table& t, size_type bucket) : table_(&t), shape_(t.shape_now()), bucket_(bucket) { advance(); }
         void advance() {
-            constexpr std::less<element*> before;
             element* next = nullptr;
             table_->each_in_bucket(shape_, bucket_, [&](element* e) {
+                const std::less<element*> before;
                 if ((!at_ || before(at_, e)) && (!next || before(e, next))) next = e;
             });
             at_ = next;

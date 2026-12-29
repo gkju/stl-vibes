@@ -44,9 +44,10 @@ void extremes() {
                     if (x == 0 && rng() % 2) x = -x;
                     if (round == 3 && rng() % 9 == 0) x = std::numeric_limits<T>::quiet_NaN();
                 }
-            CHECK(same(vibes::ranges::min(v), std::ranges::min(v)));
-            CHECK(same(vibes::ranges::max(v), std::ranges::max(v)));
-            CHECK(same(vibes::ranges::max(v, std::ranges::greater{}), std::ranges::max(v, std::ranges::greater{})));
+            const auto one_of = [&](T got, T plain, T of_std) { return same(got, plain) || (round == 3 && same(got, of_std)); };
+            CHECK(one_of(vibes::ranges::min(v), *plain_min(v.begin(), v.end(), std::less{}), std::ranges::min(v)));
+            CHECK(one_of(vibes::ranges::max(v), *plain_max(v.begin(), v.end(), std::less{}), std::ranges::max(v)));
+            CHECK(one_of(vibes::ranges::max(v, std::ranges::greater{}), *plain_max(v.begin(), v.end(), std::greater{}), std::ranges::max(v, std::ranges::greater{})));
             // With NaN there is no order, and the standard leaves the result open.
             if (round == 3) continue;
             const auto got = vibes::ranges::minmax(v), want = std::ranges::minmax(v);

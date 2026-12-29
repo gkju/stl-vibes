@@ -34,6 +34,9 @@ public:
 
     using core::core;
     map() = default;
+    // The core has the same constructor, but GCC 12 deduces map{...} only from one here.
+    map(std::initializer_list<value_type> values, const std::type_identity_t<Compare>& comp = Compare(), const std::type_identity_t<Allocator>& alloc = Allocator())
+        : core(values, comp, alloc) {}
     map(const map&) = default;
     map(map&&) = default;
     map(const map& o, const std::type_identity_t<Allocator>& alloc) : core(o, alloc) {}
@@ -122,6 +125,9 @@ public:
 
     using core::core;
     multimap() = default;
+    // The core has the same constructor, but GCC 12 deduces multimap{...} only from one here.
+    multimap(std::initializer_list<value_type> values, const std::type_identity_t<Compare>& comp = Compare(), const std::type_identity_t<Allocator>& alloc = Allocator())
+        : core(values, comp, alloc) {}
     multimap(const multimap&) = default;
     multimap(multimap&&) = default;
     multimap(const multimap& o, const std::type_identity_t<Allocator>& alloc) : core(o, alloc) {}

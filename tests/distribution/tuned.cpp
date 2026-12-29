@@ -45,7 +45,8 @@ int main(int argc, char**) {
             sum += static_cast<std::uint64_t>((*queue.begin()).first);
             queue.erase(queue.begin());
         }
-        const double at = static_cast<double>(rng()) / 4 + static_cast<double>(rng() % 1000) / 1024;
+        const double whole = static_cast<double>(rng()) / 4; // Apart, or the compiler may call rng in another order.
+        const double at = whole + static_cast<double>(rng() % 1000) / 1024;
         time.insert(at);
         if (const auto next = time.upper_bound(at / 3); next != time.end()) sum += static_cast<std::uint64_t>(*next * 2);
         event[{static_cast<float>(rng() % 1000000) / 64, static_cast<int>(rng() % 3)}] = i;

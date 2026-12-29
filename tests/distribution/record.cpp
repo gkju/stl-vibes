@@ -107,7 +107,11 @@ void damage(const std::string& path) {
 
 int main(int, char** argv) {
     const std::string path = std::string(argv[0]) + ".trace";
+#if defined(_WIN32)
+    _putenv_s("VIBES_TRACE", path.c_str());
+#else
     setenv("VIBES_TRACE", path.c_str(), 1);
+#endif
     std::size_t calls = 0, sites = 8;
     drive<std::set<int>>(calls);
     drive<std::map<std::int64_t, int>>(calls);
@@ -153,6 +157,8 @@ int main(int, char** argv) {
     {
         static_assert(std::is_nothrow_move_constructible_v<vibes::recorded_set<int>> == std::is_nothrow_move_constructible_v<std::set<int>>);
         std::vector<vibes::recorded_set<int>> v;
+        // Where moving a std::set may throw, as with MSVC, a growing vector copies its sets, and copies are logged.
+        if (!std::is_nothrow_move_constructible_v<std::set<int>>) v.reserve(100);
         for (int i = 0; i < 100; ++i) {
             v.emplace_back();
             v.back().insert(i);
@@ -190,7 +196,9 @@ int main(int, char** argv) {
         const auto& m = calls_of(r, there);
         CHECK(times(m, call::begin) == 2 && times(m, call::forward) == 2);
         std::size_t loads = 0, inserts = 0;
-        for (const auto& site : r.sites) if (site.containers.size() == 100) for (const auto c : site.containers) { // The sets in the vector.
+        CHECK(r.containers.size() > 100);
+        for (std::size_t c = r.containers.size() - 100; c < r.containers.size(); ++c) { // The sets in the vector, which were the last.
+            CHECK(r.containers[c].site == r.containers.back().site);
             loads += times(r.containers[c].calls, call::load);
             inserts += times(r.containers[c].calls, call::insert);
         }

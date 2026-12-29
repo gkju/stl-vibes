@@ -36,8 +36,10 @@ std::vector<T> values(std::mt19937& rng, int n, kind k) {
 template<class T, class C>
 void extremes(const std::vector<T>& v, bool numbers, C comp) {
     const auto a = v.begin(), b = v.end();
-    CHECK(vibes::min_element(a, b, comp) == std::min_element(a, b, comp));
-    CHECK(vibes::max_element(a, b, comp) == std::max_element(a, b, comp));
+    // With NaN the std of MSVC gives another answer than a loop. Without AVX-512 ours is that one.
+    const auto low = vibes::min_element(a, b, comp), high = vibes::max_element(a, b, comp);
+    CHECK(low == plain_min(a, b, comp) || (!numbers && low == std::min_element(a, b, comp)));
+    CHECK(high == plain_max(a, b, comp) || (!numbers && high == std::max_element(a, b, comp)));
     if (numbers) CHECK(vibes::minmax_element(a, b, comp) == std::minmax_element(a, b, comp));
 }
 
