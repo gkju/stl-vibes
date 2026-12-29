@@ -750,7 +750,7 @@ public:
             return rank_compare_few<Inclusive>(lo, hi, q, comp, stored);
         }
         else if constexpr (g == guide::number || g == guide::copy) return rank_compare_few<Inclusive>(0, n, q, comp, [&](int i) -> const Key& { return keys[i]; });
-        else return rank_compare_few<Inclusive>(0, n, q, comp, stored);
+        else return rank_compare_few<Inclusive, g == guide::follow && is_text<Key>>(0, n, q, comp, stored);
     }
     // Whether k is there. Otherwise p is where it belongs, for an insertion.
     template<class Compare>
@@ -766,6 +766,21 @@ public:
         } else if constexpr (Layout::leaf_guide == guide::prefix) {
             const auto code = code_of(k);
             const auto* codes = few_slots();
+#if !defined(__clang__)
+            // Programs often add a text again that is the only one so far. Without a search, the
+            // CPU need not wait for the answer before it reads the element. Clang puts this in
+            // the way of the other sizes, and gains little from it.
+            if (n == 1) {
+                const auto only = codes[0];
+                if (only != code) {
+                    p = dir == direction::up ? only < code : only > code;
+                    return false;
+                }
+                if (same_text(std::string_view(few_key(0)), std::string_view(k))) return true;
+                p = comp(few_key(0), k);
+                return false;
+            }
+#endif
             p = rank_fresh<false, dir, few::limit>(codes, n, code);
             return find_text<true>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
         } else p = rank_few<false>(k, comp);

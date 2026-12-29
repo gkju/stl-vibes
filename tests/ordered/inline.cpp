@@ -492,6 +492,7 @@ int main() {
         assign_lists(&downwards);
         element_requirements();
         first_bytes();
+        own_order_texts<vibes::fastset>();
         short_texts<vibes::fastset, std::less<>>();
         short_texts<vibes::fastset, std::greater<std::string>>();
     }

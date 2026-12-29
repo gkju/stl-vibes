@@ -106,6 +106,39 @@ void short_texts() {
     }
 }
 
+// Small sets of texts with an order of their own, which can't be searched by the first
+// bytes: every size up to 9, every key and every gap, and every place for a new key.
+struct by_text {
+    bool operator()(const std::string& a, const std::string& b) const { return a < b; }
+};
+template<template<class...> class Set>
+void own_order_texts() {
+    const auto text = [](int i) { return std::string(static_cast<std::size_t>(i % 3) * 9, 'x').insert(0, 1, static_cast<char>('a' + i)); };
+    for (int n = 0; n < 10; ++n) for (int q = 0; q <= 2 * n; ++q) { // The set has the odd ones.
+        Set<std::string, by_text> s;
+        std::set<std::string, by_text> model;
+        for (int i = 0; i < n; ++i) {
+            const std::string k = text(2 * ((i * 7 + q) % n) + 1); // 7 has no factor in common with most sizes.
+            CHECK(static_cast<bool>(s.insert(k).second) == model.insert(k).second);
+        }
+        for (int i = 0; i < n; ++i) CHECK(static_cast<bool>(s.insert(text(2 * i + 1)).second) == model.insert(text(2 * i + 1)).second);
+        const std::string k = text(q);
+        const auto same = [&] {
+            CHECK(s.size() == model.size() && s.contains(k) == model.contains(k) && (s.find(k) != s.end()) == model.contains(k));
+            CHECK(std::distance(s.begin(), s.lower_bound(k)) == std::distance(model.begin(), model.lower_bound(k)));
+            CHECK(std::distance(s.begin(), s.upper_bound(k)) == std::distance(model.begin(), model.upper_bound(k)));
+            auto m = model.begin();
+            for (const auto& x : s) CHECK(m != model.end() && x == *m++);
+        };
+        same();
+        const auto r = s.insert(k);
+        CHECK(r.second == model.insert(k).second && *r.first == k);
+        same();
+        CHECK(s.erase(k) == 1 && model.erase(k) == 1);
+        same();
+    }
+}
+
 // The cases multiply compile time, so the build splits them into parts.
 #ifndef VIBES_TEST_PART
 #define VIBES_TEST_PART -1
