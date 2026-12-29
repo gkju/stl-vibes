@@ -5489,3 +5489,59 @@ int main() {
     for (int i = 9; i < 2000; ++i) a.insert(std::to_string(i)), b.insert(std::to_string(i)), c[i];
     printf("%c%c%c %d\n", v[0].name[0], w[0].name[0], u->name[0], v[0].more);
 }
+
+//# back_from_the_end: fast, fast, fast, fast, fast
+int main() {
+    std::set<int> a{1, 2, 3};
+    std::map<int, int> b{{1, 2}, {3, 4}};
+    std::set<int> c{1, 2, 3}, d{1, 2, 3}, e{1, 2, 3};
+    auto i = c.end();
+    std::advance(i, -2);
+    int back = -1;
+    printf("%d %d %d %d %d\n", *std::prev(a.end()), std::prev(b.end(), 2)->second, *i, *std::next(d.end(), back), *std::prev(e.rend()));
+}
+
+//# back_in_a_template: fast, fast, fast
+template <class C>
+auto& last(C& c) { return *std::prev(c.end()); }
+struct ids {
+    const auto& all() const { return in; }
+    std::set<int> in{1, 2, 3};
+};
+int main() {
+    std::map<int, int> a{{1, 2}, {3, 4}};
+    std::set<std::pair<int, int>> b{{1, 2}, {3, 4}};
+    auto greatest = [](auto i) { return *std::prev(i); };
+    printf("%d %d %d\n", last(a).second, greatest(b.end()).second, *std::prev(ids().all().end()));
+}
+
+//# back_through_a_view: fast, fast
+int main() {
+    std::map<int, int> a{{1, 2}, {3, 4}};
+    std::set<int> b{1, 2, 3};
+    auto v = a | std::views::transform([](const auto& x) -> const int& { return x.second; });
+    auto w = b | std::views::filter([](int x) { return x < 3; });
+    printf("%d %d\n", *std::prev(v.end()), *std::prev(w.end()));
+}
+
+//# kind_of_iterator: fast, fast
+template <class I>
+int kind(I) {
+    if constexpr (std::is_base_of_v<std::bidirectional_iterator_tag, typename std::iterator_traits<I>::iterator_category>) return 2;
+    else return 1;
+}
+int main() {
+    std::set<int> a{1, 2, 3}, b{1, 2, 1, 2};
+    const int two[] = {1, 2};
+    printf("%d %d\n", kind(a.begin()), *std::find_end(b.begin(), b.end(), two, two + 2));
+}
+
+//# only_forward: fast, fast
+int main() {
+    std::set<int> a{1, 2, 3};
+    std::map<int, int> b{{1, 2}, {3, 4}};
+    auto i = b.begin();
+    std::advance(i, 1);
+    printf("%d %d %d %d\n", *std::next(a.begin()), *std::next(a.begin(), a.size() / 2), i->second, *--a.end());
+    for (auto r = std::make_reverse_iterator(a.end()); r != std::make_reverse_iterator(a.begin()); ++r) printf("%d\n", *r);
+}
