@@ -164,6 +164,7 @@ struct lazy_layout {
     struct key_cells : cells<Key, leaf_capacity> {
         std::uint8_t count;
         bool sorted; // If not, the keys may still happen to be in order.
+        bool late;   // Not sorted, but all keys except the last one are.
         void pad(int, int = 0) noexcept {}
     };
     struct alignas(64) leaf {
@@ -173,6 +174,7 @@ struct lazy_layout {
         void clear() noexcept {
             keys.count = 0;
             keys.sorted = true;
+            keys.late = false;
         }
         index free_link() const noexcept {
             index i;
@@ -185,6 +187,7 @@ struct lazy_layout {
             if (o.keys.count) move(*this, 0, o, 0, o.keys.count, 0);
             keys.count = o.keys.count;
             keys.sorted = o.keys.sorted;
+            keys.late = o.keys.late;
         }
     };
     static_assert(sizeof(key_cells) == leaf_slots * sizeof(Key)); // The searches read the count's cell too.
@@ -209,6 +212,7 @@ struct lazy_layout {
     static void order(const leaf& l) noexcept {
         if (l.keys.sorted) return;
         leaf& in = const_cast<leaf&>(l);
+        if (l.keys.late) return put_in_place(in);
         if (l.keys.count <= leaf_slots / 4) sort<leaf_slots / 4>(in);
         else if (l.keys.count <= leaf_slots / 2) sort<leaf_slots / 2>(in);
         else sort<leaf_slots>(in);
@@ -223,7 +227,11 @@ struct lazy_layout {
         if (l.keys.sorted) {
             l.keys.move_down(p + n, l.keys.count, n);
             l.mapped.move_down(p + n, l.keys.count, n);
-        } else if (const int last = l.keys.count - 1; p != last) {
+        } else {
+            const int last = l.keys.count - 1;
+            l.keys.sorted = l.keys.late && p == last;
+            l.keys.late = false;
+            if (p == last) return;
             l.keys.take_one(p, l.keys, last);
             l.mapped.take_one(p, l.mapped, last);
         }
@@ -234,7 +242,11 @@ struct lazy_layout {
     }
     // At the end, or anywhere that keeps a sorted leaf in order.
     static void put(leaf& l, int p, Key&& k, Mapped&& m) noexcept {
-        if (p > 0 && p == l.keys.count) l.keys.sorted &= Compare()(l.keys[p - 1], k);
+        if (p > 0 && p == l.keys.count) {
+            const bool after = Compare()(l.keys[p - 1], k);
+            l.keys.late = l.keys.sorted && !after;
+            l.keys.sorted &= after;
+        }
         l.keys.make(p, k);
         l.mapped.make(p, std::move(m));
     }
@@ -247,6 +259,21 @@ private:
     static std::uint64_t both(std::uint32_t low, std::uint32_t high) noexcept { return low | std::uint64_t{high} << slots; }
     static std::uint64_t alive(const leaf& l) noexcept { return (std::uint64_t{1} << l.keys.count) - 1; }
 
+    // The last key is the only one that isn't in its place. Programs that look at a set after each change get here, and
+    // sorting everything would take several times as long.
+    [[gnu::noinline]] static void put_in_place(leaf& l) noexcept {
+        const int last = l.keys.count - 1;
+        const Key k = l.keys[last];
+        const int p = std::popcount(both(before_mask<false, dir>(l.keys.at, k), before_mask<false, dir>(l.keys.at + slots, k)) & ((std::uint64_t{1} << last) - 1));
+        decltype(l.mapped) one;
+        one.take_one(0, l.mapped, last);
+        l.keys.move_up(p, last, 1);
+        l.mapped.move_up(p, last, 1);
+        l.keys.make(p, k);
+        l.mapped.take_one(p, one, 0);
+        l.keys.sorted = true;
+        l.keys.late = false;
+    }
     template<int Cells> // At least as many as are in use.
     [[gnu::noinline]] static void sort(leaf& l) noexcept {
         using net = network<Key, dir, is_map>;
@@ -287,8 +314,9 @@ private:
             l.mapped.take(0, moved, 0, n);
         }
         store(l.keys.at, k);
-        l.keys.count = static_cast<std::uint8_t>(n);
+        l.keys.count = static_cast<std::uint8_t>(n); // The keys were stored over all three.
         l.keys.sorted = true;
+        l.keys.late = false;
     }
 };
 

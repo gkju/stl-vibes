@@ -60,9 +60,9 @@ private:
 // change what it reads during a loop over iterators. for_each never compares while
 // it walks. Keys and values must not use the map from their own constructors or
 // destructors. vibes::map allows that.
-template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
-class fastmap : public detail::bminus::map_part<detail::bminus::lazy_core<Key, T, Compare, Allocator>, Key, T> {
-    using core = detail::bminus::map_part<detail::bminus::lazy_core<Key, T, Compare, Allocator>, Key, T>;
+template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>, class Layout = detail::bminus::inline_layout<Key, T, Compare>>
+class fastmap : public detail::bminus::map_part<detail::bminus::lazy_core<Key, T, Compare, Allocator, Layout>, Key, T> {
+    using core = detail::bminus::map_part<detail::bminus::lazy_core<Key, T, Compare, Allocator, Layout>, Key, T>;
 
 public:
     using typename core::iterator;
@@ -224,5 +224,10 @@ private:
 // rules are those of fastwriteset, for results that refer to values too.
 template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
 using fastwritemap = fastfastmap<Key, T, Compare, Allocator, detail::bminus::write_layout<Key, T, Compare>>;
+
+// fastwritemap with the iterators of fastmap. The rules are those of lazyset. Sorting a leaf also
+// moves values, so a reference to one ends when anything walks the map, too.
+template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
+using lazymap = fastmap<Key, T, Compare, Allocator, detail::bminus::write_layout<Key, T, Compare>>;
 
 } // namespace vibes

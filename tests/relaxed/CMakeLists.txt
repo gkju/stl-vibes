@@ -30,3 +30,7 @@ foreach(part RANGE 3) # Parts only spread the compile time.
   relaxed_test(grow ${part} "_scalar" -DVIBES_DISABLE_SIMD)
   relaxed_test(grow ${part} "_bits" -march=${VIBES_ARCH} -DVIBES_GROW_BITS_FROM=4096) # As in large tables.
 endforeach()
+foreach(part RANGE 1)
+  relaxed_test(lazy ${part} "" -march=${VIBES_ARCH})
+  relaxed_test(lazy ${part} "_scalar" -DVIBES_DISABLE_SIMD)
+endforeach()

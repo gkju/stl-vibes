@@ -248,6 +248,7 @@ public:
     bool seek_nearby(cursor& c, const Key& k, const Compare& comp) const requires(!pinned) {
         if (height_ <= 0 || !rest().leaves.holds(c.leaf)) return false; // With one leaf, seek() is as short.
         const leaf& l = at(c.leaf);
+        if constexpr (lazy && Inclusive) Layout::order(l); // What comes next is only known in order.
         const auto same = [&](int p) { return holds(c.leaf, p, k, code_of(k), comp); };
         if (same(c.pos) && !comp(Layout::key(l, c.pos), k)) c.pos += Inclusive;
         else {
@@ -348,6 +349,8 @@ public:
         ++l.keys.count;
         ++size_;
     }
+    // Whether the keys of a leaf are known to be in order.
+    bool in_order(handle i) const noexcept requires(lazy) { return small() || at(i).keys.sorted; }
     bool can_erase_here(handle i) const noexcept requires(lazy) { return at(i).keys.count > leaf_least; }
     void erase_here(handle i, int p) noexcept requires(lazy) {
         leaf& l = at(i);

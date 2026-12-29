@@ -21,9 +21,9 @@ namespace vibes {
 //
 // Keys must not use the set from their own constructors or destructors. vibes::set
 // allows that.
-template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
-class fastset : public detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator> {
-    using core = detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator>;
+template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>, class Layout = detail::bminus::inline_layout<Key, detail::bminus::none, Compare>>
+class fastset : public detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator, Layout> {
+    using core = detail::bminus::lazy_core<Key, detail::bminus::none, Compare, Allocator, Layout>;
 
 public:
     using typename core::iterator;
@@ -139,5 +139,16 @@ private:
 // or std::greater. With anything else it works like fastfastset.
 template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
 using fastwriteset = fastfastset<Key, Compare, Allocator, detail::bminus::write_layout<Key, detail::bminus::none, Compare>>;
+
+// fastwriteset with the iterators of fastset. Whoever changes the set does nothing for them,
+// so changes cost the same as without. The iterators pay instead: the first walk after a
+// change sorts the leaves it gets to. The two rules above hold here too, and as in fastset,
+// an iterator finds its element again after a change. With keys that lazy leaves can't
+// hold it is the same as fastset.
+//
+// erase(it) returns an iterator that only looks for the next element when it is used, so a
+// program that drops it pays nothing.
+template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
+using lazyset = fastset<Key, Compare, Allocator, detail::bminus::write_layout<Key, detail::bminus::none, Compare>>;
 
 } // namespace vibes

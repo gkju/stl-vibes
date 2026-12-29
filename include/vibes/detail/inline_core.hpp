@@ -586,6 +586,9 @@ class lazy_iterator {
     using Key = typename Core::key_type;
     using Mapped = typename Core::mapped_or_none;
     static constexpr bool is_map = !std::is_same_v<Mapped, none>;
+    // Whether leaves get sorted only when they are walked. That moves elements without a change of version, so
+    // the iterator then goes by its key and takes its position as a guess.
+    static constexpr bool unsorted = Core::tree_type::lazy;
     struct key_only { using value_type = Key; };
     struct both { using value_type = std::pair<Key, Mapped>; };
     // Whether ++ is inlined by force. Clang gains from that for all keys, but GCC loses in sets of narrow ones.
@@ -632,6 +635,7 @@ public:
     // Inlined by force, with real calls only for the rare steps. If those saw the
     // iterator's address, it would have to live in memory in every loop.
     [[gnu::always_inline]] lazy_iterator& operator++() {
+        if constexpr (unsorted) return step_sorting();
         if constexpr (!short_step) return step();
         if (version_ == core_->version_) [[likely]] {
             if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] {
@@ -651,6 +655,7 @@ public:
         return set(l, p);
     }
     lazy_iterator& operator--() {
+        if constexpr (unsorted) if (leaf_ != nowhere) set(core_->template bound<false>(key_));
         const auto [l, p] = place();
         if (l != nowhere && p > 0) return set(l, p - 1);
         auto c = Core::past_end();
@@ -671,6 +676,7 @@ public:
     lazy_iterator operator--(int) { auto old = *this; --*this; return old; }
 
     [[gnu::always_inline]] friend bool operator==(const lazy_iterator& a, const lazy_iterator& b) {
+        if constexpr (unsorted) return a.same(b);
         const auto [l, p] = a.place();
         const auto [m, q] = b.place();
 #if defined(__clang__)
@@ -684,7 +690,7 @@ public:
 
 private:
     template<class, bool> friend class lazy_iterator;
-    template<class, class, class, class> friend class lazy_core;
+    template<class, class, class, class, class> friend class lazy_core;
     struct spot { index leaf; int pos; };
 
     lazy_iterator(const Core* core, index l, int p) : core_(core) { set(l, p); }
@@ -701,14 +707,45 @@ private:
     }
     // Where the iterator is now. Leaves it unchanged, so reading stays thread-safe.
     [[gnu::always_inline]] spot place() const {
-        if (!core_ || leaf_ == nowhere || version_ == core_->version_) [[likely]] return {leaf_, pos_};
+        if (!core_ || leaf_ == nowhere || (version_ == core_->version_ && here_still())) [[likely]] return {leaf_, pos_};
         return look<false>(core_, leaf_, pos_, remembered());
+    }
+    [[gnu::always_inline]] bool here_still() const noexcept {
+        if constexpr (unsorted) return core_->tree_.keys(leaf_)[pos_] == key_;
+        else return true;
+    }
+    [[gnu::always_inline]] lazy_iterator& step_sorting() requires unsorted {
+        if (version_ == core_->version_ && here_still()) [[likely]] {
+            if (core_->tree_.in_order(leaf_)) [[likely]] {
+                if (pos_ + 1 < core_->tree_.count(leaf_)) [[likely]] {
+                    key_ = core_->tree_.keys(leaf_)[++pos_];
+                    return *this;
+                }
+                if (core_->tree_.small()) return set(nowhere, 0);
+            }
+        }
+        if (version_ == erased) [[unlikely]] {
+            *this = now();
+            if (leaf_ == nowhere) return *this;
+        }
+        const auto [l, p] = look<true>(core_, leaf_, pos_, key_);
+        return set(l, p);
+    }
+    // Two valid iterators of one container are equal if their keys are.
+    [[gnu::always_inline]] bool same(const lazy_iterator& o) const requires unsorted {
+        const lazy_iterator a = now(), b = o.now();
+        return a.leaf_ == nowhere || b.leaf_ == nowhere ? a.leaf_ == b.leaf_ : a.key_ == b.key_;
+    }
+    [[gnu::always_inline]] lazy_iterator now() const requires unsorted {
+        if (!core_ || leaf_ == nowhere || version_ == core_->version_) [[likely]] return *this;
+        const auto [l, p] = look<false>(core_, leaf_, pos_, key_);
+        return lazy_iterator(core_, l, p);
     }
     // Not inlined, and the key is passed by value: otherwise every comparison of
     // iterators carries a search, and loops that change nothing get slower.
     template<bool Inclusive>
     static spot look(const Core* core, index l, int p, std::conditional_t<remembers, Key, const Key&> k) {
-        if constexpr (Core::layout::leaf_guide == guide::number) return look_at_numbers<Inclusive>(core, l, p, k);
+        if constexpr (Core::layout::leaf_guide == guide::number && !unsorted) return look_at_numbers<Inclusive>(core, l, p, k);
         else return look_with_comp<Inclusive>(core, l, p, k);
     }
     // Pure, as no comparison of the user's is called. GCC does not see that, because
@@ -733,6 +770,9 @@ private:
     template<class Cursor>
     lazy_iterator& set(const Cursor& c) { return set(c.leaf, c.pos); }
 
+    // Stands in for a version: the key was erased, and the iterator means the element after it.
+    static constexpr std::size_t erased = ~std::size_t{0};
+
     const Core* core_ = nullptr;
     std::size_t version_ = 0;
     index leaf_ = nowhere; // nowhere is the end, also after a change.
@@ -740,10 +780,10 @@ private:
     [[no_unique_address]] std::conditional_t<remembers, Key, none> key_{};
 };
 
-// The iterator part of the interface, for fastset and fastmap.
-template<class Key, class Mapped, class Compare, class Allocator>
-class lazy_core : public inline_core<Key, Mapped, Compare, Allocator> {
-    using core = inline_core<Key, Mapped, Compare, Allocator>;
+// The iterator part of the interface, for fastset and fastmap, and lazyset and lazymap.
+template<class Key, class Mapped, class Compare, class Allocator, class Layout = inline_layout<Key, Mapped, Compare>>
+class lazy_core : public inline_core<Key, Mapped, Compare, Allocator, Layout> {
+    using core = inline_core<Key, Mapped, Compare, Allocator, Layout>;
     template<class, bool> friend class lazy_iterator;
 
 protected:
@@ -751,6 +791,7 @@ protected:
 
 public:
     using mapped_or_none = Mapped;
+    using tree_type = typename core::tree;
     using const_iterator = lazy_iterator<lazy_core, true>;
     using iterator = std::conditional_t<core::is_map, lazy_iterator<lazy_core, false>, const_iterator>;
     using reverse_iterator = std::reverse_iterator<iterator>;
@@ -820,7 +861,13 @@ protected:
 
 private:
     template<class It>
-    It first() const noexcept { return It(this, this->tree_.front(), 0); }
+    It first() const noexcept {
+        if constexpr (core::tree::lazy) {
+            cursor c;
+            this->tree_.first(c); // Sorts the leaf.
+            return It(this, c);
+        } else return It(this, this->tree_.front(), 0);
+    }
     template<class It>
     [[gnu::always_inline]] It find_key(const Key& k) const {
         int p = 0;
@@ -833,6 +880,7 @@ private:
         return c.leaf != nowhere && !this->comp_(q, this->tree_.key(c)) ? It(this, c) : It(this, nowhere, 0);
     }
     iterator erase_from(const const_iterator& it, size_type n) {
+        if constexpr (core::tree::lazy) if (n == 1 && !this->tree_.small()) return erase_here(it);
         const auto [l, p] = it.place();
         cursor c;
         c.leaf = l;
@@ -840,6 +888,21 @@ private:
         bool complete = false;
         this->remove_run(c, n, complete);
         return iterator(this, c);
+    }
+    // Unless the next element is easy to tell, the result only knows the key that it comes after. Most programs that
+    // erase an element they have found drop the result, and shouldn't pay for a sorted leaf.
+    iterator erase_here(const const_iterator& it) requires core::tree::lazy {
+        const auto [l, p] = it.place();
+        const Key k = this->tree_.keys(l)[p];
+        iterator next(this, l, p);
+        next.version_ = iterator::erased;
+        if (this->tree_.can_erase_here(l)) {
+            this->destroy(l, p);
+            this->tree_.erase_here(l, p);
+            ++this->version_;
+            if (this->tree_.in_order(l) && p < this->tree_.count(l)) next.set(l, p);
+        } else this->remove(k);
+        return next;
     }
 };
 
