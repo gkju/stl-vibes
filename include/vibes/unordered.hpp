@@ -694,6 +694,16 @@ private:
         if (size() <= 20 && long_text(q)) return look_by_key(q); // As std does. The hash alone would take longer.
         return look_up(q, hash_with(hash_, q));
     }
+#if !defined(__clang__)
+    // Among a few texts. In a call of its own, so that the searches in a table keep their registers.
+    [[gnu::noinline]] place_of look_among_few(const Key& k) const {
+        if (!side_by_side()) [[unlikely]] return look_through_keys(k);
+        element* e = arena_.first()->at(0);
+        for (std::size_t i = 0, n = size(); i != n; ++i, ++e)
+            if (same_text(k, types::key_of(e->value))) return {e, i};
+        return {};
+    }
+#endif
     template<class Q>
     place_of look_up(const Q& q, std::uint64_t h) const {
         const std::size_t pos = search(q, h);
@@ -801,11 +811,35 @@ private:
             return static_cast<bool>(equal_(types::key_of(e->value), q));
         });
     }
+#if defined(__clang__)
+    // Clang inlines this well by itself, and makes slower code if it is split.
     template<class It>
-#if defined(_MSC_VER) && !defined(__clang__)
+    It find_key(const Key& k) const {
+#else
+    template<class It>
+#if defined(_MSC_VER)
     __forceinline
+#else
+    [[gnu::always_inline]]
 #endif
     It find_key(const Key& k) const {
+        if constexpr (!keeps_keys && only_keys && standard_text_hash<Hash>) {
+            if (size() < 2) {
+                const auto [b, i] = single();
+                return b && same_text(k, types::key_of(b->at(i)->value)) ? It(b, i) : It();
+            }
+            const place_of e = size() <= most_few ? look_among_few(k) : look_up(k);
+            return e.get() ? It(e) : It();
+        } else {
+            return find_other<It>(k);
+        }
+    }
+    template<class It>
+#if defined(_MSC_VER)
+    __forceinline
+#endif
+    It find_other(const Key& k) const {
+#endif
         if constexpr (keeps_keys) {
             auto* p = index_.template lookup_key<true>(hash_with(hash_, k), k);
             return p ? It(*p) : It();
