@@ -1057,6 +1057,39 @@ void local_iterators(std::size_t largest = 3000) {
     while (s.size() < 1000) s.insert(fresh(s));
     CHECK(count >= 1000 && s.bucket_count() == count);
 }
+// Strings of every length, with any characters. The tables hash them in their own way.
+template<class Map>
+void texts() {
+    using key = typename Map::key_type;
+    using letter = typename key::value_type;
+    std::vector<std::basic_string<letter>> words;
+    for (std::size_t n = 0; n < 200; ++n) {
+        words.emplace_back(n, letter(0));
+        if (!n) continue;
+        for (const std::size_t i : {std::size_t{0}, n / 2, n - 1})
+            for (const int c : {1, 200}) {
+                words.push_back(words[words.size() - 1]);
+                std::fill(words.back().begin(), words.back().end(), letter(0));
+                words.back()[i] = static_cast<letter>(c);
+            }
+    }
+    std::sort(words.begin(), words.end());
+    words.erase(std::unique(words.begin(), words.end()), words.end());
+    std::shuffle(words.begin(), words.end(), std::mt19937(7));
+    for (const std::size_t most : {std::size_t{1}, std::size_t{4}, std::size_t{5}, std::size_t{16}, std::size_t{17}, words.size() / 2}) {
+        Map m;
+        for (std::size_t i = 0; i < most; ++i) CHECK(m.try_emplace(key(words[i]), static_cast<int>(i)).second);
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            // Copies of exactly the right size, so that sanitizers see a read past the end.
+            const std::vector<letter> copy(words[i].begin(), words[i].end());
+            const key k(copy.data(), copy.size());
+            CHECK(m.contains(k) == (i < most));
+            if (i < most) CHECK(m.at(k) == static_cast<int>(i) && !m.try_emplace(k, -1).second);
+        }
+        for (std::size_t i = 0; i < words.size(); ++i) CHECK(m.erase(key(words[i])) == (i < most));
+        CHECK(m.empty());
+    }
+}
 
 [[maybe_unused]] void basics() {
     interface();
@@ -1090,6 +1123,12 @@ void local_iterators(std::size_t largest = 3000) {
     exceptions<vibes::fast_unordered_map<tracked, tracked, tracked_hash>>();
     exceptions<vibes::fastfast_unordered_map<std::uint64_t, tracked, tracked_hash>>();
     few_without_table();
+    texts<vibes::unordered_map<std::string, int>>();
+    texts<vibes::unordered_map<std::string_view, int>>();
+    texts<vibes::unordered_map<std::wstring, int>>();
+    texts<vibes::unordered_map<std::u16string_view, int>>();
+    texts<vibes::fast_unordered_map<std::string, int>>();
+    texts<vibes::fast_unordered_map<std::string_view, int>>();
     for (const int most : {1, 4, 5, 8, 100}) {
         hashes_come_first<vibes::unordered_map<alike, int>>(most);
         hashes_come_first<vibes::unordered_map<alike, int, id_hash, any_equal>>(most);

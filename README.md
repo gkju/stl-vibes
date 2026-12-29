@@ -128,7 +128,7 @@ These are the ideas we started from. Our versions differ from them already, and 
   - PLEX, from [Towards Practical Learned Indexing](https://arxiv.org/abs/2108.05117) by Mihail Stoian, Andreas Kipf, Ryan Marcus and Tim Kraska.
   - [Hist-Tree: Those Who Ignore It Are Doomed to Learn](https://www.cidrdb.org/cidr2021/papers/cidr2021_paper20.pdf) by Andrew Crotty.
 - **Samplesort and parallel sort:** IPS4o, from [Engineering In-place (Shared-memory) Sorting Algorithms](https://arxiv.org/abs/2009.13569) by Michael Axtmann, Sascha Witt, Daniel Ferizovic and Peter Sanders.
-- **Hash tables:** for `unordered_*`, [Boost's `unordered_flat_map`](https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html) by Joaquín M López Muñoz. For the fast ones, [extendible hashing](https://doi.org/10.1145/320083.320092) by Ronald Fagin, Jurg Nievergelt, Nicholas Pippenger and H. Raymond Strong, and the overflow counts of [F14](https://engineering.fb.com/2019/04/25/developer-tools/f14/) by Nathan Bronson and Xiao Shi.
+- **Hash tables:** for `unordered_*`, [Boost's `unordered_flat_map`](https://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html) by Joaquín M López Muñoz. For the fast ones, [extendible hashing](https://doi.org/10.1145/320083.320092) by Ronald Fagin, Jurg Nievergelt, Nicholas Pippenger and H. Raymond Strong, and the overflow counts of [F14](https://engineering.fb.com/2019/04/25/developer-tools/f14/) by Nathan Bronson and Xiao Shi. Strings are hashed by folding 128-bit products, as in [wyhash](https://github.com/wangyi-fudan/wyhash) by Wang Yi.
 
 Thank you to all of them.
 

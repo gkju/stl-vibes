@@ -1,5 +1,7 @@
 #pragma once
 
+#include "text_hash.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <climits>
@@ -46,7 +48,7 @@ namespace vibes::detail::hashing {
 
 struct inspect; // Defined by the tests.
 
-// With at most this many keys that are not plain numbers, a search compares them all and hashes nothing.
+// With at most this many keys that are not plain numbers, a search goes through all of them, with or without a hash.
 #ifndef VIBES_MOST_WITHOUT_HASH
 #define VIBES_MOST_WITHOUT_HASH 4
 #endif
@@ -86,11 +88,25 @@ inline std::uint64_t mix(std::uint64_t h) noexcept {
 #endif
 }
 
+// The standard library hashes these strings by their bytes, in a function that
+// is not inline. Nobody can replace it, so the tables may use a faster one.
+template<class Hash>
+inline constexpr bool standard_text_hash = false;
+#if VIBES_WIDE_PRODUCT
+template<class C>
+inline constexpr bool standard_text_hash<std::hash<std::basic_string<C, std::char_traits<C>, std::allocator<C>>>> = std::is_integral_v<C>;
+template<class C>
+inline constexpr bool standard_text_hash<std::hash<std::basic_string_view<C, std::char_traits<C>>>> = std::is_integral_v<C>;
+#endif
+
 template<class Hash, class Q>
 std::uint64_t hash_with(const Hash& hash, const Q& q) noexcept(noexcept(hash(q))) {
-    const auto h = static_cast<std::uint64_t>(hash(q));
-    if constexpr (requires { typename Hash::is_avalanching; }) return h;
-    else return mix(h);
+#if VIBES_WIDE_PRODUCT
+    if constexpr (standard_text_hash<Hash>) return hash_bytes(q.data(), q.size() * sizeof(*q.data()));
+    else
+#endif
+    if constexpr (requires { typename Hash::is_avalanching; }) return static_cast<std::uint64_t>(hash(q));
+    else return mix(static_cast<std::uint64_t>(hash(q)));
 }
 
 template<class T>
