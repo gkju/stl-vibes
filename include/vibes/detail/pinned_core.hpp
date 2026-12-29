@@ -828,9 +828,11 @@ protected:
     };
     // Forget the changes so far. Those outside of this will ask again in any case.
     void settle() noexcept { tree_.swap_state(1); }
+    // Writes the state once on each path. GCC 13 to 15 drop a write before stay_restless() also
+    // where that isn't called, if an exception is on its way.
     void calm_down(std::uint16_t before) noexcept {
-        tree_.swap_state(0);
         if (before || (empty() && !tree_.small())) [[unlikely]] stay_restless(before);
+        else tree_.swap_state(0);
     }
     // Inside another watch, or in a tree without any element left.
     VIBES_RARE void stay_restless(std::uint16_t before) noexcept {

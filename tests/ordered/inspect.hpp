@@ -44,6 +44,7 @@ struct inspect<tree<Layout>> {
 
     template<class Compare>
     static void check(const tree& t, const Compare& comp) {
+        if constexpr (Layout::pinned) CHECK(!t.restless()); // Also after an exception.
         if (t.small()) return few(t, comp);
         CHECK((t.size_ == 0) == (t.root_ == null) && (t.rest().front == null) == (t.root_ == null));
         CHECK(!t.room_);
