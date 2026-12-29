@@ -1,5 +1,7 @@
 # Sorting benchmarks
 
+**The aim is an easy, all-inclusive package that improves on the STL**, not a contest with state-of-the-art specialised libraries. Those may be as fast or faster. This page compares with `std::sort` and EASTL, and has no timings of the authors' own vqsort.
+
 `vibes::sort` is a vectorised quicksort, `vibes::samplesort` splits into up to 256 buckets at once, and `vibes::parallel_sort` does that on several threads. `vibes::heap_sort` is a part of what `vibes::sort` falls back to when its pivots are bad. All timings are from a Ryzen 9 9950X3D under WSL2, with GCC 15.2.0 and Clang 21.1.8.
 
 **The samplesort timings predate two changes in `vibes::sort`**, which it uses for its buckets. One makes short and ordered inputs faster, as described below. The other is a fix: equal keys took about 40 times as long if the array ended right before an unmapped page. In a short check the fix changed the time for random keys by between 5% less and 9% more.
