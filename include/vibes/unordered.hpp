@@ -123,7 +123,10 @@ public:
     // that takes a new block, and says how many elements to make room for.
     template<class A, class Size>
     [[gnu::always_inline]] spot<Element> reserve(const A& alloc, Size size) {
-        while (!open_) [[unlikely]] add_block(alloc, size);
+        while (!open_) [[unlikely]] {
+            if constexpr (Element::busy) new_block(alloc, size); // Every small map takes one.
+            else add_block(alloc, size);
+        }
         block* const b = open_;
         const auto i = static_cast<std::size_t>(std::countr_zero(~b->used()));
         if constexpr (Element::busy) {
@@ -165,6 +168,12 @@ public:
         if (b->taken == b->full) open(b);
         b->taken &= ~(std::uint64_t{1} << at.place);
         if (!b->taken) [[unlikely]] give_up(alloc, b);
+    }
+    // Frees the blocks of an arena that holds nothing and ends here.
+    template<class A>
+    void free_unused(const A& alloc) noexcept {
+        if (open_) deallocate(alloc, open_);
+        if (spare_) [[unlikely]] deallocate(alloc, spare_);
     }
     // Frees the blocks. The values must be gone already.
     template<class A>
@@ -216,7 +225,9 @@ private:
     }
     // A call, so that reserve() stays small enough to inline.
     template<class A, class Size>
-    [[gnu::noinline]] void add_block(const A& alloc, Size size) {
+    [[gnu::noinline]] void add_block(const A& alloc, Size size) { new_block(alloc, size); }
+    template<class A, class Size>
+    void new_block(const A& alloc, Size size) {
         block* b = std::exchange(spare_, nullptr);
         if (!b) {
             const std::size_t n = std::min<std::size_t>(most, size());
@@ -378,7 +389,11 @@ public:
         else move_elements(o);
     }
 
-    ~stable_table() { destroy(); }
+    ~stable_table() {
+        if constexpr (!busy<>) destroy();
+        else if (empty() && !index_.allocated()) arena_.free_unused(alloc_); // As with many small maps.
+        else destroy_rest();
+    }
 
     stable_table& operator=(const stable_table& o) {
         if (this == std::addressof(o)) return *this;
@@ -562,7 +577,8 @@ public:
     [[gnu::always_inline]] iterator erase(const_iterator pos) noexcept {
         const_iterator after = pos;
         ++after;
-        remove(pos.block_, pos.place_);
+        if (busy<> && most_unplaced && !index_.allocated()) remove_unplaced(spot(pos.block_, pos.place_));
+        else remove(pos.block_, pos.place_);
         return writable(after);
     }
     [[gnu::always_inline]] iterator erase(iterator pos) noexcept requires is_map { return erase(const_iterator(pos)); }
@@ -1160,12 +1176,13 @@ private:
     }
     void remove(block* b, std::size_t i) noexcept {
         const spot at(b, i);
-        if (most_unplaced && !index_.allocated()) {
-            index_.uncount_one();
-            return destroy_element(at);
-        }
+        if (most_unplaced && !index_.allocated()) return remove_unplaced(at);
         const place_of e = at.packed();
         unlink(index_.find(hash_of(e.get()), types::key_of(e->value), [e](place_of c) { return c == e; }), e);
+    }
+    [[gnu::always_inline]] void remove_unplaced(const spot& at) noexcept {
+        index_.uncount_one();
+        destroy_element(at);
     }
     void unlink(std::size_t pos, place_of e) noexcept {
         index_.remove(pos);
@@ -1260,6 +1277,8 @@ private:
                     alloc_traits::destroy(alloc_, std::addressof(b->at(static_cast<std::size_t>(std::countr_zero(m)))->value));
         }
     }
+    // A call, so that the destructor of an empty map is small enough to inline.
+    [[gnu::noinline]] void destroy_rest() noexcept { destroy(); }
     void destroy() noexcept {
         destroy_values();
         arena_.release(alloc_);
