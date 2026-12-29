@@ -101,7 +101,15 @@ A compiler's profile-guided optimisation arranges code by what a program did in 
 
 ![bedtools intersect takes 32.2 ms with std and PGO, 32.7 ms with stl-vibes and PGO, and 26.9 ms with pogo++](bench/images/pogo.png)
 
-In `bedtools intersect` it replaced one map by a bitset for the hot keys, with a tree for the rest. All three builds use the compiler's PGO. It found something to change in 1 of our 11 projects, so expect it to help where numbers follow a pattern, and not elsewhere. It never swaps an ordered container for a hash table by itself. [How to use it](wiki/profiled-sets.md#how-to-use-it)
+In `bedtools intersect` it replaced one map by a bitset for the hot keys, with a tree for the rest. All three builds use the compiler's PGO. It found something to change in 1 of our 11 projects, so expect it to help where numbers follow a pattern, and not elsewhere. It never swaps an ordered container for a hash table by itself.
+
+One command records a run of your program, picks the types and switches the project:
+
+```sh
+python3 stl-vibes/tools/switch.py path/to/project --profile '{build}/myprogram typical-input.txt'
+```
+
+[What it does](tools/README.md#pogo-types-made-for-your-data), and [how to choose types by hand](wiki/profiled-sets.md#how-to-use-it)
 
 ## Results
 
