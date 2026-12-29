@@ -436,8 +436,8 @@ public:
 
     // ------------------------------------------------------- lookup
 
-    iterator find(const Key& k) { return find_key<iterator>(k); }
-    const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
+    [[gnu::always_inline]] iterator find(const Key& k) { return find_key<iterator>(k); }
+    [[gnu::always_inline]] const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
     bool contains(const Key& k) const {
         if constexpr (keeps_keys) return index_.template lookup_key<false>(hash_with(hash_, k), k);
         else return find_key<const_iterator>(k) != const_iterator();
@@ -941,6 +941,15 @@ private:
         if (saves_hash || !by_key || !most_unplaced || index_.allocated()) h = hash_with(hash_, k);
         return by_key ? place_of() : look_for(k, h);
     }
+    // The same without a call for the first element. Many maps never get a second one.
+    [[gnu::always_inline]] place_of look_before_first(const Key& k, std::uint64_t& h) const {
+        if constexpr (!only_keys && saves_hash)
+            if (empty()) {
+                h = hash_with(hash_, k);
+                return {};
+            }
+        return look_before_adding(k, h);
+    }
     template<class F>
     void for_each(F f) const {
         for (block* b = arena_.first(); b; b = b->next)
@@ -957,10 +966,23 @@ private:
             return static_cast<bool>(equal_(types::key_of(e->value), q));
         });
     }
+    // Many small maps have one element or none, and are not worth a call.
+    template<class It>
+    [[gnu::always_inline]] It find_own(const Key& k) const {
+        if (size() < 2) {
+            const auto [b, i] = single();
+            if (!b) return It();
+            const element& x = *b->at(i);
+            return x.hash == hash_with(hash_, k) && equal_(types::key_of(x.value), k) ? It(b, i) : It();
+        }
+        const place_of e = look_up(k);
+        return e.get() ? It(e) : It();
+    }
 #if defined(__clang__)
     // Clang inlines this well by itself, and makes slower code if it is split.
     template<class It>
     It find_key(const Key& k) const {
+        if constexpr (!keeps_keys && !only_keys && saves_hash) return find_own<It>(k);
 #else
     template<class It>
 #if defined(_MSC_VER)
@@ -976,6 +998,8 @@ private:
             }
             const place_of e = size() <= most_few ? look_among_few(k) : look_up(k);
             return e.get() ? It(e) : It();
+        } else if constexpr (!keeps_keys && !only_keys && saves_hash) {
+            return find_own<It>(k);
         } else {
             return find_other<It>(k);
         }
@@ -1036,7 +1060,7 @@ private:
         if constexpr (keeps_keys) {
             h = hash_with(hash_, k);
             if (auto* const p = index_.template lookup_key<true>(h, k)) return {iterator(*p), false};
-        } else if (const place_of e = look_before_adding(k, h); e.get()) return {iterator(e), false};
+        } else if (const place_of e = look_before_first(k, h); e.get()) return {iterator(e), false};
         if constexpr (!busy<> && (quiet<Args> && ...)) { // What add() does. GCC makes slower code from a call.
             pending made(*this, std::forward<Args>(args)...);
             return {link(made, h), true};
@@ -1064,7 +1088,7 @@ private:
         const Key& k = types::key_of(made.at.get()->value);
         // Whatever ran meanwhile may have added this key, or changed the size of the table.
         const bool ask = w.changed();
-        if (!Hashed && !ask) if (const place_of e = look_before_adding(k, h); e.get()) return late<Assign>(e, made.at.get()->value);
+        if (!Hashed && !ask) if (const place_of e = look_before_first(k, h); e.get()) return late<Assign>(e, made.at.get()->value);
         if (ask || !has_room()) [[unlikely]] {
             const auto [e, hash] = make_room(k, h, ask);
             if (e.get()) return late<Assign>(e, made.at.get()->value);
