@@ -317,7 +317,7 @@ def all_dependencies(study, package, version):
 
 def jobs():
     """More than three only while nobody measures and there is memory for them. cxx.sh waits if it runs short later."""
-    return 3 if lock_users(BENCH_LOCK)[0] or memory()[0]['available_mb'] < 20480 else 12
+    return 3 if lock_users(BENCH_LOCK)[0] or memory()[0]['available_mb'] < 20480 else int(os.environ.get('STUDY_JOBS', 12))
 
 
 def build_system(study, package, build):
