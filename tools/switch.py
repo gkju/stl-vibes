@@ -35,6 +35,7 @@ import sys
 import threading
 import time
 import traceback
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -42,7 +43,7 @@ CORES = os.cpu_count() or 1
 SOURCES = {".c", ".cc", ".cpp", ".cxx", ".c++", ".C", ".cp", ".CPP"}
 MADE_BY = "stl-vibes/tools/switch.py"
 TEST_LIMIT = 25 * 60 # Seconds for each test, unless the project says another limit.
-ENDED = re.compile(r"Test\s+#\d+: (.+?) \.*\s*(Passed|\*\*\*(?:Not Run(?: \(Disabled\))?|\w+))") # In what CTest prints.
+ENDED = re.compile(r"Test\s+#(\d+): (.+?) \.*\s*(Passed|\*\*\*(?:Not Run(?: \(Disabled\))?|\w+))") # In what CTest prints.
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "stl-vibes"
 BUILDS = ROOT / "build" if os.access(ROOT, os.W_OK) else CACHE / hashlib.sha256(str(ROOT).encode()).hexdigest()[:16]
 NAMES = ["c++", "g++", "clang++", *(f"g++-{n}" for n in range(11, 20)), *(f"clang++-{n}" for n in range(14, 30))]
@@ -190,6 +191,10 @@ shown = plain()
 def minutes(seconds):
     n, unit = (round(seconds), "second") if seconds < 60 else (round(seconds / 60), "minute")
     return f"{n} {unit}{'' if n == 1 else 's'}"
+
+
+def how_ended(end, limit=None):
+    return f"stopped after {minutes(limit)}" if end == "Timeout" and limit else "crashes" if end.startswith("Exception") else "could not start" if end == "Not Run" else ""
 
 
 def still_testing(seconds, running, done, count):
@@ -428,10 +433,10 @@ class project:
 
     def test(self, which, only=None, without=()):
         """The tests that pass and those that fail. Nothing if there are none. self.ended says
-        how each one ended, in the words of CTest."""
+        how each one ended, in the words of CTest, and self.names what CTest calls it."""
         start = time.monotonic()
         shown.quiet = plain.quiet
-        self.ended = {}
+        self.ended, self.names = {}, {}
         if self.o.test:
             def watch(log):
                 t = time.monotonic() - start
@@ -450,14 +455,18 @@ class project:
 
         def watch(log):
             now, text = time.monotonic(), log.read_text(errors="replace")
-            done = {m[1] for m in ENDED.finditer(text)}
+            done = {m[2] for m in ENDED.finditer(text)}
             for t in re.findall(r"^ +Start +\d+: (.+)$", text, re.M):
                 since.setdefault(t, now)
             running = [(t, now - s, self.limits.get(t, TEST_LIMIT)) for t, s in since.items() if t not in done]
             shown.testing(now - start, running, len(done), max(count, len(done)))
 
         _, log = self.run(f"{which}-test", ["ctest", "--test-dir", folder, "--parallel", str(self.o.jobs), "--timeout", str(TEST_LIMIT), *pick], watch=watch)
-        self.ended = {m[1]: m[2].strip("*") for m in ENDED.finditer(log.read_text(errors="replace"))}
+        found = [(m[1], m[2], m[3].strip("*")) for m in ENDED.finditer(log.read_text(errors="replace"))]
+        same = Counter(name for _, name, _ in found) # Tests of two folders can have the same name.
+        for number, name, end in found:
+            t = name if same[name] == 1 else f"{name} (test {number})"
+            self.ended[t], self.names[t] = end, name
         self.ended.update(dict.fromkeys(without, "Skipped"))
         return {t: end == "Passed" for t, end in self.ended.items()}
 
@@ -483,8 +492,7 @@ class project:
         one, lines = len(failing) == 1, []
         for t in failing[:10]:
             end = self.ended[t]
-            limit = self.limits.get(t, TEST_LIMIT)
-            how = f"stopped after {minutes(limit)}" if end == "Timeout" and limit else "crashes" if end.startswith("Exception") else "could not start" if end == "Not Run" else ""
+            how = how_ended(end, self.limits.get(self.names[t], TEST_LIMIT))
             lines.append(f"    {t}" + (f" ({how})" if how else ""))
         if len(failing) > 10:
             lines.append(f"    and {len(failing) - 10} more")
@@ -800,7 +808,9 @@ def switch(p):
     if p.has_tests("original"):
         shown.part("Testing the original")
     tests = p.test("original")
-    hung = [t for t, end in p.ended.items() if end == "Timeout"]
+    was, names = p.ended, p.names
+    # Not if another test has the same name, because CTest can only leave out both.
+    hung = [t for t, end in was.items() if end == "Timeout" and names[t] == t]
     if tests:
         if failing := p.tell_tests(tests):
             p.failed_before(tests, failing)
@@ -841,14 +851,18 @@ def switch(p):
     step("Testing the switched version")
     after = p.test("switched", without=hung) # They would only take as long again.
     ended = p.ended
-    worse = [t for t, passed in tests.items() if passed and not after.get(t)]
-    shaky = []
+
+    def is_worse(t, passes, ends):
+        """A test that is skipped, for example without a network, does not fail. It may say so again, but not fail now."""
+        return not passes.get(t) and (tests[t] or was.get(t) == "Skipped" and ends.get(t) != "Skipped")
+
+    worse, shaky = [t for t in tests if is_worse(t, after, ended)], []
     if worse and not o.test:
-        again = p.test("switched", worse) # Some tests fail now and then.
-        shaky = [t for t in worse if again.get(t)]
-        worse = [t for t in worse if not again.get(t)]
+        again = p.test("switched", list(dict.fromkeys(names[t] for t in worse))) # Some tests fail now and then.
+        still = [t for t in worse if is_worse(t, again, p.ended)]
+        shaky, worse = [t for t in worse if t not in still], still
     if worse:
-        which = ":\n" + "\n".join("    " + t for t in worse[:10]) + f"\nSee {p.work / 'switched-test.log'}."
+        which = ":\n" + "\n".join("    " + t + (" (skipped before)" if was.get(t) == "Skipped" else "") for t in worse[:10]) + f"\nSee {p.work / 'switched-test.log'}."
         if o.keep:
             raise failed("These tests passed before and fail now" + which)
         p.give_up("Tests that passed before fail now, {back}" + which)
@@ -859,11 +873,14 @@ def switch(p):
             say(f"    Skipped, because {'it' if len(hung) == 1 else 'they'} hit the time limit before the switch: {', '.join(hung[:10])}" + (f" and {len(hung) - 10} more" if len(hung) > 10 else ""))
         if not any(tests.values()) and not o.test:
             shown.warn("No test passed before the switch either, so nothing has checked the switched version. Test it before you rely on it.")
-        elif not o.test:
+        old_ones = [t for t in failing if t not in shaky]
+        if not o.test:
+            if old_ones and any(tests.values()):
+                say(f"    {'One' if len(old_ones) == 1 else len(old_ones)} of them failed before the switch too")
+            if other := [t for t in old_ones if ended[t] != was.get(t)]:
+                shown.warn("These failed before too, but now they end in another way, which can be because of the switch:\n" + "\n".join(f"    {t} ({how_ended(ended[t]) or ended[t].lower()})" for t in other[:10]))
             if shaky:
-                say(f"    Passed at the second try: {', '.join(shaky[:10])}")
-            if old_ones := len([t for t in failing if t not in shaky]):
-                say(f"    {'One' if old_ones == 1 else old_ones} of them failed before the switch too")
+                shown.warn(f"Failed after the switch and passed at the second try, so run {'it' if len(shaky) == 1 else 'them'} a few more times: {', '.join(shaky[:10])}")
         if o.test and not any(tests.values()):
             shown.warn("This test command also failed before the switch. It prints " + ("the same as before." if p.printed("switched") == old else f"something else now, so compare original-test.log and switched-test.log in {p.work}."))
     else:

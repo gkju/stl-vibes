@@ -181,7 +181,32 @@ def fails_once(tmp):
     once = "import os, sys; f = sys.argv[1]; n = os.path.exists(f) and len(open(f).read()); open(f, 'a').write('x'); sys.exit(n == 1)"
     s = small(tmp, "once", **{"CMakeLists.txt": CMAKE + f'add_test(NAME shaky COMMAND {sys.executable} -c "{once}" {tmp}/shaky.txt)\n'})
     s.expect("fails", s.run() == 0)
-    s.expect("does not say that it passed later", "    1 of 2 tests pass\n    Passed at the second try: shaky\n" in s.output and "failed before" not in s.output)
+    s.expect("does not say that it passed later", "    1 of 2 tests pass\n    WARNING: Failed after the switch and passed at the second try, so run it a few more times: shaky\n" in s.output and "failed before" not in s.output)
+
+
+def test_that_breaks(tmp, name, before, files={}, more=""):
+    """A project with a test that ends as before says, and crashes once the files are switched."""
+    test = f'add_test(NAME part COMMAND sh -c [==[if grep -q vibes:: "{tmp}/{name}/names.hpp"; then kill -SEGV $$; fi; {before}]==])\n'
+    return small(tmp, name, files={k: v.replace("PART", test) for k, v in files.items()}, **{"CMakeLists.txt": CMAKE + more.replace("PART", test)})
+
+
+def skipped_before(tmp):
+    s = test_that_breaks(tmp, "skipped", "exit 77", more="PARTset_tests_properties(part PROPERTIES SKIP_RETURN_CODE 77)\n")
+    s.expect("keeps it", s.run() != 0 and "Tests that passed before fail now" in s.output and "part (skipped before)" in s.output)
+
+
+def fails_in_another_way(tmp):
+    s = test_that_breaks(tmp, "another_way", "exit 1", more="PART")
+    s.expect("fails", s.run() == 0)
+    s.expect("does not warn", "WARNING: These failed before too, but now they end in another way, which can be because of the switch:\n        part (crashes)" in s.output)
+
+
+def same_name_twice(tmp):
+    folders = "add_subdirectory(a)\nadd_subdirectory(b)\n"
+    s = test_that_breaks(tmp, "twice", "exit 0", {"a/CMakeLists.txt": "PART", "b/CMakeLists.txt": "add_test(NAME part COMMAND ${CMAKE_COMMAND} -E sleep 1)\n"}, folders)
+    s.expect("keeps it", s.run() != 0 and "Tests that passed before fail now" in s.output and "part (test 2)" in s.output)
+    s = test_that_breaks(tmp, "one_hangs", "exit 0", {"a/CMakeLists.txt": "PART", "b/CMakeLists.txt": "add_test(NAME part COMMAND ${CMAKE_COMMAND} -E sleep 30)\nset_tests_properties(part PROPERTIES TIMEOUT 1)\n"}, folders)
+    s.expect("keeps it", s.run() != 0 and "part (test 2)" in s.output)
 
 
 def edited_afterwards(tmp):
@@ -375,7 +400,7 @@ def profile(tmp):
     profile_does_not_pay_off(tmp)
 
 
-tests = [profile, plain, windows_lines, stable_only, one_file_does_not_build, fast_does_not_build, nothing_builds, a_test_fails, tests_fail_before, all_tests_hang, no_test_passes, fails_once, edited_afterwards, interrupted, stopped, first_stop_is_lost, cmake_fails_afterwards, not_committed, without_cmake, back_with_git, some_cannot_be_written, folder_deleted, folder_in_use, compiled_files]
+tests = [profile, plain, windows_lines, stable_only, one_file_does_not_build, fast_does_not_build, nothing_builds, a_test_fails, tests_fail_before, all_tests_hang, no_test_passes, fails_once, skipped_before, fails_in_another_way, same_name_twice, edited_afterwards, interrupted, stopped, first_stop_is_lost, cmake_fails_afterwards, not_committed, without_cmake, back_with_git, some_cannot_be_written, folder_deleted, folder_in_use, compiled_files]
 with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(cpu_count()) as pool:
     list(pool.map(lambda t: t(Path(tmp).resolve()), tests))
 print("\n".join(wrong) or f"All {len(tests)} projects end up as expected.")
