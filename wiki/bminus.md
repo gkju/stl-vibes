@@ -51,7 +51,7 @@ He also uses huge memory pages. We don't ask for them.
 | Key | How a node is searched |
 |---|---|
 | Integers, floats and pointers with `std::less` or `std::greater` | All at once with AVX-512, or a branch-free binary search without it |
-| `std::string` and `std::string_view` with those | The first 8 characters are kept as a number and searched like one. Only ties look at the whole string |
+| `std::string` and `std::string_view` with those | The first 8 characters are kept as a number and searched like one. Only ties look at the whole string. In `set` and `map` each node leaves out what all its strings have in common at the start, such as the directory of file names, and keeps the 8 characters after that |
 | Small plain keys with your own comparison | Binary search over copies in the node |
 | Anything else | Binary search that visits the keys where they live |
 

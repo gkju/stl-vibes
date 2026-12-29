@@ -56,6 +56,7 @@ struct inspect<tree<Layout>> {
         std::size_t size = 0;
         bool first = true;
         walk(t, comp, t.root_, t.height_, true, before, size, first);
+        if constexpr (tree::skips) starts(t, t.root_, t.height_, nullptr, nullptr);
         CHECK(size == t.size_);
     }
 
@@ -86,7 +87,7 @@ private:
             if (i) CHECK(follows(comp, Layout::key_of(t.list()[i - 1]), k));
             CHECK(few::find(t.list()[i]->home, t.list()[i]) == t.list() + i);
             if constexpr (Layout::decides) CHECK(!comp(k, few::keys(t.root_, t.room_)[i]) && !comp(few::keys(t.root_, t.room_)[i], k));
-            if constexpr (Layout::leaf_guide == guide::prefix) CHECK(few::keys(t.root_, t.room_)[i] == Layout::slot_of(k));
+            if constexpr (Layout::leaf_guide == guide::prefix) CHECK(few::keys(t.root_, t.room_)[i] == Layout::slot_after(k, t.start_) && shares(k, Layout::key_of(t.list()[0]), t.start_));
         }
         CHECK(static_cast<void*>(t.list()[n]) == t.tag());
         // Cells that were never used hold anything. No iterator can refer to them. The
@@ -128,7 +129,10 @@ private:
                 if (before) CHECK(follows(comp, *before, k));
                 before = &k;
                 if constexpr (Layout::pinned) CHECK(l.items[i]->home == n && Layout::is_element(l.items[i]));
-                if constexpr (Layout::leaf_guide == guide::prefix) CHECK(l.keys[i] == Layout::slot_of(k));
+                if constexpr (Layout::leaf_guide == guide::prefix) {
+                    if constexpr (Layout::pinned) CHECK(l.keys[i] == Layout::slot_after(k, l.keys.skip));
+                    else CHECK(l.keys[i] == Layout::slot_of(k));
+                }
             }
             if constexpr (Layout::pinned) for (int i = l.keys.count; i < slots; ++i) CHECK(!Layout::is_element(l.items[i]));
             size += l.keys.count;
@@ -143,7 +147,10 @@ private:
             walk(t, comp, c, h - 1, last && i == in.keys.count, before, size, first);
             if (i == in.keys.count) break;
             // before is now the last key under child i.
-            const auto s = in.keys[i], exact = Layout::slot_of(*before);
+            const auto s = in.keys[i], exact = [&] {
+                if constexpr (tree::skips) return Layout::slot_after(*before, in.keys.skip);
+                else return Layout::slot_of(*before);
+            }();
             if constexpr (Layout::inner_guide == guide::number || Layout::inner_guide == guide::copy) {
                 CHECK(!comp(s, *before));
                 if constexpr (Layout::tight) CHECK(!comp(*before, s));
@@ -155,6 +162,22 @@ private:
                 if constexpr (Layout::inner_guide == guide::prefix) CHECK(Layout::pinned || Layout::dir == direction::unknown ? s == exact : Layout::dir == direction::up ? s >= exact : s <= exact);
             }
         }
+    }
+    static bool shares(const Key& a, const Key& b, std::size_t n) { return a.size() >= n && b.size() >= n && a.compare(0, n, b, 0, n) == 0; }
+    // What nodes leave out is the same in all keys that belong below them.
+    static void starts(const tree& t, handle n, int h, const Key* from, const Key* to) {
+        const Key& any = Layout::key(t.at(t.rest().front), 0);
+        const std::size_t skip = h ? t.inner_at(n).keys.skip : t.at(n).keys.skip;
+        CHECK(skip >= t.start_ && (skip == t.start_ || t.deep_));
+        if (from && to) CHECK(shares(*from, *to, skip));
+        else CHECK(skip == t.start_);
+        if (h == 0) {
+            for (int i = 0; i < t.at(n).keys.count; ++i) CHECK(shares(Layout::key(t.at(n), i), any, t.start_));
+            return;
+        }
+        const auto& in = t.inner_at(n);
+        for (int i = 0; i <= in.keys.count; ++i)
+            starts(t, in.children[i], h - 1, i ? &Layout::key_of(in.items[i - 1]) : from, i < in.keys.count ? &Layout::key_of(in.items[i]) : to);
     }
     template<class Guides>
     static void padded(const Guides& g) {

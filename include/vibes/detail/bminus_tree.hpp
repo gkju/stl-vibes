@@ -14,6 +14,10 @@
 // - Separator i of an inner node is not less than anything under child i and
 //   less than everything under child i + 1. The last child has no separator.
 // - Unused cells of number and prefix guides hold padding().
+// - Pinned layouts with prefix guides: all keys that belong under a node, whether they are
+//   there or not, have the first keys.skip bytes in common, and so have all codes in it left
+//   out. For a node without a separator on both sides, this holds for all keys that start
+//   with the start_ bytes that all keys in the container have in common.
 // - Layout::tight: separator i equals the last key under child i. Otherwise erasing
 //   may leave a separator too high, which is a key that was erased, so the order of
 //   the keys must never change.
@@ -73,6 +77,8 @@ public:
     static constexpr bool lazy = requires { typename Layout::lazy_leaves; };
     static constexpr int leaf_capacity = [] { if constexpr (lazy) return Layout::leaf_capacity; else return capacity; }();
     static constexpr int leaf_least = [] { if constexpr (lazy) return Layout::leaf_least; else return half; }();
+    // Whether nodes leave out what their texts have in common at the start.
+    static constexpr bool skips = pinned && Layout::leaf_guide == guide::prefix;
     static constexpr bool padded_inner = inner_guide == guide::number || inner_guide == guide::prefix;
 
     // For 32-bit keys this is four cache lines, of which a search reads three.
@@ -95,7 +101,7 @@ public:
 
     tree() = default;
     // Not through the assignment, which would write each member twice.
-    tree(tree&& o) noexcept : nodes_(o.nodes_), inners_(o.inners_), rest_(o.rest_), size_(o.size_), root_(o.root_), height_(o.height_), room_(o.room_) { settle(o); }
+    tree(tree&& o) noexcept : nodes_(o.nodes_), inners_(o.inners_), rest_(o.rest_), size_(o.size_), root_(o.root_), height_(o.height_), room_(o.room_), deep_(o.deep_), start_(o.start_) { settle(o); }
     tree& operator=(tree&& o) noexcept {
         rest_ = o.rest_;
         room_ = o.room_;
@@ -104,11 +110,18 @@ public:
         root_ = o.root_;
         height_ = o.height_;
         size_ = o.size_;
+        start_ = o.start_;
+        deep_ = o.deep_;
         settle(o);
         return *this;
     }
 
     bool empty() const noexcept { return size_ == 0; }
+    // Whether searches have to mind that nodes leave out the start of texts.
+    bool leaves_out() const noexcept {
+        if constexpr (skips) return start_ | deep_;
+        else return false;
+    }
     std::size_t size() const noexcept { return size_; }
     // Whether there is no tree, because the elements are few.
     bool small() const noexcept { return height_ < 0; }
@@ -223,21 +236,30 @@ public:
 
     // To the first position not before q, or with Inclusive the first after it.
     // The position can be one past the end of a leaf. The tree is not empty.
-    template<bool Inclusive, class Q, class Compare>
+    template<bool Inclusive, starts How = starts::ask, class Q, class Compare>
     void seek(cursor& c, const Q& q, const Compare& comp) const {
         if constexpr (!pinned) if (small()) {
             c.leaf = 0;
             c.pos = rank_few<Inclusive>(q, comp);
             return;
         }
-        const auto code = code_of(q);
-        walk_down<Inclusive>(c, q, code, comp);
-        c.pos = rank_leaf<Inclusive>(c.leaf, q, code, comp);
+        const auto down = [&](const auto& code) {
+            walk_down<Inclusive>(c, q, code, comp);
+            c.pos = rank_leaf<Inclusive>(c.leaf, q, code, comp);
+        };
+        if constexpr (skips && coded<Q> && How != starts::ignore) if (How == starts::mind || leaves_out()) return mind_starts<How>([&] {
+            down(moving_code(std::string_view(q), start_));
+            if (start_) if (const leaf& l = at(c.leaf); !starts_like(q, Layout::key(l, std::min<int>(c.pos, l.keys.count - 1)))) [[unlikely]] go_outside(c, q, comp);
+        });
+        down(code_of(q));
     }
     // From where seek<false> ended to where seek<true> would.
     template<class Q, class Compare>
     void seek_after(cursor& c, const Q& q, const Compare& comp) const {
-        c.pos = rank_leaf<true>(c.leaf, q, code_of(q), comp);
+        if constexpr (skips && coded<Q>) {
+            if (start_ && !starts_like(q, Layout::key(at(c.leaf), 0))) return;
+            c.pos = rank_leaf<true>(c.leaf, q, moving_code(std::string_view(q), start_), comp);
+        } else c.pos = rank_leaf<true>(c.leaf, q, code_of(q), comp);
         if (c.pos == at(c.leaf).keys.count) seek<true>(c, q, comp); // Equal keys may go on in the next leaf.
     }
     // seek() for a key that was at c before the tree changed. Looks only at the
@@ -258,13 +280,20 @@ public:
     }
     // To k, or to where insert() wants it. The path is complete unless the tree is empty.
     // A full lazy leaf stays as it is, since k may refer into it. prepare() then finds the place.
-    template<class Compare>
+    template<starts How = starts::ask, class Compare>
     bool locate(cursor& c, const Key& k, const Compare& comp) const {
         if constexpr (!few::fits) if (root_ == null) {
             c.leaf = null;
             c.pos = 0;
             return false;
         }
+        if constexpr (skips && How != starts::ignore) if (How == starts::mind || leaves_out()) return mind_starts<How>([&] {
+            const moving_code code(std::string_view(k), start_);
+            walk_down<false>(c, k, code, comp);
+            if (find_in_leaf<true>(c.leaf, k, code, comp, c.pos)) return true;
+            if (start_ && !starts_like(k, Layout::key(at(c.leaf), 0))) [[unlikely]] go_outside(c, k, comp);
+            return false;
+        });
         const auto code = code_of(k);
         walk_down<false>(c, k, code, comp);
         if constexpr (lazy) {
@@ -278,7 +307,7 @@ public:
     // The same without keeping the path. Returns the leaf, or null on a miss.
     // Inlined by force: with the part for few elements it is too long for GCC's
     // taste, and a call costs about 1 ns.
-    template<class Compare>
+    template<starts How = starts::ask, class Compare>
     [[gnu::always_inline]] handle lookup(const Key& k, const Compare& comp, int& pos) const {
         if constexpr (!pinned) if (small()) [[unlikely]] {
             if constexpr (!exact) return lookup_few(pos, k, comp) ? handle{0} : null;
@@ -294,12 +323,19 @@ public:
         }
         if constexpr (!few::fits) if (root_ == null) return null;
         if constexpr (exact && !lazy) return lookup_exact(k, pos);
-        const auto code = code_of(k);
-        handle n = root_;
-        for (int h = height_; h-- > 0;) {
-            const inner& in = inner_at(n);
-            n = in.children[rank<inner_guide, false, true>(in.keys, k, code, comp, [&](int s) -> const Key& { return separator(in, s); })];
+        if constexpr (skips && How != starts::ignore) if (How == starts::mind || leaves_out()) {
+            const auto [l, p] = mind_starts<How>([&] {
+                const moving_code code(std::string_view(k), start_);
+                const handle l = leaf_for(k, code, comp);
+                int p;
+                const bool there = find_in_leaf<false>(l, k, code, comp, p);
+                return std::pair(there ? l : null, p);
+            });
+            pos = p;
+            return l;
         }
+        const auto code = code_of(k);
+        const handle n = leaf_for(k, code, comp);
         if constexpr (lazy) return (pos = Layout::find(at(n), k)) >= 0 ? n : null;
         else return find_in_leaf<false>(n, k, code, comp, pos) ? n : null;
     }
@@ -543,6 +579,7 @@ public:
             rest().front = c.leaf = rest().leaves.take();
             set_root(c.leaf, 0);
             c.pos = 0;
+            if constexpr (skips) at(root_).keys.skip = start_;
             fill(at(root_), 0, root_);
             at(root_).keys.count = 1;
             return true;
@@ -573,12 +610,19 @@ private:
         constexpr int middle = (leaf_capacity + 1) / 2;
         const bool goes_left = c.pos < middle;
         const int keep = ascending ? leaf_capacity : goes_left ? middle - 1 : middle;
+        if constexpr (skips) at(right).keys.skip = at(left).keys.skip;
         shift(right, 0, left, keep, leaf_capacity - keep);
         if (goes_left) add_here(c, left, c.pos, fill);
         else add_here(c, right, c.pos - keep, fill);
         // What pointed at the old leaf as the last one below it now means the right half.
         if constexpr (Layout::items_are_leaves) set_separator(c, 0, c.slot[0], right);
-        add_child(c, 0, last_slot(left), last_item(left), right);
+        const item middle_item = last_item(left);
+        if constexpr (skips) {
+            const item before = fence<false>(c, 0), after = fence<true>(c, 0);
+            sharpen(at(left), before, middle_item);
+            sharpen(at(right), middle_item, after);
+        }
+        add_child(c, 0, last_slot(left), middle_item, right);
     }
 
 public:
@@ -677,13 +721,14 @@ public:
     // and keeps all memory, since an element may be in it that isn't listed.
     bool restless() const noexcept { return state_ != 0; }
     bool changed() const noexcept { return state_ & 2; }
-    void note_change() noexcept { state_ = static_cast<std::uint16_t>((state_ & 1) * 3); }
-    std::uint16_t swap_state(std::uint16_t s) noexcept { return std::exchange(state_, s); }
+    void note_change() noexcept { state_ = static_cast<decltype(tree::state_)>((state_ & 1) * 3); }
+    std::uint16_t swap_state(std::uint16_t s) noexcept { return std::exchange(state_, static_cast<decltype(tree::state_)>(s)); }
     // Searches expect a leaf when there is a tree, even without elements. Usually an empty
     // container has none, but a restless one can't go back to that.
     void keep_root() noexcept requires(pinned) {
         if constexpr (few::fits) if (root_ == null) {
             set_root(rest().front = rest().leaves.take(), 0);
+            if constexpr (skips) at(root_).keys.skip = start_ = deep_ = 0;
         }
     }
     handle root() const noexcept { return root_; }
@@ -708,7 +753,7 @@ private:
         allocating(const allocating&) = delete;
         bool disturbed() const noexcept { return tree_.changed(); }
         bool was_restless() const noexcept { return before_; }
-        ~allocating() { tree_.state_ = static_cast<std::uint16_t>(before_ ? before_ | tree_.state_ : 0); }
+        ~allocating() { tree_.state_ = static_cast<decltype(tree::state_)>(before_ ? before_ | tree_.state_ : 0); }
     };
     template<class T>
     struct allocating<std::allocator<T>> {
@@ -734,7 +779,7 @@ public:
     static link* no_element() noexcept requires(pinned) { return Layout::no_element(); }
     link** list() const noexcept requires(pinned) { return few::list(root_); }
 
-    template<bool Inclusive, class Q, class Compare>
+    template<bool Inclusive, starts How = starts::ask, class Q, class Compare>
     [[gnu::always_inline]] int rank_few(const Q& q, const Compare& comp) const {
         constexpr guide g = Layout::leaf_guide;
         const int n = static_cast<int>(size_);
@@ -742,21 +787,35 @@ public:
         const auto stored = [&](int i) -> const Key& { return few_key(i); };
         if constexpr (coded<Q> && g == guide::number) return rank_some<Inclusive, dir, few::limit>(keys, n, q);
         else if constexpr (coded<Q> && g == guide::prefix) {
-            const auto code = code_of(q);
-            const int lo = rank_some<false, dir, few::limit>(keys, n, code);
-            if (lo == n || keys[lo] != code) return lo;
-            const int hi = rank_some<true, dir, few::limit>(keys, n, code);
-            // Mostly they are all the same key, and then the one at this end is.
-            if (same_text(std::string_view(stored(Inclusive ? hi - 1 : lo)), std::string_view(q))) [[likely]] return Inclusive ? hi : lo;
-            return rank_compare<Inclusive>(lo, hi, q, comp, stored);
+            if constexpr (skips && How != starts::ignore) if (How == starts::mind || start_) return mind_starts<How>([&] {
+                if (n == 0) return 0;
+                const int p = rank_texts<Inclusive>(q, comp, start_);
+                const Key& any = few_key(std::min(p, n - 1));
+                if (!starts_like(q, any)) [[unlikely]] return comp(q, any) ? 0 : n;
+                return p;
+            });
+            return rank_texts<Inclusive>(q, comp, no_skip());
         }
         else if constexpr (g == guide::number || g == guide::copy) return rank_compare_few<Inclusive>(0, n, q, comp, [&](int i) -> const Key& { return keys[i]; });
         else return rank_compare_few<Inclusive>(0, n, q, comp, stored);
     }
+    template<bool Inclusive, class Q, class Compare, class Skip>
+    [[gnu::always_inline]] int rank_texts(const Q& q, const Compare& comp, Skip skip) const {
+        const int n = static_cast<int>(size_);
+        const auto* codes = few_slots();
+        const auto stored = [&](int i) -> const Key& { return few_key(i); };
+        const auto code = prefix_after(std::string_view(q), skip);
+        const int lo = rank_some<false, dir, few::limit>(codes, n, code);
+        if (lo == n || codes[lo] != code) return lo;
+        const int hi = rank_some<true, dir, few::limit>(codes, n, code);
+        // Mostly they are all the same key, and then the one at this end is.
+        if (same_text_after(std::string_view(stored(Inclusive ? hi - 1 : lo)), std::string_view(q), skip)) [[likely]] return Inclusive ? hi : lo;
+        return rank_compare<Inclusive>(lo, hi, q, comp, stored);
+    }
     // Whether k is there. Otherwise p is where it belongs, for an insertion.
-    template<class Compare>
-    bool find_few(int& p, const Key& k, const Compare& comp) const { return find_few_here(p, k, comp); }
-    template<class Compare>
+    template<starts How = starts::ask, class Compare>
+    bool find_few(int& p, const Key& k, const Compare& comp) const { return find_few_here<How>(p, k, comp); }
+    template<starts How = starts::ask, class Compare>
     [[gnu::always_inline]] bool find_few_here(int& p, const Key& k, const Compare& comp) const {
         const int n = static_cast<int>(size_);
         p = 0;
@@ -765,29 +824,48 @@ public:
             p = rank_fresh<false, dir, few::limit>(few_slots(), n, k);
             return p < n && few_slots()[p] == k;
         } else if constexpr (Layout::leaf_guide == guide::prefix) {
-            const auto code = code_of(k);
-            const auto* codes = few_slots();
-            p = rank_fresh<false, dir, few::limit>(codes, n, code);
-            return find_text<true>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
+            const auto search = [&](auto skip) {
+                const auto code = prefix_after(std::string_view(k), skip);
+                const auto* codes = few_slots();
+                p = rank_fresh<false, dir, few::limit>(codes, n, code);
+                return find_text<true>(codes, n, p, k, code, skip, comp, [this](int i) -> const Key& { return few_key(i); });
+            };
+            if constexpr (skips && How != starts::ignore) if (How == starts::mind || start_) return mind_starts<How>([&] {
+                if (search(start_)) return true;
+                if (!starts_like(k, few_key(0))) [[unlikely]] p = comp(k, few_key(0)) ? 0 : n;
+                return false;
+            });
+            return search(no_skip());
         } else p = rank_few<false>(k, comp);
         return p < n && !comp(k, few_key(p));
     }
     // Whether k is there. p is its place, if so.
-    template<class Compare>
+    template<starts How = starts::ask, class Compare>
     [[gnu::always_inline]] bool lookup_few(int& p, const Key& k, const Compare& comp) const {
         const int n = static_cast<int>(size_);
+        if constexpr (skips && How != starts::ignore) if (How == starts::mind || start_) {
+            p = mind_starts<How>([this, &k, &comp, n] {
+                int i = 0;
+                return n && lookup_text(i, n, k, comp, start_) ? i : -1;
+            });
+            return p >= 0;
+        }
         if (n <= 1) {
             p = 0;
             return n && is_only(k, comp);
         }
         if constexpr (Layout::leaf_guide == guide::number) p = find_some<few::limit>(few_slots(), n, k);
         else if constexpr (Layout::leaf_guide == guide::prefix) {
-            const auto code = code_of(k);
-            const auto* codes = few_slots();
-            p = find_some<few::limit>(codes, n, code); // The first of those with the same prefix.
-            return find_text<false>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
+            return lookup_text(p, n, k, comp, no_skip());
         } else return find_few_here(p, k, comp); // Clang doesn't inline find_few, which costs over 1 ns.
         return p < n;
+    }
+    template<class Compare, class Skip>
+    [[gnu::always_inline]] bool lookup_text(int& p, int n, const Key& k, const Compare& comp, Skip skip) const {
+        const auto code = prefix_after(std::string_view(k), skip);
+        const auto* codes = few_slots();
+        p = find_some<few::limit>(codes, n, code); // The first of those with the same prefix.
+        return find_text<false>(codes, n, p, k, code, skip, comp, [this](int i) -> const Key& { return few_key(i); });
     }
 
     // For a container with one element: whether k is its key, and whether the key comes
@@ -797,9 +875,14 @@ public:
     [[gnu::always_inline]] bool is_only(const Key& k, const Compare& comp) const {
         constexpr guide g = Layout::leaf_guide;
         if constexpr (g == guide::number) return few_slots()[0] == k;
-        else if constexpr (g == guide::prefix) return few_slots()[0] == code_of(k) && same_text(std::string_view(few_key(0)), std::string_view(k));
+        else if constexpr (g == guide::prefix) return few_slots()[0] == prefix_of(std::string_view(k)) && same_text(std::string_view(few_key(0)), std::string_view(k));
         else if constexpr (g == guide::copy) return !comp(few_slots()[0], k) && !comp(k, few_slots()[0]);
         else return !comp(few_key(0), k) && !comp(k, few_key(0));
+    }
+    // The same for a text of which something may be left out.
+    [[gnu::always_inline]] bool is_only_text(const Key& k) const noexcept requires(skips) {
+        const std::string_view a(small() ? few_key(0) : Layout::key(at(rest().front), 0)), b(k);
+        return a.size() == b.size() && std::memcmp(a.data(), b.data(), b.size()) == 0;
     }
     template<bool Inclusive, class Q, class Compare>
     [[gnu::always_inline]] bool only_before(const Q& q, const Compare& comp) const {
@@ -810,8 +893,8 @@ public:
         };
         if constexpr (g == guide::number || g == guide::copy) return asks(few_slots()[0]);
         else {
-            if constexpr (coded<Q> && g == guide::prefix) {
-                const auto a = few_slots()[0], b = code_of(q);
+            if constexpr (coded<Q> && g == guide::prefix) if (!leaves_out()) {
+                const auto a = few_slots()[0], b = prefix_of(std::string_view(q));
                 if (a != b) return dir == direction::up ? a < b : a > b;
             }
             return asks(few_key(0));
@@ -1005,7 +1088,9 @@ public:
         }
     }
     void insert_few(int p, link* e) noexcept requires(pinned) {
-        const int n = static_cast<int>(size_++);
+        const int n = static_cast<int>(size_);
+        if constexpr (skips) if (start_) admit_start(Layout::key_of(e));
+        ++size_;
         // Shift a short numeric tail in one pass. The end marker has no key.
         if constexpr (Layout::leaf_guide == guide::number) {
             link** l = list();
@@ -1035,6 +1120,20 @@ public:
             }
             l[p] = e;
             e->home = home;
+            return;
+        }
+        if constexpr (skips) {
+            const Key& k = Layout::key_of(e);
+            const slot code = start_ ? prefix_after(std::string_view(k), start_) : prefix_of(std::string_view(k));
+            shift_up_some(list(), p, n + 1);
+            list()[p] = e;
+            slot* codes = few::keys(root_, room_);
+            few::insert_key(codes, p, n, code);
+            e->home = few::tag(root_, room_);
+            // Leave out what all have in common once no code tells one from another. Only from
+            // four on, since fewer are compared sooner than recoded, and only at some sizes,
+            // or a key that comes and goes could cause this work each time.
+            if (n >= 3 && codes[0] == codes[n] && std::has_single_bit(size_)) [[unlikely]] sharpen_few();
             return;
         }
         shift_up_some(list(), p, n + 1);
@@ -1119,6 +1218,24 @@ public:
         rest().leaves.reserve(alloc, (n + capacity - 1) / capacity); // Ascending input fills them.
     }
 
+    // ------------------------------------------- what texts have in common
+
+    // Call this before k is added. It may start differently than the keys so far. That
+    // concerns only the nodes at both ends of the tree.
+    void admit(const Key& k) noexcept {
+        if constexpr (skips) if (start_) admit_start(k);
+    }
+    // For a copy of the small form of o: e is a copy of its element p, the last one so far.
+    void append_same(int p, link* e, const tree& o) noexcept requires(skips) {
+        ++size_;
+        list()[p] = e;
+        seal();
+        ::new (static_cast<void*>(few::keys(root_, room_) + p)) slot(few::keys(o.root_, o.room_)[p]);
+        e->home = few::tag(root_, room_);
+    }
+    // Keys that start like those of o will be added to this empty container.
+    void expect_start(const tree& o) noexcept { start_ = o.start_; }
+
     // The end of a pinned container. It refers to the tree, not the last leaf.
     auto* end_link() const noexcept requires(pinned) { return const_cast<typename Layout::end_type*>(&end_); }
 
@@ -1152,6 +1269,147 @@ private:
         else return prefix_of(std::string_view(q));
     }
 
+    // What a node leaves out. Code is a number for searches where no node does.
+    template<class Code, class Guides>
+    static auto skip_of(const Guides& g) noexcept {
+        if constexpr (std::is_same_v<Code, moving_code>) return g.skip;
+        else return no_skip();
+    }
+    template<class Guides, class Code>
+    static std::uint64_t code_in(const Guides& g, const Code& code) noexcept {
+        if constexpr (std::is_same_v<Code, moving_code>) return code.at(g.skip);
+        else return code;
+    }
+
+    static std::string_view text_of(item e) noexcept requires(skips) { return std::string_view(Layout::key_of(e)); }
+    // Whether q has the start that all keys have in common. any is one of them.
+    template<class Q>
+    bool starts_like(const Q& q, const Key& any) const noexcept requires(skips) {
+        const std::string_view a(q), b(any);
+        if (a.size() < start_) return false;
+        // At least 8 bytes. The last ones may overlap those before them.
+        const auto same = [&](std::size_t i) {
+            std::uint64_t x, y;
+            std::memcpy(&x, a.data() + i, 8);
+            std::memcpy(&y, b.data() + i, 8);
+            return x == y;
+        };
+        for (std::size_t i = 0; i + 8 < start_; i += 8) if (!same(i)) return false;
+        return same(start_ - 8);
+    }
+    // q hasn't, so it belongs before or after all of them.
+    template<class Q, class Compare>
+#if defined(__GNUC__)
+    [[gnu::noinline, gnu::cold]]
+#endif
+    void go_outside(cursor& c, const Q& q, const Compare& comp) const requires(skips) {
+        if (comp(q, Layout::key(at(c.leaf), 0))) first(c);
+        else {
+            last(c);
+            ++c.pos;
+        }
+    }
+
+    // Change how much a node leaves out.
+    static void recode(leaf& l, std::size_t skip) noexcept requires(skips) {
+        l.keys.skip = static_cast<std::uint32_t>(skip);
+        for (int i = 0; i < l.keys.count; ++i) l.keys[i] = prefix_after(text_of(l.items[i]), skip);
+    }
+    static void recode(inner& in, std::size_t skip) noexcept requires(skips) {
+        in.keys.skip = static_cast<std::uint32_t>(skip);
+        for (int i = 0; i < in.keys.count; ++i) in.keys[i] = prefix_after(text_of(in.items[i]), skip);
+    }
+    void recode_few(std::size_t skip) noexcept requires(skips) {
+        start_ = static_cast<std::uint32_t>(skip);
+        slot* codes = few::keys(root_, room_);
+        for (int i = 0; i < static_cast<int>(size_); ++i) codes[i] = prefix_after(std::string_view(few_key(i)), skip);
+    }
+#if defined(__GNUC__)
+    [[gnu::noinline, gnu::cold]]
+#endif
+    void sharpen_few() noexcept requires(skips) {
+        const std::size_t shared = shared_start(std::string_view(few_key(0)), std::string_view(few_key(static_cast<int>(size_) - 1)));
+        // Fewer than 8 if the codes are the same because some texts contain zeros.
+        if (shared > start_ && shared >= 8) recode_few(shared);
+    }
+    // The separator before or after child c.slot[h], or null.
+    template<bool After>
+    item fence(const cursor& c, int h) const noexcept requires(skips) {
+        for (; h < height_; ++h) {
+            const inner& in = inner_at(c.node[h]);
+            if (After ? c.slot[h] < in.keys.count : c.slot[h] > 0) return in.items[c.slot[h] - !After];
+        }
+        return nullptr;
+    }
+    // Leave out as much as possible in a node between two separators, if many of its codes
+    // are the same.
+    template<class Node>
+    void sharpen(Node& n, item before, item after) noexcept requires(skips) {
+        if (!before || !after) return;
+        int same = 0;
+        for (int i = 1; i < n.keys.count; ++i) same += n.keys[i - 1] == n.keys[i];
+        if (same * 4 < n.keys.count || same == 0) [[likely]] return;
+        const std::size_t shared = shared_start(text_of(before), text_of(after));
+        if (shared <= n.keys.skip) return;
+        recode(n, shared);
+        deep_ = true;
+    }
+    // All keys that belong into a node now also start like k.
+    template<class Node>
+    static void soften(Node& n, std::string_view k) noexcept requires(skips) {
+        if (n.keys.skip == 0 || n.keys.count == 0) return;
+        const std::size_t shared = shared_start(k, text_of(n.items[0]), n.keys.skip);
+        if (shared < n.keys.skip) recode(n, shared);
+    }
+    // The keys after separator i of a node at level h can start like the separator, which
+    // is another one now.
+    void soften_after(const inner& in, int h, int i) noexcept requires(skips) {
+        if (!deep_) [[likely]] return;
+        const std::string_view k = text_of(in.items[i]);
+        handle n = in.children[i + 1];
+        while (h-- > 0) {
+            soften(inner_at(n), k);
+            n = inner_at(n).children[0];
+        }
+        soften(at(n), k);
+    }
+#if defined(__GNUC__)
+    [[gnu::noinline]]
+#endif
+    void admit_start(const Key& key) noexcept requires(skips) {
+        const std::string_view k(key);
+        if (size_ == 0) {
+            if (k.size() < start_) start_ = 0;
+            return;
+        }
+        const Key& any = small() ? few_key(0) : Layout::key(at(rest().front), 0);
+        std::size_t shared = shared_start(k, std::string_view(any), start_);
+        if (shared == start_) [[likely]] return;
+        if (shared < 8) shared = 0; // Not worth more work for each search.
+        if (small()) return recode_few(shared);
+        start_ = static_cast<std::uint32_t>(shared);
+        deep_ = true; // All other nodes still leave out as much as before.
+        for (const bool right : {false, true}) {
+            handle n = root_;
+            for (int h = height_; h-- > 0;) {
+                inner& in = inner_at(n);
+                if (in.keys.skip > start_) recode(in, start_);
+                n = in.children[right ? in.keys.count : 0];
+            }
+            if (at(n).keys.skip > start_) recode(at(n), start_);
+        }
+    }
+    // The code of a separator in this node, given its code when nothing is left out.
+    [[gnu::always_inline]] static slot slot_in(const inner& in, const slot& s, item e) noexcept {
+        if constexpr (skips) if (in.keys.skip) return prefix_after(text_of(e), in.keys.skip);
+        return s;
+    }
+    // And back.
+    static slot plain_slot(const inner& in, int i) noexcept {
+        if constexpr (skips) if (in.keys.skip) return prefix_of(text_of(in.items[i]));
+        return in.keys[i];
+    }
+
     static void fetch_lines([[maybe_unused]] const void* p, [[maybe_unused]] std::size_t bytes) noexcept {
 #if defined(__GNUC__)
         for (std::size_t i = 0; i < bytes; i += 64) __builtin_prefetch(static_cast<const char*>(p) + i);
@@ -1163,13 +1421,14 @@ private:
     int rank(const Guides& g, const Q& q, const Code& code, const Compare& comp, At stored) const {
         if constexpr (coded<Q> && G == guide::number) return rank_number<Inclusive>(g, code);
         else if constexpr (coded<Q> && G == guide::prefix) {
-            const int lo = rank_prefix(g, code);
-            if (lo >= g.count || g[lo] != code) return lo;
+            const std::uint64_t first = code_in(g, code);
+            const int lo = rank_prefix(g, first);
+            if (lo >= g.count || g[lo] != first) return lo;
             // The code of a separator may be older than the key it now stands for.
             const std::string_view there = stored(lo);
             // There may be more keys equal to q, but only if the next code is the same too.
-            if ((pinned || !Separators || prefix_of(there) == code) && same_text(there, std::string_view(q)) && (!Inclusive || lo + 1 >= g.count || g[lo + 1] != code)) return lo + Inclusive;
-            return rank_ties<Inclusive>(g, lo, q, code, comp, stored);
+            if ((pinned || !Separators || prefix_of(there) == first) && same_text_after(there, std::string_view(q), skip_of<Code>(g)) && (!Inclusive || lo + 1 >= g.count || g[lo + 1] != first)) return lo + Inclusive;
+            return rank_ties<Inclusive>(g, lo, q, first, skip_of<Code>(g), comp, stored);
         }
         else if constexpr (G == guide::copy && keys_at_hand<Key>) {
             // What a comparator reads elsewhere takes long to load if there is a lot of it.
@@ -1184,12 +1443,21 @@ private:
     }
     // Among texts whose first 8 bytes are those of q. Kept out of line, because
     // the first of them is mostly q itself and there is no need to come here.
-    template<bool Inclusive, class Guides, class Q, class Compare, class At>
-    [[gnu::noinline]] static int rank_ties(const Guides& g, int lo, const Q& q, std::uint64_t code, const Compare& comp, At stored) {
+    template<bool Inclusive, class Guides, class Q, class Skip, class Compare, class At>
+    [[gnu::noinline]] static int rank_ties(const Guides& g, int lo, const Q& q, std::uint64_t code, Skip skip, const Compare& comp, At stored) {
         const int hi = rank_number<true>(g, code);
         // Mostly they are all the same key.
-        if constexpr (pinned && Inclusive) if (same_text(std::string_view(stored(hi - 1)), std::string_view(q))) [[likely]] return hi;
+        if constexpr (pinned && Inclusive) if (same_text_after(std::string_view(stored(hi - 1)), std::string_view(q), skip)) [[likely]] return hi;
         return rank_compare<Inclusive>(lo, hi, q, comp, stored);
+    }
+    template<class Code, class Compare>
+    [[gnu::always_inline]] handle leaf_for(const Key& k, const Code& code, const Compare& comp) const {
+        handle n = root_;
+        for (int h = height_; h-- > 0;) {
+            const inner& in = inner_at(n);
+            n = in.children[rank<inner_guide, false, true>(in.keys, k, code, comp, [&](int s) -> const Key& { return separator(in, s); })];
+        }
+        return n;
     }
     template<bool Inclusive, class Q, class Code, class Compare>
     void walk_down(cursor& c, const Q& q, const Code& code, const Compare& comp) const {
@@ -1222,8 +1490,9 @@ private:
     bool find_in_leaf(handle n, const Key& k, const Code& code, const Compare& comp, int& p) const {
         const leaf& l = at(n);
         if constexpr (Layout::leaf_guide == guide::prefix) {
-            p = rank_prefix(l.keys, code);
-            return find_text<Place>(l.keys.at, l.keys.count, p, k, code, comp, [&l](int i) -> const Key& { return Layout::key(l, i); });
+            const std::uint64_t first = code_in(l.keys, code);
+            p = rank_prefix(l.keys, first);
+            return find_text<Place>(l.keys.at, l.keys.count, p, k, first, skip_of<Code>(l.keys), comp, [&l](int i) -> const Key& { return Layout::key(l, i); });
         } else {
             p = rank_leaf<false>(n, k, code, comp);
             return holds(n, p, k, code, comp);
@@ -1231,13 +1500,13 @@ private:
     }
     // The rest of a search among the first 8 bytes of n texts, in a leaf or in the
     // small form. None before p is k. stored(i) is text i.
-    template<bool Place, class Compare, class At>
-    static bool find_text(const std::uint64_t* codes, int n, int& p, const Key& k, std::uint64_t code, const Compare& comp, At stored) {
+    template<bool Place, class Skip, class Compare, class At>
+    static bool find_text(const std::uint64_t* codes, int n, int& p, const Key& k, std::uint64_t code, Skip skip, const Compare& comp, At stored) {
         const auto tie = [&](int i) { return i < n && codes[i] == code; };
         if (!tie(p)) return false;
-        if (same_text(std::string_view(stored(p)), std::string_view(k))) return true;
+        if (same_text_after(std::string_view(stored(p)), std::string_view(k), skip)) return true;
         if (!Place && !tie(p + 1)) return false;
-        const int i = find_tie<Place>(codes, n, p, k, code, comp, stored);
+        const int i = find_tie<Place>(codes, n, p, k, code, skip, comp, stored);
         p = i < 0 ? ~i : i;
         return i >= 0;
     }
@@ -1245,11 +1514,11 @@ private:
     // but which is another. Returns its place, or if k is not there ~place, which
     // means nothing without Place.
     // Out of line, because this is rare unless all keys start the same.
-    template<bool Place, class Compare, class At>
-    [[gnu::noinline]] static int find_tie(const std::uint64_t* codes, int n, int lo, const Key& k, std::uint64_t code, const Compare& comp, At stored) {
+    template<bool Place, class Skip, class Compare, class At>
+    [[gnu::noinline]] static int find_tie(const std::uint64_t* codes, int n, int lo, const Key& k, std::uint64_t code, Skip skip, const Compare& comp, At stored) {
         constexpr int few = 4; // Up to here, asking whether each is the same beats searching.
         const auto tie = [&](int i) { return i < n && codes[i] == code; };
-        const auto same = [&](int i) { return same_text(std::string_view(stored(i)), std::string_view(k)); };
+        const auto same = [&](int i) { return same_text_after(std::string_view(stored(i)), std::string_view(k), skip); };
         int end = lo + 1;
         const bool many = tie(lo + few);
         if (many) end = rank_fresh<true, dir>(codes, n, code);
@@ -1308,6 +1577,11 @@ private:
     void shift(handle to, int p, handle from, int i, int n) noexcept {
         leaf &t = at(to), &f = at(from);
         Layout::move(t, p, f, i, n, to);
+        if constexpr (skips) if (t.keys.skip != f.keys.skip) [[unlikely]] {
+            // The keys between its own and those of f now belong into t too.
+            t.keys.skip = std::min(t.keys.skip, f.keys.skip);
+            for (int j = 0; j < t.keys.count + n; ++j) t.keys[j] = prefix_after(text_of(t.items[j]), t.keys.skip);
+        }
         if (i == 0) Layout::close(f, 0, n);
         t.keys.count = static_cast<std::uint8_t>(t.keys.count + n);
         f.keys.count = static_cast<std::uint8_t>(f.keys.count - n);
@@ -1333,8 +1607,10 @@ private:
         while (h < height_) {
             inner& in = inner_at(c.node[h]);
             if (i < in.keys.count) {
-                in.keys.make(i, last_slot(last));
-                in.items.make(i, last_item(last));
+                const item e = last_item(last);
+                in.keys.make(i, slot_in(in, last_slot(last), e));
+                in.items.make(i, e);
+                if constexpr (skips) soften_after(in, h, i);
                 return;
             }
             if (++h < height_) i = c.slot[h];
@@ -1349,6 +1625,7 @@ private:
         if (h == height_) {
             const handle top = rest().inners.take();
             inner& in = inner_at(top);
+            if constexpr (skips) in.keys.skip = start_;
             in.children[0] = root_;
             set_parent(h, root_, top);
             ++height_;
@@ -1364,14 +1641,20 @@ private:
         constexpr int keep = slots / 2, moved = capacity - keep;
         const handle fresh = rest().inners.take();
         inner& f = inner_at(fresh);
-        const slot up = l.keys[keep - 1];
+        const slot up = plain_slot(l, keep - 1);
         const item up_item = l.items[keep - 1];
+        if constexpr (skips) f.keys.skip = l.keys.skip;
         f.keys.take(0, l.keys, keep, moved - 1);
         f.items.take(0, l.items, keep, moved - 1);
         move_children(f, fresh, 0, l, keep, moved, h);
         f.keys.count = moved - 1;
         l.keys.count = keep - 1;
         l.keys.pad(keep - 1);
+        if constexpr (skips) {
+            const item before = fence<false>(c, h + 1), after = fence<true>(c, h + 1);
+            sharpen(l, before, up_item);
+            sharpen(f, up_item, after);
+        }
         if (i < keep) put_child(left, h, i, s, e, right);
         else put_child(fresh, h, i - keep, s, e, right);
         add_child(c, h + 1, up, up_item, fresh);
@@ -1380,7 +1663,7 @@ private:
         inner& in = inner_at(n);
         const int count = in.keys.count;
         in.keys.move_up(i, count, 1);
-        in.keys.make(i, s);
+        in.keys.make(i, slot_in(in, s, e));
         in.items.move_up(i, count, 1);
         in.items.make(i, e);
         std::memmove(in.children + i + 2, in.children + i + 1, sizeof(handle) * static_cast<std::size_t>(count - i));
@@ -1475,7 +1758,11 @@ private:
         const handle left = up.children[i], right = up.children[i + 1];
         inner &l = inner_at(left), &r = inner_at(right);
         const int a = l.keys.count + 1, b = r.keys.count + 1; // Children.
-        const slot s = up.keys[i];
+        if constexpr (skips) if (l.keys.skip != r.keys.skip) [[unlikely]] {
+            const std::uint32_t skip = std::min(l.keys.skip, r.keys.skip);
+            recode(l.keys.skip > skip ? l : r, skip);
+        }
+        const slot s = slot_in(l, plain_slot(up, i), up.items[i]);
         const item e = up.items[i];
         if (a + b <= capacity) {
             l.keys.make(a - 1, s);
@@ -1496,7 +1783,7 @@ private:
             l.items.make(a - 1, e);
             l.keys.take(a, r.keys, 0, n - 1);
             l.items.take(a, r.items, 0, n - 1);
-            up.keys.make(i, r.keys[n - 1]);
+            up.keys.make(i, slot_in(up, plain_slot(r, n - 1), r.items[n - 1]));
             up.items.make(i, r.items[n - 1]);
             move_children(l, left, a, r, 0, n, h - 1);
             r.keys.move_down(n, b - 1, n);
@@ -1511,7 +1798,7 @@ private:
             r.items.make(n - 1, e);
             r.keys.take(0, l.keys, want, n - 1);
             r.items.take(0, l.items, want, n - 1);
-            up.keys.make(i, l.keys[want - 1]);
+            up.keys.make(i, slot_in(up, plain_slot(l, want - 1), l.items[want - 1]));
             up.items.make(i, l.items[want - 1]);
             move_children(r, right, 0, l, want, n, h - 1);
         }
@@ -1549,6 +1836,8 @@ private:
         root_ = null;
         height_ = -1;
         size_ = 0;
+        start_ = {};
+        deep_ = {};
     }
 
     template<class N> using store = std::conditional_t<pinned, node_pool<N>, node_array<N>>;
@@ -1573,8 +1862,12 @@ private:
     std::int8_t height_ = -1;  // Levels of inner nodes.
     std::uint8_t room_ = 0;    // How many elements fit without a tree.
     // Of pinned containers: 1 while restless, 3 if changed since that was last asked, otherwise
-    // 0. This wide so that compilers set it together with the two before.
-    std::uint16_t state_ = 0;
+    // 0. Without a gap between these members, compilers set them all at once.
+    [[no_unique_address]] std::conditional_t<skips, std::uint8_t, std::uint16_t> state_{};
+    // Whether a node leaves out more than start_ bytes, and how many bytes at their start all
+    // keys have in common, as far as known. That is 0 or at least 8.
+    [[no_unique_address]] std::conditional_t<skips, std::uint8_t, absent<6>> deep_{};
+    [[no_unique_address]] std::conditional_t<skips, std::uint32_t, absent<7>> start_{};
     [[no_unique_address]] typename Layout::end_type end_ = make_end();
 };
 

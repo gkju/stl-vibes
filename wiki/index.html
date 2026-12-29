@@ -755,7 +755,7 @@ Key">Integers, floats and pointers with <code>std::less</code> or <code>std::gre
 <td data-l="
 
 Key"><code>std::string</code> and <code>std::string_view</code> with those</td>
-<td data-l="How a node is searched">The first 8 characters are kept as a number and searched like one. Only ties look at the whole string</td>
+<td data-l="How a node is searched">The first 8 characters are kept as a number and searched like one. Only ties look at the whole string. In <code>set</code> and <code>map</code> each node leaves out what all its strings have in common at the start, such as the directory of file names, and keeps the 8 characters after that</td>
 </tr>
 <tr>
 <td data-l="
