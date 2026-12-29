@@ -125,6 +125,10 @@ Planned, and not started:
 Future work, after the phases above. Nothing here is started.
 
 - **Dense linear algebra.** The BLAS routines and similar libraries, tuned like the STL parts: vectorised kernels, better pipelining through independent dependency chains, and no avoidable hazards or unpredictable branches. The baselines would be OpenBLAS and BLIS.
+- **Compiler passes and rewrite rules.** The goal is that ordinary C++ gains without switching to our types, by moving what we do by hand into the compiler:
+  - **New vectorisation passes for Clang and GCC**, for loops that they leave scalar. Candidates are the patterns we write by hand today, such as filters that pack the kept elements together, and merges of sorted ranges. The first step is to check which of them current versions still miss.
+  - **Reusable optimisation and rewrite rules.** Each describes a slow pattern, a faster replacement and the conditions under which both give the same result, so that it works on any program and not only on calls to this library.
+  - **What stays in the library.** A compiler can't usually change how a container lays out its elements, because other code may depend on it. The trees and hash tables remain types that you choose, or that the [switching tool](tools/README.md) chooses.
 - **Other languages.** Ports to Rust, Node.js and Go.
 
 ## Where speed and conformance collide
