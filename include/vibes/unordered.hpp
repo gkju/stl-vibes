@@ -739,7 +739,7 @@ private:
         place_of at;
 
         explicit vacancy(stable_table& t) : table(t), at(t.arena_.reserve(t.alloc_, [&] { return t.next_block(); })) {}
-        ~vacancy() { if constexpr (busy<>) if (at.get()) table.arena_.give_back(table.alloc_, at); }
+        ~vacancy() { if constexpr (busy<>) if (at.get()) table.vacate(at); }
         vacancy(const vacancy&) = delete;
     };
     // A constructed element that is not in the set yet.
@@ -748,7 +748,11 @@ private:
         pending(stable_table& t, Args&&... args) : vacancy(t) {
             alloc_traits::construct(t.alloc_, std::addressof(this->at->value), std::forward<Args>(args)...);
         }
-        ~pending() { if (this->at.get()) alloc_traits::destroy(this->table.alloc_, std::addressof(this->at->value)); }
+        ~pending() {
+            if (!this->at.get()) return;
+            if constexpr (busy<>) this->table.drop(std::exchange(this->at, {}));
+            else alloc_traits::destroy(this->table.alloc_, std::addressof(this->at->value));
+        }
     };
 
     // While one exists, the container notes changes, and clear() keeps the blocks. They nest.
@@ -1019,21 +1023,15 @@ private:
     std::pair<iterator, bool> add_busy(std::uint64_t h, Args&&... args) {
         watch w(*this);
         pending made(*this, std::forward<Args>(args)...);
+        const Key& k = types::key_of(made.at->value);
         // Whatever ran meanwhile may have added this key, or changed the size of the table.
-        bool ask = w.changed() || !Hashed;
-        do {
-            if (Hashed && ask) [[unlikely]] {
-                const auto [e, hash] = look_again(types::key_of(made.at->value));
-                if (e.get()) return late<Assign>(e, made.at->value);
-                h = hash;
-            } else if (ask) if (const place_of e = look_before_adding(types::key_of(made.at->value), h); e.get()) return late<Assign>(e, made.at->value);
-            const bool no_table = most_unplaced && !index_.allocated();
-            if (no_table ? size() >= most_unplaced : size() >= index_.limit()) [[unlikely]] {
-                rebuild(no_table ? std::max(index::cells_for(size() + 1), index::width) : index_.cells_for_one_more());
-                if (no_table) h = hash_with(hash_, types::key_of(made.at->value)); // Nobody needed it so far.
-            }
-            ask = !std_allocator<Allocator> && w.changed();
-        } while (ask);
+        const bool ask = w.changed();
+        if (!Hashed && !ask) if (const place_of e = look_before_adding(k, h); e.get()) return late<Assign>(e, made.at->value);
+        if (ask || !has_room()) [[unlikely]] {
+            const auto [e, hash] = make_room(k, h, ask);
+            if (e.get()) return late<Assign>(e, made.at->value);
+            h = hash;
+        }
         w.change();
         const place_of e = std::exchange(made.at, {});
         if constexpr (saves_hash) e->hash = h;
@@ -1042,12 +1040,32 @@ private:
         else place(index_, e, h, types::key_of(e->value));
         return {iterator(e), true};
     }
+    bool has_room() const noexcept { return size() < (most_unplaced && !index_.allocated() ? most_unplaced : index_.limit()); }
     // The rare cases are kept out of the usual ones, which would grow a lot.
-    [[gnu::noinline, gnu::cold]] std::pair<place_of, std::uint64_t> look_again(const Key& k) {
-        std::uint64_t h = 0;
-        const place_of e = look_before_adding(k, h);
-        return {e, h};
+    // Returns the element with this key, if ask is set and there is one now. Otherwise the table then has room for it.
+    [[gnu::noinline]] std::pair<place_of, std::uint64_t> make_room(const Key& k, std::uint64_t h, bool ask) {
+        struct reminder { // The caller has to hear of changes that were noticed here.
+            index& in;
+            bool changed = false;
+            ~reminder() { if (changed) in.set_state(3); }
+        } seen{index_};
+        while (true) {
+            if (ask) if (const place_of e = look_before_adding(k, h); e.get()) return {e, h};
+            if (!has_room()) {
+                const bool no_table = most_unplaced && !index_.allocated();
+                rebuild(no_table ? std::max(index::cells_for(size() + 1), index::width) : index_.cells_for_one_more());
+                if (no_table) h = hash_with(hash_, k); // Nobody needed it so far.
+            }
+            if (std_allocator<Allocator> || !(index_.state() & 2)) return {place_of(), h};
+            index_.set_state(1); // The allocator may have changed the container.
+            ask = seen.changed = true;
+        }
     }
+    [[gnu::noinline]] void drop(place_of e) noexcept {
+        alloc_traits::destroy(alloc_, std::addressof(e->value));
+        arena_.give_back(alloc_, e);
+    }
+    [[gnu::noinline, gnu::cold]] void vacate(place_of e) noexcept { arena_.give_back(alloc_, e); }
     [[gnu::noinline, gnu::cold]] void clear_restless() noexcept {
         while (!empty()) erase(begin());
     }
