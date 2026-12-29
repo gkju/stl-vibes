@@ -43,7 +43,7 @@ auto& e = *it;                                     // does not compile, *it is a
 
 ![A table of pointers to elements in blocks, and a table that holds the elements](diagrams/hash-layouts.svg)
 
-- **`unordered` keeps pointers in one table.** The elements live in blocks of up to 64, and stay there until they are erased. Up to 4 elements need no table, unless their keys are integers of 4 or 8 bytes or pointers. A search then compares its key with all of them and hashes nothing.
+- **`unordered` keeps pointers in one table.** The elements live in blocks of up to 64, and stay there until they are erased. Up to 4 elements need no table, unless their keys are integers of 4 or 8 bytes or pointers. A search then compares its key with all of them. For numbers and strings with the standard's hash and equality, it hashes nothing.
 - **`fast` and `fastfast` keep small elements in the table itself**, so there is one step through memory less.
 - **They keep large elements outside.** With a key or value of more than 256 bytes, the table holds only 32 bits of the hash and the element's number. Growing then never touches the elements, and the table has no big empty cells.
 
@@ -270,6 +270,7 @@ The tests check most of these after random operations, in `inspect` at the top o
 - Every block on the main list has at least one live element. That keeps iteration proportional to the number of elements.
 - Blocks with room are on a second list, and only the first of those may be empty.
 - `bucket_count()` is exactly the number of elements at which an undisturbed table grows, so that the standard's formula, `max_load_factor() * bucket_count()`, is right.
+- Equal keys should have equal hashes, but some programs call almost equal keys equal. `std` compares hashes first and keeps such keys apart. So we compare the hash as well, unless the key is a number or a string and both functions are the standard's (`keys_suffice`). Looking at `std::hash` alone isn't enough, because programs may specialise it for their own types.
 - Without a table, `index_` has no memory and just counts the elements. The first insertion past `VIBES_MOST_WITHOUT_HASH` puts all of them in a table, which stays until the container is destroyed or assigned.
 - Erasures can lower that limit, so the table may be rebuilt or even grow while the formula says it can't. Iterators over one bucket must survive that. They go through the bucket in the order of the elements' addresses, and remember how buckets were numbered when they were made.
 - A pointer in the table also holds the element's number in its block, in its top 6 bits, which x86-64 doesn't use for addresses. The two together give the address of the block. So erasing changes the block without reading the element first, and elements need no room for the number. On other processors, the number is stored next to the pointer.

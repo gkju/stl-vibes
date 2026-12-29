@@ -136,6 +136,16 @@ struct inspect {
 };
 } // namespace vibes::detail::hashing
 
+// All of these are equal, but their hashes differ. The standard forbids that, but std compares hashes first and keeps
+// such keys apart, so we must too.
+struct alike {
+    int id;
+    explicit alike(int i) : id(i) {}
+    friend bool operator==(const alike&, const alike&) = default; // Only to compare whole maps.
+};
+template<> struct std::hash<alike> { std::size_t operator()(const alike& k) const { return std::hash<int>()(k.id); } };
+template<> struct std::equal_to<alike> { bool operator()(const alike&, const alike&) const { return true; } };
+
 namespace {
 
 using vibes::detail::hashing::inspect;
@@ -807,6 +817,39 @@ void few_without_table() {
     CHECK(book.blocks == 0 && book.objects == 0);
 }
 
+// Grows from no table to one and goes back to a few elements.
+template<class Map>
+void hashes_come_first(int most) {
+    using key = typename Map::key_type;
+    Map m;
+    for (int i = 0; i < most; ++i) {
+        const key k(i);
+        CHECK(!m.contains(k) && m.find(k) == m.end() && m.erase(k) == 0);
+        if (i % 4 == 0) CHECK(m.try_emplace(k, i).second);
+        else if (i % 4 == 1) CHECK(m.insert({k, i}).second);
+        else if (i % 4 == 2) CHECK(m.emplace(std::piecewise_construct, std::forward_as_tuple(k), std::forward_as_tuple(i)).second);
+        else m[k] = i;
+        inspect::check(m);
+        CHECK(!m.try_emplace(k, -1).second && m.size() == static_cast<std::size_t>(i + 1));
+        for (int j = 0; j <= i; ++j) CHECK(m.at(key(j)) == j && m.count(key(j)) == 1);
+    }
+    const Map copy = m;
+    CHECK(copy == m);
+    for (int i = 0; i < most; ++i) {
+        CHECK(m.erase(key(i)) == 1 && !m.contains(key(i)) && m.erase(key(i)) == 0);
+        inspect::check(m);
+        for (int j = i + 1; j < most; ++j) CHECK(m.at(key(j)) == j);
+    }
+    CHECK(m.empty() && copy.size() == static_cast<std::size_t>(most));
+}
+struct any_equal {
+    template<class T>
+    bool operator()(const T&, const T&) const { return true; }
+};
+struct id_hash {
+    std::size_t operator()(const alike& k) const noexcept { return std::hash<int>()(k.id); }
+};
+
 void failed_allocations() {
     using A = counting<std::pair<const int, int>, true>;
     for (long at = 0; at < 30; ++at) {
@@ -1047,6 +1090,11 @@ void local_iterators(std::size_t largest = 3000) {
     exceptions<vibes::fast_unordered_map<tracked, tracked, tracked_hash>>();
     exceptions<vibes::fastfast_unordered_map<std::uint64_t, tracked, tracked_hash>>();
     few_without_table();
+    for (const int most : {1, 4, 5, 8, 100}) {
+        hashes_come_first<vibes::unordered_map<alike, int>>(most);
+        hashes_come_first<vibes::unordered_map<alike, int, id_hash, any_equal>>(most);
+    }
+    hashes_come_first<vibes::unordered_map<double, int, std::hash<double>, any_equal>>(4); // Their hashes are not saved.
     failed_allocations();
     failed_splits();
     first_goes_first<vibes::unordered_set<int>>(200000);

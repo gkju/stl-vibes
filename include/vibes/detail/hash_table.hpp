@@ -9,6 +9,8 @@
 #include <functional>
 #include <memory>
 #include <new>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -99,6 +101,20 @@ template<class Key, class Hash, class Equal>
 inline constexpr bool plain_key = (std::is_integral_v<Key> || std::is_enum_v<Key> || std::is_pointer_v<Key>) &&
     (sizeof(Key) == 4 || sizeof(Key) == 8) &&
     (std::is_same_v<Equal, std::equal_to<Key>> || (std::is_same_v<Equal, std::equal_to<>> && !transparent<Hash>));
+
+// Keys that are equal always have the same hash, because both come from the
+// standard library. Programs may break that rule in their own functions, and
+// also specialise std::hash and std::equal_to for their own types. For those,
+// a hash has to match too, as it does in std.
+template<class Key>
+inline constexpr bool library_key = std::is_arithmetic_v<Key>;
+template<class C>
+inline constexpr bool library_key<std::basic_string<C, std::char_traits<C>, std::allocator<C>>> = std::is_arithmetic_v<C>;
+template<class C>
+inline constexpr bool library_key<std::basic_string_view<C, std::char_traits<C>>> = std::is_arithmetic_v<C>;
+template<class Key, class Hash, class Equal>
+inline constexpr bool keys_suffice = library_key<Key> && std::is_same_v<Hash, std::hash<Key>> &&
+    (std::is_same_v<Equal, std::equal_to<Key>> || std::is_same_v<Equal, std::equal_to<>>);
 
 // ----------------------------------------------------------------- storage
 
