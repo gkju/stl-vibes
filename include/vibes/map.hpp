@@ -10,8 +10,9 @@ namespace vibes {
 
 // std::map as of C++23, on a B- tree. Elements never move: references, pointers
 // and iterators stay valid until their element is erased. Erased memory is reused,
-// and returned to the allocator by clear() and the destructor. There is no
-// extract, merge or node_type. Mapped types may be incomplete where the
+// and returned to the allocator by clear() and the destructor. If a program uses
+// extract, merge or node handles, the maps of that type allocate every element by
+// itself, as std does (detail/nodes.hpp). Mapped types may be incomplete where the
 // map is declared, keys may not. While an element is made or
 // erased, its own code may insert, erase, clear or look up in the same map, but not
 // swap or move it.

@@ -3,6 +3,7 @@
 #include "bminus_tree.hpp"
 #include "guides.hpp"
 
+#include <atomic>
 #include <compare>
 #include <concepts>
 #include <initializer_list>
@@ -23,6 +24,10 @@ struct element : link {
     element() noexcept {}
     ~element() {}
 };
+
+// Whether merge() has moved elements of this kind yet.
+template<class V>
+struct VIBES_SHARED merged { static inline std::atomic<bool> any = false; };
 
 template<class Key, class Mapped> // void for sets.
 struct pinned_value {
@@ -227,24 +232,55 @@ private:
     // the check is a branch, so the CPU follows the list without waiting for the
     // element to arrive from memory. Lists are not returned to the allocator while
     // an element is alive, so looking is always allowed.
-    bool current() const noexcept { return *cell_ == item_; }
-    // The element moved to another place in the tree. Its home knows the list.
-#if defined(__GNUC__)
-    [[gnu::noinline, gnu::cold]]
-#endif
-    void relocate() noexcept {
-        if (few::tagged(item_->home)) {
-            cell_ = few::find(item_->home, item_);
-        } else {
-            auto* l = static_cast<leaf*>(item_->home);
-            cell_ = l->items.at + find_cell<link*>(l->items.at, l->keys.count, item_);
+    // Except that merge() moves elements to a container that can outlive their old list. Once
+    // that has happened, relocate() decides, without looking at a list that may be gone.
+    // The first flag never changes while the program runs, so compilers can ask it once per loop.
+    static bool moved_any() noexcept {
+        if (nodes::alone<bminus::element<value_type>>::wanted) [[unlikely]] return merged<value_type>::any.load(std::memory_order_relaxed);
+        return false;
+    }
+    bool current() const noexcept {
+        if (moved_any()) [[unlikely]] return false;
+        return *cell_ == item_;
+    }
+    bool listed_here() const noexcept {
+        void* home = item_->home;
+        if (!few::tagged(home)) {
+            const auto at = reinterpret_cast<std::uintptr_t>(cell_) - reinterpret_cast<std::uintptr_t>(static_cast<leaf*>(home)->items.at);
+            return at < capacity * sizeof(link*) && *cell_ == item_;
         }
+        link** const l = few::list(few::bytes(home) - (reinterpret_cast<std::uintptr_t>(home) & 7));
+        const auto at = (reinterpret_cast<std::uintptr_t>(cell_) - reinterpret_cast<std::uintptr_t>(l)) / sizeof(link*);
+        if (at >= few::limit) return false;
+        for (std::size_t i = 0; i < at; ++i) if (!Layout::is_element(l[i])) return false; // Its list ended before that.
+        return l[at] == item_;
+    }
+    // The element moved to another place in the tree. Its home knows the list.
+    void relocate() noexcept { cell_ = place(*this); }
+    // Pure, so that a loop over the elements needs to load no flag again because of this call.
+#if defined(__GNUC__)
+    [[gnu::noinline, gnu::cold, gnu::pure]]
+#endif
+    static link** place(pinned_iterator it) noexcept {
+        if (moved_any() && it.listed_here()) return it.cell_;
+        if (few::tagged(it.item_->home)) return few::find(it.item_->home, it.item_);
+        auto* l = static_cast<leaf*>(it.item_->home);
+        return l->items.at + find_cell<link*>(l->items.at, l->keys.count, it.item_);
     }
 
     link* item_ = nullptr;
     link** cell_ = nullptr; // Where a leaf or the small form lists the element. Null for the end.
 };
 
+// How node handles see an element. The same for all containers with the same elements.
+template<class V>
+struct node_store {
+    static V& value(void* e) noexcept { return static_cast<element<V>*>(e)->value; }
+    template<class A> static void free(const A& alloc, void* e) noexcept { lone<element<V>>::deallocate(alloc, e); }
+    template<class Handle, class A> static Handle make(link* e, const A& alloc) { return Handle(static_cast<element<V>*>(e), alloc); }
+    template<class Handle> static element<V>* look(const Handle& h) noexcept { return static_cast<element<V>*>(h.place_); }
+    template<class Handle> static void forget(Handle& h) noexcept { h.forget(); }
+};
 template<class Key, class Mapped, class Compare, class Allocator, bool Multi = false> // Multi allows equal keys.
 class pinned_core {
 protected:
@@ -264,6 +300,8 @@ protected:
     static constexpr bool calm_end = calm<V> || (std::is_trivially_destructible_v<V> && !requires(Allocator& a, V* v) { a.destroy(v); });
 
     template<class> friend struct inspect; // Defined by the tests.
+    template<class, class, class, class, bool> friend class pinned_core; // To merge.
+    using store = node_store<value_of<Key, Mapped>>;
 
 public:
     using core_type = pinned_core; // For the tests.
@@ -282,6 +320,7 @@ public:
     using iterator = pinned_iterator<layout, !is_map>;
     using reverse_iterator = std::reverse_iterator<iterator>;
     using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+    using node_type = nodes::handle<store, Key, Mapped, Allocator>;
 
 protected:
     // What an insertion without a hint returns.
@@ -510,9 +549,78 @@ public:
         return 1;
     }
 
+#if __cplusplus > 202002L
+    // Not for what converts to an iterator, which means the element there.
+    template<class Q> requires(transparent<Compare> && !std::convertible_to<Q, iterator> && !std::convertible_to<Q, const_iterator>)
+    size_type erase(Q&& q) {
+        const size_type before = size();
+        const auto [lo, hi] = range<const_iterator>(q);
+        erase(lo, hi);
+        return before - size();
+    }
+#endif
+
+    // ------------------------------------------------- node handles
+
+    // An element leaves with its memory and can go to any container with the same elements
+    // and an equal allocator. See nodes.hpp.
+    node_type extract(const_iterator pos) {
+        nodes::want<element>();
+        if (!tree_.alone()) nodes::refuse();
+        if (!pos.current()) pos.relocate();
+        node_type node = store::template make<node_type>(pos.item_, alloc_);
+        detach(pos);
+        return node;
+    }
+    node_type extract(iterator pos) requires(is_map) { return extract(const_iterator(pos)); }
+    node_type extract(const Key& k) {
+        const const_iterator it = lower_bound(k);
+        return it == end() || comp_(k, key_of(it)) ? node_type() : extract(it);
+    }
+#if __cplusplus > 202002L
+    template<class Q> requires(transparent<Compare> && !std::convertible_to<Q, iterator> && !std::convertible_to<Q, const_iterator>)
+    node_type extract(Q&& q) {
+        const const_iterator it = std::as_const(*this).find(q);
+        return it == end() ? node_type() : extract(it);
+    }
+#endif
+
+    using insert_return_type = std::conditional_t<multi, none, nodes::insert_result<iterator, node_type>>;
+    auto insert(node_type&& node) {
+        if constexpr (multi) return node ? adopt_node(anywhere(), node).first : end();
+        else {
+            insert_return_type r;
+            r.position = end();
+            if (node) {
+                std::tie(r.position, r.inserted) = adopt_node(anywhere(), node);
+                r.node = std::move(node);
+            }
+            return r;
+        }
+    }
+    iterator insert(const_iterator hint, node_type&& node) { return node ? adopt_node(near(hint), node).first : end(); }
+
+    template<class C, bool M>
+    void merge(pinned_core<Key, Mapped, C, Allocator, M>& o) {
+        nodes::want<element>();
+        if constexpr (std::is_same_v<std::remove_cvref_t<decltype(o)>, pinned_core>) if (this == std::addressof(o)) return;
+        if (o.empty()) return;
+        if (!o.tree_.alone()) nodes::refuse();
+        merged<value_type>::any.store(true, std::memory_order_relaxed);
+        for (auto it = o.cbegin(); it != o.cend();) {
+            if (!it.current()) it.relocate();
+            const auto next = std::next(it);
+            adopt(near(end()), static_cast<element*>(it.item_), [&] { o.detach(it); });
+            it = next;
+        }
+    }
+    template<class C, bool M>
+    void merge(pinned_core<Key, Mapped, C, Allocator, M>&& o) { merge(o); }
+
     // Destructors must not use the container here, as with std.
     void clear() noexcept {
         if constexpr (!calm<>) if (tree_.restless()) [[unlikely]] return clear_restless();
+        if (tree_.alone()) [[unlikely]] return clear_alone();
         constexpr bool by_hand = requires(Allocator& a, value_type* v) { a.destroy(v); };
         if constexpr (!std::is_trivially_destructible_v<value_type> || by_hand) {
             const auto end = [&](link* e) { alloc_traits::destroy(alloc_, std::addressof(static_cast<element*>(e)->value)); };
@@ -862,6 +970,7 @@ protected:
     VIBES_RARE void stay_restless(std::uint16_t before) noexcept {
         tree_.swap_state(before);
         if (before) tree_.note_change();
+        else if (tree_.alone()) tree_.release_alone(alloc_);
         else tree_.release(alloc_);
     }
     // Inlined into clear(), this would make it eight times as large.
@@ -895,6 +1004,70 @@ protected:
         alloc_traits::construct(alloc_, std::addressof(raw.e->value), std::forward<Args>(args)...);
         return std::exchange(raw.e, nullptr);
     }
+    // Take the element at a current iterator out, but leave it as it is.
+    void detach(const const_iterator& it) noexcept {
+        cursor c;
+        if (tree_.small()) {
+            c.leaf = nullptr;
+            c.pos = static_cast<int>(it.cell_ - tree_.list());
+        } else {
+            c.leaf = it.item_->home;
+            c.pos = static_cast<int>(it.cell_ - static_cast<leaf*>(c.leaf)->items.at);
+            if (!tree_.stays_local(c, 1)) tree_.climb(c);
+        }
+        note_change();
+        if (!unlist(c)) emptied();
+    }
+    template<class Find>
+    std::pair<iterator, bool> adopt_node(Find find, node_type& node) {
+        nodes::want<element>();
+        return adopt(find, store::look(node), [&] { store::forget(node); });
+    }
+    // Add an element that has memory of its own, unless its key is here. Calls leave() once
+    // nothing can fail any more.
+    template<class Find, class Leave>
+    std::pair<iterator, bool> adopt(Find find, element* e, Leave leave) {
+        if (!tree_.alone()) {
+            if (!empty()) nodes::refuse();
+            if constexpr (!calm<>) if (tree_.restless()) nodes::refuse();
+            tree_.release(alloc_);
+            tree_.be_alone();
+        }
+        cursor c;
+        const Key& k = layout::key_of(e);
+        if (find(c, k)) return {here(c), false};
+        if constexpr (calm<>) {
+            if (tree_.small() && tree_.prepare_alone(alloc_, false) && !empty()) tree_.place(c, c.pos);
+            if (!tree_.small()) tree_.prepare(alloc_, c);
+            leave();
+            put(c, e);
+        } else {
+            const watch w(*this);
+            if (tree_.small() && tree_.prepare_alone(alloc_, false)) find_leaf(c);
+            settle();
+            do {
+                if (tree_.changed()) [[unlikely]] {
+                    settle();
+                    if (find_again(c, find, k)) return {here(c), false};
+                }
+                if (!tree_.small()) tree_.prepare(alloc_, c);
+            } while (!std_allocator<Allocator> && tree_.changed());
+            leave();
+            put(c, e);
+        }
+        if (!tree_.small()) tree_.drop_spare(alloc_);
+        return {here(c), true};
+    }
+    // Every element has memory of its own.
+    VIBES_RARE void clear_alone() noexcept {
+        const auto end = [&](link* e) {
+            alloc_traits::destroy(alloc_, std::addressof(static_cast<element*>(e)->value));
+            lone<element>::deallocate(alloc_, static_cast<element*>(e));
+        };
+        if (!tree_.small()) each_in_tree(end);
+        else for (size_type i = 0, n = size(); i < n; ++i) end(tree_.list()[i]);
+        tree_.release_alone(alloc_);
+    }
     void destroy(link* e) noexcept {
         alloc_traits::destroy(alloc_, std::addressof(static_cast<element*>(e)->value));
         tree_.give_element(e);
@@ -907,7 +1080,10 @@ protected:
     }
     // Get the right amount of memory for the first n elements at once.
     void expect(size_type n) {
-        if (few::fits && tree_.small() && tree_.room() == 0 && n <= few::limit) tree_.grow_few(alloc_, few::room_for(static_cast<int>(n)));
+        if (few::fits && tree_.small() && tree_.room() == 0 && n <= few::limit) {
+            tree_.grow_few(alloc_, few::room_for(static_cast<int>(n)));
+            if (tree_.alone()) [[unlikely]] tree_.expect_alone(alloc_, n);
+        }
     }
     bool put(cursor& c, element* e) noexcept {
         if (tree_.small()) {
@@ -1022,7 +1198,7 @@ protected:
                     }
                 } else {
                     auto it = o.begin();
-                    for (size_type n = o.size(); n && it != o.end(); --n, ++it) add(it.item_);
+                    for (size_type n = o.size(); n && it != o.end(); --n, (void)++it) add(it.item_);
                     if (it != o.end()) [[unlikely]] append_rest(it, o.end(), value);
                 }
             } else if (o.tree_.small()) for (size_type i = 0; i < o.size(); ++i) add(o.tree_.list()[i]);

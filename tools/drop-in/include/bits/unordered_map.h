@@ -18,6 +18,7 @@
 
 #include "../vibes_drop_in/allocators.h"
 namespace vibes::detail::hashing { template<class, class, class, class, class> class VIBES_DROP_IN_TAG stable_table; }
+namespace vibes { template<class, class, class, class, class> class VIBES_DROP_IN_TAG unordered_map; }
 #include <vibes/unordered.hpp>
 
 namespace vibes::detail::hashing {

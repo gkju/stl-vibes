@@ -243,7 +243,7 @@ template<class T> concept has_extract = requires(T t) { t.extract(t.begin()); };
 void interface() {
     using set = vibes::unordered_set<int>;
     using map = vibes::unordered_map<std::string, int>;
-    static_assert(!has_mapped<set> && has_mapped<map> && !has_extract<set>);
+    static_assert(!has_mapped<set> && has_mapped<map> && has_extract<set> && has_extract<map>);
     static_assert(std::forward_iterator<set::iterator> && std::forward_iterator<map::const_iterator> && std::forward_iterator<map::local_iterator>);
     static_assert(std::is_convertible_v<map::iterator, map::const_iterator> && !std::is_convertible_v<map::const_iterator, map::iterator>);
     static_assert(std::is_same_v<map::value_type, std::pair<const std::string, int>>);

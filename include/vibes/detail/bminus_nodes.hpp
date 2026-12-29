@@ -2,6 +2,7 @@
 
 #include "checked.hpp"
 #include "failure.hpp"
+#include "nodes.hpp"
 #include "quiet.hpp"
 
 #include <algorithm>
@@ -801,6 +802,27 @@ public:
 
 struct free_place { free_place* next; };
 
+// Memory for one element that can move to another container, see nodes.hpp.
+template<class T>
+struct lone {
+    template<class A> using rebound = typename std::allocator_traits<A>::template rebind_alloc<T>;
+    template<class A>
+    static void* allocate(const A& alloc) {
+        rebound<A> a(alloc);
+        return std::to_address(std::allocator_traits<rebound<A>>::allocate(a, 1));
+    }
+    template<class A>
+    static void deallocate(const A& alloc, void* p) noexcept {
+        rebound<A> a(alloc);
+        using traits = std::allocator_traits<rebound<A>>;
+        traits::deallocate(a, std::pointer_traits<typename traits::pointer>::pointer_to(*static_cast<T*>(p)), 1);
+    }
+    template<class A>
+    VIBES_RARE static void deallocate_all(const A& alloc, free_place* list) noexcept {
+        while (list) deallocate(alloc, std::exchange(list, list->next));
+    }
+};
+
 // Raw memory for elements that must never move.
 template<class T>
 class element_pool {
@@ -814,7 +836,13 @@ public:
     template<class A>
     void reserve_all(const A& alloc, std::size_t n) { blocks_.grow(alloc, n); }
     template<class A>
-    void reserve(const A& alloc) { if (!free_ && !blocks_.left()) [[unlikely]] blocks_.grow(alloc, 1); }
+    void reserve(const A& alloc, bool alone) {
+        if (free_ || blocks_.left()) [[likely]] return;
+        if (alone) [[unlikely]] return give_one(alloc);
+        blocks_.grow(alloc, 1);
+    }
+    template<class A>
+    VIBES_RARE void give_one(const A& alloc) { give(lone<T>::allocate(alloc)); }
     void* take() noexcept { return free_ ? std::exchange(free_, free_->next) : blocks_.take(); }
     void give(void* p) noexcept { free_ = ::new (p) free_slot{free_}; }
     template<class A>
@@ -822,6 +850,9 @@ public:
         blocks_.release(alloc);
         free_ = nullptr;
     }
+    // For elements that were allocated one by one.
+    free_place* all_free() noexcept { return std::exchange(free_, nullptr); }
+    free_place* one_free() noexcept { return free_ ? std::exchange(free_, free_->next) : nullptr; }
 };
 
 // The blocks of a pinned container without a tree. Each has, in this order, the
@@ -899,11 +930,14 @@ struct few_layout {
     // Make b a block that follows old. free_places becomes the list of its places.
     static void fill(void* b, int room, void* old, int old_room, void*& free_places) noexcept {
         const int places = room - old_room;
-        ::new (b) std::uintptr_t(old ? reinterpret_cast<std::uintptr_t>(old) | static_cast<std::uintptr_t>(code_of_room(old_room)) : 0);
+        follow(b, old, old_room);
         std::byte* place = bytes(b) + places_at(room);
         free_places = place;
         for (int i = 1; i < places; ++i, place += sizeof(element)) ::new (static_cast<void*>(place)) free_place{reinterpret_cast<free_place*>(place + sizeof(element))};
         ::new (static_cast<void*>(place)) free_place{nullptr};
+    }
+    static void follow(void* b, void* old, int old_room) noexcept {
+        ::new (b) std::uintptr_t(old ? reinterpret_cast<std::uintptr_t>(old) | static_cast<std::uintptr_t>(code_of_room(old_room)) : 0);
     }
 
     static void copy_keys(slot* to, const slot* from, int n) noexcept {

@@ -95,7 +95,7 @@ public:
 
     tree() = default;
     // Not through the assignment, which would write each member twice.
-    tree(tree&& o) noexcept : nodes_(o.nodes_), inners_(o.inners_), rest_(o.rest_), size_(o.size_), root_(o.root_), height_(o.height_), room_(o.room_) { settle(o); }
+    tree(tree&& o) noexcept : nodes_(o.nodes_), inners_(o.inners_), rest_(o.rest_), size_(o.size_), root_(o.root_), height_(o.height_), room_(o.room_), alone_(o.alone_) { settle(o); }
     tree& operator=(tree&& o) noexcept {
         rest_ = o.rest_;
         room_ = o.room_;
@@ -103,6 +103,7 @@ public:
         inners_ = o.inners_;
         root_ = o.root_;
         height_ = o.height_;
+        alone_ = o.alone_;
         size_ = o.size_;
         settle(o);
         return *this;
@@ -643,7 +644,7 @@ public:
         height_ = o.height_;
         size_ = o.size_;
     }
-    // Return all memory. The elements are already destroyed.
+    // Return all memory of one that isn't alone(). The elements are already destroyed.
     template<class Allocator>
     void release(const Allocator& alloc) noexcept {
         if constexpr (pinned) {
@@ -804,17 +805,27 @@ public:
     // Make room for one more. Returns whether there is a tree now, in which place()
     // gives the old positions. Changes nothing if it throws.
     template<class Allocator>
+#if defined(__GNUC__)
+    [[gnu::always_inline]] // Else it inlines this one's caller instead, and insertions get too large to inline.
+#endif
     bool prepare_few(const Allocator& alloc) {
-        // In a pinned container an element that isn't listed yet can have a place.
-        if (pinned ? rest_ != nullptr : size_ < room_) [[likely]] return moves_soon(alloc), false;
-        if (few::fits && room_ < few::limit) {
-            if (room_ == 0) start_few(alloc);
-            else grow_few(alloc, few::room_after(room_));
-            if constexpr (pinned && !std_allocator<Allocator>) return prepare_few(alloc) || !small(); // It could have done nothing.
-            return false;
-        }
-        plant(alloc);
-        if constexpr (pinned && !std_allocator<Allocator>) if (small()) return prepare_few(alloc);
+        // Another allocator may use the container meanwhile, so that nothing or more was done.
+        constexpr bool again = pinned && !std_allocator<Allocator>;
+        do {
+            // In a pinned container an element that isn't listed yet can have a place.
+            if (pinned ? rest_ != nullptr : size_ < room_) [[likely]] return moves_soon(alloc), false;
+            if constexpr (pinned) if (alone_) [[unlikely]] return prepare_alone(alloc, true);
+            if (few::fits && room_ < few::limit) {
+                if (room_ == 0) {
+                    if constexpr (pinned) if (chooses_alone()) [[unlikely]] return prepare_alone(alloc, true);
+                    start_few(alloc);
+                } else grow_few(alloc, few::room_after(room_));
+                if constexpr (!again) return false;
+            } else {
+                plant(alloc);
+                if constexpr (!again) return true;
+            }
+        } while (small());
         return true;
     }
     // The first block. Its size is known when compiling, which makes this short.
@@ -849,11 +860,13 @@ public:
     }
     template<class Allocator>
     void grow_few(const Allocator& alloc, int room) requires(pinned) {
-        const int places = room - room_;
+        const bool alone = chooses_alone();
+        const int places = alone ? 0 : room - room_;
         const allocating<Allocator> now(*this);
         void* b = few::allocate(alloc, room, places);
         if (now.disturbed()) return few::block(b, room, places).deallocate(alloc);
-        few::fill(b, room, root_, room_, rest_);
+        if (alone) [[unlikely]] few::follow(b, root_, room_);
+        else few::fill(b, room, root_, room_, rest_);
         const int n = static_cast<int>(size_);
         if (root_) {
             few::copy_keys(few::keys(b, room), few::keys(root_, room_), n);
@@ -869,6 +882,74 @@ public:
         seal();
         if constexpr (!std_allocator<Allocator>) note_change();
     }
+
+    // The same with every element in memory of its own, for programs that use node handles.
+    // The blocks have only the lists. rest_ has free elements, never more than fit in the list.
+    bool alone() const noexcept { return alone_; }
+    // A container decides when it gets its first memory.
+    bool chooses_alone() noexcept requires(pinned) {
+        if (nodes::alone<typename few::element>::wanted) [[unlikely]] if (small() && room_ == 0) alone_ = true;
+        return alone_;
+    }
+    void be_alone() noexcept { alone_ = true; }
+    // As prepare_few(). Without fresh the element comes from elsewhere, and only needs a place
+    // in the list. That may leave no room for the free ones.
+    template<class Allocator>
+    VIBES_RARE bool prepare_alone(const Allocator& alloc, bool fresh) requires(pinned) {
+        using memory = lone<typename few::element>;
+        while (small()) {
+            if (fresh && rest_) return false;
+            if (size_ == room_) {
+                if (few::fits && room_ < few::limit) grow_few(alloc, few::room_after(room_));
+                else plant(alloc);
+            } else if (fresh) {
+                void* p = [&] {
+                    const allocating<Allocator> now(*this);
+                    return memory::allocate(alloc);
+                }();
+                if (small() && (rest_ || size_ == room_)) memory::deallocate(alloc, p); // The allocator used the container.
+                else give_element(p);
+            } else return drop_spare(alloc), false;
+        }
+        return true;
+    }
+    // One free element fewer for each that comes from elsewhere. Otherwise a container that
+    // gets elements by merge() and erases them would keep the memory of all.
+    template<class Allocator>
+    void drop_spare(const Allocator& alloc) noexcept requires(pinned) {
+        free_place* spare = nullptr;
+        if (!small()) spare = rest().more.elements.one_free();
+        else if (rest_) spare = static_cast<free_place*>(take_element());
+        if (spare) lone<typename few::element>::deallocate(alloc, spare);
+    }
+    // Memory for the first n elements, of a container without any.
+    template<class Allocator>
+    VIBES_RARE void expect_alone(const Allocator& alloc, std::size_t n) requires(pinned) {
+        for (; n; --n) {
+            const allocating<Allocator> now(*this);
+            void* p = lone<typename few::element>::allocate(alloc);
+            if (now.disturbed()) return lone<typename few::element>::deallocate(alloc, p);
+            give_element(p);
+        }
+    }
+    // The elements themselves are gone already.
+    template<class Allocator>
+    VIBES_RARE void release_alone(const Allocator& alloc) noexcept requires(pinned) {
+        remainder* r = small() ? nullptr : &rest();
+        void* blocks = r ? r->more.blocks : root_;
+        int room = r ? r->more.room : room_;
+        auto* spare = r ? r->more.elements.all_free() : static_cast<free_place*>(rest_);
+        forget();
+        lone<typename few::element>::deallocate_all(alloc, spare);
+        if (r) release_rest(alloc, *r);
+        while (blocks) {
+            const int before = few::room_before(blocks);
+            void* next = few::block_before(blocks);
+            few::block(blocks, room, 0).deallocate(alloc);
+            blocks = next;
+            room = before;
+        }
+    }
     // To element p. With one more than there are, to where it would go.
     void place(cursor& c, int p) const noexcept {
         first(c);
@@ -882,6 +963,7 @@ public:
     // allocator changes the container meanwhile.
     template<class Allocator>
     VIBES_OUT_OF_LINE void plant(const Allocator& alloc) {
+        if constexpr (pinned) chooses_alone();
         const allocating<Allocator> now(*this);
         auto block = raw_block<alignof(std::max_align_t)>::allocate(alloc, sizeof(remainder));
         auto* r = ::new (static_cast<void*>(block.start)) remainder;
@@ -1084,7 +1166,7 @@ public:
 
     // Raw memory for elements, in both forms.
     template<class Allocator>
-    void reserve_element(const Allocator& alloc) requires(pinned) { rest().more.elements.reserve(alloc); }
+    void reserve_element(const Allocator& alloc) requires(pinned) { rest().more.elements.reserve(alloc, alone_); }
     void* take_element() noexcept requires(pinned) {
         if (!small()) return rest().more.elements.take();
         auto* place = static_cast<free_place*>(rest_);
@@ -1098,7 +1180,7 @@ public:
     // For n elements that come in order.
     template<class Allocator>
     void reserve_elements(const Allocator& alloc, std::size_t n) requires(pinned) {
-        rest().more.elements.reserve_all(alloc, n);
+        if (!alone_) rest().more.elements.reserve_all(alloc, n);
         rest().leaves.reserve(alloc, (n + capacity - 1) / capacity); // Ascending input fills them.
     }
 
@@ -1514,6 +1596,7 @@ private:
         inners_ = {};
         root_ = null;
         height_ = -1;
+        alone_ = false;
         size_ = 0;
     }
 
@@ -1541,6 +1624,7 @@ private:
     // Of pinned containers: 1 while restless, 3 if changed since that was last asked, otherwise
     // 0. This wide so that compilers set it together with the two before.
     std::uint16_t state_ = 0;
+    std::uint32_t alone_ = 0;  // Of pinned containers: whether each element has memory of its own.
     [[no_unique_address]] typename Layout::end_type end_ = make_end();
 };
 

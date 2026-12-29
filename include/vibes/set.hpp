@@ -8,8 +8,9 @@ namespace vibes {
 
 // std::set as of C++23, on a B- tree. Elements never move: references, pointers
 // and iterators stay valid until their element is erased. Erased memory is reused,
-// and returned to the allocator by clear() and the destructor. There is no
-// extract, merge or node_type. The elements must be of a complete type
+// and returned to the allocator by clear() and the destructor. If a program uses
+// extract, merge or node handles, the sets of that type allocate every element by
+// itself, as std does (detail/nodes.hpp). The elements must be of a complete type
 // where the set is declared. While an element is made or erased, its own code may insert, erase,
 // clear or look up in the same set, but not swap or move it.
 template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>

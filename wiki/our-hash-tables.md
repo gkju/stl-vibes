@@ -14,7 +14,7 @@ How the usual ones work is on the [hash tables](unordered.md) page.
 
 ## Which one to use
 
-- **`unordered`** is a replacement for `std::unordered_map`. Code that does not use `extract` or `merge` should need no other changes.
+- **`unordered`** is a replacement for `std::unordered_map`. It should need no other changes.
 - **`fast`** is for new code that still wants `find`, `begin` and `end`.
 - **`fastfast`** is for new code that only looks things up and changes them. With long strings as keys it does less copying than `fast`.
 
@@ -196,7 +196,7 @@ The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordere
 
 ## Where `unordered` differs from the standard
 
-- **There is no `extract`, `merge` or node handle.** C++17 added those. We follow C++11 here, plus later additions that don't need them, such as `contains` and `try_emplace`.
+- **`extract` and `merge` have a price.** Elements usually share blocks, so a single one can't be handed over. If a program uses node handles with some type, the tables of that type allocate every element by itself, as `std` does. Small tables are then slower to build and copy than `std`'s. Other programs lose nothing.
 - **There is no `unordered_multiset` or `unordered_multimap`** yet.
 - **Buckets are made up.** The table has no chains, so `bucket`, `bucket_size` and `begin(n)` work out which keys would share a bucket. The answers are consistent, but slower to get than in `std`. There are always exactly as many buckets as the table takes elements before it grows.
 - **`max_load_factor(x)` does nothing.** The standard allows that. There is never more than one element per bucket on average.
@@ -306,7 +306,7 @@ The tests check most of these after random operations, in `tests/unordered/inspe
 <summary>What is left to do</summary>
 
 - A comparison with a tree that orders its elements by hash.
-- `unordered_multiset` and `unordered_multimap`, and node handles for `unordered`.
+- `unordered_multiset` and `unordered_multimap`.
 - Looking up many keys in one call, so that the CPU can fetch several groups at once. This should help large tables most.
 - Huge pages for large tables. In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.
 - `unordered` still has the older table. It could get the new one too.

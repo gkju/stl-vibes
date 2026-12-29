@@ -45,7 +45,6 @@ If one part of a program thinks `std::map` is ours and another thinks it's the o
 
 A program may also use something that ours don't have. That is a compile error, and the message names the option to use:
 
-- `extract`, `merge` and node handles
 - a `set` whose element type is still incomplete, as in `struct Node { std::set<Node> children; };`
 - code that isn't valid C++20, since every file is compiled as at least that
 

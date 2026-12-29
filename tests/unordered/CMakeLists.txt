@@ -32,6 +32,8 @@ endforeach()
 foreach(part RANGE 2)
   unordered_test(nested ${part} "" ${VIBES_VECTOR})
   unordered_test(nested ${part} "_scalar" -DVIBES_DISABLE_SIMD)
+  unordered_test(nodes ${part} "" -march=${VIBES_ARCH})
+  unordered_test(nodes ${part} "_scalar" -DVIBES_DISABLE_SIMD)
 endforeach()
 
 if(UNIX)
