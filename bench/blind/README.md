@@ -125,6 +125,14 @@ The output of a workload is compared between builds where it is the same in two 
 
 Also reported for each build: peak memory, size of the project's programs and libraries without symbols, and processor time of the build.
 
+## Interim report
+
+The first 10 projects of the study, in the order in which they were drawn, are reported as soon as each of them has its outcome and all candidates drawn before the tenth have been profiled. If the 65 candidates have fewer than 10 that pass the filter, it is all that pass.
+
+- It has every one of these projects, with its outcome and its time, whatever they are. None is left out, replaced or shown alone as an example of the study.
+- It gives the shares with their intervals, the geometric mean of the ratios with the number of projects behind it, and how many projects have no time because they could not be switched. With 10 projects the interval is wide: 5 of 10 gives 24% to 76%.
+- The study goes on to its full size whatever the interim report shows, and neither the rules nor the tool change because of it.
+
 ## Limits known in advance
 
 - The filter favours programs that a faster STL can help. The main result says nothing about other software, for which the share of candidates that pass and the check are the evidence.
@@ -143,3 +151,4 @@ Also reported for each build: peak memory, size of the project's programs and li
 - **28 December 2026, before anything was built, profiled or switched:** the tool got a command for users, `tools/switch.py`, which tries again when the switched source does not build. The study follows its steps, because they are what a user gets, and also reports the first attempt. FlatBuffers was switched while the tool was tested, so it was added to `exclude.txt`. It is not in the frame, only in the extension, which nobody has started to draw from. jsoncpp and yaml-cpp were used as well and are now listed there too. Both had been visited and are not candidates, because they have no benchmark and no command-line program.
 - **29 December 2026, before anything was built, profiled or switched:** the version of the tool and the library was fixed. Later changes to either do not enter the study.
 - **29 December 2026, during the pilot:** options with names like `BUILD_MINIMAL_TESTS` are no longer switched on, because in Qt they leave the benchmarks out. No candidate had been built.
+- **29 December 2026, before any candidate was profiled, switched or timed:** the interim report and its size were added. At that point 23 of the 65 candidates had been tried in their original form, in drawn order, and it was known which of them build. Nothing had been timed or profiled, in the pilot either.
