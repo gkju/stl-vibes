@@ -101,11 +101,12 @@ template<class I, class C>
 concept ordered_integers = integer_range<I> && ordered_lanes<I, C>;
 
 // The element type can stand in for the key type if it holds the key exactly
-// and the comparison then keeps its meaning. Mixed signs would change it.
+// and the comparison then keeps its meaning. It doesn't if the key type makes
+// negative elements large.
 template<class V, class K>
 concept ordered_key = std::same_as<V, K> ||
     (std::integral<V> && std::integral<K> && !std::same_as<K, bool> && sizeof(K) <= 8 &&
-     std::is_signed_v<V> == std::is_signed_v<K>) ||
+     (std::unsigned_integral<V> || std::signed_integral<std::common_type_t<V, K>>)) ||
     (std::floating_point<V> && (std::same_as<K, float> || std::same_as<K, double> ||
                                 (std::integral<K> && sizeof(K) <= 8)));
 #endif

@@ -30,6 +30,14 @@ void mixed(const std::vector<T>& v, K key) {
     CHECK(x == y);
 }
 
+#if VIBES_AVX512
+// The right answer alone doesn't show who gave it.
+using vibes::detail::ordered_key;
+static_assert(ordered_key<std::uint32_t, std::int64_t> && ordered_key<std::uint32_t, int> && ordered_key<std::uint64_t, int>);
+static_assert(ordered_key<std::int64_t, std::uint32_t> && ordered_key<std::int16_t, std::uint8_t>);
+static_assert(!ordered_key<int, unsigned> && !ordered_key<std::int64_t, std::uint64_t> && !ordered_key<std::int16_t, unsigned>);
+#endif
+
 template<class T, class K>
 void bounds(std::vector<T> v, K key) {
     std::sort(v.begin(), v.end());
@@ -216,8 +224,10 @@ int main() {
     key_types<std::uint8_t>();
     key_types<std::int16_t>();
     key_types<int>();
+    key_types<std::uint16_t>();
     key_types<std::uint32_t>();
     key_types<std::int64_t>();
+    key_types<std::uint64_t>();
     key_types<float>();
     key_types<double>();
     backwards<std::uint8_t>();
