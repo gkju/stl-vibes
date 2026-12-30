@@ -187,6 +187,13 @@ bool any_nan(const T* p, const T* end) {
     return found | sorting::unordered<T>(_mm512_loadu_si512(p), some(p + w, n - w));
 }
 
+// In the first four vectors.
+template<std::floating_point T>
+bool any_nan_in_four(const T* p) {
+    const auto v = [p](std::size_t i) { return _mm512_loadu_si512(p + i * width<T>); };
+    return sorting::unordered<T>(v(0), v(1)) | sorting::unordered<T>(v(2), v(3));
+}
+
 template<set_op Op, bool Down, class T>
 auto set_rest(const T* a, const T* ae, const T* b, const T* be, T* out) {
     using order = sorting::order<T, Down>;
@@ -221,8 +228,16 @@ template<set_op Op, bool Down, class T>
             return sorting::unordered<T>(v, v) != 0;
         } else return false;
     };
+    // An intersection reads what it skips only to look for NaN. Four blocks at a time, that
+    // costs no more than skipping them one by one without looking.
+    constexpr bool leap = std::floating_point<T> && Op == set_op::intersection;
     while (ae - a > w && be - b > w) {
         if (order::before(a[w - 1], *b)) {
+            if constexpr (leap) if (ae - a > 4 * w && order::before(a[4 * w - 1], *b)) {
+                if (any_nan_in_four(a)) [[unlikely]] break;
+                a += 4 * w;
+                continue;
+            }
             if (has_nan(a)) [[unlikely]] break;
             if constexpr (keep_left) {
                 _mm512_storeu_si512(out, _mm512_loadu_si512(a));
@@ -232,6 +247,11 @@ template<set_op Op, bool Down, class T>
             continue;
         }
         if (order::before(b[w - 1], *a)) {
+            if constexpr (leap) if (be - b > 4 * w && order::before(b[4 * w - 1], *a)) {
+                if (any_nan_in_four(b)) [[unlikely]] break;
+                b += 4 * w;
+                continue;
+            }
             if (has_nan(b)) [[unlikely]] break;
             if constexpr (Op == set_op::includes) return {a, b, out, false};
             if constexpr (union_like) {
@@ -256,7 +276,8 @@ template<set_op Op, bool Down, class T>
             using mask = std::conditional_t<sizeof(T) == 4, __mmask16, __mmask8>;
             mask ma, mb;
             if constexpr (sizeof(T) == 4) _mm512_2intersect_epi32(x, y, &ma, &mb);
-            else _mm512_2intersect_epi64(x, y, &ma, &mb);
+            else if constexpr (Op == set_op::includes) _mm512_2intersect_epi64(x, y, &ma, &mb);
+            else _mm512_2intersect_epi64(y, x, &mb, &ma); // GCC 15.2 can't compile it if only its first result is used.
             if constexpr (Op == set_op::includes) {
                 if (right & ~bits{mb}) return {a, b, out, false};
             } else {
