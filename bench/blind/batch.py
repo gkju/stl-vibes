@@ -38,7 +38,8 @@ class Lane(threading.Thread):
         with tempfile.TemporaryDirectory(dir='/dev/shm') as scratch:
             output = pathlib.Path(scratch) / 'output'
             output.touch()
-            binds = study.inputs_folder(self.work, package) + ['--bind', place, '/study/build', '--bind', output, '/study/output']
+            inputs = study.inputs_folder(self.work, package)[1] # With a layer of its own in memory, because BamTools writes beside its input.
+            binds = ['--overlay-src', inputs, '--tmp-overlay', '/study/inputs', '--dir', '/study/scratch', '--bind', place, '/study/build', '--bind', output, '/study/output']
             (memory, swapped), before, start = study.memory(), used(), time.monotonic()
             done = study.sandbox(self.work, package, build, 'python3 -I /study/timer.py', binds=binds, input=json.dumps(job | {'padding': rng.randrange(4096)}), limit=900, discard=True)
             now, took = used(), time.monotonic() - start

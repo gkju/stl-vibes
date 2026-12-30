@@ -71,3 +71,5 @@ Every report gives the number of projects listed, how many reach 10%, all result
 30 December 2026, before anything was timed: a run counted only if nothing at all was swapped meanwhile. A few pages of idle programs are swapped in every few seconds, so all blocks of the first try were left out for that. Now up to 1 MB is allowed.
 
 30 December 2026, before SFCGAL and vcflib were built: SFCGAL asks for a library of Boost that consists of headers only since version 1.89, so a small CMake file stands for it. vcflib has to be told where a library is installed.
+
+30 December 2026, after the first timings of BamTools: `bamtools sort` writes its temporary files beside its input. Three copies ran at once and overwrote each other's files, so some of them crashed, those with `std` included. All ten blocks of the sort were left out and are repeated. Every run now has a folder of inputs of its own.
