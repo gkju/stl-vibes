@@ -115,6 +115,8 @@ def lock_users(path):
 
 def measuring():
     """Whether somebody may be measuring: holds the bench lock, and does not still wait for the build lock, itself or in a process that it started."""
+    if 'STUDY_JOBSERVER' in os.environ: # Started by pool.py, which only runs while nobody measures.
+        return False
     holders = lock_users(BENCH_LOCK)[0]
     return bool(holders) and not lock_users(BUILD_LOCK)[1] & {pid for holder in holders for pid in family(holder)}
 
@@ -175,10 +177,23 @@ turn, taking_turns = Turn(), False
 def let_others(path, longest=2400, also=''):
     """After a turn: returns when somebody else had a turn at this lock, or nobody wants one. Also waits for a program of that name that already waits."""
     start, seen, idle = time.monotonic(), None, 0
+    first = HERE.parents[2] / 'first' # Names a folder. If a process of that folder waits at the start, it has to have its turn.
+    folder = first.read_text().strip() if path == BENCH_LOCK and first.exists() else ''
+
+    def there(pids):
+        found = set()
+        for pid in pids if folder else ():
+            try:
+                found |= {pid} if os.readlink(f'/proc/{pid}/cwd').startswith(folder) else set()
+            except OSError:
+                pass
+        return found
+
+    asked = there(lock_users(path)[1])
     while time.monotonic() - start < longest and idle < 3:
         hold, wait = lock_users(path)
         ahead = also and any(also in open(f'/proc/{pid}/cmdline').read() for pid in wait if os.path.exists(f'/proc/{pid}'))
-        if seen and not seen & hold and not ahead:
+        if seen and not seen & hold and not ahead and (not asked or asked - wait and not there(hold)):
             return
         seen = seen or hold or None
         idle = 0 if hold or wait else idle + 1

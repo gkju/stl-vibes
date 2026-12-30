@@ -10,12 +10,13 @@ swapped, and the processors without a lane, the other thread of each lane's core
 std also runs once alone for each program, target and group of cores. If the median of std beside other programs is not within 5% of that, all blocks of the
 program made beside others are left out, and it is timed again with nothing beside it. That looks at the times of std only, never at a speedup.
 
-Both locks are given up between blocks after about seven minutes. Results of finished blocks are kept in times/PACKAGE.jsonl, so this can be stopped and started again.
+While pool.py runs, every other turn is lent to it for its builds. Both locks are given up between blocks after about seven minutes. Results of finished blocks are kept in times/PACKAGE.jsonl, so this can be stopped and started again.
 """
 import collections, contextlib, csv, fcntl, json, os, pathlib, random, statistics, sys, tempfile, threading, time
 import pool, study
 
 ROUNDS, TURN, FIRST_CPU, TRIES = 10, 420, 2, 4
+BUILD = 480 # Seconds of a turn that pool.py may use, before its compilers have to end.
 CLOSE, EARLY = .05, 3 # How far std may be from its time alone, and after how many blocks that is looked at first.
 STD = [('cxx20-v3', ''), ('cxx20-zn5', '')]
 
@@ -194,17 +195,40 @@ def to_profile(work):
     return [row['package'] for row in csv.DictReader((study.HERE / 'fields.csv').open()) if row['verdict'] == 'yes' and ('profile', row['package']) in pool.steps(work, row['package'], commit)]
 
 
+def pool_runs(work):
+    try:
+        return os.path.exists(f"/proc/{int((work.work / 'pool-runs').read_text())}")
+    except (OSError, ValueError):
+        return False
+
+
+def lend(work, seconds):
+    """Lets pool.py build in this turn, and waits until it stands still again."""
+    lent, wants, stands = (work.work / name for name in ('lent', 'wants', 'stands'))
+    stands.unlink(missing_ok=True)
+    lent.touch()
+    end = time.monotonic() + seconds
+    try:
+        while time.monotonic() < end and wants.exists() and pool_runs(work):
+            time.sleep(1)
+    finally:
+        lent.unlink()
+    while not stands.exists() and pool_runs(work) and time.monotonic() < end + 150:
+        time.sleep(.5)
+
+
 def main():
     work, until, lanes, named = study.Study(pathlib.Path(sys.argv[1]).resolve()), sys.argv[2], int(sys.argv[3]), sys.argv[4:]
     end = time.mktime(time.strptime(time.strftime('%Y-%m-%d ') + until, '%Y-%m-%d %H:%M'))
     os.environ.setdefault('STUDY_QUIET', str(work.work / 'quiet')) # The times when nothing may run.
     rng = random.Random()
     os.sched_setaffinity(0, {0, 1})
+    built = True # Turns for builds and for timings alternate, if there is something for both.
     while time.time() < end:
         todo, profiles = to_time(work, named, lanes), [] if named else to_profile(work)
-        if not todo and not profiles:
+        if not todo and not profiles and not pool_runs(work):
             break
-        if study.quiet_time():
+        if study.quiet_time() or not todo and not profiles and not (work.work / 'wants').exists():
             time.sleep(10)
             continue
         with open(study.BENCH_LOCK, 'a') as bench, open(study.BUILD_LOCK, 'a') as build:
@@ -217,12 +241,18 @@ def main():
             except SystemExit as error:
                 print(time.strftime('%H:%M:%S'), error, flush=True)
             else:
-                stop.at = min(time.monotonic() + TURN, time.monotonic() + end - time.time(), time.monotonic() + study.until_quiet())
+                began = time.monotonic()
+                stop.at = min(began + TURN, time.monotonic() + end - time.time(), time.monotonic() + study.until_quiet())
                 if profiles := [] if named else to_profile(work): # Also those that got ready while this waited.
                     os.sched_setaffinity(0, range(os.cpu_count()))
                     study.profile_all(work, profiles, contextlib.nullcontext())
                     os.sched_setaffinity(0, {0, 1})
-                if (todo := to_time(work, named, lanes)) and time.monotonic() < stop.at:
+                todo, room = to_time(work, named, lanes), min(BUILD - (time.monotonic() - began), end - time.time() - 110, study.until_quiet() - 110)
+                if (not built or not todo) and (work.work / 'wants').exists() and pool_runs(work) and room > 60:
+                    built = True
+                    lend(work, room)
+                elif todo and time.monotonic() < stop.at:
+                    built = False
                     one_turn(work, lanes, todo, rng)
         print(time.strftime('%H:%M:%S'), 'left:', *(f"{p.package}/{p.job['name']}:{len(p.missing)}{'a' if p.off else ''}" for p in todo), flush=True)
         time.sleep(1)

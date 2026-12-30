@@ -7,8 +7,8 @@ Each part of a project starts as soon as it can: the original, both C++20 builds
 with its tests. All share 32 compilers through a jobserver. The profile is made by batch.py. A project waits for it after the original, and stops there if it does
 not reach 10%.
 
-After nine minutes, if others wait for the lock, everything but the running compilers is halted. When the last one has ended, or after 100 seconds, when
-those that still run are stopped, the lock is given up until somebody else had a turn. At HH:MM everything stops. A build that was not finished goes on from there the next time.
+It builds while batch.py, which has both locks then, lends it a turn, or while nobody holds or wants the bench lock. When that ends, everything but the
+running compilers is halted. When the last one has ended, or after 100 seconds, when those that still run are stopped, the lock is given up. At HH:MM everything stops. A build that was not finished goes on from there the next time.
 """
 import array, csv, fcntl, os, pathlib, signal, subprocess, sys, termios, time
 import study
@@ -69,7 +69,8 @@ def main():
     tokens, held = os.open(pipe, os.O_RDWR | os.O_NONBLOCK), JOBS - AT_ONCE # Each ninja may always run one job.
     environment = os.environ | {'STUDY_JOBSERVER': str(pipe), 'STUDY_JOBS': '6'}
     running, done, cpus, starved = {}, set(), None, 0
-    (work.work / 'pool-runs').touch() # batch.py leaves it a turn between its own.
+    lent, wants, stands, mode = work.work / 'lent', work.work / 'wants', work.work / 'stands', None
+    (work.work / 'pool-runs').write_text(str(os.getpid()))
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, lambda *_: sys.exit('stopped'))
     os.nice(19)
@@ -107,7 +108,7 @@ def main():
         for process in running:
             study.each(study.family(process.pid), lambda pid: os.kill(pid, signal.SIGCONT))
 
-    study.let_others(study.BUILD_LOCK, also='batch.py\0' + str(work.work))
+    own, since = open(study.BUILD_LOCK, 'a'), 0
     try:
         while time.time() < end:
             for process in [p for p in running if p.poll() is not None]:
@@ -125,23 +126,45 @@ def main():
             known = {package for package in packages if 'profile' in work.state(package)}
             ready = [step for step in found if step[0] != 'profile' and step not in done and step not in running.values()]
             ready.sort(key=lambda step: 0 if step[1] in known or step[0] == 'calibrate' else 1 if step[0] == 'candidate' else 2) # Otherwise in the order of the packages.
-            if not running and not ready:
-                study.turn.give()
+            if running or ready:
+                wants.touch()
+            else:
+                wants.unlink(missing_ok=True)
                 if all(step in done for step in found):
                     return
-                time.sleep(5)
-                continue
-            if study.turn.file and (study.quiet_time() or time.monotonic() - study.turn.since > TURN and study.lock_users(study.BUILD_LOCK)[1]):
+            # It works while batch.py lends it a part of its turn, or while nobody wants to measure and nobody else to build.
+            bench, build = study.lock_users(study.BENCH_LOCK), study.lock_users(study.BUILD_LOCK)
+            if mode == 'lent' and not lent.exists() or mode == 'own' and (bench[0] or study.quiet_time() or not (running or ready) or time.monotonic() - since > TURN and build[1]):
                 stand_still()
-                study.turn.pass_on()
+                if mode == 'own':
+                    fcntl.flock(own, fcntl.LOCK_UN)
+                mode = None
+                stands.touch()
+                continue
+            if not mode:
+                if lent.exists():
+                    mode = 'lent'
+                elif not (bench[0] or bench[1] or build[0] or build[1] or study.quiet_time()) and (running or ready):
+                    try:
+                        fcntl.flock(own, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        mode = 'own'
+                    except BlockingIOError:
+                        pass
+                if not mode:
+                    if not lent.exists():
+                        stands.touch()
+                    time.sleep(2)
+                    continue
+                stands.unlink(missing_ok=True)
+                print(time.strftime('%H:%M:%S'), 'builds,', mode, 'turn', flush=True)
+                since = time.monotonic()
                 go_on()
-            study.turn.take()
             while ready and len(running) < AT_ONCE and (len(running) < 2 or study.memory()[0]['available_mb'] > 20480):
                 step = ready.pop(0)
                 print(time.strftime('%H:%M:%S'), *step, flush=True)
                 running[subprocess.Popen([sys.executable, study.HERE / 'study.py', step[0], '--until', until, work.work, *step[1:]], env=environment)] = step
                 cpus = None
-            wanted = study.FEW if study.measuring() else study.ALL
+            wanted = study.ALL
             if wanted == study.FEW:
                 held += take_back()
             elif held:
@@ -161,9 +184,10 @@ def main():
             for pid in reversed(study.family(process.pid)):
                 study.each([pid], lambda pid: os.kill(pid, signal.SIGTERM))
                 study.each([pid], lambda pid: os.kill(pid, signal.SIGCONT))
-        study.turn.give()
-        pipe.unlink()
-        (work.work / 'pool-runs').unlink(missing_ok=True)
+        own.close()
+        for path in (pipe, wants, work.work / 'pool-runs'):
+            path.unlink(missing_ok=True)
+        stands.touch()
         print('left:', *(' '.join(step) for step in running.values()), sep='\n  ', flush=True)
 
 
