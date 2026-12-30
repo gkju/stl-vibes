@@ -117,7 +117,17 @@ void calls() {
     check([&] { vibes::remove_copy_if(input.begin(), input.end(), out.begin(), every_third); });
     check([&] { vibes::partition_copy(input.begin(), input.end(), out.begin(), other.begin(), every_third); });
     check([&] { auto v = input; vibes::remove_if(v.begin(), v.end(), every_third); });
+#if defined(_MSC_VER) && !defined(__clang__)
+    { // Without vectors this is std's, and MSVC's works from both ends.
+        seen.clear();
+        auto v = input;
+        vibes::stable_partition(v.begin(), v.end(), every_third);
+        std::sort(seen.begin(), seen.end());
+        CHECK(seen == input);
+    }
+#else
     check([&] { auto v = input; vibes::stable_partition(v.begin(), v.end(), every_third); });
+#endif
     std::size_t tested = 0;
     auto v = input;
     vibes::partition(v.begin(), v.end(), [&](int x) { ++tested; return x % 2 == 0; });

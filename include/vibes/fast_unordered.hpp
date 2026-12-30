@@ -826,7 +826,10 @@ private:
     };
     // Only for strings, because a key that can be made from anything would be made from the helper itself.
     static decltype(auto) first_copy(const key_type& k) {
-        if constexpr (std::is_same_v<key_type, std::string>) return made{[&k] { return copy_of(k); }};
+        if constexpr (std::is_same_v<key_type, std::string>) {
+            const auto copy = [&k] { return copy_of(k); };
+            return made<decltype(copy)>{copy};
+        }
         else return (k);
     }
 

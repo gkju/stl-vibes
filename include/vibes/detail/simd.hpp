@@ -27,12 +27,14 @@ struct equal_to {
     T value;
     constexpr bool operator()(const auto& x) const { return x == value; }
 };
+template<class T> equal_to(T) -> equal_to<T>; // Clang 16 needs these.
 
 template<class T>
 struct less_than {
     T value;
     constexpr bool operator()(const auto& x) const { return x < value; }
 };
+template<class T> less_than(T) -> less_than<T>;
 
 namespace detail {
 

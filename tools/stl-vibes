@@ -96,7 +96,7 @@ class screen(switch.plain):
     names = {"Building": "Build", "Testing": "Test", "Checking": "Check", "Switching": "Switch", "Recording": "Record", "Timing": "Time", "Copying": "Copy"}
 
     def __init__(self):
-        self.now, self.timing = None, []
+        self.now, self.timing, self.sign = None, [], ("✓", "green")
         self.lock = threading.Lock()
 
     def plan(self, count):
@@ -106,6 +106,7 @@ class screen(switch.plain):
         self.end()
         first, _, rest = text.split(". ")[0].partition(" ")
         self.now, self.since, self.found, self.below = f"{self.names.get(first, first)} {rest.replace(' and switching', ' and switch')}", time.monotonic(), "", []
+        self.sign, self.doing = ("✓", "green"), None
         if live:
             self.over = threading.Event()
             self.clock = threading.Thread(target=self.tick, args=(self.over,), daemon=True)
@@ -123,7 +124,8 @@ class screen(switch.plain):
     def line(self, sign, how):
         room = max(12, min(shutil.get_terminal_size((80, 24)).columns - 1, 72)) # A longer one would become two.
         time_ = lasted(time.monotonic() - self.since)
-        end = "  ".join(x for x in (self.found, time_) if x)
+        found = self.found or self.doing and self.doing(room - len(self.now) - len(time_) - 8)
+        end = "  ".join(x for x in (found, time_) if x)
         if len(end) + 20 > room:
             end = time_
         text = self.now if len(self.now) + len(end) + 6 <= room else self.now[: max(0, room - len(end) - 7)] + "…"
@@ -138,7 +140,7 @@ class screen(switch.plain):
             if over.wait(0.1):
                 return
 
-    def end(self, sign="✓", how="green"):
+    def end(self, *sign):
         """The step is done."""
         if not self.now:
             return
@@ -146,9 +148,10 @@ class screen(switch.plain):
             self.over.set()
             self.clock.join()
             print("\r\033[K", end="")
-        print(self.line(sign, how))
-        for l in self.below:
-            block(l, 6, "dim")
+        self.doing = None
+        print(self.line(*(sign or self.sign)))
+        for l, how in self.below:
+            block(l, 6, how)
         self.now = None
         sys.stdout.flush()
 
@@ -160,13 +163,37 @@ class screen(switch.plain):
             text = own_words(text.strip())
             if re.search(r" s before, .* s now \(|input it was recorded with", text):
                 self.timing.append(text)
-            elif not self.found and len(text) < 30:
+            elif not self.found and len(text) < 40:
                 self.found = text
             elif not re.search(r"algorithm calls? replaced", text): # The end has it in more detail.
-                self.below.append(text)
+                self.below.append((text, "dim"))
             return
         self.end()
         print(own_words(text), flush=True)
+
+    def warn(self, text):
+        self.sign = "!", "yellow"
+        self.below += [(own_words(l.strip()), "yellow") for l in text.split("\n")]
+
+    def testing(self, seconds, running, done, count):
+        if not live:
+            return super().testing(seconds, running, done, count)
+        if not count:
+            self.doing = lambda room: "no time limit" if seconds >= self.quiet and room >= 13 else ""
+            return
+        slowest = max(running, key=lambda r: r[1], default=None)
+
+        def doing(room):
+            """The test that has run the longest, with its limit when it takes a while."""
+            text = f"{done} of {count} done"
+            if not slowest:
+                return text
+            name, t, limit = slowest
+            most = f", at most {lasted(limit)}" if limit and t >= 5 else ""
+            left = room - len(text) - len(most) - 2
+            return text + ", " + (name if len(name) <= left else name[: left - 1] + "…") + most if left >= 5 else text
+
+        self.doing = doing
 
     def nothing(self, p):
         self.end()
@@ -670,7 +697,7 @@ def doctor():
 
     cxx = next((c for c in (*shlex.split(os.environ.get("CXX", ""))[-1:], "c++", "g++", "clang++") if shutil.which(c)), None)
     works = cxx and not subprocess.run([cxx, "-std=c++20", f"-I{ROOT / 'include'}", "-fsyntax-only", "-x", "c++", "-"], input="#include <vibes/fastmap.hpp>\n#include <vibes/map.hpp>\nint main() {}", text=True, capture_output=True).returncode
-    tell(bool(works), f"{name(cxx)} compiles our containers" if works else f"{name(cxx)} can't compile our containers" if cxx else "A C++ compiler", install("g++") if not cxx else paint("Needs GCC 13 or Clang 18, or a later version. CXX chooses another compiler", "dim"))
+    tell(bool(works), f"{name(cxx)} compiles our containers" if works else f"{name(cxx)} can't compile our containers" if cxx else "A C++ compiler", install("g++") if not cxx else paint("Needs GCC 12 or Clang 16, or a later version. CXX chooses another compiler", "dim"))
     tell(bool(shutil.which("cmake")), name("cmake") if shutil.which("cmake") else "CMake", install("cmake"))
     tell(bool(shutil.which("ninja")), name("ninja") if shutil.which("ninja") else "Ninja, which builds faster than make", install("ninja-build"), needed=False)
     built = switch.BUILDS / "pointers" / "element-pointers"

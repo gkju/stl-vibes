@@ -454,8 +454,8 @@ public:
 
     // ------------------------------------------------------- lookup
 
-    [[gnu::always_inline]] iterator find(const Key& k) { return find_key<iterator>(k); }
-    [[gnu::always_inline]] const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
+    [[gnu::always_inline]] iterator find(const Key& k) { return find_here<iterator>(k); }
+    [[gnu::always_inline]] const_iterator find(const Key& k) const { return find_here<const_iterator>(k); }
     bool contains(const Key& k) const {
         if constexpr (keeps_keys) return index_.template lookup_key<false>(hash_with(hash_, k), k);
         else return find_key<const_iterator>(k) != const_iterator();
@@ -626,20 +626,7 @@ public:
     }
     friend void swap(stable_table& a, stable_table& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
-    friend bool operator==(const stable_table& a, const stable_table& b) {
-        if (a.size() != b.size()) return false;
-        for (const_iterator x = a.begin(); x != a.end(); ++x) {
-            const const_iterator it = b.find_same(*x.at_);
-            if (it == b.end()) return false;
-            // The search has compared the keys with ==, unless the program chose something else.
-            if constexpr (!only_keys) {
-                if (!(*it == *x)) return false;
-            } else if constexpr (is_map) {
-                if (!(it->second == x->second)) return false;
-            }
-        }
-        return true;
-    }
+    friend bool operator==(const stable_table& a, const stable_table& b) { return a.equals(b); }
     template<class Pred>
     friend size_type erase_if(stable_table& t, Pred pred) {
         const size_type before = t.size();
@@ -653,6 +640,22 @@ public:
     // ------------------------------------------------------ buckets
 
 private:
+    // Not in the operator, because a friend of the table is no friend of its iterators.
+    bool equals(const stable_table& o) const {
+        if (size() != o.size()) return false;
+        for (const_iterator x = begin(); x != end(); ++x) {
+            const const_iterator it = o.find_same(*x.at_);
+            if (it == o.end()) return false;
+            // The search has compared the keys with ==, unless the program chose something else.
+            if constexpr (!only_keys) {
+                if (!(*it == *x)) return false;
+            } else if constexpr (is_map) {
+                if (!(it->second == x->second)) return false;
+            }
+        }
+        return true;
+    }
+
     // The table has no chains, so buckets are made up. There are exactly as many
     // as the table takes elements before it grows, so the standard's promises
     // about bucket_count() and max_load_factor() hold. All keys of a bucket have
@@ -715,9 +718,9 @@ public:
         friend class stable_table;
         const_local_iterator(const stable_table& t, size_type bucket) : table_(&t), shape_(t.shape_now()), bucket_(bucket) { advance(); }
         void advance() {
-            constexpr std::less<element*> before;
             element* next = nullptr;
             table_->each_in_bucket(shape_, bucket_, [&](element* e) {
+                const std::less<element*> before;
                 if ((!at_ || before(at_, e)) && (!next || before(e, next))) next = e;
             });
             at_ = next;
@@ -925,7 +928,7 @@ private:
     // The same for a key whose hash is known.
     template<class Q>
     place_of look_for(const Q& q, std::uint64_t h) const {
-        if constexpr (saves_hash && standard_text_hash<Hash>)
+        if constexpr (saves_hash && (standard_text_hash<Hash> || !only_keys))
             if (side_by_side()) [[likely]] {
                 // Which element matches is hard to guess, so all hashes are compared without a branch.
                 element* const first = arena_.first()->at(0);
@@ -997,6 +1000,11 @@ private:
         const place_of e = look_up(k);
         return e.get() ? It(e) : It();
     }
+    template<class It>
+    [[gnu::always_inline]] It find_here(const Key& k) const {
+        if constexpr (!only_keys && saves_hash) return find_own<It>(k); // Clang would call find_key() for it.
+        else return find_key<It>(k);
+    }
 #if defined(__clang__)
     // Clang inlines this well by itself, and makes slower code if it is split.
     template<class It>
@@ -1044,8 +1052,9 @@ private:
     // An element of another container of this type. A text has the same hash there.
     const_iterator find_same(const element& x) const {
         const Key& k = types::key_of(x.value);
-        if constexpr (saves_hash && standard_text_hash<Hash>)
-            if (size() > 1) return to(size() <= most_few ? look_for(k, x.hash) : look_up(k, x.hash));
+        // Two hash functions without any state are the same one, so the hash in x is right here too.
+        if constexpr (saves_hash && (standard_text_hash<Hash> || std::is_empty_v<Hash>))
+            if (!only_keys || size() > 1) return to(size() <= most_few ? look_for(k, x.hash) : look_up(k, x.hash));
         return find(k);
     }
     static iterator to(place_of e) noexcept { return e.get() ? iterator(e) : iterator(); }

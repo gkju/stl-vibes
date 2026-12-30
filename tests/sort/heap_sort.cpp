@@ -4,6 +4,7 @@
 #include "check.hpp"
 #include "deep.hpp"
 #include "input.hpp"
+#include "../nan.hpp"
 
 #include <algorithm>
 #include <array>
@@ -98,16 +99,18 @@ void as_fallback() {
 }
 
 template<class T>
-void nan_stays_in_bounds() {
+void nan_loses_no_keys() {
+    using O = vibes::detail::sorting::order<T, false>;
     std::mt19937_64 rng(3);
-    for (std::size_t n : {5, 100, 300, 5000, 5001, 70'000}) {
-        auto a = input<T>(n, 6, rng);
-        for (auto& x : a) if (rng() % 3 == 0) x = std::numeric_limits<T>::quiet_NaN();
-        a.insert(a.begin(), 16, T(77));
-        a.insert(a.end(), 16, T(77));
-        vibes::heap_sort(a.data() + 16, a.data() + 16 + n);
-        for (std::size_t i = 0; i < 16; ++i) CHECK(a[i] == T(77) && a[n + 16 + i] == T(77));
-    }
+    const auto all = [&](std::size_t n) {
+        check_with_nan<T>(n, rng, [](T* a, T* b) { vibes::heap_sort(a, b); });
+        check_with_nan<T>(n, rng, [](T* a, T* b) { vibes::heap_sort(a, b, std::greater<>{}); });
+        check_with_nan<T>(n, rng, [](T* a, T* b) {
+            vibes::detail::sorting::careful_fallback<hostile_pivots<4096>>::template sort<O>(a, b - a);
+        });
+    };
+    for (std::size_t n = 1; n < 1200; ++n) all(n);
+    for (std::size_t n : {5000, 5001, 70'000}) for (int i = 0; i < 20; ++i) all(n);
 }
 #endif
 
@@ -117,7 +120,7 @@ void type_cases() {
     public_calls<T>(std::greater<T>{});
 #if VIBES_SORT_AVX512
     if constexpr (vibes::detail::sorting::can_compress<T>) as_fallback<T>();
-    if constexpr (std::is_floating_point_v<T>) nan_stays_in_bounds<T>();
+    if constexpr (std::is_floating_point_v<T>) nan_loses_no_keys<T>();
 #endif
 }
 

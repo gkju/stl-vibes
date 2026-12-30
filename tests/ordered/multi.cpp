@@ -279,6 +279,9 @@ void interface() {
     CHECK(b.size() == 1);
     const vibes::multiset deduced{2, 2};
     static_assert(std::is_same_v<decltype(deduced), const set>);
+    static_assert(std::is_same_v<decltype(vibes::set{2, 2}), vibes::set<int>>);
+    static_assert(std::is_same_v<decltype(vibes::map{std::pair(1, 'a'), std::pair(2, 'b')}), vibes::map<int, char>>);
+    static_assert(std::is_same_v<decltype(vibes::multimap{std::pair(1, 'a'), std::pair(1, 'b')}), vibes::multimap<int, char>>);
     CHECK(deduced.size() == 2);
 
     vibes::multimap<std::string, int, std::less<>> m{{"b", 1}, {"a", 2}, {"b", 3}};
