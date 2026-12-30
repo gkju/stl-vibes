@@ -28,23 +28,6 @@ bool aliases(const K& value, T* dest, std::size_t n) {
                         reinterpret_cast<std::uintptr_t>(dest);
     return offset / sizeof(T) < n;
 }
-
-template<class T>
-std::size_t last_equal(const T* p, std::size_t n, T value) {
-    const auto needle = broadcast(value);
-    std::size_t i = n;
-    while (i >= width<T>) {
-        i -= width<T>;
-        const bits hits = matches<T>(_mm512_loadu_si512(p + i), needle);
-        if (hits) return i + 63 - std::countl_zero(hits);
-    }
-    if (i) {
-        const auto live = active(i);
-        const bits hits = live & matches<T>(load_tail(p, live), needle);
-        if (hits) return 63 - std::countl_zero(hits);
-    }
-    return n;
-}
 #endif
 
 template<bool Invert, class I, class P>
@@ -288,15 +271,9 @@ constexpr std::pair<I, I> minmax_element(I first, I last, C comp = {}) {
             using T = std::iter_value_t<I>;
             constexpr bool down = detail::sorting::sorts_down<C, T>;
             const auto p = std::to_address(first);
-            const auto n = static_cast<std::size_t>(last - first);
             if (detail::is_number(*p)) {
-                if (n <= 64) {
-                    const auto [i, j] = detail::extreme_indices_short<down>(p, n);
-                    return {first + static_cast<std::iter_difference_t<I>>(i), first + static_cast<std::iter_difference_t<I>>(j)};
-                }
-                // The first smallest and the last largest, as the standard asks.
-                const auto [lo, hi] = detail::extreme_values<down>(p, n);
-                return {vibes::find(first, last, lo), first + detail::last_equal(p, n, hi)};
+                const auto [i, j] = detail::extreme_indices<down>(p, static_cast<std::size_t>(last - first));
+                return {first + static_cast<std::iter_difference_t<I>>(i), first + static_cast<std::iter_difference_t<I>>(j)};
             }
         }
     }
