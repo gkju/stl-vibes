@@ -84,6 +84,8 @@ vibes::distset<double, vibes::dist::quantiles<>> b;             // any shape
 vibes::dense_map<int, float> c;                                 // whole numbers close together
 ```
 
+The values of a `distmap` must not use the map they are in from their constructors, destructors or conversions, as with [`fastmap`](bminus.md#fastset-and-fastmap). A constructor that adds to the same map damages it.
+
 `dense<lo, hi>` sets aside one bit for every number between the two as soon as the first key arrives, so don't give it a huge range.
 
 </details>

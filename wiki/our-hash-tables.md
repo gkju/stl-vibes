@@ -251,6 +251,7 @@ The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordere
 - What `*it` and `it->` give you refers to the element, as in `std`, but is only good until the next insertion, erasure or `reserve`. The iterator itself stays usable. `it.key()` is the iterator's own copy of the key, which lasts as long as the iterator.
 - With a `fast_unordered_map`, `*it` is a pair of references, as with [`fastmap`](bminus.md#fastset-and-fastmap). So `it->second = 5` works, but `auto e = *it` is no copy. `vibes::value_of(*it)` is one.
 - Each `fast` iterator holds a copy of its key. With strings of more than 15 characters, every `find`, `insert` and `++` may allocate, so `find` in a container with a few of them takes several times as long as in `std`. `contains`, `get`, `at` and `operator[]` copy nothing. A loop copies every key once, and `for_each` copies nothing.
+- Keys and values must not change the container they are in from their constructors, destructors or conversions, as in a cache whose elements add the ones they depend on. That loses elements or damages the table. `unordered` allows it, except from a hash function, a comparison or a destructor that `clear()` runs.
 - There are no buckets. `bucket_count()` is the number of elements the table has room for, and `bucket(key)` and iterators over one bucket don't exist.
 - `begin()` skips over empty cells, so repeatedly erasing the first element of a big table is slow. `unordered` doesn't have this problem.
 

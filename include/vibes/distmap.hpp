@@ -7,6 +7,8 @@ namespace vibes {
 
 // distset with a value for each key. Dereferencing an iterator gives a
 // std::pair<const Key, T&>. The reference is valid until the next change of the map.
+// Values must not use the map from their own constructors or destructors. vibes::map
+// allows that.
 template<class Key, class T, class Distribution = dist::uniform<>, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
 class distmap : public detail::fitted<Key, T, Distribution, Compare, Allocator> {
     using base = detail::fitted<Key, T, Distribution, Compare, Allocator>;
