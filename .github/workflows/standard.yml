@@ -1,0 +1,68 @@
+name: Standard
+
+# Runs the tests of libstdc++ and libc++ on our types, as tests/standard/README.md describes.
+# Their files aren't in this repository, so every job downloads them or takes them from the cache.
+on:
+  pull_request:
+    paths: &used
+      - include/**
+      - tests/standard/**
+      - conformance/api.csv # Lists the names that run.py replaces.
+      - .github/workflows/standard.yml
+      - '!**.md'
+  push:
+    branches: [main]
+    paths: *used
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: standard-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true # A new push replaces the run of the previous one.
+
+jobs:
+  test:
+    name: ${{ matrix.compiler }}, ${{ matrix.tests }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [GCC 15, Clang 21] # Both compile with libstdc++ 15.
+        tests: [libstdcxx, libcxx containers, libcxx algorithms]
+        include:
+          - {compiler: GCC 15, cxx: g++-15}
+          - {compiler: Clang 21, cxx: clang++-21}
+          - {tests: libstdcxx, suite: libstdcxx, parts: containers algorithms}
+          - {tests: libcxx containers, suite: libcxx, parts: containers}
+          - {tests: libcxx algorithms, suite: libcxx, parts: algorithms}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the compilers and TBB
+        run: sudo apt-get update -qq && sudo apt-get install -qq g++-15 clang-21 libtbb-dev
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/stl-vibes/standard-tests
+          key: standard-tests-${{ matrix.suite }}-${{ hashFiles('tests/standard/fetch.py') }}
+      - name: Download the tests
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: python3 tests/standard/fetch.py "$SUITE"
+      # Only some runners have AVX-512. The others test the code for AVX2.
+      - name: Run the tests
+        env:
+          SUITE: ${{ matrix.suite }}
+          PARTS: ${{ matrix.parts }}
+          CXX: ${{ matrix.cxx }}
+        run: |
+          lscpu | grep 'Model name'
+          arch=icelake-server
+          for flag in avx512{f,bw,cd,dq,vl,ifma,vbmi} avx512_{vbmi2,vnni,bitalg,vpopcntdq} gfni vaes vpclmulqdq; do
+            grep -qw "$flag" /proc/cpuinfo || arch=x86-64-v3
+          done
+          echo "Building for $arch"
+          python3 tests/standard/run.py "$SUITE" --parts $PARTS --cxx "$CXX" --flags "-O2 -march=$arch" --known

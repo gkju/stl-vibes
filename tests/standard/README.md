@@ -12,6 +12,8 @@ python3 tests/standard/run.py libcxx --filter 'map.*extract' --keep
 
 A whole suite takes 10 to 25 minutes on four cores. With `--known`, only failures that [known.csv](known.csv) doesn't list count.
 
+On GitHub, [standard.yml](../../.github/workflows/standard.yml) does this for every pull request that changes the headers, with GCC 15 and Clang 21 on libstdc++. A test that starts to fail has to be repaired, or needs a line in `known.csv` that says why the standard allows it.
+
 ## Results
 
 With GCC 15.2 on libstdc++:

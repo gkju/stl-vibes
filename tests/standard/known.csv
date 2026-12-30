@@ -7,6 +7,7 @@ libstdcxx,unordered_(map|set)/operations/1\.cc$,"Looks up a key that equals seve
 libstdcxx,unordered_set/hash_policy/(26132|71181)\.cc$,"Expects more buckets than the standard asks for"
 libstdcxx,unordered_set/max_load_factor/robustness\.cc$,"Expects max_load_factor(x) to have an effect. In the standard it is a hint"
 libstdcxx,25_algorithms/(rotate/rotate|unique_copy/2)\.cc$,"Calls an algorithm without a namespace, which finds that of std too"
+libstdcxx,/(uninitialized_fill_n/16505|find/17441|generate_n/25306)\.cc$,"Instantiates or overloads a function template of the library by its exact form, which the standard doesn't promise. Fails only with Clang"
 libcxx,/incomplete(_type)?\.pass\.cpp$,"The key is of a type that is still incomplete. The standard doesn't allow that, but every standard library does. We can't, as the layout depends on the key"
 libcxx,/unord\.(multi)?(map|set)/(max_load_factor|swap_member|unord\.(multi)?(map|set)\.swap/swap_non_member)\.pass\.cpp$,"Expects max_load_factor(x) to have an effect. In the standard it is a hint"
 libcxx,/unord\.(map|set)\.cnstr/(assign_copy|assign_init|init|iter_iter|move_alloc)\.pass\.cpp$,"Expects at least 5 buckets for 4 elements. The standard asks for 4"
