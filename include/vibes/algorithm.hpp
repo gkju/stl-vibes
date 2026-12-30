@@ -300,7 +300,8 @@ constexpr std::pair<I, I> minmax_element(I first, I last, C comp = {}) {
             constexpr bool down = detail::sorting::sorts_down<C, T>;
             const auto p = std::to_address(first);
             if (detail::is_number(*p)) {
-                const auto [i, j] = detail::extreme_indices<down>(p, static_cast<std::size_t>(last - first));
+                const auto n = static_cast<std::size_t>(last - first);
+                const auto [i, j] = n <= 64 ? detail::extreme_indices_short<down>(p, n) : detail::extreme_indices_far<down>(p, n);
                 return {first + static_cast<std::iter_difference_t<I>>(i), first + static_cast<std::iter_difference_t<I>>(j)};
             }
         }

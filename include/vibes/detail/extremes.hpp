@@ -19,6 +19,18 @@ __m512i improve(__m512i best, __m512i x) {
     return sorting::order<T, false>::template pick<Max>(x, best);
 }
 
+// The smaller, or with Max the larger, of 64-bit integers in shorter vectors.
+template<bool Max, class T>
+__m256i narrow_pick(__m256i a, __m256i b) {
+    if constexpr (std::is_signed_v<T>) return Max ? _mm256_max_epi64(a, b) : _mm256_min_epi64(a, b);
+    else return Max ? _mm256_max_epu64(a, b) : _mm256_min_epu64(a, b);
+}
+template<bool Max, class T>
+__m128i narrow_pick(__m128i a, __m128i b) {
+    if constexpr (std::is_signed_v<T>) return Max ? _mm_max_epi64(a, b) : _mm_min_epi64(a, b);
+    else return Max ? _mm_max_epu64(a, b) : _mm_min_epu64(a, b);
+}
+
 // Copy the extreme lane into every lane. Staying in vector registers avoids a
 // round trip through a general register before the comparisons that follow.
 template<bool Max, class T>
@@ -162,10 +174,55 @@ std::size_t extreme_index(const T* p, std::size_t n) {
     return position(p, n, spread_extreme<Max, T>(extreme_lanes<Max>(p, n, broadcast(p[0]))));
 }
 
+// First smallest and last largest of 8 to 16 integers of 32 bits. With its position below it,
+// each element is a 64-bit key, and the extreme keys hold the answer. The two halves may overlap.
 template<bool Down, class T>
-std::pair<std::size_t, std::size_t> extreme_indices_short(const T* p, std::size_t n) {
-    const auto lo = short_matches(p, n, short_extreme<Down>(p, n));
-    const auto hi = short_matches(p, n, short_extreme<!Down>(p, n));
+std::pair<std::size_t, std::size_t> extreme_indices_of_keys(const T* p, std::size_t n) {
+    using key = std::conditional_t<std::is_signed_v<T>, std::int64_t, std::uint64_t>;
+    constexpr std::uint32_t flip = Down ? ~std::uint32_t{0} : 0; // Then the largest key is the first of its value.
+    const auto keys = [p](std::size_t i) {
+        const auto x = _mm512_cvtepu32_epi64(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(p + i)));
+        const auto at = _mm512_add_epi64(_mm512_setr_epi64(0, 1, 2, 3, 4, 5, 6, 7), _mm512_set1_epi64(static_cast<long long>(i)));
+        return _mm512_or_si512(_mm512_slli_epi64(x, 32), _mm512_xor_si512(at, _mm512_set1_epi64(flip)));
+    };
+    const auto place = [](__m512i x, auto max) {
+        const auto y = narrow_pick<max, key>(_mm512_castsi512_si256(x), _mm512_extracti64x4_epi64(x, 1));
+        const auto z = narrow_pick<max, key>(_mm256_castsi256_si128(y), _mm256_extracti128_si256(y, 1));
+        return static_cast<std::uint32_t>(_mm_cvtsi128_si32(narrow_pick<max, key>(z, _mm_unpackhi_epi64(z, z)))) ^ flip;
+    };
+    const auto a = keys(0), b = keys(n - 8);
+    return {place(improve<Down, key>(a, b), std::bool_constant<Down>{}), place(improve<!Down, key>(a, b), std::bool_constant<!Down>{})};
+}
+
+// The same for 8 to 64 elements of any type. It has no loop to choose for one or two vectors, as the last
+// one overlaps the one before it.
+template<bool Down, class T>
+VIBES_SORT_APART std::pair<std::size_t, std::size_t> extreme_indices_short(const T* p, std::size_t n) {
+    constexpr auto w = width<T>;
+    if constexpr (std::integral<T> && sizeof(T) == 4) if (n <= w) return extreme_indices_of_keys<Down>(p, n);
+    const auto start = broadcast(p[0]);
+    if (n < w) {
+        const auto live = active(n);
+        const auto x = load_up_to(p, n, start);
+        const bits lo = live & matches<T>(x, spread_extreme<Down, T>(improve<Down, T>(start, x)));
+        const bits hi = live & matches<T>(x, spread_extreme<!Down, T>(improve<!Down, T>(start, x)));
+        return {std::countr_zero(lo), 63 - std::countl_zero(hi)};
+    }
+    const auto last = _mm512_loadu_si512(p + n - w);
+    auto x = improve<Down, T>(start, last), y = improve<!Down, T>(start, last);
+    for (std::size_t i = 0; i + w < n; i += w) {
+        const auto v = _mm512_loadu_si512(p + i);
+        x = improve<Down, T>(x, v);
+        y = improve<!Down, T>(y, v);
+    }
+    x = spread_extreme<Down, T>(x);
+    y = spread_extreme<!Down, T>(y);
+    bits lo = matches<T>(last, x) << (n - w), hi = matches<T>(last, y) << (n - w);
+    for (std::size_t i = 0; i + w < n; i += w) {
+        const auto v = _mm512_loadu_si512(p + i);
+        lo |= matches<T>(v, x) << i;
+        hi |= matches<T>(v, y) << i;
+    }
     return {std::countr_zero(lo), 63 - std::countl_zero(hi)};
 }
 
@@ -186,11 +243,9 @@ std::size_t last_equal(const T* p, std::size_t n, T value) {
     return n;
 }
 
-// First smallest and last largest, as the standard asks. In a function of its own, so
-// that ranges too short for it don't pay for its frame.
+// The same for more than 64. In a function of its own, so that short ranges don't pay for its frame.
 template<bool Down, class T>
-VIBES_SORT_APART std::pair<std::size_t, std::size_t> extreme_indices(const T* p, std::size_t n) {
-    if (n <= 64) return extreme_indices_short<Down>(p, n);
+VIBES_SORT_APART std::pair<std::size_t, std::size_t> extreme_indices_far(const T* p, std::size_t n) {
     const auto [lo, hi] = extreme_values<Down>(p, n);
     return {scan<false>(p, n, equal_to{lo}), last_equal(p, n, hi)};
 }
