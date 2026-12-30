@@ -232,6 +232,7 @@ protected:
     static constexpr std::size_t bytes(std::size_t groups, std::size_t cells) noexcept { return first_cell(groups) + cells * sizeof(Cell); }
 
     void* base() const noexcept { return tags_; }
+    bool has_cells() const noexcept { return cells_ != nullptr; }
     void attach(void* p, std::size_t groups) noexcept {
         tags_ = static_cast<tags*>(p);
         cells_ = reinterpret_cast<Cell*>(static_cast<std::byte*>(p) + first_cell(groups));
@@ -417,7 +418,12 @@ public:
     std::size_t groups() const noexcept { return mask_ + 1; }
     std::size_t home(std::uint64_t h) const noexcept { return static_cast<std::size_t>(h) & mask_; }
     // Not by the address of no_groups(): a program and its plugins can each have their own.
-    bool allocated() const noexcept { return cells_and_state_ >> 2 != 0; }
+    // Tags have a pointer that is null without memory. Asking it costs SymEngine's 'series' nothing, the number
+    // of cells 3%, because GCC then inlines other things.
+    bool allocated() const noexcept {
+        if constexpr (requires { this->has_cells(); }) return this->has_cells();
+        else return cells_and_state_ >> 2 != 0;
+    }
 
     // ------------------------------------------------------- sizes
 
