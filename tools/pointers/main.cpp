@@ -275,7 +275,7 @@ int main(int argc, const char** argv) {
         const auto work = [&](std::size_t i) {
             auto one = std::make_unique<facts>();
             ClangTool tool(*commands, files[i], std::make_shared<clang::PCHContainerOperations>(), llvm::vfs::createPhysicalFileSystem());
-            tool.appendArgumentsAdjuster([](const CommandLineArguments& args, llvm::StringRef) { return for_clang(args); });
+            tool.appendArgumentsAdjuster([](const CommandLineArguments& args, llvm::StringRef file) { return with_standard(for_clang(args), file); });
             tool.appendArgumentsAdjuster(getInsertArgumentAdjuster({"-w", "-Wno-error", "-ferror-limit=5", "-resource-dir", CLANG_RESOURCE_DIR}, ArgumentInsertPosition::END));
             if (tool.run(collector(*one, opts).get())) {
                 ++failed;

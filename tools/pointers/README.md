@@ -10,7 +10,7 @@ ctest --test-dir build/pointers
 build/pointers/element-pointers -p <build folder of your program>
 ```
 
-Building it needs Clang and its development files: `clang-21`, `libclang-21-dev` and `llvm-21-dev` on Ubuntu 26.04. Versions 18 and 21 are tested. The program you check needs a `compile_commands.json`, which CMake writes with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`. For a few files without one, put the compiler's flags after `--`:
+Building it needs Clang and its development files: `clang-21`, `libclang-21-dev` and `llvm-21-dev` on Ubuntu 26.04. Versions 18 and 21 are tested. The program you check needs a `compile_commands.json`, which CMake writes with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`. A C++ command in it without `-std=` is read as C++20, whatever your compiler's default is. For a few files without one, put the compiler's flags after `--`:
 
 ```sh
 element-pointers one.cpp two.cpp -- -std=c++20 -Iinclude

@@ -5,6 +5,7 @@
 #include <clang/Driver/Options.h>
 #include <llvm/Option/ArgList.h>
 #include <llvm/Option/OptTable.h>
+#include <llvm/Support/Path.h>
 #include <llvm/TargetParser/X86TargetParser.h>
 
 #include <string>
@@ -43,4 +44,22 @@ inline std::vector<std::string> for_clang(const std::vector<std::string>& args) 
     r.push_back("-fsized-deallocation");
     r.push_back("-Qunused-arguments");
     return r;
+}
+
+// C++20 for a command that leaves the standard to the compiler. CMake writes no -std if that
+// is C++20 already, as in GCC 16, but Clang's own default is older.
+inline std::vector<std::string> with_standard(std::vector<std::string> args, llvm::StringRef file) {
+    if (args.empty()) return args;
+    // Like the compiler: g++ also reads .c as C++, and -x goes before the name of the file.
+    bool c = file.ends_with(".c") && !llvm::sys::path::filename(args[0]).contains("++");
+    for (std::size_t i = 1; i < args.size(); ++i) {
+        const llvm::StringRef a = args[i];
+        if (a.starts_with("-std=") || a.starts_with("--std") || a == "-ansi") return args;
+        if (a.starts_with("-x")) {
+            const llvm::StringRef language = a.size() > 2 ? a.substr(2) : i + 1 < args.size() ? llvm::StringRef(args[i + 1]) : "";
+            c = !language.starts_with("c++");
+        }
+    }
+    if (!c) args.push_back("-std=gnu++20");
+    return args;
 }

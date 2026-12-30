@@ -102,6 +102,24 @@ with tempfile.TemporaryDirectory() as tmp:
         check(f"{name}, with a file that has errors", answer, got.get(name))
 answers += 3
 
+# Commands without -std, as CMake writes them if the compiler's default is what the project
+# wants. These are read as C++20, but not C files, or files with a standard of their own.
+files = {
+    "new.cpp": ("c++", [], "#include <bit>\n#include <set>\nint main() { std::set<int> s; return std::endian::native == std::endian::big && s.empty(); }\n"),
+    "old.cpp": ("c++", ["-std=c++17"], "#include <set>\n#if __cplusplus > 201703L\n#error\n#endif\nstd::set<int> old;\n"),
+    "plain.c": ("cc", [], "int class(int new) { return new; }\n"),
+    "forced.cpp": ("c++", ["-x", "c"], "int class(int new) { return new; }\n"),
+    "really.c": ("/usr/bin/g++-16", [], "#include <bit>\n#include <set>\nstd::set<std::endian> really;\n"),
+}
+with tempfile.TemporaryDirectory() as tmp:
+    for name, (_, _, text) in files.items():
+        Path(tmp, name).write_text(text, encoding="utf-8")
+    commands = [{"directory": tmp, "file": f, "arguments": [compiler, *more, *(x for x in flags if not x.startswith("-std=")), "-c", f]} for f, (compiler, more, _) in files.items()]
+    Path(tmp, "compile_commands.json").write_text(json.dumps(commands), encoding="utf-8")
+    got = {c["name"]: c["verdict"] for c in json.loads(run(tmp, "-p", tmp))}
+    check("Commands without a standard", {"s": "fast", "old": "fast", "really": "fast"}, got)
+answers += 3
+
 # Long chains and deep nesting. Each of these took twice as long with every link once.
 library = """
 #include <map>
