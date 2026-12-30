@@ -620,6 +620,18 @@ std::uint32_t matching_cells(const T* a, int n, T x) noexcept {
 template<class T>
 std::uint32_t matching_cells(const T* a, int n, T x) noexcept { return narrow::match_cells<slots>(a, x) & ((std::uint32_t{1} << n) - 1); }
 #endif
+#if VIBES_BMINUS_AVX512 || VIBES_NARROW
+// The same for the keys of a node, which are in order.
+template<class K, direction D>
+std::uint32_t matching_keys(const guides<K, true, D>& g, K q) noexcept {
+#if VIBES_NARROW
+    static_assert(sizeof(g) == slots * sizeof(K));
+    return narrow::match_node<D == direction::up>(g.at, q) & ((std::uint32_t{1} << g.count) - 1);
+#else
+    return matching_cells(g.at, g.count, q);
+#endif
+}
+#endif
 
 // Where x is among the first n of 32 readable cells, or -1.
 template<class T>

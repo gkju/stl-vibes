@@ -19,18 +19,35 @@ inline int no_branch(int x) noexcept {
     return x;
 }
 
+// One bit for each of N readable cells whose bytes are those of q.
+template<int N, class T>
+std::uint32_t match_cells(const T* a, T q) noexcept {
+    using word = std::conditional_t<sizeof(T) == 4, std::int32_t, std::int64_t>;
+    const reg v = splat(raw(q));
+    return cells_of<word, N, true>([&](int i) { return equal<word>(load(a + i), v); });
+}
+
+// Where the block of 8 among 32 sorted cells starts that q belongs in. Its last cell is not
+// before q, unless it is the 32nd. The three cells load at the same time, so this takes no
+// longer than one step of a binary search.
+template<bool Inclusive, bool Up, class T>
+int block_of(const T* a, T q) noexcept {
+    const auto before = [&](T x) { return no_branch(Up ? (Inclusive ? x <= q : x < q) : (Inclusive ? x >= q : x > q)); };
+    return 8 * (before(a[7]) + before(a[15]) + before(a[23]));
+}
+
 // How many of the 31 sorted cells come before q, or with Inclusive not after it. The cells
 // without a key hold the last key there can be. A 32nd cell is read, but not looked at.
-// Comparing 32 cells can take 8 vectors, so a step of a binary search comes first there.
-// Nothing here branches.
+// Comparing 32 cells of 8 bytes would take 8 vectors with AVX2, so only one block of them
+// is compared. Nothing here branches.
 template<bool Inclusive, bool Up, class T>
 int rank_node(const T* a, T q) noexcept {
-    constexpr int block = VIBES_NARROW == 32 ? (sizeof(T) == 8 ? 16 : 32) : sizeof(T) == 4 ? 16 : 32;
+    constexpr int block = sizeof(T) == 8 && VIBES_NARROW == 32 ? 8 : sizeof(T) == 4 && VIBES_NARROW == 16 ? 16 : 32;
     int from = 0;
-    for (int half = 16; half >= block; half /= 2) {
-        const T x = a[from + half - 1];
-        const bool first = Up ? (Inclusive ? x <= q : x < q) : (Inclusive ? x >= q : x > q);
-        from += half & -no_branch(first);
+    if constexpr (block == 8) from = block_of<Inclusive, Up>(a, q);
+    if constexpr (block == 16) {
+        const T x = a[15];
+        from = 16 & -no_branch(Up ? (Inclusive ? x <= q : x < q) : (Inclusive ? x >= q : x > q));
     }
     using order = before<T, Inclusive, Up>;
     const reg v = comparable<T>(splat(q));
@@ -39,6 +56,15 @@ int rank_node(const T* a, T q) noexcept {
     constexpr std::uint32_t all = ~std::uint32_t{0} >> (33 - block);
     if constexpr (order::inverts) mask = ~mask;
     return from + std::popcount(mask & all);
+}
+
+// One bit for each of 32 such cells that equals q.
+template<bool Up, class T>
+std::uint32_t match_node(const T* a, T q) noexcept {
+    if constexpr (sizeof(T) == 8 && VIBES_NARROW == 32) {
+        const int from = block_of<false, Up>(a, q);
+        return match_cells<8>(a + from, q) << from;
+    } else return match_cells<32>(a, q);
 }
 
 // The same for the first n of up to Most sorted cells, reading nothing after them.
@@ -52,16 +78,13 @@ template<bool Inclusive, bool Up, int Most, class T>
         return order::inverts ? ~mask : mask;
     };
     constexpr std::uint32_t all = ~std::uint32_t{0} >> (32 - w);
-    int r = 0;
+    int r = 0, i = 0;
 #if VIBES_NARROW == 32
 #pragma GCC unroll 8
-    for (int i = 0; i < Most; i += w) {
-        if (n <= i) break;
-        const int m = std::min(n - i, w);
-        r += std::popcount(test(load_first(a + i, m)) & (all >> (w - m)));
-    }
+    for (; i < Most - w && n - i > w; i += w) r += std::popcount(test(load(a + i)) & all);
+    // Also for a full vector, so that the only branches are how many vectors there are.
+    r += std::popcount(test(load_first(a + i, n - i)) & (all >> (w - (n - i))));
 #else
-    int i = 0;
     for (; n - i >= w; i += w) r += std::popcount(test(load(a + i)) & all);
     for (; i < n; ++i) r += Up ? (Inclusive ? a[i] <= q : a[i] < q) : (Inclusive ? a[i] >= q : a[i] > q);
 #endif
@@ -74,27 +97,17 @@ template<int Most, class T>
     constexpr int w = width<T>;
     const reg v = splat(q);
     std::uint64_t mask = 0;
+    int i = 0;
 #if VIBES_NARROW == 32
 #pragma GCC unroll 8
-    for (int i = 0; i < Most; i += w) {
-        if (n <= i) break;
-        mask |= std::uint64_t{lanes_of<T>(equal<T>(load_first(a + i, std::min(n - i, w)), v))} << i;
-    }
+    for (; i < Most - w && n - i > w; i += w) mask |= std::uint64_t{lanes_of<T>(equal<T>(load(a + i), v))} << i;
+    mask |= std::uint64_t{lanes_of<T>(equal<T>(load_first(a + i, n - i), v))} << i;
     return mask & ((std::uint64_t{1} << n) - 1); // Lanes after n read as zero, which may be q.
 #else
-    int i = 0;
     for (; n - i >= w; i += w) mask |= std::uint64_t{lanes_of<T>(equal<T>(load(a + i), v))} << i;
     for (; i < n; ++i) mask |= std::uint64_t{a[i] == q} << i;
     return mask;
 #endif
-}
-
-// One bit for each of N readable cells whose bytes are those of q.
-template<int N, class T>
-std::uint32_t match_cells(const T* a, T q) noexcept {
-    using word = std::conditional_t<sizeof(T) == 4, std::int32_t, std::int64_t>;
-    const reg v = splat(raw(q));
-    return cells_of<word, N, true>([&](int i) { return equal<word>(load(a + i), v); });
 }
 
 // Lane i holds i.
