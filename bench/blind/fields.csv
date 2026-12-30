@@ -142,3 +142,22 @@ numeric and scientific,9856,lxi-tools,2.8-1build1,lxi-tools.github.io,0,0.00,,no
 numeric and scientific,9985,neuron,8.2.6-3build1,yale.edu,183252,0.59,0.43,no,hardly uses the STL
 numeric and scientific,10039,qmapshack,1.20.0-1,qmapshack,101850,0.37,,no,size or share of C++
 numeric and scientific,10171,getdp,3.5.0+dfsg1-5build3,geuz.org,104033,0.93,1.42,yes,solves the finite element problem that comes with it
+solvers,17310,cvc5,1.3.2-1build1,cvc5.github.io,527734,0.94,,no,size or share of C++
+solvers,21945,palabos,1.5~r1+repack1-5.1build5,palabos.org,273849,0.99,2.13,no,its benchmark is a separate project that is not part of its build
+graphics and geometry,6347,solvespace,3.1+ds1-4,solvespace,132984,0.91,0.94,yes,"own benchmark, loads and regenerates the models of its tests"
+graphics and geometry,6445,sonivox,3.6.16-1,sonivox,347,0.00,,no,size or share of C++
+build tools,12898,qbs,3.1.2-2,qbs,174811,0.65,1.08,yes,"resolves its example projects, as its own benchmark does"
+build tools,20943,lfortran,0.60.0-1,lfortran,186805,0.62,3.82,yes,compiles Fortran source files that come with it
+numeric and scientific,10258,macromoleculebuilder,4.2+dfsg-2,macromoleculebuilder,30644,0.80,5.16,yes,MMB runs the examples that come with it
+numeric and scientific,10302,libedlib,1.2.7-7build1,github.com/martinsos,2583,0.94,,no,size or share of C++
+solvers,25172,casadi,3.7.0+ds2-3,casadi,168322,0.78,2.57,yes,"a library, runs its largest example"
+graphics and geometry,6537,bullet,3.24+dfsg-5,bullet,309128,0.99,0.27,no,hardly uses the STL
+numeric and scientific,10496,spoa,4.1.5-2,spoa,4657,1.00,,no,size or share of C++
+graphics and geometry,7031,cgal,6.1.1-2,cgal,1253250,1.00,,no,size or share of C++
+numeric and scientific,10508,sight,25.1.0-1build2,ircad.fr,445959,1.00,1.07,no,"graphical programs, no benchmark"
+graphics and geometry,7034,mir,2.25.2-5,mir,239259,0.98,1.06,no,"a display server, whose performance tests need a graphics driver"
+solvers,31988,soplex,7.1.6+dfsg-1,soplex,94636,0.99,0.01,no,hardly uses the STL
+graphics and geometry,7039,libpolyclipping,6.4.2-9,libpolyclipping,6613,0.36,,no,size or share of C++
+numeric and scientific,10613,gatb-core,1.4.2+dfsg-13ubuntu2,github.com/gatb,77440,1.00,2.56,yes,own command line program dbgh5 builds a de Bruijn graph from the reads of its tests
+graphics and geometry,7081,meshlab,2025.07~dfsg-2,meshlab,311098,0.98,2.70,no,"graphical program, no benchmark"
+graphics and geometry,7613,sfcgal,2.2.0-1,sfcgal,55648,1.00,1.56,yes,own benchmark program

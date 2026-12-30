@@ -413,5 +413,154 @@
     ]
    }
   ]
+ },
+ "solvespace": {
+  "kind": "C",
+  "jobs": [
+   {
+    "program": "solvespace-cli",
+    "args": [
+     "export-mesh",
+     "--output",
+     "/study/scratch/out.stl",
+     "{input}"
+    ],
+    "inputs": [
+     "test/**/*.slvs"
+    ],
+    "count": 3,
+    "environment": {
+     "OMP_NUM_THREADS": "1"
+    }
+   }
+  ]
+ },
+ "sfcgal": {
+  "kind": "C",
+  "options": [
+   "-DUSE_CCACHE=OFF"
+  ],
+  "jobs": [
+   {
+    "program": "bench-SFCGAL",
+    "args": []
+   }
+  ]
+ },
+ "casadi": {
+  "kind": "C",
+  "options": [
+   "-DWITH_IPOPT=ON"
+  ],
+  "jobs": [
+   {
+    "program": "chain_qp",
+    "args": [
+     "qrqp"
+    ],
+    "environment": {
+     "CASADIPATH": "/study/build/lib",
+     "LD_LIBRARY_PATH": "/study/build/lib"
+    }
+   }
+  ]
+ },
+ "qbs": {
+  "kind": "C",
+  "tests": [
+   "-E",
+   "blackbox"
+  ],
+  "setup": [
+   "@qbs setup-toolchains --settings-dir /study/inputs/settings /usr/bin/gcc gcc"
+  ],
+  "jobs": [
+   {
+    "program": "qbs",
+    "args": [
+     "resolve",
+     "--settings-dir",
+     "/study/inputs/settings",
+     "-f",
+     "/study/src/qbs.qbs",
+     "-d",
+     "/study/scratch/build",
+     "profile:gcc"
+    ]
+   }
+  ]
+ },
+ "lfortran": {
+  "kind": "C",
+  "prepare": "echo 0.60.0 > version && bash build0.sh",
+  "options": [
+   "-DWITH_LLVM=yes",
+   "-DLLVM_DIR=/usr/lib/llvm-21/cmake"
+  ],
+  "jobs": [
+   {
+    "program": "lfortran",
+    "args": [
+     "-c",
+     "{input}",
+     "-o",
+     "/study/scratch/out.o"
+    ],
+    "inputs": [
+     "integration_tests/*.f90"
+    ],
+    "count": 3
+   }
+  ]
+ },
+ "gatb-core": {
+  "kind": "C",
+  "source": "gatb-core",
+  "jobs": [
+   {
+    "program": "dbgh5",
+    "args": [
+     "-in",
+     "{input}",
+     "-out",
+     "/study/scratch/graph",
+     "-nb-cores",
+     "1"
+    ],
+    "inputs": [
+     "gatb-core/test/db/*.fa*"
+    ],
+    "count": 3
+   }
+  ]
+ },
+ "macromoleculebuilder": {
+  "kind": "C",
+  "prepare": "cp -n resources/* examples/",
+  "options": [
+   "-DENABLE_LEPTON=OFF",
+   "-DGEMMI_DIR=/usr",
+   "-DOpenMM_INCLUDE_DIR=/usr/include",
+   "-DSimTKmolmodel=/usr",
+   "-DCMAKE_CXX_FLAGS=-DBuildNtC -DUSE_OPENMM"
+  ],
+  "jobs": [
+   {
+    "program": "MMB",
+    "folder": "/study/src/examples",
+    "args": [
+     "-C",
+     "{input}"
+    ],
+    "inputs": [
+     "examples/commands.*.dat"
+    ],
+    "count": 3,
+    "environment": {
+     "OPENMM_CPU_THREADS": "1",
+     "OMP_NUM_THREADS": "1"
+    }
+   }
+  ]
  }
 }

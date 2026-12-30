@@ -10,14 +10,14 @@ import draw
 TABLE = pathlib.Path(__file__).with_name('fields.csv')
 COLUMNS = ['field', 'rank', 'package', 'version', 'upstream', 'cxx_lines', 'cxx_share', 'uses_in_1000_lines', 'verdict', 'reason']
 MATH = {'math', 'science'}
-# Name, how many, sections of the binary packages, and what one of their short descriptions has to contain. A package is in the first field that fits.
+# Name, how many (the first 4, 4, 3 and 4 on 29 December 2026, two more of each on the 30th), sections of the binary packages, and what one of their short descriptions has to contain. A package is in the first field that fits.
 FIELDS = [
-    ('solvers', 4, MATH | {'devel', 'libs', 'libdevel', 'misc', 'python'},
+    ('solvers', 6, MATH | {'devel', 'libs', 'libdevel', 'misc', 'python'},
      r'\b(solver|(linear|integer|quadratic|constraint|mathematical) programming|satisfiab\w*|SAT|SMT|theorem prover|(numerical|nonlinear|combinatorial|convex) optimi[sz]ation|MILP|ILP)\b'),
-    ('graphics and geometry', 4, MATH | {'graphics', 'libs', 'libdevel'},
+    ('graphics and geometry', 6, MATH | {'graphics', 'libs', 'libdevel'},
      r'\b(3D|CAD|mesh(es|ing)?|geometr\w*|triangulat\w*|render(er|ing)?|ray.?trac\w*|computer graphics|point clouds?|polygons?|scene graph)\b'),
-    ('build tools', 3, {'devel'}, r'\b(build (system|tool)|linker|compiler|compil\w+ (cache|database)|assembler|static analy\w+|code generator)\b'),
-    ('numeric and scientific', 4, MATH, ''),
+    ('build tools', 5, {'devel'}, r'\b(build (system|tool)|linker|compiler|compil\w+ (cache|database)|assembler|static analy\w+|code generator)\b'),
+    ('numeric and scientific', 6, MATH, ''),
 ]
 # Timed elsewhere in this repository, or being timed there now.
 ELSEWHERE = re.compile(r'cmake|ninja-build|doxygen|protobuf|poppler|tesseract|ledger|cura-engine|llvm-toolchain-.*|hunspell|ccache|generate-ninja|vcpkg')

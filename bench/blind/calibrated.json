@@ -5705,12 +5705,12 @@
     [
      "/study/build/mold",
      "--no-threads",
+     "--no-fork",
      "@/study/inputs/link",
      "-o",
      "/study/scratch/out"
     ]
-   ],
-   "repeat": 104
+   ]
   }
  ]
 }

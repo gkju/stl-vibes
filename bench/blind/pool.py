@@ -4,8 +4,8 @@
     pool.py DIR HH:MM
 
 Each part of a project starts as soon as it can: the original, both C++20 builds, both switches, and then the switched builds for the other target, each
-with its tests. All share 32 compilers through a jobserver. The profile is made by study.py beside this. Until it is there, a project goes on after those
-that are known to reach 10%, and it stops if the profile says that it does not.
+with its tests. All share 32 compilers through a jobserver. The profile is made by batch.py. A project waits for it after the original, and stops there if it does
+not reach 10%.
 
 After nine minutes, if others wait for the lock, everything but the running compilers is halted. When the last one has ended, or after 100 seconds, when
 those that still run are stopped, the lock is given up until somebody else had a turn. At HH:MM everything stops. A build that was not finished goes on from there the next time.
@@ -36,7 +36,9 @@ def steps(work, package, commit):
         return [('candidate', package)]
     if 'dropped' not in known:
         return [('calibrate', package)]
-    found = [('profile', package)] if 'profile' not in known else [] if 'tests' in builds['original-v3'] else [('build', package, 'original-v3')]
+    if 'profile' not in known:
+        return [('profile', package)]
+    found = [] if 'tests' in builds['original-v3'] else [('build', package, 'original-v3')]
     found += [('build', package, f'cxx20-{target}') for target in study.TARGETS if f'cxx20-{target}' not in builds]
     if builds.get('cxx20-v3', {}).get('result') == 'ok':
         for kind in study.SWITCHES:

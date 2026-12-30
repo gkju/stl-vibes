@@ -380,17 +380,17 @@ def build_system(study, package, build):
     """The one that the package used, if its options are used."""
     if known := study.state(package).get('system'):
         return known
-    source = source_of(study, package, build)
+    source = source_of(study, package, build) / specification(package).get('source', '')
     return 'cmake' if (source / 'CMakeLists.txt').exists() else 'meson' if (source / 'meson.build').exists() else None
 
 
 def configure(study, package, build, options, log):
     system = build_system(study, package, build)
-    words = shlex.join(options)
+    words, folder = shlex.join(options), f"/study/src/{specification(package).get('source', '')}"
     if system == 'cmake':
-        command = f'cmake -G Ninja -S /study/src -B /study/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DBUILD_TESTING=ON {words}'
+        command = f'cmake -G Ninja -S {folder} -B /study/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DBUILD_TESTING=ON {words}'
     else:
-        command = f'meson setup /study/build /study/src --buildtype=release -Db_pch=false {words}'
+        command = f'meson setup /study/build {folder} --buildtype=release -Db_pch=false {words}'
     return sandbox(study, package, build, command, log=log, limit=1800, env=study.state(package).get('environment', {})).returncode == 0
 
 
@@ -469,6 +469,10 @@ def candidate(study, package, version):
     if not dependencies(study, package, version):
         return study.record(package, outcome='needs packages')
     build = 'original-v3'
+    if (steps := specification(package).get('prepare')) and 'prepared' not in study.state(package): # Sources that the package generates before it configures.
+        done = sandbox(study, package, build, f'cd /study/source && {steps}', binds=['--bind', study.work / 'projects' / package / 'source', '/study/source'], limit=600)
+        study.record(package, prepared='ok' if done.returncode == 0 else done.stderr[-1500:])
+        shutil.rmtree(study.work / 'builds' / package / build, ignore_errors=True)
     study.record(package, system=None, environment={})
     for attempt in ('defaults', 'package'):
         if attempt == 'package':
@@ -690,7 +694,7 @@ def jobs_of_fields(study, package, spec, program):
         if not (path := program(part['program'])):
             dropped.append(f"{part['program']}: not built")
             continue
-        job = {'folder': path.rsplit('/', 1)[0], 'measure': part.get('measure', 'wall'), 'threads': 1, 'environment': part.get('environment', {})}
+        job = {'folder': part.get('folder', path.rsplit('/', 1)[0]), 'measure': part.get('measure', 'wall'), 'threads': 1, 'environment': part.get('environment', {})}
         if any('/study/scratch/' in x for x in part['args']):
             job['writes'] = ['/study/scratch/**']
         extra = {'google-benchmark': ['--benchmark_format=json']}.get(job['measure'], [])
