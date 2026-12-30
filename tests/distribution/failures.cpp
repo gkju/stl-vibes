@@ -66,6 +66,38 @@ void no_memory(shape from) {
     }
     same(m, model);
 }
+// Allocations fail at every step of an assignment. The map is empty then, and
+// can be used like any other. Value is with or without memory of its own.
+template<class K, class Dist, class Value>
+void failed_copies(shape from) {
+    using Map = vibes::distmap<K, Value, Dist, std::less<K>, failing<K>>;
+    source<K> keys(from, 14);
+    for (int n : {1, 3, 20, 400}) {
+        Map m;
+        for (int i = 0; i < n; ++i) m.try_emplace(keys(), Value());
+        for (long after = 0; ; ++after) {
+            Map copy;
+            copy.try_emplace(keys(), Value());
+            refused = false;
+            left = after;
+            try { copy = m; } catch (const std::bad_alloc&) { CHECK(refused); }
+            left = -1;
+            std::map<K, Value> model;
+            copy.for_each([&](const K& k, const Value& v) { model.try_emplace(k, v); });
+            CHECK(copy.inspect().valid() && copy.size() == model.size() && copy.size() == (refused ? 0 : m.size()));
+            for (int i = 0; i < 40; ++i) {
+                const K k = keys();
+                CHECK(copy.try_emplace(k, Value()).second == model.try_emplace(k, Value()).second);
+            }
+            CHECK(copy.inspect().valid() && copy.size() == model.size());
+            for (const auto& [k, v] : model) CHECK(copy.contains(k));
+            if (!refused) break;
+        }
+    }
+}
+struct heavy { // A copy allocates, which can fail.
+    std::vector<int, failing<int>> v = std::vector<int, failing<int>>(3);
+};
 // The new value is a copy of one that is there, which moves when the map grows.
 template<class K, class Dist>
 void own_values(shape from) {
@@ -88,6 +120,8 @@ template<class K, class Dist>
 void both() {
     for (int i = 0; i < shapes; ++i) {
         own_values<K, Dist>(static_cast<shape>(i));
+        failed_copies<K, Dist, int>(static_cast<shape>(i));
+        failed_copies<K, Dist, heavy>(static_cast<shape>(i));
         no_memory<K, Dist>(static_cast<shape>(i));
     }
 }

@@ -26,8 +26,8 @@ template<class I, class T>
 constexpr void iota(I first, I last, T value) {
 #if VIBES_AVX512
     if constexpr (detail::integer_range<I> && std::same_as<T, std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last)) {
-            detail::generate_blocks<true>(std::to_address(first), last - first, value);
+        if (detail::use_lanes(first, last, sizeof(T) < 4 ? detail::output_start : detail::fill_start<T>)) {
+            detail::count_up(std::to_address(first), last - first, value);
             return;
         }
     }
@@ -91,8 +91,16 @@ constexpr T reduce(I first, I last, T init = {}, Op op = {}) {
 template<class I, class J, class T, class Sum, class Product>
 constexpr T transform_reduce(I first, I last, J second, T init, Sum add, Product mul) {
 #if VIBES_AVX512
-    // Compilers vectorise the plain loop, but not every library's unrolled one.
-    if constexpr (detail::integer_dot<I, J, T, Sum, Product>) return std::inner_product(first, last, second, init);
+    // Compilers vectorise the plain loop, but not every library's unrolled one. Clang's
+    // version of the plain loop is the slower one while it has no full vector.
+    if constexpr (detail::integer_dot<I, J, T, Sum, Product>) {
+#if defined(__clang__)
+        // It adds products to each other before it adds them to a wider sum. They could overflow.
+        if (sizeof(T) == sizeof(std::iter_value_t<I>) && last - first < 16)
+            return std::transform_reduce(first, last, second, init, add, mul);
+#endif
+        return std::inner_product(first, last, second, init);
+    }
     if constexpr (detail::real_accumulator<I, T> && detail::real_accumulator<J, T> &&
                   detail::standard_op<Sum, std::plus, T> && detail::standard_op<Product, std::multiplies, T>) {
         if (detail::use_blocks(first, last))
@@ -145,7 +153,7 @@ constexpr O adjacent_difference(I first, I last, O out, Op op = {}) {
 #if VIBES_AVX512
     using T = std::iter_value_t<I>;
     if constexpr (detail::same_lanes<I, O> && detail::standard_op<Op, std::minus, T>) {
-        if (detail::use_lanes(first, last) &&
+        if (detail::use_lanes(first, last, detail::output_start) &&
             !detail::writes_ahead(std::to_address(first), std::to_address(out), last - first)) {
             detail::differences(std::to_address(first), std::to_address(out), last - first);
             return out + (last - first);
@@ -162,7 +170,7 @@ constexpr bool try_scan([[maybe_unused]] I first, [[maybe_unused]] I last, [[may
 #if VIBES_AVX512
     if constexpr (same_lanes<I, O> && std::same_as<T, std::iter_value_t<I>> &&
                   unary_operation<T, Unary> && scan_operation<T, Op>) {
-        if (use_lanes(first, last) &&
+        if (use_lanes(first, last, output_start) &&
             !writes_ahead(std::to_address(first), std::to_address(out), last - first)) {
             prefix_scan<Exclusive, Op, Unary>(std::to_address(first), std::to_address(out), last - first, init);
             return true;
