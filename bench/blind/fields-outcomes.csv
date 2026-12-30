@@ -1,5 +1,25 @@
-role,package,kind,target,outcome
-study,bamtools,compliant,zn5,to do
-study,bamtools,compliant,v3,to do
-study,bamtools,relaxed,zn5,to do
-study,bamtools,relaxed,v3,to do
+role,package,kind,target,tries,switched,lines,outcome,tests,broken_tests,size,build_time,other_output,speedup,low,high,peak_memory
+study,ceres-solver,compliant,zn5,1,43xmap 18xset 22xunordered_map 9xunordered_set,299,to do,,,,,,,,,
+study,cvc4,compliant,zn5,,,,not C++20,,,,,,,,,
+study,mold,compliant,zn5,,,,to do,,,,,,,,,
+study,binaryen,compliant,zn5,1,156xmap 1xmultiset 123xset 319xunordered_map 188xunordered_set,973,to do,,,,,,,,,
+study,bamtools,compliant,zn5,1,29xmap 2xmultiset 6xset,91,no clear change,2,0,1.443,1.83,,0.986,0.974,0.992,1.001
+study,libvcflib,compliant,zn5,,,,to do,,,,,,,,,
+study,ceres-solver,compliant,v3,1,43xmap 18xset 22xunordered_map 9xunordered_set,299,to do,,,,,,,,,
+study,cvc4,compliant,v3,,,,not C++20,,,,,,,,,
+study,mold,compliant,v3,,,,to do,,,,,,,,,
+study,binaryen,compliant,v3,1,156xmap 1xmultiset 123xset 319xunordered_map 188xunordered_set,973,to do,0,0,1.236,1.15,,,,,
+study,bamtools,compliant,v3,1,29xmap 2xmultiset 6xset,91,no clear change,2,0,1.402,1.47,,0.99,0.982,0.997,1.0
+study,libvcflib,compliant,v3,,,,to do,,,,,,,,,
+study,ceres-solver,relaxed,zn5,1,1xfast_unordered_map 4xfastmap 4xfastset 14xmap 4xset 6xunordered_map 1xunordered_set,177,to do,175,0,1.067,0.98,,,,,
+study,cvc4,relaxed,zn5,,,,not C++20,,,,,,,,,
+study,mold,relaxed,zn5,,,,to do,,,,,,,,,
+study,binaryen,relaxed,zn5,,,,to do,,,,,,,,,
+study,bamtools,relaxed,zn5,1,25xfastmap 5xfastset 4xmap 2xmultiset 1xset,92,no clear change,2,0,1.508,1.86,,0.986,0.981,0.993,1.001
+study,libvcflib,relaxed,zn5,,,,to do,,,,,,,,,
+study,ceres-solver,relaxed,v3,1,1xfast_unordered_map 4xfastmap 4xfastset 14xmap 4xset 6xunordered_map 1xunordered_set,177,to do,175,0,1.064,14.93,,,,,
+study,cvc4,relaxed,v3,,,,not C++20,,,,,,,,,
+study,mold,relaxed,v3,,,,to do,,,,,,,,,
+study,binaryen,relaxed,v3,,,,to do,,,,,,,,,
+study,bamtools,relaxed,v3,1,25xfastmap 5xfastset 4xmap 2xmultiset 1xset,92,no clear change,2,0,1.449,1.53,,1.005,0.991,1.01,1.001
+study,libvcflib,relaxed,v3,,,,to do,,,,,,,,,

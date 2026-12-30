@@ -1,16 +1,23 @@
 package,role,busy,kernel,bandwidth,stl_share
-proj,to do,,,,
-ceres-solver,to do,,,,
-toulbar2,to do,,,,
-cryptominisat,to do,,,,
-cvc4,to do,,,,
-ldc,to do,,,,
-mold,to do,,,,
-lib2geom,to do,,,,
-openscad,to do,,,,
-primesieve,to do,,,,
-binaryen,to do,,,,
-llama.cpp,to do,,,,
-pcl,to do,,,,
-netgen,to do,,,,
+proj,little STL,0.999,0.022,0.003,0.0
+ceres-solver,study,0.997,0.096,0.404,0.134
+toulbar2,little STL,0.996,0.079,0.083,0.001
+cryptominisat,little STL,1.0,0.006,0.073,0.014
+cvc4,study,0.999,0.05,0.025,0.303
+ldc,little STL,0.999,0.128,0.091,0.005
+mold,study,0.998,0.296,0.2,0.333
+lib2geom,little STL,0.991,0.062,0.007,0.004
+openscad,little STL,0.996,0.039,0.045,0.041
+primesieve,little STL,0.998,0.008,0.173,0.0
+binaryen,study,0.998,0.052,0.062,0.263
+pcl,waits,,,,
+netgen,little STL,0.982,0.02,0.025,0.003
 bamtools,study,0.996,0.115,0.539,0.298
+getdp,little STL,0.617,0.459,0.017,0.001
+solvespace,little STL,0.989,0.496,0.038,0.043
+qbs,waits,,,,
+lfortran,waits,,,,
+casadi,waits,,,,
+gatb-core,waits,,,,
+sfcgal,waits,,,,
+libvcflib,study,0.966,0.151,0.003,0.126
