@@ -43,7 +43,7 @@ The table describes AVX-512 builds. With AVX2 only, [fewer have vector code](../
 
 ### Dispatch and remaining work
 
-- `vibes::ranges` accepts both range and iterator calls. Common contiguous ranges can reuse the kernels. The host handles projections, non-common sentinels, borrowed results that need `dangling`, and algorithms without a specialisation. Result types come from `std::ranges`.
+- `vibes::ranges` accepts both range and iterator calls. Common contiguous ranges can reuse the kernels. `std::less` and `std::greater` work as in the classic sorts, searches and extremes. The host handles projections, other orders, non-common sentinels, borrowed results that need `dangling`, and algorithms without a specialisation. Result types come from `std::ranges`.
 - Explicit execution policies use the host scheduler when available. The two shifts run sequentially if the library supplies only that form. Include `<vibes/algorithm.hpp>` for the policy overload of `sort`. A libstdc++ installation using TBB may need the TBB library at link time.
 - The [C++23 test](../../tests/sequence/newer.cpp) covers 16 new names. Folds, last-match searches, containment and ranges iota follow the host feature macros. Prefix, suffix and ranges shifts have local fallbacks on C++23 hosts that lack them.
 - A predicate runs exactly once on every element, in order except for `partition`. Its answers go to an array of flags that the compiler can fill with vector code, and the filter then has no branch on them. A predicate the compiler cannot vectorise still avoids those branches, except that GCC keeps them for floating point.
