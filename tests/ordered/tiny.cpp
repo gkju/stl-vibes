@@ -346,6 +346,29 @@ void counts() {
     }
 }
 
+// Ranges from every key to every other, also with loops that stop early.
+template<class S, class C>
+void ranges() {
+    using K = typename S::key_type;
+    const C comp;
+    S s;
+    std::set<K, C> m;
+    for (int n = 0; n <= 20; ++n) {
+        for (int a = 0; a <= n + 2; ++a) for (int b = 0; b <= n + 2; ++b) {
+            const K lo = key<K>(a), hi = key<K>(b);
+            std::vector<K> model, all, some;
+            if (comp(lo, hi)) model.assign(m.lower_bound(lo), m.lower_bound(hi));
+            s.for_each(lo, hi, [&](const K& k) { all.push_back(k); });
+            CHECK(all == model);
+            s.for_each(lo, hi, [&](const K& k) { some.push_back(k); return some.size() < 2; });
+            model.resize(std::min<std::size_t>(model.size(), 2), lo);
+            CHECK(some == model);
+        }
+        s.insert(key<K>(n));
+        m.insert(key<K>(n));
+    }
+}
+
 // Counting in a hundred maps at a time, so that empty ones and ones of every small size take turns.
 template<class Map, class K, class C>
 void counters() {
@@ -414,6 +437,9 @@ void all_kinds() {
     counts<vibes::fastset<K, C>>();
     counts<vibes::fastfastset<K, C>>();
     equal_keys<K, C>();
+    ranges<vibes::fastset<K, C>, C>();
+    ranges<vibes::fastfastset<K, C>, C>();
+    ranges<vibes::fastwriteset<K, C>, C>();
     counters<vibes::map<K, int, C>, K, C>();
     counters<vibes::fastmap<K, int, C>, K, C>();
     sizes<vibes::set<K, C>, K, C>();

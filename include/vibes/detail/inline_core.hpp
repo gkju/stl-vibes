@@ -359,6 +359,19 @@ protected:
     template<class F>
     void run_between(kept<Key> lo, kept<Key> hi, F& f) const {
         if (!comp_(lo, hi)) return;
+        if (tree_.small()) { // Without cursors, which would go through memory.
+            if (empty()) return;
+            int first = 0, last = 1;
+            if (size() == 1) {
+                const Key& only = *tree_.keys(0);
+                if (comp_(only, lo) || !comp_(only, hi)) return;
+            } else {
+                first = tree_.template rank_few<false>(lo, comp_);
+                last = tree_.template rank_few<false>(hi, comp_);
+            }
+            run_leaf(0, first, last, f);
+            return;
+        }
         run(bound<false>(lo), bound<false>(hi), f);
     }
 
@@ -636,7 +649,13 @@ public:
     [[gnu::always_inline]] friend bool operator==(const lazy_iterator& a, const lazy_iterator& b) {
         const auto [l, p] = a.place();
         const auto [m, q] = b.place();
+#if defined(__clang__)
+        // The position at the end is always 0. Without a comparison of it, Clang sees that an
+        // iterator into a leaf is not the end. GCC makes loops over one element slower from this.
+        return l == m && (l == nowhere || p == q);
+#else
         return l == m && p == q;
+#endif
     }
 
 private:
