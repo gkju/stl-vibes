@@ -147,6 +147,15 @@ template<class Text>
 [[gnu::always_inline]] inline bool same_text(const Text& a, const Text& b) noexcept {
     return a.size() == b.size() && !Text::traits_type::compare(a.data(), b.data(), a.size());
 }
+// same, as a branch. GCC would turn the result of comparing a single string into a value, and what
+// depends on the search would wait for the whole comparison instead of going on with the likely answer.
+[[gnu::always_inline]] inline bool branch_on(bool same) noexcept {
+    if (!same) return false;
+#if defined(__GNUC__) && !defined(__clang__)
+    __asm__("");
+#endif
+    return true;
+}
 
 // ----------------------------------------------------------------- storage
 
@@ -254,6 +263,15 @@ protected:
         return m;
 #endif
     }
+    // Writes all 16 bytes. The next search reads them at once, and after writing only one the CPU would make it wait.
+    void set_tag(std::size_t g, std::size_t i, std::uint8_t tag) noexcept {
+#if VIBES_HASH_AVX512
+        auto* const at = reinterpret_cast<__m128i*>(&tags_[g]);
+        _mm_store_si128(at, _mm_mask_set1_epi8(_mm_load_si128(at), static_cast<__mmask16>(1u << i), static_cast<char>(tag)));
+#else
+        tags_[g].tag[i] = tag;
+#endif
+    }
     unsigned free(std::size_t g) const noexcept { return equal_tags(g, 0); }
     unsigned used(std::size_t g) const noexcept { return free(g) ^ 0x7fff; }
 
@@ -305,9 +323,14 @@ protected:
     template<class Key>
     void place_in(std::size_t g, std::size_t i, const probe& p, const Key&, Cell value) noexcept {
         cells_[g * width + i] = value;
-        tags_[g].tag[i] = p.tag;
+        set_tag(g, i, p.tag);
     }
-    void unmark(std::size_t pos) noexcept { tags_[pos >> shift].tag[pos & width] = 0; }
+    void unmark(std::size_t pos) noexcept {
+        if constexpr (requires { requires Cell::busy(); }) unmark_in_a_call(pos);
+        else set_tag(pos >> shift, pos & width, 0);
+    }
+    // Erasing such elements is long already. Any more code, and GCC stops inlining searches nearby.
+    [[gnu::noinline]] void unmark_in_a_call(std::size_t pos) noexcept { set_tag(pos >> shift, pos & width, 0); }
     // Fills an empty lone group with what each(put) passes to put(hash, cell). Writes all tags at once, since reading
     // 16 bytes just after writing some of them one by one makes the CPU wait.
     template<class Each>
@@ -512,9 +535,12 @@ struct bucket_shape {
 
 // Finds, places and removes cells. The container on top constructs and destroys
 // what is in them, and frees the memory with release().
-template<class Groups>
+// With Asked, the container on top asks allocated() before any search, as it may have an element without a table.
+// The mask answers that, since a search needs it anyway.
+template<class Groups, bool Asked = false>
 class table : public Groups {
-    std::size_t mask_ = 0;  // Number of groups - 1. The number is a power of two.
+    static constexpr std::size_t no_groups_yet = Asked ? ~std::size_t{0} : 0;
+    std::size_t mask_ = no_groups_yet; // Number of groups - 1. The number is a power of two.
     std::size_t size_ = 0;
     std::size_t limit_ = 0; // Grow or rebuild when size_ would exceed this.
 
@@ -532,7 +558,8 @@ public:
     // Tags have a pointer that is null without memory. Asking it costs SymEngine's 'series' nothing, the number
     // of cells 3%, because GCC then inlines other things.
     bool allocated() const noexcept {
-        if constexpr (requires { this->has_cells(); }) return this->has_cells();
+        if constexpr (Asked) return mask_ != no_groups_yet;
+        else if constexpr (requires { this->has_cells(); }) return this->has_cells();
         else return cells_and_state_ >> 2 != 0;
     }
     const void* memory() const noexcept { return this->base(); }
@@ -699,7 +726,11 @@ public:
     // The element is already constructed. Keep group and slot separate
     // so that writing the cell needs no second group address calculation.
     template<class Key, class Cell>
-    void place(std::uint64_t h, const Key& k, Cell value) noexcept {
+    void place(std::uint64_t h, const Key& k, Cell value) noexcept { place_here(h, k, value); }
+    // The same, always inlined, for loops. As a call, it would write size_ in memory, and GCC then reads
+    // several members at once after each call, which waits until that write has reached the cache.
+    template<class Key, class Cell>
+    [[gnu::always_inline]] void place_here(std::uint64_t h, const Key& k, Cell value) noexcept {
         const probe p(h);
         std::size_t g = home(h);
         for (std::size_t step = 0;;) {
