@@ -5,15 +5,15 @@
 //   struct shape { std::vector<part> parts = {}; };
 // GCC accepts this as C++20. Clang needs the body of a constexpr destructor right there, and
 // libstdc++ has made that of std::vector constexpr in C++20. So if a file has errors, it is
-// read again with a std::vector whose destructor is not constexpr. Nothing else changes: the
-// file is still read as C++20, and all of its code is there.
+// read again with a std::vector whose destructor is not constexpr if the type is not complete
+// where the vector is first used. All other vectors stay as they are, because code can ask
+// whether they work in constant expressions. The file is still read as C++20, with all of its code.
 
 #include <clang/Basic/SourceManager.h>
 #include <clang/Frontend/TextDiagnosticPrinter.h>
 #include <clang/Tooling/Tooling.h>
 #include <llvm/Support/MemoryBuffer.h>
 
-#include <algorithm>
 #include <cctype>
 #include <string>
 #include <string_view>
@@ -35,7 +35,15 @@ struct replaced_header {
             std::size_t next = at + word.size();
             while (next < s.size() && std::isspace(static_cast<unsigned char>(s[next]))) ++next;
             if (next == s.size() || s[next] != '~') continue;
-            std::fill_n(s.begin() + static_cast<std::ptrdiff_t>(at), word.size(), ' '); // All places stay the same.
+            // constexpr ~vector() noexcept { ... } becomes
+            // constexpr ~vector() noexcept requires requires { sizeof(_Tp); } { ... } ~vector() noexcept { ... }
+            const std::size_t body = s.find('{', next);
+            std::size_t end = body;
+            for (int depth = 0; end < s.size(); ++end) if ((depth += s[end] == '{' ? 1 : s[end] == '}' ? -1 : 0) == 0) break;
+            if (end >= s.size()) return {};
+            const std::string plain = s.substr(next, end + 1 - next);
+            s.insert(end + 1, "\n" + plain);
+            s.insert(body, "requires requires { sizeof(_Tp); } ");
             found = true;
         }
         return found ? replaced_header{path, std::move(s)} : replaced_header{};

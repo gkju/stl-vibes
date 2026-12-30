@@ -132,12 +132,15 @@ answers += 7
 # is still read as C++20, with the code that is only there then, or only means something else.
 start = "#include <map>\n#include <vector>\nstruct part;\nstruct shape { std::vector<part> parts = {}; };\nstruct part { int id; };\n"
 more = "template<class M> auto more(M& m, int) -> decltype(m.contains(1), void()) { m[2] = 1; }\ntemplate<class M> void more(M&, long) {}\n"
+constant = "#include <type_traits>\ntemplate<class T> concept constant = requires { typename std::bool_constant<(T{}.size(), true)>; };\n"
 use = "struct names { std::map<int, int> m; int f() { int& a = m[1]; %s return a; } };\nint main() { shape s; return names().f(); }\n"
 for name, text, answer, fails in [
     ("nothing else", start + use % "", "fast", False),
     ("a change", start + use % "m[2] = 1;", "stable", False),
     ("a change as C++20", start + use % "\n#if __cplusplus > 201703L\n m[2] = 1;\n#endif\n", "stable", False),
     ("a change if there is contains()", start + more + use % "more(m, 0);", "stable", False),
+    ("a change if vectors work in constant expressions", start + constant + use % "if constexpr (constant<std::vector<int>>) m[2] = 1;", "stable", False),
+    ("a vector in a constant expression", start + "static_assert(std::vector<int>(3).size() == 3);\n" + use % "", "fast", False),
     ("a real error", start + use % "" + "int wrong = missing;\n", "check", True),
 ]:
     with tempfile.TemporaryDirectory() as tmp:
