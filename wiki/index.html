@@ -2579,6 +2579,7 @@ vibes::distset&lt;int, vibes::dist::uniform&lt;0, 100000, 1000&gt;&gt; a;   // r
 vibes::distset&lt;double, vibes::dist::quantiles&lt;&gt;&gt; b;             // any shape
 vibes::dense_map&lt;int, float&gt; c;                                 // whole numbers close together
 </code></pre>
+<p>The values of a <code>distmap</code> must not use the map they are in from their constructors, destructors or conversions, as with <a href="#fastset-and-fastmap"><code>fastmap</code></a>. A constructor that adds to the same map damages it.</p>
 <p><code>dense&lt;lo, hi&gt;</code> sets aside one bit for every number between the two as soon as the first key arrives, so don't give it a huge range.</p>
 </details>
 <h2 id="how-fast-the-fitted-sets-are">How fast the fitted sets are</h2>
@@ -4104,6 +4105,7 @@ Against Boost">Memory after replacing everything</td>
 <li>What <code>*it</code> and <code>it-&gt;</code> give you refers to the element, as in <code>std</code>, but is only good until the next insertion, erasure or <code>reserve</code>. The iterator itself stays usable. <code>it.key()</code> is the iterator's own copy of the key, which lasts until the iterator is changed. With strings, asking for it makes a <code>std::string</code>, so <code>*it</code> is cheaper.</li>
 <li>With a <code>fast_unordered_map</code>, <code>*it</code> is a pair of references, as with <a href="#fastset-and-fastmap"><code>fastmap</code></a>. So <code>it-&gt;second = 5</code> works, but <code>auto e = *it</code> is no copy. <code>vibes::value_of(*it)</code> is one.</li>
 <li>Each <code>fast</code> iterator holds a copy of its key. With strings of more than 15 characters, every <code>find</code>, <code>insert</code> and <code>++</code> may allocate, so <code>find</code> in a container with a few of them takes several times as long as in <code>std</code>. <code>contains</code>, <code>get</code>, <code>at</code> and <code>operator[]</code> copy nothing. A loop copies every key once, and <code>for_each</code> copies nothing.</li>
+<li>Keys and values must not change the container they are in from their constructors, destructors or conversions, as in a cache whose elements add the ones they depend on. That loses elements or damages the table. <code>unordered</code> allows it, except from a hash function, a comparison or a destructor that <code>clear()</code> runs.</li>
 <li>There are no buckets. <code>bucket_count()</code> is the number of elements the table has room for, and <code>bucket(key)</code> and iterators over one bucket don't exist.</li>
 <li><code>begin()</code> skips over empty cells, so repeatedly erasing the first element of a big table is slow. <code>unordered</code> doesn't have this problem.</li>
 </ul>

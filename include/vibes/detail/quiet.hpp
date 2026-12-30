@@ -31,4 +31,10 @@ template<class A, class B> inline constexpr bool quiet<std::pair<A, B>> = quiet<
 template<class... T> inline constexpr bool quiet<std::tuple<T...>> = (quiet<T> && ...);
 template<> inline constexpr bool quiet<std::piecewise_construct_t> = true;
 
+// Types that keep their memory when another value is assigned. Pairs are left out: with a reference
+// in it, an assignment would write to something else.
+template<class T> inline constexpr bool keeps_memory = false;
+template<class C> inline constexpr bool keeps_memory<std::basic_string<C>> = true;
+template<class T> inline constexpr bool keeps_memory<std::vector<T>> = quiet<T>;
+
 } // namespace vibes::detail

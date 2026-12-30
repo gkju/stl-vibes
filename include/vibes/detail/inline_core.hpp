@@ -136,7 +136,7 @@ public:
     ~inline_core() { clear(); }
 
     inline_core& operator=(const inline_core& o) {
-        if (this == std::addressof(o)) return *this;
+        if (this == std::addressof(o) || refill(o)) return *this;
         clear();
         if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) alloc_ = o.alloc_;
         comp_ = o.comp_;
@@ -528,7 +528,33 @@ private:
         else append_all(o, [](const auto& x) -> const auto& { return x; });
         ++version_;
     }
-    // The same if o has one element and no tree. In append_all(), it would slow GCC's code for the others.
+    // Become a copy of o in the memory that is there, as std does, if that fits.
+    bool refill(const inline_core& o) {
+        if constexpr (!tree::few::fits || !std::is_nothrow_copy_assignable_v<Compare>) return false;
+        else {
+            if (!tree_.can_refill(o.tree_)) return false;
+            if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) {
+                if (!same_alloc(o)) return false;
+                alloc_ = o.alloc_;
+            }
+            comp_ = o.comp_;
+            ++version_;
+            if constexpr (layout::all_plain) tree_.refill(o.tree_);
+            else {
+                const guard undo{this};
+                const int before = static_cast<int>(size()), n = static_cast<int>(o.size());
+                for (int i = 0; i < before; ++i) destroy(0, i);
+                tree_.keep_block();
+                const Key* keys = o.tree_.keys(0);
+                for (int i = 0; i < n; ++i) {
+                    if constexpr (is_map) tree_.append_from(o.tree_, i, keys[i], std::as_const(*(values_of(o.tree_, 0) + i)));
+                    else tree_.append_from(o.tree_, i, keys[i], none{});
+                }
+            }
+            return true;
+        }
+    }
+    // As append_all(), if o has one element and no tree. In append_all(), it would slow GCC's code for the others.
     template<class Other, class Pass>
     VIBES_OUT_OF_LINE void append_only(Other& o, Pass pass) {
         using K = std::conditional_t<std::is_const_v<Other>, const Key, Key>;

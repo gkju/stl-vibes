@@ -350,6 +350,15 @@ protected:
 #endif
         return n;
     }
+    // A group as in another table, with to(cell) for each cell.
+    template<class To>
+    void copy_group(std::size_t g, const tag_groups& o, To to) noexcept {
+        tags_[g] = o.tags_[g];
+        for (unsigned m = o.used(g); m; m &= m - 1) {
+            const std::size_t i = g * width + static_cast<std::size_t>(std::countr_zero(m));
+            cells_[i] = to(o.cells_[i]);
+        }
+    }
 };
 
 template<class Key, class Word>
@@ -495,6 +504,15 @@ protected:
         ::new (static_cast<void*>(at.key + i)) Key(k);
         at.marks = marks | (marks + 1);
     }
+    // A group as in another table, with to(cell) for each cell.
+    template<class To>
+    void copy_group(std::size_t g, const key_groups& o, To to) noexcept {
+        static_cast<line&>(groups_[g]) = o.groups_[g];
+        for (unsigned m = o.used(g); m; m &= m - 1) {
+            const auto i = static_cast<std::size_t>(std::countr_zero(m));
+            *cell_in(g, i) = to(*o.cell_in(g, i));
+        }
+    }
     void unmark_match(std::size_t g, unsigned m) noexcept { groups_[g].marks ^= m; }
     void unmark(std::size_t pos) noexcept { groups_[pos >> shift].marks &= ~(word{1} << (pos & width)); }
 };
@@ -578,9 +596,14 @@ public:
 
     template<class A>
     void allocate(const A& alloc, std::size_t cells) {
+        allocate_unset(alloc, cells);
+        this->empty_groups(groups());
+    }
+    // The groups hold nothing sensible until copy_places() fills them.
+    template<class A>
+    void allocate_unset(const A& alloc, std::size_t cells) {
         const std::size_t groups = groups_of(cells);
         this->attach(hashing::allocate(alloc, Groups::bytes(groups, cells), Groups::alignment), groups);
-        this->empty_groups(groups);
         mask_ = groups - 1;
         size_ = 0;
         cells_and_state_ = std::uint64_t{cells} << 2 | state();
@@ -618,6 +641,14 @@ public:
     // Byte for byte, from a table with as many cells. For trivially copyable cells.
     void copy_bytes(const table& o) noexcept {
         std::memcpy(this->base(), o.base(), Groups::bytes(groups(), cells()));
+        size_ = o.size_;
+        limit_ = o.limit_;
+    }
+
+    // Every key where another table has it, which has as many cells. to(cell) gives the new cells.
+    template<class To>
+    void copy_places(const table& o, To to) noexcept {
+        for (std::size_t g = 0; g <= mask_; ++g) this->copy_group(g, o, to);
         size_ = o.size_;
         limit_ = o.limit_;
     }

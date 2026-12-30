@@ -628,21 +628,12 @@ public:
         if (o.small()) {
             const int n = static_cast<int>(o.size_);
             if constexpr (constexpr int room = few::room_for(1); few::fits) if (n <= room) {
-                // Copy all places of the smallest block. A length that the compiler knows needs no call.
                 nodes_ = few::allocate(alloc, room);
                 room_ = room;
-                std::memcpy(static_cast<void*>(few::keys(nodes_, room)), few::keys(o.nodes_, o.room_), sizeof(Key) * room);
-                if constexpr (few::with_slots) std::memcpy(static_cast<void*>(few::slots_of(nodes_)), few::slots_of(o.nodes_), sizeof(typename few::slot) * room);
-                if constexpr (few::with_mapped) std::memcpy(static_cast<void*>(few::mapped(nodes_, room)), few::mapped(o.nodes_, o.room_), sizeof(typename few::Mapped) * room);
-                size_ = o.size_;
-                return;
+                return copy_places<room>(o);
             }
             grow_few(alloc, few::room_for(n));
-            std::uninitialized_copy_n(few::keys(o.nodes_, o.room_), n, few::keys(nodes_, room_));
-            if constexpr (few::with_slots) std::uninitialized_copy_n(few::slots_of(o.nodes_), n, few::slots_of(nodes_));
-            if constexpr (few::with_mapped) std::uninitialized_copy_n(few::mapped(o.nodes_, o.room_), n, few::mapped(nodes_, room_));
-            size_ = o.size_;
-            return;
+            return copy_places(o, n);
         }
         plant(alloc);
         rest().leaves.copy(alloc, o.rest().leaves);
@@ -652,6 +643,30 @@ public:
         root_ = o.root_;
         rest().front = o.rest().front;
         height_ = o.height_;
+        size_ = o.size_;
+    }
+    // The same into the memory that is there, if can_refill().
+    void refill(const tree& o) noexcept requires(!pinned) {
+        const int n = static_cast<int>(o.size_);
+        if constexpr (constexpr int room = few::room_for(1); few::fits) if (n <= room) return copy_places<room>(o);
+        copy_places(o, n);
+    }
+    // Copy all places of the smallest block. A length that the compiler knows needs no call.
+    template<int Places>
+    void copy_places(const tree& o) noexcept requires(!pinned) {
+        std::memcpy(static_cast<void*>(few::keys(nodes_, room_)), few::keys(o.nodes_, o.room_), sizeof(Key) * Places);
+        if constexpr (few::with_slots) std::memcpy(static_cast<void*>(few::slots_of(nodes_)), few::slots_of(o.nodes_), sizeof(typename few::slot) * Places);
+        if constexpr (few::with_mapped) std::memcpy(static_cast<void*>(few::mapped(nodes_, room_)), few::mapped(o.nodes_, o.room_), sizeof(typename few::Mapped) * Places);
+        size_ = o.size_;
+    }
+    void copy_places(const tree& o, int n) noexcept requires(!pinned) {
+#if defined(__GNUC__) && !defined(__clang__)
+        // If GCC sees that n is small, it copies with rep movs unless it tunes for one CPU. That takes about 20 cycles to start.
+        asm("" : "+r"(n));
+#endif
+        std::uninitialized_copy_n(few::keys(o.nodes_, o.room_), n, few::keys(nodes_, room_));
+        if constexpr (few::with_slots) std::uninitialized_copy_n(few::slots_of(o.nodes_), n, few::slots_of(nodes_));
+        if constexpr (few::with_mapped) std::uninitialized_copy_n(few::mapped(o.nodes_, o.room_), n, few::mapped(nodes_, room_));
         size_ = o.size_;
     }
     // Return all memory. The elements are already destroyed.
@@ -1149,6 +1164,72 @@ public:
         size_ = 1;
         seal();
     }
+    // Whether a copy of o can take the memory that is there. If it is far too much, a new block is better.
+    bool can_refill(const tree& o) const noexcept {
+        if (!few::fits || !small() || !o.small() || o.size_ - 1 >= room_ || (room_ > 4 * o.size_ && room_ > few::first_room)) return false;
+        if constexpr (pinned) if (few::alone(root_)) [[unlikely]] return o.size_ <= static_cast<std::size_t>(few::earlier_of(root_, room_).made);
+        return true;
+    }
+    // Replace the elements by copies of n others, given with their keys. end() destroys the value
+    // of an element, and make() is that of copy_few(). If it throws, the copies so far are left.
+    template<class Make, class End>
+    void refill(link* const* from, const slot* keys, int n, Make make, End end) requires(pinned) {
+        if (n == 1 && size_ == 1) { // Nearly as short as in std.
+            link** const l = list();
+            void* const at = l[0];
+            end(l[0]);
+            VIBES_TRY { l[0] = make(at, from[0]); } VIBES_CATCH(...) {
+                size_ = 0;
+                seal();
+                give_element(at);
+                VIBES_THROW_AGAIN;
+            }
+            l[0]->home = few::tag(root_, room_);
+            if constexpr (few::has_keys) ::new (static_cast<void*>(few::keys(root_, room_))) slot(keys[0]);
+            return;
+        }
+        struct guard {
+            tree& t;
+            End& end;
+            const int old;
+            int ended = 0, made = 0;
+            void* place = nullptr;
+            ~guard() {
+                if (place) t.give_element(place);
+                link** l = t.list();
+                for (int i = old; i-- > ended;) {
+                    end(l[i]);
+                    t.give_element(l[i]);
+                }
+                for (int i = made + 1; i < old; ++i) l[i] = no_element();
+                t.size_ = static_cast<std::size_t>(made);
+                t.seal();
+            }
+        } now{*this, end, static_cast<int>(size_)};
+        link** l = list();
+        slot* to = few::keys(root_, room_);
+        void* home = few::tag(root_, room_);
+        do {
+            const int i = now.made;
+            if (i < now.old) {
+                end(l[i]);
+                ++now.ended;
+                now.place = l[i];
+            } else now.place = take_element();
+            link* e = make(now.place, from[i]);
+            now.place = nullptr;
+            e->home = home;
+            l[i] = e;
+            if constexpr (few::has_keys) ::new (static_cast<void*>(to + i)) slot(keys[i]);
+        } while (++now.made < n);
+    }
+    // Forget the elements, whose values are already destroyed, and keep the memory.
+    void keep_block() noexcept requires(pinned) {
+        for (std::size_t i = size_; i-- > 0;) give_element(std::exchange(list()[i], no_element()));
+        size_ = 0;
+        seal();
+    }
+    void keep_block() noexcept requires(!pinned) { size_ = 0; }
     // To element p. With one more than there are, to where it would go.
     void place(cursor& c, int p) const noexcept {
         first(c);
@@ -1344,6 +1425,9 @@ public:
         }
         size_ = n + 1;
     }
+    // Element i of o, which has no tree.
+    template<class K, class M>
+    void append_from(const tree& o, int i, K&& k, M&& m) requires(!pinned) { append_at(size_, room_, std::forward<K>(k), std::forward<M>(m), few::slots_of(o.nodes_) + i); }
     // The only element of o, into a container without memory. The compiler knows all places in the block.
     template<class Allocator, class K, class M>
     void append_one(const Allocator& alloc, const tree& o, K&& k, M&& m) requires(!pinned) {
@@ -1645,7 +1729,7 @@ private:
             l.keys.pad(keep - 1);
             if (i < keep) put_child(left, h, i, s, e, right);
             else put_child(fresh, h, i - keep, s, e, right);
-            std::construct_at(&s, up); // Keys needn't be assignable, or do something else then.
+            std::construct_at(std::addressof(s), up); // Keys needn't be assignable, or do something else then.
             e = up_item;
             right = fresh;
         }
