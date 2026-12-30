@@ -660,6 +660,10 @@ public:
         size_ = o.size_;
     }
     void copy_places(const tree& o, int n) noexcept requires(!pinned) {
+#if defined(__GNUC__) && !defined(__clang__)
+        // If GCC sees that n is small, it copies with rep movs unless it tunes for one CPU. That takes about 20 cycles to start.
+        asm("" : "+r"(n));
+#endif
         std::uninitialized_copy_n(few::keys(o.nodes_, o.room_), n, few::keys(nodes_, room_));
         if constexpr (few::with_slots) std::uninitialized_copy_n(few::slots_of(o.nodes_), n, few::slots_of(nodes_));
         if constexpr (few::with_mapped) std::uninitialized_copy_n(few::mapped(o.nodes_, o.room_), n, few::mapped(nodes_, room_));
