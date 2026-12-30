@@ -673,7 +673,7 @@ template<class Key, class Mapped>
 struct seen_pair : std::pair<const Key&, Mapped&> {
     seen_pair(const Key& k, Mapped& m) noexcept : std::pair<const Key&, Mapped&>(k, m) {}
 };
-#if defined(__cpp_lib_ranges_zip)
+#if VIBES_COMMON_PAIRS
 template<class Key, class Mapped>
 using halves = std::pair<const Key&, Mapped&>;
 #else
@@ -997,7 +997,8 @@ using fastfast_unordered_map = detail::hashing::fastfast_table<Key, Mapped, Hash
 
 } // namespace vibes
 
-// So that std::views::keys and values take a seen_pair.
+// So that std::views::keys and values take a seen_pair. Those of libc++ take only pairs of std itself, so
+// with it they don't work on a const map before C++23.
 template<class Key, class Mapped>
 struct std::tuple_size<vibes::detail::hashing::seen_pair<Key, Mapped>> : std::integral_constant<std::size_t, 2> {};
 template<std::size_t I, class Key, class Mapped>

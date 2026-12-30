@@ -393,7 +393,7 @@ public:
     }
 
     ~stable_table() {
-        if constexpr (!busy<>) destroy();
+        if constexpr (!busy()) destroy();
         else if (empty() && !index_.allocated()) arena_.free_unused(alloc_); // As with many small maps.
         else destroy_rest();
     }
@@ -530,7 +530,7 @@ public:
     std::pair<iterator, bool> emplace(Args&&... args) {
         if constexpr (just_one<value_type, Args...>) return insert(std::forward<Args>(args)...);
         else if constexpr (is_map && first_of_two<Key, Args...>) return try_emplace(std::forward<Args>(args)...);
-        else if constexpr (busy<>) return add_busy<false, false>(0, std::forward<Args>(args)...);
+        else if constexpr (busy()) return add_busy<false, false>(0, std::forward<Args>(args)...);
         else if constexpr (!(quiet<Args> && ...)) return insert(value(std::forward<Args>(args)...));
         else {
             // The key is known only once the element exists.
@@ -580,7 +580,7 @@ public:
     [[gnu::always_inline]] iterator erase(const_iterator pos) noexcept {
         const_iterator after = pos;
         ++after;
-        if (busy<> && most_unplaced && !index_.allocated()) remove_unplaced(spot(pos.block_, pos.place_));
+        if (busy() && most_unplaced && !index_.allocated()) remove_unplaced(spot(pos.block_, pos.place_));
         else remove(pos.block_, pos.place_);
         return writable(after);
     }
@@ -789,7 +789,7 @@ private:
     }
 
     // Asked only inside functions, where the types are complete.
-    template<class E = element> static constexpr bool busy = E::busy;
+    template<class E = element> static constexpr bool busy() { return E::busy; } // Clang 22 rejects a variable template here.
 
     // A place that is not an element's yet.
     struct vacancy {
@@ -798,7 +798,7 @@ private:
         std::conditional_t<element::busy, spot, place_of> at;
 
         explicit vacancy(stable_table& t) : table(t), at(t.arena_.reserve(t.alloc_, [&] { return t.next_block(); })) {}
-        ~vacancy() { if constexpr (busy<>) if (at.get()) table.vacate(at.packed()); }
+        ~vacancy() { if constexpr (busy()) if (at.get()) table.vacate(at.packed()); }
         vacancy(const vacancy&) = delete;
     };
     // A constructed element that is not in the set yet.
@@ -809,7 +809,7 @@ private:
         }
         ~pending() {
             if (!this->at.get()) return;
-            if constexpr (busy<>) this->table.drop(std::exchange(this->at, {}).packed());
+            if constexpr (busy()) this->table.drop(std::exchange(this->at, {}).packed());
             else alloc_traits::destroy(this->table.alloc_, std::addressof(this->at.get()->value));
         }
     };
@@ -834,10 +834,10 @@ private:
         ~watch() { table_.index_.set_state(before_ && (changed_ || changed()) ? 3 : before_); }
     };
     bool restless() const noexcept {
-        if constexpr (busy<>) return index_.state() != 0;
+        if constexpr (busy()) return index_.state() != 0;
         else return false;
     }
-    void note_change() noexcept { if constexpr (busy<>) index_.set_state((index_.state() & 1) * 3); }
+    void note_change() noexcept { if constexpr (busy()) index_.set_state((index_.state() & 1) * 3); }
 
     std::uint64_t hash_of(const element* e) const noexcept(saves_hash || std::is_nothrow_invocable_v<const Hash&, const Key&>) {
         if constexpr (saves_hash) return e->hash;
@@ -1089,7 +1089,7 @@ private:
             h = hash_with(hash_, k);
             if (auto* const p = index_.template lookup_key<true>(h, k)) return {iterator(*p), false};
         } else if (const place_of e = look_before_first(k, h); e.get()) return {iterator(e), false};
-        if constexpr (!busy<> && (quiet<Args> && ...)) { // What add() does. GCC makes slower code from a call.
+        if constexpr (!busy() && (quiet<Args> && ...)) { // What add() does. GCC makes slower code from a call.
             pending made(*this, std::forward<Args>(args)...);
             return {link(made, h), true};
         } else return add<false>(h, std::forward<Args>(args)...);
@@ -1098,7 +1098,7 @@ private:
     // arguments aren't quiet. With Assign the element that has the key then takes the value.
     template<bool Assign, class... Args>
     std::pair<iterator, bool> add(std::uint64_t h, Args&&... args) {
-        if constexpr (busy<>) return add_busy<Assign, true>(h, std::forward<Args>(args)...);
+        if constexpr (busy()) return add_busy<Assign, true>(h, std::forward<Args>(args)...);
         else if constexpr ((quiet<Args> && ...)) {
             pending made(*this, std::forward<Args>(args)...);
             return {link(made, h), true};
@@ -1203,7 +1203,7 @@ private:
     }
     // It is no longer in the table.
     void destroy_element(const spot& at) noexcept {
-        if constexpr (busy<>) {
+        if constexpr (busy()) {
             const unsigned before = index_.state();
             index_.set_state(1);
             arena_.unlist(at);
@@ -1224,7 +1224,7 @@ private:
             ~owner() { table.release(alloc); }
         } fresh{{}, alloc_};
         fresh.table.allocate(alloc_, cells);
-        if constexpr (busy<>) {
+        if constexpr (busy()) {
             // The allocator could have changed the container. Whoever called this then asks again.
             if (cells < index::cells_for(size())) return;
             fresh.table.set_state(index_.state());
@@ -1238,7 +1238,7 @@ private:
             for_each_hashed(fresh.table, [&](place_of e, std::uint64_t h) { place(fresh.table, e, h, types::key_of(e->value)); });
         }
         std::swap(index_, fresh.table);
-        if constexpr (busy<>) note_change();
+        if constexpr (busy()) note_change();
     }
 
     // f(place, hash) for every element, a block at a time. Its order has

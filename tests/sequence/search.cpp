@@ -32,7 +32,7 @@ void search_cases() {
             const int size = std::min(n, run);
             std::fill_n(first + (n - size) / 2, size, T{1});
             for (int count : {-1, 0, 1, 2, 3, 7, w - 1, w, w + 1, w * 2, size, size + 1})
-                CHECK(vibes::search_n(first, last, count, T{1}) == std::search_n(first, last, count, T{1}));
+                CHECK(vibes::search_n(first, last, count, T{1}) == std::search_n(first, last, std::max(count, 0), T{1})); // libc++ 22 can't take -1.
         }
     }
 }
