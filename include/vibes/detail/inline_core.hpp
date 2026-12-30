@@ -427,6 +427,11 @@ protected:
 #endif
         Key key(std::forward<K>(k));
         Mapped mapped(std::forward<Args>(args)...);
+#if defined(__GNUC__) && !defined(__clang__)
+        // Tells GCC that the address of the container is known elsewhere. Otherwise it keeps local containers in
+        // registers, and every insertion that isn't inlined stores and loads all of their members.
+        asm("" : : "r"(this));
+#endif
         if (tree_.prepare_few(alloc_)) {
             tree_.prepare(alloc_, c);
             place(c, std::move(key), std::move(mapped));

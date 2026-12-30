@@ -8,6 +8,10 @@
 #include <map>
 #include <random>
 #include <string>
+#include <vector>
+#ifdef __linux__
+#include <sys/mman.h>
+#endif
 
 namespace {
 
@@ -180,12 +184,64 @@ void put_back() {
     CHECK(*it == 501 && *--it == 500);
 }
 
+#ifdef __linux__
+// Iterators from before a change find their elements in memory that can't be written, so reading never sorts.
+alignas(4096) char room[1 << 20];
+std::size_t taken = 0;
+template<class T>
+struct in_room {
+    using value_type = T;
+    in_room() = default;
+    template<class U> in_room(const in_room<U>&) {}
+    T* allocate(std::size_t n) {
+        taken = (taken + alignof(T) - 1) / alignof(T) * alignof(T);
+        T* p = reinterpret_cast<T*>(room + taken);
+        taken += n * sizeof(T);
+        CHECK(taken <= sizeof room);
+        return p;
+    }
+    void deallocate(T*, std::size_t) {}
+    friend bool operator==(in_room, in_room) { return true; }
+};
+void only_read() {
+    vibes::lazymap<int, int, std::less<int>, in_room<std::pair<const int, int>>> m;
+    std::map<int, int> s;
+    engine r(1);
+    const auto fill = [&](int n) {
+        while (n-- > 0) {
+            const int k = static_cast<int>(r() % 100000);
+            m.try_emplace(k, n);
+            s.try_emplace(k, n);
+        }
+    };
+    fill(1000);
+    std::vector<std::pair<decltype(m.find(0)), int>> kept;
+    for (const auto& [k, v] : s) if (kept.size() % 3 || r() % 2) kept.emplace_back(m.find(k), k);
+    fill(300);
+    for (std::size_t i = 0; i < kept.size(); i += 2) { // The result means the next element.
+        kept[i].first = m.erase(m.find(kept[i].second));
+        s.erase(kept[i].second);
+    }
+    CHECK(mprotect(room, sizeof room, PROT_READ) == 0);
+    for (std::size_t i = 0; i < kept.size(); ++i) {
+        const auto& [it, k] = kept[i];
+        const auto j = i % 2 ? s.lower_bound(k) : s.upper_bound(k);
+        CHECK((it == m.end()) == (j == s.end()));
+        if (j != s.end()) CHECK(it->first == j->first && it->second == j->second && it == m.find(j->first));
+    }
+    CHECK(mprotect(room, sizeof room, PROT_READ | PROT_WRITE) == 0);
+}
+#endif
+
 } // namespace
 
 int main() {
     if (in_part(0)) {
         ranges();
         put_back();
+#ifdef __linux__
+        only_read();
+#endif
         maps<int, int>(5000, 20000);
         maps<int, int>(60, 5000); // Without a tree at times.
         maps<long, std::string, std::greater<long>>(3000, 15000);
