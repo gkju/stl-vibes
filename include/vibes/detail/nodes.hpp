@@ -36,11 +36,16 @@ namespace vibes::detail::nodes {
 #define VIBES_SHARED
 #endif
 
+#if !defined(VIBES_NODE_SIGNS) // Our tests set it to 0, to see with ELF what happens without.
 #if defined(__GNUC__) && defined(__ELF__)
 #define VIBES_NODE_SIGNS 1
-#define VIBES_FIRST [[gnu::init_priority(101)]]
 #else
 #define VIBES_NODE_SIGNS 0
+#endif
+#endif
+#if VIBES_NODE_SIGNS
+#define VIBES_FIRST [[gnu::init_priority(101)]]
+#else
 #define VIBES_FIRST
 #endif
 #if defined(VIBES_NODE_HANDLES) && VIBES_NODE_HANDLES

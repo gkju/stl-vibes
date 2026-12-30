@@ -35,7 +35,7 @@ struct heavy {
     int* p;
     heavy(int v) : p(new int(v)) {}
     heavy(const heavy& o) : p(new int(*o.p)) {}
-    heavy& operator=(const heavy&) = delete;
+    heavy& operator=(const heavy& o) { *p = *o.p; return *this; } // libc++'s copies of a set need it.
     ~heavy() { delete p; }
     friend bool operator<(const heavy& a, const heavy& b) { return *a.p < *b.p; }
     friend bool operator==(const heavy& a, const heavy& b) { return *a.p == *b.p; }
@@ -239,7 +239,25 @@ void queries() {
     CHECK(!a.extract(77));
 }
 
+// Elements that can't be assigned to. The containers must do without.
+struct fixed : heavy {
+    using heavy::heavy;
+    fixed(const fixed&) = default;
+    fixed& operator=(const fixed&) = delete;
+};
+template<class S>
+void without_assignment() {
+    S a, b;
+    for (int i = 0; i < 100; ++i) a.insert(fixed(i)), b.insert(fixed(i + 50));
+    S c = a;
+    b.insert(a.extract(fixed(7)));
+    a.merge(b);
+    a.erase(a.begin());
+    CHECK(c.size() == 100 && a.size() + b.size() == 199 && a.contains(fixed(120)));
+}
 void aligned() {
+    without_assignment<vibes::set<fixed>>();
+    without_assignment<vibes::multiset<fixed>>();
     vibes::set<wide> s;
     for (int i = 0; i < 100; ++i) s.insert(wide{i});
     auto node = s.extract(wide{5});

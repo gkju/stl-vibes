@@ -47,9 +47,11 @@ double log(double n) { return std::log2(n); }
 
 // The merge sort of Microsoft's library first sorts 32 elements at a time by insertion, which takes up to
 // 15.5 comparisons per element, so it goes past the standard's limit. Its minmax_element makes one too many.
-// Both get their calls from us unchanged.
+// libc++ sorts up to 128 numbers by insertion, with up to 63.5 per element. All get their calls from us unchanged.
 #if defined(_MSVC_STL_VERSION)
 constexpr int sort_more = 16, minmax_more = 1;
+#elif defined(_LIBCPP_VERSION)
+constexpr int sort_more = 64, minmax_more = 0;
 #else
 constexpr int sort_more = 0, minmax_more = 0;
 #endif
@@ -173,9 +175,9 @@ void algorithms(int n, int m, std::mt19937& rng) {
     AT_MOST(N, (void)vibes::lexicographical_compare_three_way(b, e, b, e, [](int x, int y) { ++calls; return x <=> y; }));
 
     // Only in ranges.
-    AT_MOST(N, vibes::ranges::mismatch(b, e, b, e, same));
+    AT_MOST(N, (void)vibes::ranges::mismatch(b, e, b, e, same));
     AT_MOST(small.size() * small.size() * 3, (void)vibes::ranges::is_permutation(small.begin(), small.end(), small.rbegin(), small.rend(), same));
-    if (M <= N) AT_MOST(M * (N - M + 1), vibes::ranges::find_end(b, e, b2, e2, same));
+    if (M <= N) AT_MOST(M * (N - M + 1), (void)vibes::ranges::find_end(b, e, b2, e2, same));
     AT_MOST(both - 1, w = all; vibes::ranges::inplace_merge(w.begin(), w.begin() + n, w.end(), less));
 #if defined(__cpp_lib_ranges_fold)
     EXACTLY(N, (void)vibes::ranges::fold_left(b, e, 0, plus));
@@ -202,11 +204,11 @@ void algorithms(int n, int m, std::mt19937& rng) {
     // Ranges count projections too.
     const auto id = [](int x) { ++calls; return x; };
     const std::ranges::less lt;
-    EXACTLY(N, vibes::ranges::count_if(sorted, std::identity{}, id));
-    EXACTLY(N - 1, vibes::ranges::max_element(mixed, less));
+    EXACTLY(N, (void)vibes::ranges::count_if(sorted, std::identity{}, id));
+    EXACTLY(N - 1, (void)vibes::ranges::max_element(mixed, less));
     AT_MOST(4 * N * log(n) + 40, vibes::ranges::sort(fresh(), lt, id));
     AT_MOST(2 * (N * log(n) + N + sort_more * N), vibes::ranges::stable_sort(fresh(), lt, id));
-    AT_MOST(log(n) + 1, vibes::ranges::lower_bound(sorted, n / 2, lt, id));
+    AT_MOST(log(n) + 1, (void)vibes::ranges::lower_bound(sorted, n / 2, lt, id));
     AT_MOST(2 * both, vibes::ranges::merge(sorted, other, o, lt, id, id));
     AT_MOST(4 * both, vibes::ranges::set_union(sorted, other, o, lt, id, id));
     EXACTLY(2 * N, vibes::ranges::transform(sorted, o, twice, id));
