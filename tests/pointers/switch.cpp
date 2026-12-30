@@ -181,6 +181,8 @@ int main() {
     printf("%d %d\n", table_reference(), smallest());
     registry r;
     printf("%d %d %d %d %d\n", macro(), r.get(1), on_the_heap(), nested(), same_type());
+    namespace library = std;
+    library::sort(v.begin(), v.end(), std::greater<>()); // vibes::sort
     std::sort(v.begin(), v.end()); // vibes::sort
     for (int x : v) printf("%d ", x);
     std::vector<std::string> words{"b", "a"};

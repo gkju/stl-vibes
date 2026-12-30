@@ -2,7 +2,7 @@
 
     switch.py <element-pointers> [--compiler c++] [--sanitize] [--cases | --classic]
 
-By itself it takes switch.cpp, and compares the types with its comments. With --cases
+By itself it takes switch.cpp and ranges.cpp, and compares the result with their comments. With --cases
 it takes every program in cases.cpp, and builds them so that a pointer that should not
 have been kept always fails. With --classic it takes the programs in bench/classic,
 written with std.
@@ -72,7 +72,35 @@ def measured(tmp):
     return output(folder / "switch.cpp")
 
 
+def ranges(tmp):
+    """Calls of std::ranges algorithms."""
+    folder = tmp / "ranges"
+    folder.mkdir()
+    source = Path(shutil.copy(here / "ranges.cpp", folder))
+    before = output(source)
+    lines = source.read_text(encoding="utf-8").splitlines()
+    report = switch(folder, "ranges.cpp")
+    text = source.read_text(encoding="utf-8")
+    after = [l for l in text.splitlines() if not l.startswith("#include <vibes/")]
+    for n, (old, new) in enumerate(zip(lines, after, strict=True), 1):
+        if (old != new) != ("// ours" in old) or ("// ours" in old and re.search(r"(?<!vibes::)\branges::(?!less|greater)", new)):
+            wrong.append(f"ranges.cpp:{n}: {new.strip()}\n{report}")
+    if output(source) != before:
+        wrong.append("ranges.cpp: the program prints something else")
+    # Without std's overloads inside of ours, only the calls that ours handles still compile.
+    strict = shutil.copytree(library, tmp / "strict")
+    header = strict / "vibes/detail/ranges_algorithm.hpp"
+    start = "public:\n    using std::remove_cvref_t<decltype(Standard)>::operator();\n"
+    whole = header.read_text(encoding="utf-8")
+    if start not in whole:
+        wrong.append("ranges.cpp: ranges_algorithm.hpp has changed, so nothing shows whose code runs")
+    header.write_text(whole.replace(start, "public:\n"), encoding="utf-8")
+    source.write_text(text.replace("sort_any(words), ", ""), encoding="utf-8")
+    run(args.compiler, "-std=c++20", f"-I{strict}", "-w", "-fsyntax-only", source)
+
+
 def small(tmp):
+    ranges(tmp)
     before = output(Path(shutil.copy(here / "switch.cpp", tmp)))
     if measured(tmp) != before:
         wrong.append("--measured: the program prints something else")
