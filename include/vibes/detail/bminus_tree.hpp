@@ -153,7 +153,6 @@ public:
 #endif
     // Whether a search takes so few instructions that a call would cost more. Containers
     // inline it by force then. Other keys, such as text, need a lot of code for it.
-    static constexpr bool few_fit = few::fits;
     static constexpr bool quick = Layout::leaf_guide == guide::number;
     // GCC makes a branch of an inlined contains() if the leaf is searched by rank. The CPU
     // guesses it wrong when only some of the keys are there. In a function of its own it doesn't.

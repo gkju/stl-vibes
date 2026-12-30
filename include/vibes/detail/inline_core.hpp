@@ -411,7 +411,7 @@ protected:
         c.leaf = 0;
         if (tree_.find_few(c.pos, k, comp_)) return false;
 #if defined(__clang__) // GCC's code for 4 to 16 elements would get up to 20% slower.
-        if constexpr (tree::few_fit) if (tree_.room() == 0) return add_first(std::forward<K>(k), std::forward<Args>(args)...), true;
+        if constexpr (tree::few::fits) if (tree_.room() == 0) return add_first(std::forward<K>(k), std::forward<Args>(args)...), true;
 #endif
         Key key(std::forward<K>(k));
         Mapped mapped(std::forward<Args>(args)...);
