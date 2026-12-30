@@ -510,8 +510,17 @@ def add_build(study, package, build, compiled=None):
     if outcome['result'] == 'ok':
         outcome['tests'] = test(study, package, build)
     study.record_in(package, 'builds', build, outcome)
+    trim(study, package, build)
     print(package, build, {k: v for k, v in outcome.items() if k != 'tests'}, tests_summary(outcome.get('tests', {})), flush=True)
     return outcome['result'] == 'ok'
+
+
+def trim(study, package, build):
+    """Deletes what the timings of a tested build do not need. The libraries of LDC belong to what it does."""
+    if 'tests' in study.state(package).get('builds', {}).get(build, {}):
+        for path in (study.work / 'builds' / package / build / 'out').rglob('*'):
+            if path.suffix in ('.o', '.a') and path.is_file() and not path.is_symlink() and (package != 'ldc' or path.suffix == '.o' and 'CMakeFiles' in path.parts):
+                path.unlink()
 
 
 def tests_summary(tests):
