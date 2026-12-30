@@ -282,21 +282,20 @@ bool none(std::size_t n, Test test) noexcept {
     return !narrow::bytes_of(any);
 }
 
-// 'ask' says which lanes of the vector at i stay, and 'one' does for a single element.
+// 'ask' says which lanes of the vector at i stay, and 'one' does for a single element. Elements are read after
+// that, because std's loop keeps what a predicate has written to them.
 template<class T, class Ask, class One>
 std::size_t keep_here(T* p, std::size_t n, std::size_t i, Ask ask, One one) {
     constexpr std::size_t w = narrow::width<T>;
     std::size_t written = i;
     for (; n - i >= w; i += w) {
-        const auto v = narrow::load(p + i);
-        const std::uint32_t keep = ask(v, i);
-        narrow::store(p + written, narrow::gather_lanes<T>(v, keep));
+        const std::uint32_t keep = ask(i);
+        narrow::store(p + written, narrow::gather_lanes<T>(narrow::load(p + i), keep));
         written += static_cast<std::size_t>(std::popcount(keep));
     }
     for (; i != n; ++i) {
-        const T x = p[i];
-        const bool stays = one(x, i);
-        p[written] = x;
+        const bool stays = one(i);
+        p[written] = p[i];
         written += stays;
     }
     return written;
@@ -383,8 +382,8 @@ std::size_t compact(const T* p, std::size_t n, T* dest, P pred) noexcept {
             if (i == n) return n;
             i -= i % w; // Aligned input stays so.
         } else if (Invert && none<T>(n, [&](std::size_t j) { return test(narrow::load(p + j)); })) return n;
-        return keep_here(dest, n, i, [&](narrow::reg v, std::size_t) { return narrow::lanes_of<T>(test(v)) ^ (Invert ? (1u << w) - 1 : 0); },
-                         [&](T x, std::size_t) { return pred(x) != Invert; });
+        return keep_here(dest, n, i, [&](std::size_t j) { return narrow::lanes_of<T>(test(narrow::load(p + j))) ^ (Invert ? (1u << w) - 1 : 0); },
+                         [&](std::size_t j) { return pred(p[j]) != Invert; });
     }
     if (n > 64) return compact_long<Invert>(p, n, dest, pred);
     const auto yes = narrow::short_mask<T>(n, [&](std::size_t i) { return test(narrow::load(p + i)); });

@@ -281,8 +281,8 @@ std::size_t filter_blocks(I first, std::size_t n, std::iter_value_t<I>* dest, P&
     constexpr std::size_t w = narrow::width<T>;
     const T* p = std::to_address(first);
     if (dest == p)
-        return keep_here(dest, n, 0, [&](narrow::reg, std::size_t i) { return block_mask(first + static_cast<D>(i), pred) ^ (Invert ? (1u << w) - 1 : 0); },
-                         [&](T, std::size_t i) { return static_cast<bool>(pred(first[static_cast<D>(i)])) != Invert; });
+        return keep_here(dest, n, 0, [&](std::size_t i) { return block_mask(first + static_cast<D>(i), pred) ^ (Invert ? (1u << w) - 1 : 0); },
+                         [&](std::size_t i) { return static_cast<bool>(pred(first[static_cast<D>(i)])) != Invert; });
     if (n > 64) return filter_long<Invert>(first, n, dest, pred);
     std::uint64_t yes = 0;
     std::size_t i = 0;
