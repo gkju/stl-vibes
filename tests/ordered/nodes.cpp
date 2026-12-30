@@ -291,13 +291,24 @@ void globals() {
     CHECK(&node.value() == address && early.size() == 499);
 }
 
-// Programs without nodes keep the shared blocks, and so do other types in programs with them.
+// Programs without nodes keep the shared blocks, and so do other types in programs with them. Types of an
+// unnamed namespace are a case of their own, because no linker can drop what a compiler makes for them.
+struct unrelated {
+    short v;
+    friend bool operator<(const unrelated& a, const unrelated& b) { return a.v < b.v; }
+};
+template<class Set>
+void keeps_blocks() {
+    counting memory;
+    Set s(&memory);
+    for (short i = 0; i < 1000; ++i) s.insert(typename Set::value_type{i});
+    CHECK(memory.calls < 60);
+}
 void others_pay_nothing() {
 #if !defined(VIBES_NODE_HANDLES) || !VIBES_NODE_HANDLES
-    counting memory;
-    vibes::pmr::set<short> s(&memory);
-    for (short i = 0; i < 1000; ++i) s.insert(i);
-    CHECK(memory.calls < 60);
+    keeps_blocks<vibes::pmr::set<short>>();
+    keeps_blocks<vibes::pmr::set<unrelated>>();
+    keeps_blocks<vibes::pmr::multiset<unrelated>>();
 #endif
 }
 

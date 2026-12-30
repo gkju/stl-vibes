@@ -108,6 +108,12 @@ template<class Kind>
 struct VIBES_SHARED linked {
     using finder = found (*)(sign<name_of<Kind>()>) noexcept;
     static constinit inline finder find = weak_sign<name_of<Kind>()>();
+};
+// Only want() may name this. It isn't a member of linked, which every container uses, because MSVC makes the static
+// inline objects of a class template as soon as the class is used. Its linker drops those that nothing refers to,
+// but not if a type is from an unnamed namespace. Such containers would then pay without using node handles.
+template<class Kind>
+struct VIBES_SHARED requested {
     struct request {
         request() noexcept;
 #if VIBES_NODE_SIGNS
@@ -119,7 +125,7 @@ struct VIBES_SHARED linked {
         char here = 1;
 #endif
     };
-    VIBES_FIRST static inline request requested{};
+    VIBES_FIRST static inline request now{};
 };
 #if VIBES_NODE_SIGNS
 template<class Kind>
@@ -130,20 +136,20 @@ struct signed_by {
 };
 #endif
 template<class Kind>
-linked<Kind>::request::request() noexcept {
+requested<Kind>::request::request() noexcept {
 #if VIBES_NODE_SIGNS
-    finder f = weak_sign<name_of<Kind>()>(); // Declared before it is defined, or Clang ignores that it is visible.
+    auto f = weak_sign<name_of<Kind>()>(); // Declared before it is defined, or Clang ignores that it is visible.
     (void)sizeof(signed_by<Kind>);
     __asm__("" : "+r"(f)); // So the function is really there.
 #else
-    const finder f = [](sign<name_of<Kind>()>) noexcept { return found{&alone<typename Kind::element>::wanted, Kind::code()}; };
+    const typename linked<Kind>::finder f = [](sign<name_of<Kind>()>) noexcept { return found{&alone<typename Kind::element>::wanted, Kind::code()}; };
 #endif
-    find = f;
+    linked<Kind>::find = f;
     alone<typename Kind::element>::wanted = true;
 }
 // Instantiating this is what counts, not calling it.
 template<class Kind>
-void want() noexcept { linked<Kind>::requested.make(); }
+void want() noexcept { requested<Kind>::now.make(); }
 
 template<class Kind>
 #if defined(__GNUC__)
