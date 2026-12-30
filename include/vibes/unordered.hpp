@@ -1152,7 +1152,8 @@ private:
         return b && types::key_of(b->at(i)->value) == k;
     }
     // The same search in a function of its own, for callers that add elements. They have to stay small, or Clang calls each step.
-    [[gnu::noinline]] place_of ask_lone(const Key& k) const { return look_at_lone(k); }
+    // As it writes nothing, a loop that searches can keep the address of the table in a register.
+    [[gnu::noinline, gnu::pure]] place_of ask_lone(const Key& k) const { return look_at_lone(k); }
     // Comparing long texts mostly ends at the length or the first bytes. Hashing reads all of them.
     template<class Q>
     static bool long_text([[maybe_unused]] const Q& q) noexcept {
