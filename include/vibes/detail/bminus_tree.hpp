@@ -1908,7 +1908,7 @@ private:
             l.keys.pad(keep - 1);
             if (i < keep) put_child(left, h, i, s, e, right);
             else put_child(fresh, h, i - keep, s, e, right);
-            std::construct_at(&s, up); // Keys needn't be assignable, or do something else then.
+            std::construct_at(std::addressof(s), up); // Keys needn't be assignable, or do something else then.
             e = up_item;
             right = fresh;
         }

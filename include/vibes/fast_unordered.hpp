@@ -13,6 +13,14 @@
 #include <optional>
 #include <stdexcept>
 
+#if defined(__SANITIZE_ADDRESS__)
+#define VIBES_WATCHED_ADDRESSES 1
+#elif defined(__has_feature)
+#define VIBES_WATCHED_ADDRESSES __has_feature(address_sanitizer)
+#else
+#define VIBES_WATCHED_ADDRESSES 0
+#endif
+
 namespace vibes {
 namespace detail::hashing {
 
@@ -306,7 +314,7 @@ protected:
         const auto same = [&](spot at) { return static_cast<bool>(equal_(q, key_at(at))); };
         if (size() == 1) {
             const spot at = index_.single();
-            return same(at) ? at : spot();
+            return branch_on(same(at)) ? at : spot();
         }
         // Long strings of equal length often start the same, as the paths of files do, but seldom also end the same.
         if constexpr (texts) if (q.size() > 128) {
@@ -391,10 +399,21 @@ protected:
 
     // ------------------------------------------- positions, for iterators
 
-    // The number of the element, or of the cell if the elements are inside.
-    std::size_t first() const noexcept {
-        if constexpr (inside)
-            if (index_.groups() == 1) [[likely]] return index_.first_of_one();
+    // Where an iterator is: the number of the element, or of the cell if the elements are inside, and the element.
+    struct landed {
+        std::size_t pos = npos;
+        seen_spot at{};
+    };
+    landed land_at(std::size_t pos) const noexcept { return pos == npos ? landed() : landed{pos, seen_at(pos)}; }
+    [[gnu::always_inline]] landed first() const noexcept {
+        if constexpr (inside) {
+            if (const spot at = index_.first_in_first_group()) [[likely]] return {at.i, at};
+            if (empty()) return {};
+        }
+        return first_further_on();
+    }
+    [[gnu::noinline]] landed first_further_on() const noexcept { return land_at(first_number()); }
+    std::size_t first_number() const noexcept {
         const std::uint64_t now = index_.size() + changes_.n;
         const std::size_t from = first_.then() == now ? first_.at() : 0;
         std::size_t n;
@@ -404,6 +423,8 @@ protected:
         return n;
     }
     std::size_t next(std::size_t pos) const noexcept { if constexpr (inside) return index_.next(pos); else return store_.next(pos); }
+    // Whether step() finds every element that follows, so that there is no need to ask next().
+    bool steps_reach_all() const noexcept { if constexpr (inside) return index_.lone_segment(); else return false; }
     bool holds(std::size_t pos) const noexcept { if constexpr (inside) return index_.holds(pos); else return store_.holds(pos); }
     std::size_t usual(std::size_t pos) const noexcept { if constexpr (inside) return index_.usual(pos); else return pos; }
     seen_spot seen_at(std::size_t pos) const noexcept { if constexpr (inside) return index_.at(pos); else return store_.at(pos); }
@@ -416,6 +437,22 @@ protected:
     template<class Q>
     std::size_t position_of(const Q& q) const {
         const auto [at, h] = look(q);
+        return at ? position(at, h) : npos;
+    }
+
+    // For a text that is in no std::string.
+    std::size_t position_of_text(std::string_view q) const requires (texts && std::is_same_v<Key, std::string>) {
+        const auto same = [&](spot at) { return key_at(at) == q; };
+        if (by_key(q, size() <= VIBES_MOST_WITHOUT_HASH)) {
+            const spot at = index_.find_in_only(same);
+            return at ? position(at, 0) : npos;
+        }
+#if VIBES_WIDE_PRODUCT
+        const std::uint64_t h = hash_bytes(q.data(), q.size());
+#else
+        const std::uint64_t h = mix(static_cast<std::uint64_t>(std::hash<std::string_view>()(q)));
+#endif
+        const spot at = index_.find(h, q, same);
         return at ? position(at, h) : npos;
     }
 
@@ -640,28 +677,182 @@ private:
     }
 };
 
-// Copies a string without having to guess its length, if it is short. Others are copied as usual.
+// The key that an iterator keeps.
 template<class Key>
-Key copy_of(const Key& k) {
-    if constexpr (std::is_same_v<Key, std::string>) {
-        const std::size_t n = k.size();
-        if (n <= 15) [[likely]] {
-            std::string s(15, '\0'); // Needs no memory anywhere.
-            s.resize(n);
-            const char* const from = k.data();
-            char* const to = s.data();
-            if (n >= 4) [[likely]] {
-                // Four copies of 4 bytes that overlap.
-                const std::size_t inner = n >> 3 << 2;
-                char a[4], b[4], c[4], d[4];
-                std::memcpy(a, from, 4), std::memcpy(b, from + inner, 4), std::memcpy(c, from + n - 4 - inner, 4), std::memcpy(d, from + n - 4, 4);
-                std::memcpy(to, a, 4), std::memcpy(to + inner, b, 4), std::memcpy(to + n - 4 - inner, c, 4), std::memcpy(to + n - 4, d, 4);
-            } else if (n) to[0] = from[0], to[n >> 1] = from[n >> 1], to[n - 1] = from[n - 1];
-            return s;
-        }
+class kept_key {
+    static constexpr bool plain = std::is_trivially_copyable_v<Key> && std::is_default_constructible_v<Key>;
+    std::conditional_t<plain, Key, std::optional<Key>> k_{};
+
+public:
+    // To hand it to a function, without the address of the iterator if possible.
+    using handed = std::conditional_t<plain && sizeof(Key) <= 16, const Key, const Key&>;
+    struct more {}; // The second half of a text.
+
+    kept_key() = default;
+    explicit kept_key(const Key& k) : k_(k) {}
+    void take(const Key& k) { k_ = k; } // Uses the memory of the key before.
+    handed hand() const noexcept { return whole(); }
+    more rest() const noexcept { return {}; }
+    static const Key& whole(const Key& k, more) noexcept { return k; }
+    const Key& whole() const noexcept {
+        if constexpr (plain) return k_;
+        else return *k_;
     }
-    return k;
-}
+    const Key& shown() const noexcept { return whole(); }
+};
+
+// A std::string has a pointer into itself, which would keep the whole iterator in memory. This doesn't. So the
+// text can stay in registers if it is short, and compilers leave it out where a loop can't need it.
+template<>
+class kept_key<std::string> {
+    std::uint64_t near_[2]{}; // Up to 15 characters. Otherwise the first says how much room there is at far_.
+    std::size_t size_ = 0;
+    char* far_ = nullptr;
+    mutable std::string* shown_ = nullptr; // For those who want to see a std::string.
+
+    // Every string has a buffer of at least 16 bytes, apart from those of libstdc++'s old ABI and of libc++ on
+    // 32-bit systems. libc++ tells the address sanitizer which bytes are in use.
+#if (defined(__GLIBCXX__) && !_GLIBCXX_USE_CXX11_ABI) || (defined(_LIBCPP_VERSION) && SIZE_MAX < UINT64_MAX) || VIBES_WATCHED_ADDRESSES
+    static constexpr bool all_have_room = false;
+#else
+    static constexpr bool all_have_room = true;
+#endif
+
+    // Memory for n characters, with these in it.
+    [[gnu::noinline]] static char* grow(char* old, const char* from, std::size_t n, std::size_t room) {
+        char* const to = static_cast<char*>(::operator new(room));
+        std::memcpy(to, from, n);
+        if (old) ::operator delete(old);
+        return to;
+    }
+    [[gnu::always_inline]] void take(const char* from, std::size_t n) {
+        if (far_ && n <= near_[0]) std::memcpy(far_, from, n);
+        else {
+            const std::size_t room = (n | 15) + 1;
+            far_ = grow(far_, from, n, room);
+            near_[0] = room;
+        }
+        size_ = n;
+    }
+    // Leaves nothing behind, so that compilers see in a loop that there is nothing to free at the next step.
+    [[gnu::always_inline]] void forget() noexcept {
+        if (shown_) [[unlikely]] drop(nullptr, std::exchange(shown_, nullptr));
+    }
+    [[gnu::noinline]] static void drop(void* far, std::string* shown) noexcept {
+        if (far) ::operator delete(far);
+        delete shown;
+    }
+
+public:
+    // In two halves, which fit into registers. Copied in memory as one, they would be written in small pieces and
+    // read in large ones, and the CPU would wait for that.
+    struct handed { std::uint64_t near[2]; };
+    struct more {
+        std::size_t size;
+        const char* far;
+    };
+    struct all { // For calls from rare branches of loops, see whole_key.
+        handed k;
+        more m;
+    };
+    static std::string_view text(const handed& k, const more& m) noexcept { return {m.far ? m.far : reinterpret_cast<const char*>(k.near), m.size}; }
+    static bool same(const handed& a, const more& am, const handed& b, const more& bm) noexcept {
+        if (am.size != bm.size) return false;
+        if constexpr (std::endian::native == std::endian::little)
+            if (!am.far && !bm.far) return same_near(a, b, am.size);
+        return text(a, am) == text(b, bm);
+    }
+    static bool same(const handed& a, const more& am, const std::string& k) noexcept {
+        if (am.size != k.size()) return false;
+        if constexpr (all_have_room && std::endian::native == std::endian::little)
+            if (!am.far) {
+                handed b;
+                std::memcpy(b.near, k.data(), 16);
+                return same_near(a, b, am.size);
+            }
+        return text(a, am) == k;
+    }
+
+    kept_key() = default;
+    explicit kept_key(const std::string& k) { take(k); }
+    kept_key(const kept_key& o) : size_(o.size_) {
+        if (o.far_) [[unlikely]] {
+            take(o.far_, o.size_);
+            return;
+        }
+        near_[0] = o.near_[0];
+        near_[1] = o.near_[1];
+    }
+    kept_key(kept_key&& o) noexcept { swap(o); }
+    kept_key& operator=(const kept_key& o) {
+        if (this == &o) return *this;
+        if (o.far_) [[unlikely]] take(o.far_, o.size_); // Uses the memory of the key before.
+        else {
+            if (far_) ::operator delete(std::exchange(far_, nullptr));
+            near_[0] = o.near_[0];
+            near_[1] = o.near_[1];
+            size_ = o.size_;
+        }
+        forget();
+        return *this;
+    }
+    kept_key& operator=(kept_key&& o) noexcept {
+        swap(o);
+        return *this;
+    }
+    [[gnu::always_inline]] ~kept_key() {
+        if (far_ || shown_) [[unlikely]] drop(far_, shown_);
+    }
+    void swap(kept_key& o) noexcept {
+        std::swap(near_[0], o.near_[0]);
+        std::swap(near_[1], o.near_[1]);
+        std::swap(size_, o.size_);
+        std::swap(far_, o.far_);
+        std::swap(shown_, o.shown_);
+    }
+
+    [[gnu::always_inline]] void take(const std::string& k) { // Inlined, or the iterator would have to be in memory.
+        forget();
+        const std::size_t n = k.size();
+        if (n > 15 || far_) [[unlikely]] return take(k.data(), n);
+        if constexpr (all_have_room) std::memcpy(near_, k.data(), 16);
+        else std::memcpy(near_, k.data(), n);
+        size_ = n;
+    }
+    handed hand() const noexcept { return {{near_[0], near_[1]}}; }
+    more rest() const noexcept { return {size_, far_}; }
+    static std::string whole(const handed& k, const more& m) { return std::string(text(k, m)); }
+
+    // The same for as long as the iterator isn't changed. shown() isn't for several threads at once.
+    [[gnu::always_inline]] const std::string& shown() const {
+        if (!shown_) shown_ = make({hand(), rest()});
+        return *shown_;
+    }
+    const std::string& shown_to_all() const {
+#if defined(__GNUC__) // Clang's library got std::atomic_ref late.
+        std::string* s = __atomic_load_n(&shown_, __ATOMIC_ACQUIRE);
+        if (s) return *s;
+        std::string* const mine = make({hand(), rest()});
+        if (__atomic_compare_exchange_n(&shown_, &s, mine, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return *mine;
+#else
+        std::atomic_ref<std::string*> now(shown_);
+        std::string* s = now.load(std::memory_order_acquire);
+        if (s) return *s;
+        std::string* const mine = make({hand(), rest()});
+        if (now.compare_exchange_strong(s, mine)) return *mine;
+#endif
+        delete mine;
+        return *s;
+    }
+
+private:
+    // Up to 15 characters, compared as two numbers.
+    static bool same_near(const handed& a, const handed& b, std::size_t n) noexcept {
+        const auto used = [](std::size_t n) { return n >= 8 ? ~std::uint64_t{} : (std::uint64_t{1} << 8 * n) - 1; };
+        return !(((a.near[0] ^ b.near[0]) & used(n)) | ((a.near[1] ^ b.near[1]) & used(n > 8 ? n - 8 : 0)));
+    }
+    [[gnu::noinline]] static std::string* make(const all& k) { return new std::string(text(k.k, k.m)); }
+};
 
 template<class Key, class Mapped, class Hash, class Equal, class Allocator>
 class fast_table;
@@ -710,16 +901,18 @@ public:
     lazy_iterator(const lazy_iterator<Table, C>& o) : table_(o.table_), pos_(o.pos_), changes_(o.changes_), at_(o.at_), key_(o.key_) {}
 
     // The iterator's own copy of the key, for as long as the iterator lives and isn't changed.
-    const key_type& key() const noexcept {
-        if constexpr (plain) return key_;
-        else return *key_;
+    const key_type& key() const noexcept(!text) {
+        if constexpr (text) return key_.shown_to_all();
+        else return key_.whole();
     }
     // Refers to the element, until the next change of the container. If the element has been
     // erased, a map's iterator throws std::out_of_range, and a set's gives its own copy of the key.
-    reference operator*() const {
+    [[gnu::always_inline]] reference operator*() const {
         if constexpr (!is_map) {
-            if (at_ && changes_ == table_->changes_.n) [[likely]] return table_->key_at(at_);
-            return seen_or_own(table_, place(), key());
+            if (sees()) [[likely]] return table_->key_at(at_);
+            const std::size_t now = place();
+            if (now == npos) [[unlikely]] return own_key(key_);
+            return element(table_, now);
         } else {
             const auto at = here();
             return reference(table_->key_at(at), table_->value_at(at));
@@ -736,24 +929,16 @@ public:
     // If the key was erased, this goes on from where it was. If the table has
     // also grown since, that place is lost and the result is end(). Growth
     // changes the order, so a loop that inserts may skip or repeat elements.
-    lazy_iterator& operator++() {
-        std::size_t pos = pos_;
-        if (changes_ == table_->changes_.n) [[likely]] {
-            auto at = at_;
-            if (at && table_->step(at, pos)) [[likely]] {
-                take(table_->key_at(at)); // First, because it can throw.
-                at_ = at;
-                pos_ = pos;
-                return *this;
-            }
+    [[gnu::always_inline]] lazy_iterator& operator++() {
+        if (sees()) [[likely]] {
+            landed on{pos_, at_};
+            if (table_->step(on.at, on.pos)) [[likely]] sit(on);
+            else if (table_->steps_reach_all()) [[likely]] pos_ = npos;
+            else land(further(table_, pos_));
         } else {
-            pos = place();
-            if (pos == npos) {
-                if ((changes_ ^ table_->changes_.n) >= change_count::one_move) return *this = lazy_iterator();
-                pos = pos_;
-            }
+            land(after_changes(table_, pos_, changes_, whole_key{key_.hand(), key_.rest()}));
+            changes_ = table_->changes_.n;
         }
-        go(table_->next(pos));
         return *this;
     }
     lazy_iterator operator++(int) { lazy_iterator old = *this; ++*this; return old; }
@@ -765,79 +950,103 @@ public:
 private:
     template<class, class, class, class, class> friend class fast_table;
     template<class, bool> friend class lazy_iterator;
-    static constexpr bool plain = std::is_trivially_copyable_v<key_type> && std::is_default_constructible_v<key_type>;
+    using kept = kept_key<key_type>;
+    static constexpr bool text = std::is_same_v<key_type, std::string>;
 
-    // The iterator is a friend of the table and can use its protected predicate.
-    bool same_key(const lazy_iterator& b) const { return table_->equal()(key(), b.key()); }
-
-    lazy_iterator(const Table* t, std::size_t pos) : table_(t) { go(pos); }
+    [[gnu::always_inline]] lazy_iterator(const Table* t, const typename Table::landed& on) : table_(t) {
+        land(on);
+        changes_ = t->changes_.n; // Last, so that GCC sees in a loop that nothing has changed.
+    }
     template<bool C>
     lazy_iterator(const lazy_iterator<Table, C>& o, int) : table_(o.table_), pos_(o.pos_), changes_(o.changes_), at_(o.at_), key_(o.key_) {}
     template<class At>
-    lazy_iterator(const Table* t, std::size_t pos, const At& at) : table_(t), pos_(pos), changes_(t->changes_.n), key_(first_copy(t->key_at(at))) {
+    lazy_iterator(const Table* t, std::size_t pos, const At& at) : table_(t), pos_(pos), changes_(t->changes_.n), key_(t->key_at(at)) {
         if constexpr (std::is_same_v<At, typename Table::seen_spot>) at_ = at;
     }
-    void go(std::size_t pos) {
-        if (pos != npos) {
-            const auto at = table_->seen_at(pos);
-            take(table_->key_at(at)); // First, because it can throw.
-            at_ = at;
-        }
-        pos_ = pos;
-        changes_ = table_->changes_.n;
+    using landed = typename Table::landed;
+    // Whether at_ is still where the element is. If elements aren't in the table, it can also be missing.
+    bool sees() const noexcept { return (Table::inside || at_) && changes_ == table_->changes_.n; }
+    [[gnu::always_inline]] void sit(const landed& on) {
+        key_.take(table_->key_at(on.at)); // First, because it can throw.
+        at_ = on.at;
+        pos_ = on.pos;
+#if defined(__GNUC__)
+        if (on.pos == npos) __builtin_unreachable(); // Or a loop would ask again whether this is the end.
+#endif
     }
-    void take(const key_type& k) {
-        if constexpr (std::is_same_v<key_type, std::string>)
-            if (k.size() <= 15) [[likely]] {
-                key_.emplace(first_copy(k));
-                return;
-            }
-        key_ = k; // Uses the memory of the key before.
+    [[gnu::always_inline]] void land(const landed& on) {
+        if (on.pos != npos) [[likely]] sit(on);
+        else pos_ = npos;
     }
     template<bool C>
     bool is_at(const lazy_iterator<Table, C>& o) const {
         if (pos_ == npos || o.pos_ == npos) return pos_ == o.pos_;
         if (changes_ == o.changes_) return pos_ == o.pos_;
-        return table_->equal()(key(), o.key());
+        return same_key(table_, key_.hand(), key_.rest(), o.key_.hand(), o.key_.rest());
     }
     // Where the element is now, or npos.
-    std::size_t place() const {
+    [[gnu::always_inline]] std::size_t place() const {
         if (changes_ == table_->changes_.n) [[likely]] return pos_;
-        if (table_->holds(pos_) && table_->equal()(table_->key_at(table_->seen_at(pos_)), key())) return table_->usual(pos_);
-        return table_->position_of(key());
+        return place_of(table_, pos_, whole_key{key_.hand(), key_.rest()});
     }
-    // A call, or GCC would warn that `const auto& k = *s.find(x)` may refer to the iterator's own key.
+    // The rare steps of a loop are calls that get copies of what they need. If they got the address of the
+    // iterator, compilers would keep it in memory, and every step would wait for what the last one wrote.
+    using handed_key = typename kept::handed;
+    using more = typename kept::more;
+    // For the rare branches of loops, by reference. As arguments, the halves would take registers from the loop.
+    struct whole_key {
+        handed_key k;
+        [[no_unique_address]] more m;
+    };
+    template<class Equal> // Whether equal means the same text, so that nobody needs a std::string for it.
+    static constexpr bool same_text = text && (std::is_same_v<Equal, std::equal_to<key_type>> || std::is_same_v<Equal, std::equal_to<>>);
+    [[gnu::noinline]] static bool same_key(const Table* t, handed_key a, more am, handed_key b, more bm) {
+        if constexpr (same_text<std::remove_cvref_t<decltype(t->equal())>>) return kept::same(a, am, b, bm);
+        else return t->equal()(kept::whole(a, am), kept::whole(b, bm));
+    }
+    [[gnu::noinline]] static std::size_t place_now(const Table* t, std::size_t pos, handed_key k, more m) {
+        constexpr bool texts = same_text<std::remove_cvref_t<decltype(t->equal())>>;
+        if constexpr (texts) if (t->holds(pos) && kept::same(k, m, t->key_at(t->seen_at(pos)))) return t->usual(pos);
+        if constexpr (requires { t->position_of_text(std::string_view()); }) return t->position_of_text(kept::text(k, m));
+        else {
+            const auto& whole = kept::whole(k, m);
+            if constexpr (!texts) if (t->holds(pos) && t->equal()(t->key_at(t->seen_at(pos)), whole)) return t->usual(pos);
+            return t->position_of(whole);
+        }
+    }
+    [[gnu::noinline]] static std::size_t place_of(const Table* t, std::size_t pos, const whole_key& k) { return place_now(t, pos, k.k, k.m); }
+    [[gnu::noinline, gnu::pure]] static landed further(const Table* t, std::size_t pos) noexcept { return t->land_at(t->next(pos)); }
+    // The next element if the container may have changed since the iterator last looked.
+    [[gnu::noinline]] static landed after_changes(const Table* t, std::size_t pos, std::uint64_t changes, const whole_key& k) {
+        if (changes != t->changes_.n) {
+            const std::size_t now = place_now(t, pos, k.k, k.m);
+            if (now != npos) pos = now;
+            else if ((changes ^ t->changes_.n) >= change_count::one_move) return {};
+        }
+        return further(t, pos);
+    }
+    // Calls, or GCC would warn that `const auto& k = *s.find(x)` may refer to the iterator's own key. Not marked
+    // as cold, because GCC would then put whole loops where it keeps code that hardly ever runs.
 #if defined(__GNUC__) && !defined(__clang__)
-    [[gnu::noinline, gnu::cold]]
+    [[gnu::noinline]]
 #endif
-    static const key_type& seen_or_own(const Table* t, std::size_t pos, const key_type& own) { return pos == npos ? own : t->key_at(t->seen_at(pos)); }
+    static const key_type& own_key(const kept& k) { return k.shown(); }
+#if defined(__GNUC__) && !defined(__clang__)
+    [[gnu::noinline]]
+#endif
+    static const key_type& element(const Table* t, std::size_t pos) { return t->key_at(t->seen_at(pos)); }
     typename Table::seen_spot here() const {
-        if (at_ && changes_ == table_->changes_.n) [[likely]] return at_;
+        if (sees()) [[likely]] return at_;
         const std::size_t pos = place();
         if (pos == npos) [[unlikely]] ::vibes::detail::fail<std::out_of_range>("vibes: the element was erased");
         return table_->seen_at(pos);
-    }
-
-    // Lets the key be made right where it is kept.
-    template<class F>
-    struct made {
-        F f;
-        operator key_type() const { return f(); }
-    };
-    // Only for strings, because a key that can be made from anything would be made from the helper itself.
-    static decltype(auto) first_copy(const key_type& k) {
-        if constexpr (std::is_same_v<key_type, std::string>) {
-            const auto copy = [&k] { return copy_of(k); };
-            return made<decltype(copy)>{copy};
-        }
-        else return (k);
     }
 
     const Table* table_ = nullptr;
     std::size_t pos_ = npos;
     std::uint64_t changes_ = 0;
     typename Table::seen_spot at_{}; // The element, while the count is the same. May be missing.
-    std::conditional_t<plain, key_type, std::optional<key_type>> key_{};
+    kept key_;
 };
 
 template<class Key, class Mapped, class Hash, class Equal, class Allocator>
@@ -876,8 +1085,8 @@ public:
         return *this;
     }
 
-    iterator begin() { return iterator(this, this->first()); }
-    const_iterator begin() const { return const_iterator(this, this->first()); }
+    [[gnu::always_inline]] iterator begin() { return iterator(this, this->first()); }
+    [[gnu::always_inline]] const_iterator begin() const { return const_iterator(this, this->first()); }
     iterator end() { return iterator(); }
     const_iterator end() const { return const_iterator(); }
     const_iterator cbegin() const { return begin(); }
@@ -908,25 +1117,25 @@ public:
     template<class... Args> requires is_map
     [[gnu::always_inline]] std::pair<iterator, bool> try_emplace(Key&& k, Args&&... args) { return at_new(this->put(std::move(k), std::forward<Args>(args)...)); }
     template<class M> requires is_map
-    [[gnu::always_inline]] std::pair<iterator, bool> insert_or_assign(const Key& k, M&& m) { return at_new(this->put_or_assign(k, std::forward<M>(m))); }
+    [[gnu::always_inline]] std::pair<iterator, bool> insert_or_assign(const Key& k, M&& m) { return assigned<std::pair<iterator, bool>>(k, std::forward<M>(m)); }
     template<class M> requires is_map
-    [[gnu::always_inline]] std::pair<iterator, bool> insert_or_assign(Key&& k, M&& m) { return at_new(this->put_or_assign(std::move(k), std::forward<M>(m))); }
+    [[gnu::always_inline]] std::pair<iterator, bool> insert_or_assign(Key&& k, M&& m) { return assigned<std::pair<iterator, bool>>(std::move(k), std::forward<M>(m)); }
 
     // With a hint, which a hash table has no use for.
-    iterator insert(const const_iterator&, const value_type& v) { return insert(v).first; }
-    iterator insert(const const_iterator&, value_type&& v) { return insert(std::move(v)).first; }
+    iterator insert(const const_iterator&, const value_type& v) { return seen_now(this->put_value(v)); }
+    iterator insert(const const_iterator&, value_type&& v) { return seen_now(this->put_value(std::move(v))); }
     template<class P> requires (is_map && std::is_constructible_v<value_type, P&&> && !std::is_same_v<std::remove_cvref_t<P>, value_type>)
-    iterator insert(const const_iterator&, P&& p) { return emplace(std::forward<P>(p)).first; }
+    iterator insert(const const_iterator&, P&& p) { return seen_now(this->put_made(std::forward<P>(p))); }
     template<class... Args>
-    iterator emplace_hint(const const_iterator&, Args&&... args) { return emplace(std::forward<Args>(args)...).first; }
+    iterator emplace_hint(const const_iterator&, Args&&... args) { return seen_now(this->put_made(std::forward<Args>(args)...)); }
     template<class... Args> requires is_map
-    iterator try_emplace(const const_iterator&, const Key& k, Args&&... args) { return try_emplace(k, std::forward<Args>(args)...).first; }
+    iterator try_emplace(const const_iterator&, const Key& k, Args&&... args) { return seen_now(this->put(k, std::forward<Args>(args)...)); }
     template<class... Args> requires is_map
-    iterator try_emplace(const const_iterator&, Key&& k, Args&&... args) { return try_emplace(std::move(k), std::forward<Args>(args)...).first; }
+    iterator try_emplace(const const_iterator&, Key&& k, Args&&... args) { return seen_now(this->put(std::move(k), std::forward<Args>(args)...)); }
     template<class M> requires is_map
-    iterator insert_or_assign(const const_iterator&, const Key& k, M&& m) { return insert_or_assign(k, std::forward<M>(m)).first; }
+    iterator insert_or_assign(const const_iterator&, const Key& k, M&& m) { return assigned<iterator>(k, std::forward<M>(m)); }
     template<class M> requires is_map
-    iterator insert_or_assign(const const_iterator&, Key&& k, M&& m) { return insert_or_assign(std::move(k), std::forward<M>(m)).first; }
+    iterator insert_or_assign(const const_iterator&, Key&& k, M&& m) { return assigned<iterator>(std::move(k), std::forward<M>(m)); }
 
     using base::erase;
     // Returns the element after it. Does nothing if it is already gone.
@@ -962,11 +1171,74 @@ private:
             if constexpr (std::is_same_v<I, iterator>) return ++after; // Not `return after`, or GCC would work out the result even if nobody uses it.
             else return as_mutable(++after);
         }
-        const std::size_t next = this->next(pos);
-        base::erase(it.key());
-        return iterator(this, next);
+        return erase_seen_at(this->key_at(this->seen_at(pos)), pos);
     }
-    std::pair<iterator, bool> at_new(const typename base::placed& at) const { return {iterator(this, this->position(at.first, at.hash), at.first), at.second}; }
+    // On its own, because GCC builds a result in its place only if a function always returns the same variable.
+    iterator erase_seen_at(const Key& k, std::size_t pos) {
+        iterator after(this, this->land_at(this->next(pos))); // First, because it copies a key, which can throw.
+        base::erase(k);
+        after.changes_ = this->changes_.n;
+        return after;
+    }
+    // Lets a pair make its iterator right where it is kept. Moving a short text costs a call with Clang.
+    template<class F>
+    struct in_place {
+        const F& f;
+        operator iterator() const { return f(); }
+    };
+    // An iterator copies the key, which can throw. A new element is then taken out again, as if it had never been added.
+    template<class R>
+    R made_new(const typename base::placed& at) const {
+        const auto make = [&] { return iterator(this, this->position(at.first, at.hash), at.first); };
+        if constexpr (std::is_same_v<R, iterator>) return make();
+        else return R(in_place<decltype(make)>{make}, at.second); // Clang 16 cannot work out the type.
+    }
+    // Compilers remove the copy of a short text if nobody uses the iterator, but not if it has to be watched.
+    bool copies_quietly(const typename base::placed& at) const noexcept {
+        if constexpr (std::is_same_v<Key, std::string>) return this->key_at(at.first).size() <= 15;
+        else return std::is_nothrow_copy_constructible_v<Key>;
+    }
+    template<class R>
+#if defined(__GNUC__)
+    [[gnu::noinline]]
+#endif
+    R made_or_undone(const typename base::placed& at) {
+        struct undo {
+            fast_table& table;
+            const typename base::placed& at;
+            bool wanted;
+            ~undo() { if (wanted) table.erase_at(at.first, at.hash); }
+        } if_it_throws{*this, at, at.second};
+        R made = made_new<R>(at);
+        if_it_throws.wanted = false;
+        return made;
+    }
+    template<class R>
+    [[gnu::always_inline]] R handed(const typename base::placed& at) {
+        if (copies_quietly(at)) [[likely]] return made_new<R>(at);
+        return made_or_undone<R>(at);
+    }
+    // An old element takes its value after the iterator is there, for the same reason.
+    // A function of its own, because GCC would copy the result once more if there were another return.
+    template<class R, class M>
+#if defined(__GNUC__)
+    [[gnu::noinline]]
+#endif
+    R made_then_assigned(const typename base::placed& at, M&& m) {
+        R made = made_new<R>(at);
+        this->value_at(at.first) = std::forward<M>(m);
+        return made;
+    }
+    template<class R, class K, class M>
+    [[gnu::always_inline]] R assigned(K&& k, M&& m) {
+        const auto at = this->put(std::forward<K>(k), std::forward<M>(m));
+        if (at.second) return handed<R>(at);
+        if (!copies_quietly(at)) [[unlikely]] return made_then_assigned<R>(at, std::forward<M>(m));
+        this->value_at(at.first) = std::forward<M>(m);
+        return made_new<R>(at);
+    }
+    [[gnu::always_inline]] std::pair<iterator, bool> at_new(const typename base::placed& at) { return handed<std::pair<iterator, bool>>(at); }
+    [[gnu::always_inline]] iterator seen_now(const typename base::placed& at) { return handed<iterator>(at); }
 };
 
 } // namespace detail::hashing
@@ -980,6 +1252,9 @@ private:
 // each one holds a copy of its key. As in std, *it refers to the element, but
 // also only until the next insertion, erasure or reserve(). For a map, *it is a
 // pair of references. So `auto e = *it` is no copy, and value_of(*it) is one.
+//
+// Keys and values must not change the container from their own constructors or
+// destructors. vibes::unordered_set and unordered_map allow that.
 template<class Key, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>, class Allocator = std::allocator<Key>>
 using fast_unordered_set = detail::hashing::fast_table<Key, void, Hash, Equal, Allocator>;
 

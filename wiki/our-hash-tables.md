@@ -43,7 +43,7 @@ auto& e = *it;                                     // does not compile, *it is a
 
 ![A table of pointers to elements in blocks, and a table that holds the elements](diagrams/hash-layouts.svg)
 
-- **`unordered` keeps pointers in one table.** The elements live in blocks of up to 64, and stay there until they are erased. Up to 4 elements need no table, unless their keys are integers of 4 or 8 bytes or pointers. A search then compares its key with all of them. For numbers and strings with the standard's hash and equality, it hashes nothing.
+- **`unordered` keeps pointers in one table.** The elements live in blocks of up to 64, and stay there until they are erased. Up to 4 elements need no table, or a single one if the keys are integers of 4 or 8 bytes or pointers. A search then compares its key with all of them. For numbers and strings with the standard's hash and equality, it hashes nothing.
 - **`fast` and `fastfast` keep small elements in the table itself**, so there is one step through memory less.
 - **They keep large elements outside.** With a key or value of more than 256 bytes, the table holds only 32 bits of the hash and the element's number. Growing then never touches the elements, and the table has no big empty cells.
 
@@ -248,9 +248,10 @@ The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordere
 <summary>What <code>fast</code> and <code>fastfast</code> give up as well</summary>
 
 - Small elements move when the table grows, and it is up to the types which ones those are. What `get`, `at` and `operator[]` give you is good until the next insertion, erasure or `reserve`.
-- What `*it` and `it->` give you refers to the element, as in `std`, but is only good until the next insertion, erasure or `reserve`. The iterator itself stays usable. `it.key()` is the iterator's own copy of the key, which lasts as long as the iterator.
+- What `*it` and `it->` give you refers to the element, as in `std`, but is only good until the next insertion, erasure or `reserve`. The iterator itself stays usable. `it.key()` is the iterator's own copy of the key, which lasts until the iterator is changed. With strings, asking for it makes a `std::string`, so `*it` is cheaper.
 - With a `fast_unordered_map`, `*it` is a pair of references, as with [`fastmap`](bminus.md#fastset-and-fastmap). So `it->second = 5` works, but `auto e = *it` is no copy. `vibes::value_of(*it)` is one.
 - Each `fast` iterator holds a copy of its key. With strings of more than 15 characters, every `find`, `insert` and `++` may allocate, so `find` in a container with a few of them takes several times as long as in `std`. `contains`, `get`, `at` and `operator[]` copy nothing. A loop copies every key once, and `for_each` copies nothing.
+- Keys and values must not change the container they are in from their constructors, destructors or conversions, as in a cache whose elements add the ones they depend on. That loses elements or damages the table. `unordered` allows it, except from a hash function, a comparison or a destructor that `clear()` runs.
 - There are no buckets. `bucket_count()` is the number of elements the table has room for, and `bucket(key)` and iterators over one bucket don't exist.
 - `begin()` skips over empty cells, so repeatedly erasing the first element of a big table is slow. `unordered` doesn't have this problem.
 
@@ -263,7 +264,7 @@ These rules differ from the ones for [`fastset` and `fastmap`](bminus.md#fastset
 
 The container counts its erasures and its moves. An iterator remembers the count from when it last looked. If the count is the same, its place is still right. If not, it checks whether its key is still there, and searches for it only if it isn't.
 
-- **Its key was erased:** `*it` returns the iterator's own copy of the key for a set, and throws `std::out_of_range` for a map. `++it` goes on from the old place.
+- **Its key was erased:** `*it` returns the iterator's own copy of the key for a set, and throws `std::out_of_range` for a map. `++it` goes on from the old place. With strings, threads that share one such iterator must use `it.key()` instead of `*it`.
 - **Its key was erased and the table has grown since:** the place is lost, and `++it` gives `end()`.
 - **You insert during a loop:** if the table grows, the order changes, so the loop may skip or repeat elements.
 
@@ -321,7 +322,7 @@ The tests check most of these after random operations, in `tests/unordered/inspe
 - `bucket_count()` is exactly the number of elements at which an undisturbed table grows, so that the standard's formula, `max_load_factor() * bucket_count()`, is right. The bucket of a key follows from its home group and the last bits of its tag, or for number keys from its filter bit. So walking a bucket can skip most other keys in its groups without hashing them.
 - Equal keys should have equal hashes, but some programs call almost equal keys equal. The standard forbids that and promises nothing. libstdc++ keeps such keys apart only if it saves the hashes and compares them. It may not save those of a `noexcept` hash function, and among up to 20 elements it doesn't compare those of strings. Then it can take two such keys for one. We compare the hash as well, unless the key is a number or a string and both functions are the standard's (`keys_suffice`). Looking at `std::hash` alone isn't enough, because programs may specialise it for their own types.
 - Among up to 20 elements, a string of more than 128 characters is compared with every key and not hashed, table or not. Comparing mostly ends at the length or the first characters, but hashing reads all of them. libstdc++ does the same.
-- Without a table, `index_` has no memory and just counts the elements. The first insertion past `VIBES_MOST_WITHOUT_HASH` puts all of them in a table, which stays until the container is destroyed or assigned.
+- Without a table, `index_` has no memory and just counts the elements. The first insertion past `VIBES_MOST_WITHOUT_HASH`, or the second integer key, puts all of them in a table, which stays until the container is destroyed or assigned.
 - Erasures can lower that limit, so the table may be rebuilt or even grow while the formula says it can't. Iterators over one bucket must survive that. They go through the bucket in the order of the elements' addresses, and remember how buckets were numbered when they were made.
 - A pointer in the table also holds the element's number in its block, in its top 6 bits, which x86-64 doesn't use for addresses. The two together give the address of the block. So erasing changes the block without reading the element first, and elements need no room for the number. On other processors, the number is stored next to the pointer.
 - Erasing through an iterator must not throw. So the hash is stored with the element, unless the key is a plain number and hashing it can't throw.
