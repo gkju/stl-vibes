@@ -313,6 +313,18 @@ protected:
         return tree_.template seek_nearby<Inclusive>(c, k, comp_) ? c : bound<Inclusive>(k);
     }
 
+    // The same without a write, which bound_near() may need to put a leaf in order.
+    template<bool Inclusive>
+    cursor bound_unsorted(index l, int p, const Key& k) const noexcept requires(tree::lazy) {
+        if (tree_.small()) return bound_in_few<Inclusive>(k);
+        cursor c = past_end();
+        if (empty()) return c;
+        c.leaf = l;
+        c.pos = p;
+        tree_.template seek_unsorted<Inclusive>(c, k, comp_);
+        return c;
+    }
+
     static Mapped* values_of([[maybe_unused]] const tree& t, [[maybe_unused]] index l) noexcept {
         if constexpr (is_map) return t.mapped(l);
         else return nullptr;
@@ -711,10 +723,15 @@ private:
         if constexpr (unsorted) return look_again(core_, leaf_, pos_, key_, version_);
         else return look<false>(core_, leaf_, pos_, remembered());
     }
-    // One call for both cases, so that loops stay small.
-    [[gnu::noinline]] static spot look_again(const Core* core, index l, int p, Key k, std::size_t version) requires unsorted {
-        if (version == erased) return look<true>(core, l, p, k); // The key may be back.
-        return look<false>(core, l, p, k);
+    // One call for both cases, so that loops stay small. It can't put a leaf in order. If it could, Clang would read the
+    // container again at every step of a loop, because it sees too late that this is never called. GCC gains nothing
+    // from knowing, and checks the version more often in walks.
+#if defined(__clang__)
+    [[gnu::pure]]
+#endif
+    [[gnu::noinline]] static spot look_again(const Core* core, index l, int p, Key k, std::size_t version) noexcept requires unsorted {
+        const auto c = version == erased ? core->template bound_unsorted<true>(l, p, k) : core->template bound_unsorted<false>(l, p, k);
+        return {c.leaf, c.pos};
     }
     [[gnu::always_inline]] bool here_still() const noexcept {
         if constexpr (unsorted) return core_->tree_.keys(leaf_)[pos_] == key_;
@@ -730,12 +747,14 @@ private:
                 if (core_->tree_.small()) return set(nowhere, 0);
             }
         }
-        if (version_ == erased) [[unlikely]] {
-            *this = now();
-            if (leaf_ == nowhere) return *this;
-        }
-        const auto [l, p] = look<true>(core_, leaf_, pos_, key_);
+        const auto [l, p] = go_on(core_, leaf_, pos_, key_, version_);
         return set(l, p);
+    }
+    // The next element, in a leaf that is in order from then on.
+    [[gnu::noinline]] static spot go_on(const Core* core, index l, int p, Key k, std::size_t version) requires unsorted {
+        const spot next = look<true>(core, l, p, k);
+        if (version != erased || next.leaf == nowhere) return next;
+        return look<true>(core, next.leaf, next.pos, core->tree_.keys(next.leaf)[next.pos]); // That was only the one it meant.
     }
     // Two valid iterators of one container are equal if their keys are.
     [[gnu::always_inline]] bool same(const lazy_iterator& o) const requires unsorted {
@@ -745,8 +764,11 @@ private:
     [[gnu::always_inline]] bool must_look() const noexcept { return core_ && leaf_ != nowhere && version_ != core_->version_; }
     // Everything goes in by value, and nothing comes back but the answer. Otherwise GCC keeps the iterators of
     // a loop in memory, and each step takes up to twice as long.
+#if defined(__clang__)
+    [[gnu::pure]]
+#endif
     [[gnu::noinline]] static bool same_after_looking(const Core* a, index l, int p, Key k, std::size_t v,
-                                                     const Core* b, index m, int q, Key j, std::size_t w) requires unsorted {
+                                                     const Core* b, index m, int q, Key j, std::size_t w) noexcept requires unsorted {
         const auto refresh = [](const Core* core, index& leaf, int pos, Key& key, std::size_t version) {
             if (leaf == nowhere || version == core->version_) return;
             const spot at = look_again(core, leaf, pos, key, version);
@@ -756,11 +778,6 @@ private:
         refresh(a, l, p, k, v);
         refresh(b, m, q, j, w);
         return l == nowhere || m == nowhere ? l == m : k == j;
-    }
-    [[gnu::always_inline]] lazy_iterator now() const requires unsorted {
-        if (!must_look()) [[likely]] return *this;
-        const auto [l, p] = look_again(core_, leaf_, pos_, key_, version_);
-        return lazy_iterator(core_, l, p);
     }
     // Not inlined, and the key is passed by value: otherwise every comparison of
     // iterators carries a search, and loops that change nothing get slower.
@@ -921,7 +938,8 @@ private:
     // Unless the next element is easy to tell, the result only knows the key that it comes after. Most programs that
     // erase an element they have found drop the result, and shouldn't pay for a sorted leaf.
     iterator erase_here(const const_iterator& it) requires core::tree::lazy {
-        const auto [l, p] = it.place();
+        // After an erased element, a loop probably goes on. So the leaf gets in order here, or each step would search it.
+        const auto [l, p] = it.version_ == const_iterator::erased ? const_iterator::template look<true>(this, it.leaf_, it.pos_, it.key_) : it.place();
         const Key k = this->tree_.keys(l)[p];
         iterator next(this, l, p);
         next.version_ = iterator::erased;

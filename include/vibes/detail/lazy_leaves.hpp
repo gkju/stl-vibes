@@ -205,9 +205,11 @@ struct lazy_layout {
         return found ? std::countr_zero(found) : -1;
     }
     template<bool Inclusive>
-    static int rank(const leaf& l, Key q) noexcept {
-        return std::popcount(both(before_mask<Inclusive, dir>(l.keys.at, q), before_mask<Inclusive, dir>(l.keys.at + slots, q)) & alive(l));
-    }
+    static int rank(const leaf& l, Key q) noexcept { return std::popcount(before<Inclusive>(l, q) & alive(l)); }
+    // Where the least key is of those not before q, or with Inclusive of those after it. -1 if there is none.
+    template<bool Inclusive>
+    static int next(const leaf& l, Key q) noexcept { return least(l, alive(l) & ~before<Inclusive>(l, q)); }
+    static int first(const leaf& l) noexcept { return least(l, alive(l)); }
     // Reads call this as well. Nodes are never const themselves.
     static void order(const leaf& l) noexcept {
         if (l.keys.sorted) return;
@@ -258,6 +260,19 @@ private:
 
     static std::uint64_t both(std::uint32_t low, std::uint32_t high) noexcept { return low | std::uint64_t{high} << slots; }
     static std::uint64_t alive(const leaf& l) noexcept { return (std::uint64_t{1} << l.keys.count) - 1; }
+    template<bool Inclusive>
+    static std::uint64_t before(const leaf& l, Key q) noexcept {
+        return both(before_mask<Inclusive, dir>(l.keys.at, q), before_mask<Inclusive, dir>(l.keys.at + slots, q));
+    }
+    // Every round leaves only the keys before one of them. In random order that takes about four.
+    static int least(const leaf& l, std::uint64_t among) noexcept {
+        int p = -1;
+        while (among) {
+            p = std::countr_zero(among);
+            among &= before<false>(l, l.keys[p]);
+        }
+        return p;
+    }
 
     // The last key is the only one that isn't in its place. Programs that look at a set after each change get here, and
     // sorting everything would take several times as long.

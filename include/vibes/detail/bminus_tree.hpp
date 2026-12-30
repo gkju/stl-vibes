@@ -349,6 +349,27 @@ public:
         ++l.keys.count;
         ++size_;
     }
+    // seek_nearby() and seek() in one, for a tree. This leaves the order in the leaves alone, so nothing is written.
+    template<bool Inclusive, class Compare>
+    void seek_unsorted(cursor& c, const Key& k, const Compare& comp) const noexcept requires(lazy) {
+        if (!Inclusive && rest().leaves.holds(c.leaf)) {
+            const int p = Layout::find(at(c.leaf), k);
+            if (p >= 0) return void(c.pos = p);
+        }
+        walk_down<Inclusive>(c, k, code_of(k), comp);
+        c.pos = Layout::template next<Inclusive>(at(c.leaf), k);
+        if (c.pos >= 0) return;
+        int h = 0; // The next leaf, as in next_leaf().
+        while (h < height_ && c.slot[h] == inner_at(c.node[h]).keys.count) ++h;
+        if (h >= height_ || h == max_height) {
+            c.leaf = null;
+            c.pos = 0;
+            return;
+        }
+        c.leaf = inner_at(c.node[h]).children[c.slot[h] + 1];
+        while (h-- > 0) c.leaf = inner_at(c.leaf).children[0];
+        c.pos = Layout::first(at(c.leaf));
+    }
     // Whether the keys of a leaf are known to be in order.
     bool in_order(handle i) const noexcept requires(lazy) { return small() || at(i).keys.sorted; }
     bool can_erase_here(handle i) const noexcept requires(lazy) { return at(i).keys.count > leaf_least; }
