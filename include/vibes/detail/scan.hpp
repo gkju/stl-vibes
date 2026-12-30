@@ -97,16 +97,6 @@ T reduce_real(const T* a, const T* b, std::size_t n, T init) {
     return init;
 }
 
-// Shift by D elements across the entire ZMM, including the 128-bit lane
-// boundaries. The freed lanes take the last elements of 'prev'.
-template<int D, class T>
-__m512i shift_in(__m512i x, __m512i prev) {
-    constexpr int bytes = D * static_cast<int>(sizeof(T));
-    if constexpr (bytes % 8 == 0 && sizeof(T) == 8) return _mm512_alignr_epi64(x, prev, 8 - D);
-    else if constexpr (bytes % 4 == 0) return _mm512_alignr_epi32(x, prev, 16 - bytes / 4);
-    else return _mm512_alignr_epi8(x, _mm512_alignr_epi32(x, prev, 12), 16 - bytes);
-}
-
 template<class T>
 void differences(const T* a, T* out, std::size_t n) {
     auto prev = _mm512_setzero_si512();
