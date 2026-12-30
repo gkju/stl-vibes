@@ -7,14 +7,14 @@ Each part of a project starts as soon as it can: the original, both C++20 builds
 with its tests. All share 32 compilers through a jobserver. The profile is made by batch.py. A project waits for it after the original, and stops there if it does
 not reach 10%.
 
-It builds while batch.py, which has both locks then, lends it a turn, or while nobody holds or wants the bench lock. When that ends, everything but the
-running compilers is halted. When the last one has ended, or after 100 seconds, when those that still run are stopped, the lock is given up. At HH:MM everything stops. A build that was not finished goes on from there the next time.
+It builds while batch.py or builder.py, which have both locks then, lend it a turn, for about two minutes so that nobody's timings wait long, or while nobody holds or wants the bench lock. When that ends, everything but the
+running compilers is halted. When the last one has ended, or after 40 seconds, when those that still run are stopped, the lock is given up. At HH:MM everything stops. A build that was not finished goes on from there the next time.
 """
 import array, csv, fcntl, os, pathlib, signal, subprocess, sys, termios, time
 import study
 
 SWITCHES = 2 # At once, because each takes up to 7 GB, also while it stands still.
-AT_ONCE, JOBS, TURN, LATE = 12, 32, 540, 100
+AT_ONCE, JOBS, TURN, LATE = 12, 32, 85, 40
 COMPILERS = {'cc1plus', 'cc1', 'as', 'ld', 'ld.bfd', 'ld.gold', 'collect2', 'lto1', 'lto-wrapper', 'g++', 'gcc', 'c++', 'cc', 'ldc2', 'ldmd2', 'ar', 'ranlib', 'sleep'} # The last because cxx.sh waits for memory with it.
 
 
