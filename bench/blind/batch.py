@@ -10,7 +10,7 @@ swapped, and the processors without a lane, the other thread of each lane's core
 std also runs once alone for each program, target and group of cores. If the median of std beside other programs is not within 5% of that, all blocks of the
 program made beside others are left out, and it is timed again with nothing beside it. That looks at the times of std only, never at a speedup.
 
-While pool.py runs, every other turn is lent to it for its builds. Both locks are given up between blocks after about seven minutes. Results of finished blocks are kept in times/PACKAGE.jsonl, so this can be stopped and started again.
+While pool.py runs, every other turn and what is left of the others is lent to it for its builds. Both locks are given up between blocks after about seven minutes. Results of finished blocks are kept in times/PACKAGE.jsonl, so this can be stopped and started again.
 """
 import collections, contextlib, csv, fcntl, json, os, pathlib, random, statistics, sys, tempfile, threading, time
 import pool, study
@@ -252,13 +252,16 @@ def main():
                     os.sched_setaffinity(0, range(os.cpu_count()))
                     study.profile_all(work, profiles, contextlib.nullcontext())
                     os.sched_setaffinity(0, {0, 1})
+                before = time.monotonic()
                 todo, room = to_time(work, named, lanes), min(BUILD - (time.monotonic() - began), end - time.time() - 110, study.until_quiet() - 110)
-                if (not built or not todo) and (work.work / 'wants').exists() and pool_runs(work) and room > 60:
-                    built = True
-                    lend(work, room)
-                elif todo and time.monotonic() < stop.at:
+                if todo and (built or not (work.work / 'wants').exists() or not pool_runs(work)) and time.monotonic() < stop.at:
                     built = False
                     one_turn(work, lanes, todo, rng)
+                    todo = to_time(work, named, lanes)
+                    room -= time.monotonic() - before
+                if (work.work / 'wants').exists() and pool_runs(work) and room > 60:
+                    built = True
+                    lend(work, room)
         print(time.strftime('%H:%M:%S'), 'left:', *(f"{p.package}/{p.job['name']}:{len(p.missing)}{'a' if p.off else ''}" for p in todo), flush=True)
         time.sleep(1)
         study.let_others(study.BENCH_LOCK)
