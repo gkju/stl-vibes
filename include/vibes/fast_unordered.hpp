@@ -710,9 +710,9 @@ class kept_key<std::string> {
     char* far_ = nullptr;
     mutable std::string* shown_ = nullptr; // For those who want to see a std::string.
 
-    // Every string has a buffer of at least 16 bytes, apart from those of libstdc++'s old ABI. libc++ tells the
-    // address sanitizer which bytes are in use.
-#if (defined(__GLIBCXX__) && !_GLIBCXX_USE_CXX11_ABI) || VIBES_WATCHED_ADDRESSES
+    // Every string has a buffer of at least 16 bytes, apart from those of libstdc++'s old ABI and of libc++ on
+    // 32-bit systems. libc++ tells the address sanitizer which bytes are in use.
+#if (defined(__GLIBCXX__) && !_GLIBCXX_USE_CXX11_ABI) || (defined(_LIBCPP_VERSION) && SIZE_MAX < UINT64_MAX) || VIBES_WATCHED_ADDRESSES
     static constexpr bool all_have_room = false;
 #else
     static constexpr bool all_have_room = true;
