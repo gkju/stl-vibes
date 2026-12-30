@@ -31,14 +31,14 @@ The limits of the filters come from a Ryzen 9950X3D. Below them `std` was faster
 
 ## Results
 
-These are preliminary: a shared cloud machine with an Ice Lake Xeon, GCC 15.2 and Clang 21.1, `-O3`, no cycle counts. Rows of a few nanoseconds move by 10% and more between runs. The numbers are the time of `std` over ours, so above 1 is faster. The single operations under "now" are medians of four runs.
+These are preliminary: a shared cloud machine with an Ice Lake Xeon, GCC 15.2 and Clang 21.1, `-O3`, no cycle counts. Rows of a few nanoseconds move by 10% and more between runs. The numbers are the time of `std` over ours, so above 1 is faster. All are medians of four runs, except the classic programs.
 
 Averages over all sizes, 4 to 100,000 elements, GCC / Clang:
 
 | | v2 before | v2 now | v3 before | v3 now | v4 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Operations on containers | 1.73 / 1.75 | 2.04 / 1.95 | 1.71 / 1.75 | 2.36 / 2.20 | 2.84 / 2.36 |
-| Algorithms | 1.0 / 1.0 | 1.0 / 1.0 | 1.0 / 1.0 | 2.0 / 2.2 | 2.2 / 2.2 |
+| Operations on containers | 1.9 / 2.2 | 2.3 / 2.5 | 1.9 / 2.1 | 2.8 / 2.8 | 3.3 / 3.0 |
+| Algorithms | 1.0 / 1.0 | 1.0 / 1.0 | 1.0 / 1.0 | 1.7 / 1.7 | 2.2 / 2.3 |
 | [Classic programs](../classic/README.md), `vibes::`, GCC only | 1.48 | 1.56 | 1.48 | 1.75 | 1.79 |
 | The same with the fast containers | 1.51 | 1.57 | 1.52 | 1.75 | 1.85 |
 
@@ -48,17 +48,17 @@ Single operations with v3, again averages over all sizes:
 
 | Operation | GCC before | GCC now | Clang before | Clang now |
 | --- | ---: | ---: | ---: | ---: |
-| `set<int>` lookup | 1.8 | 5.4 | 1.8 | 4.0 |
-| `map<int64_t, …>` lookup | 1.7 | 2.8 | 1.9 | 2.2 |
-| `unordered_set<int>` lookup | 1.7 | 5.4 | 2.6 | 5.5 |
-| `unordered_map<int64_t, …>` lookup | 2.6 | 5.4 | 2.5 | 5.6 |
-| The same, each lookup waiting for the one before | 1.0 | 1.5 | 1.2 | 2.0 |
-| `sort` of random `int` / `double` | 1.0 | 9.2 / 4.9 | 1.0 | 9.3 / 4.9 |
-| `nth_element` of random `int` / `double` | 1.0 | 9.0 / 4.8 | 1.0 | 8.7 / 4.7 |
+| `set<int>` lookup | 1.9 | 7.1 | 2.2 | 5.0 |
+| `map<int64_t, …>` lookup | 1.8 | 5.8 | 2.0 | 2.9 |
+| `unordered_set<int>` lookup | 2.2 | 4.7 | 3.3 | 9.1 |
+| `unordered_map<int64_t, …>` lookup | 3.6 | 4.8 | 2.6 | 6.2 |
+| The same, each lookup waiting for the one before | 1.2 | 1.8 | 1.6 | 2.5 |
+| `sort` of random `int` / `double` | 1.0 | 8.2 / 4.1 | 1.0 | 7.8 / 4.7 |
+| `nth_element` of random `int` / `double` | 1.0 | 8.0 / 4.4 | 1.0 | 7.3 / 4.9 |
 | `copy_if` of `int` / `double` | 1.0 | 5.7 / 4.7 | 1.0 | 6.0 / 5.2 |
-| `min_element` of `int` / `double` | 1.0 | 2.2 / 2.1 | 1.0 | 2.5 / 2.2 |
-| `find` of an absent `int` / `double` | 1.0 | 1.4 / 1.3 | 1.1 | 2.5 / 2.1 |
-| `lower_bound` in `int` / `double` | 1.0 | 2.7 / 2.4 | 1.0 / 1.1 | 1.5 / 2.7 |
+| `min_element` of `int` / `double` | 1.0 | 2.2 / 2.2 | 1.0 | 2.1 / 2.0 |
+| `find` of an absent `int` / `double` | 1.0 | 1.4 / 1.4 | 1.0 | 2.4 / 1.8 |
+| `lower_bound` in `int` / `double` | 1.0 | 2.9 / 2.4 | 1.0 | 1.3 / 2.6 |
 
 ### On a Zen 5
 
@@ -72,6 +72,8 @@ A Ryzen 9 9950X3D with the same compilers and `-march=x86-64-v3`, medians of thr
 | `find` of numbers in `unordered_*`, before over now | 1.8 to 3.8 | 1.6 to 2.5 |
 | Random lookups in `set` and `map` of 8-byte numbers, from 100 elements, before over now | 1.3 to 7.5 | 1.04 to 2.1 |
 
+The containers of these runs were filled with evenly spaced keys, whose order the processor learns. In the cloud that made growing look up to twice as fast for `std` as random keys do, so the first two rows probably understate ours. The benchmark uses random keys now.
+
 A `std` that branches is slow on random values. Against a loop without branches the filters and `lower_bound` gain less.
 
 ## What loses
@@ -80,7 +82,6 @@ With v3:
 
 - **Very short ranges.** With about five elements `find`, `find_if`, `mismatch`, `is_sorted` and `min_element` pay up to 1.5 ns for the question which code to use (0.7 to 0.9). `find` for a byte that is there gives 0.7 to 0.9 with v2 too, where it is `std::find`.
 - **Keys that are already sorted.** Up to about 50 elements of 8 bytes `sort` takes 0.5 to 0.9 of `std`'s speed, at most some 40 ns. `nth_element` does up to about 100 elements, and 0.85 to 1.0 above. Mostly sorted 8-byte keys sort at 0.9 to 1.0.
-- **`lower_bound` in 100,000 bytes with Clang**, 0.7. So many bytes have few distinct values.
 
 On the Zen 5, with v3:
 
