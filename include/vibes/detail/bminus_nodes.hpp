@@ -890,7 +890,9 @@ struct few_layout {
     // at their end. They start with the address of the functions for that, which the last of the rooms marks, because
     // it is never the one before.
     static constexpr std::uintptr_t mark = 7;
-    struct earlier { void* block; int room; };
+    // made counts the elements that have memory: those in the list, the free ones, and those that are being made
+    // or destroyed meanwhile. There are never more than cells, so each of them can be listed.
+    struct earlier { void* block; int room, made; };
     static bool alone(void* b) noexcept { return (before(b) & mark) == mark; }
     static const void* code_of(void* b) noexcept { return reinterpret_cast<const void*>(before(b) - mark); }
     static constexpr std::size_t earlier_at(int room) noexcept { return round(places_at(room), alignof(earlier)); }
@@ -947,7 +949,7 @@ struct few_layout {
     }
     static void fill_alone(void* b, int room, void* old, int old_room, const void* code) noexcept {
         ::new (b) std::uintptr_t(reinterpret_cast<std::uintptr_t>(code) | mark);
-        ::new (static_cast<void*>(&earlier_of(b, room))) earlier{old, old_room};
+        ::new (static_cast<void*>(&earlier_of(b, room))) earlier{old, old_room, old ? earlier_of(old, old_room).made : 0};
     }
 
     static void copy_keys(slot* to, const slot* from, int n) noexcept {

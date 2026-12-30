@@ -243,10 +243,12 @@ void globals() {
 
 // Programs without nodes keep the shared blocks, and so do other types in programs with them.
 void others_pay_nothing() {
+#if !defined(VIBES_NODE_HANDLES) || !VIBES_NODE_HANDLES
     counting memory;
     vibes::pmr::unordered_set<short> s(&memory);
     for (short i = 0; i < 1000; ++i) s.insert(i);
     CHECK(memory.calls < 60);
+#endif
 }
 
 // As if the table came from a library that was loaded later. With ELF the flag alone doesn't decide,

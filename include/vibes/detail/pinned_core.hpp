@@ -1022,6 +1022,7 @@ protected:
         if (tree_.small()) {
             c.leaf = nullptr;
             c.pos = static_cast<int>(it.cell_ - tree_.list());
+            --tree_.made();
         } else {
             c.leaf = it.item_->home;
             c.pos = static_cast<int>(it.cell_ - static_cast<leaf*>(c.leaf)->items.at);
@@ -1066,7 +1067,8 @@ protected:
             leave();
             put(c, e);
         }
-        if (!tree_.small()) tree_.drop_spare(alloc_);
+        if (tree_.small()) ++tree_.made();
+        else tree_.drop_spare(alloc_);
         return {here(c), true};
     }
     void destroy(link* e) noexcept {

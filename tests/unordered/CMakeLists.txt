@@ -38,6 +38,7 @@ endforeach()
 foreach(part RANGE 2)
   unordered_test(nested ${part} "" ${VIBES_VECTOR})
   unordered_test(nested ${part} "_scalar" -DVIBES_DISABLE_SIMD)
+  unordered_test(nested ${part} "_lone" ${VIBES_VECTOR} -DVIBES_NODE_HANDLES=1) # As in programs that use node handles.
   unordered_test(nodes ${part} "" ${VIBES_VECTOR})
   unordered_test(nodes ${part} "_scalar" -DVIBES_DISABLE_SIMD)
 endforeach()

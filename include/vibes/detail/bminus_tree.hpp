@@ -905,7 +905,7 @@ public:
     }
 
     // The same with every element in memory of its own, for programs that use node handles.
-    // rest_ has free elements, never more than fit in the list. A container decides when it
+    // rest_ has free elements. A container decides when it
     // gets its first memory, and its memory remembers that, so that moving or destroying a
     // container without any takes no extra step.
     bool alone() const noexcept requires(pinned) {
@@ -942,14 +942,19 @@ public:
         if (small() && room_ == 0) return static_cast<const alone_code<Allocator>*>(nodes::wanted_code<typename Layout::template nodes<Allocator>>());
         return alone() ? code_for(alloc) : nullptr;
     }
+    // How many elements the small form has memory for. Whoever brings one or takes one away changes it.
+    int& made() noexcept requires(pinned) { return few::earlier_of(root_, room_).made; }
     // As prepare_few(). Without fresh the element comes from elsewhere, and only needs a place
-    // in the list. That may leave no room for the free ones.
+    // in the list.
     template<class Allocator>
     VIBES_RARE bool prepare_alone(const Allocator& alloc, bool fresh) requires(pinned) {
         using memory = lone<typename few::element>;
         while (small()) {
-            if (fresh && rest_) return false;
-            if (size_ == room_) {
+            if (rest_) {
+                if (!fresh) drop_spare(alloc);
+                return false;
+            }
+            if (room_ == 0 || made() == room_) {
                 if (few::fits && room_ < few::limit) grow_few<true>(alloc, few::room_after(room_));
                 else plant(alloc);
             } else if (fresh) {
@@ -957,9 +962,12 @@ public:
                     const allocating<Allocator> now(*this);
                     return memory::allocate(alloc);
                 }();
-                if (small() && (rest_ || size_ == room_)) memory::deallocate(alloc, p); // The allocator used the container.
-                else give_element(p);
-            } else return drop_spare(alloc), false;
+                if (small() && (rest_ || room_ == 0 || made() == room_)) memory::deallocate(alloc, p); // The allocator used the container.
+                else {
+                    if (small()) ++made();
+                    give_element(p);
+                }
+            } else return false;
         }
         return true;
     }
@@ -969,7 +977,10 @@ public:
     void drop_spare(const Allocator& alloc) noexcept requires(pinned) {
         free_place* spare = nullptr;
         if (!small()) spare = rest().more.elements.one_free();
-        else if (rest_) spare = static_cast<free_place*>(take_element());
+        else if (rest_) {
+            spare = static_cast<free_place*>(take_element());
+            --made();
+        }
         if (spare) lone<typename few::element>::deallocate(alloc, spare);
     }
     // Memory for the first n elements, of a container without any.
@@ -979,6 +990,7 @@ public:
             const allocating<Allocator> now(*this);
             void* p = lone<typename few::element>::allocate(alloc);
             if (now.disturbed()) return lone<typename few::element>::deallocate(alloc, p);
+            ++made();
             give_element(p);
         }
     }
