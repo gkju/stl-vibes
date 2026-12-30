@@ -889,8 +889,16 @@ protected:
     std::pair<iterator, bool> insert_at(Find find, const Key& k, Args&&... args) {
         cursor c;
         if (find(c, k)) return {here(c), false};
+#if defined(__clang__)
+        return add_apart(c, find, std::forward<Args>(args)...);
+#else
         return add<false>(c, find, std::forward<Args>(args)...);
+#endif
     }
+    // Searching and adding together are too large for Clang to inline, and the iterator of a key
+    // that is there then comes back through memory. GCC's insertions would get slower.
+    template<class Find, class... Args>
+    VIBES_OUT_OF_LINE std::pair<iterator, bool> add_apart(cursor& c, Find& find, Args&&... args) { return add<false>(c, find, std::forward<Args>(args)...); }
     template<class Find, class... Args>
     std::pair<iterator, bool> emplace_at(Find find, Args&&... args) {
         // When the arguments contain the key, look before constructing anything.
