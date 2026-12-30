@@ -561,6 +561,20 @@ def others(source):
     return found
 
 
+def as_compiled(path, target):
+    """Writes the compile commands with the standard that cxx.sh adds, because the tool would read the source as another one without it."""
+    commands = json.loads(path.read_text())
+    for entry in commands:
+        words = shlex.split(entry.pop('command')) if 'command' in entry else entry['arguments']
+        if words[0].endswith('++'):
+            standard = next((word[5:] for word in reversed(words) if word.startswith('-std=')), '')
+            if not re.fullmatch(r'(c|gnu)\+\+2[0-9a-c]', standard):
+                words.append('-std=c++20' if standard.startswith('c++') else '-std=gnu++20')
+        entry['arguments'] = words
+    target.write_text(json.dumps(commands))
+    return target
+
+
 def apply_tool(study, package, kind, options, leave):
     """Switches a new copy of the source. Returns what happened, and the files that changed."""
     source, tree = study.work / 'projects' / package / 'source', study.work / 'trees' / package / kind
@@ -569,11 +583,12 @@ def apply_tool(study, package, kind, options, leave):
     commands = study.work / 'builds' / package / 'cxx20-v3' / 'out'
     logs = study.folder('switched', package, kind)
     (logs / 'log').unlink(missing_ok=True)
+    seen = as_compiled(commands / 'compile_commands.json', logs / 'compile_commands.json')
     # The build folder is there for generated headers and compile_commands.json, and is not to be changed.
     done = sandbox(study, package, f'{kind}-v3', shlex.join(
         ['/study/tool/build/element-pointers', '--apply', '-p', '/study/ready', '--root=/study/src', '--vibes=/study/vibes', f'-j={jobs()}', *options,
          *(f'--leave={path}' for path in others(source) + leave)]),
-        layers=['llvm'], binds=['--ro-bind', study.work / 'tool', '/study/tool', '--ro-bind', commands, '/study/ready',
+        layers=['llvm'], binds=['--ro-bind', study.work / 'tool', '/study/tool', '--ro-bind', commands, '/study/ready', '--ro-bind', seen, '/study/ready/compile_commands.json',
                                 '--ro-bind', commands, '/study/build', '--bind', tree, '/study/src'],
         env={'PATH': '/usr/bin:/usr/sbin'}, log=logs / 'log', limit=TOOL_LIMIT, pause=True)
     difference = subprocess.run(['diff', '-ru', '--no-dereference', source, tree], capture_output=True, text=True, errors='replace').stdout

@@ -73,3 +73,5 @@ Every report gives the number of projects listed, how many reach 10%, all result
 30 December 2026, before SFCGAL and vcflib were built: SFCGAL asks for a library of Boost that consists of headers only since version 1.89, so a small CMake file stands for it. vcflib has to be told where a library is installed.
 
 30 December 2026, after the first timings of BamTools: `bamtools sort` writes its temporary files beside its input. Three copies ran at once and overwrote each other's files, so some of them crashed, those with `std` included. All ten blocks of the sort were left out and are repeated. Every run now has a folder of inputs of its own.
+
+30 December 2026, before mold was switched or timed: the switching tool now reads every file as the C++ standard that it is compiled as. CMake leaves that option out where the compiler wrapper already adds it, so the tool read mold as C++17, and 432 of its 552 files had errors. The projects switched before (BamTools, Ceres and Binaryen) were read without an error and stay as they are.
