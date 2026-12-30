@@ -212,6 +212,11 @@ constexpr bool equal(I first, I last, J second) {
         if (!std::is_constant_evaluated()) return detail::same_bits(first, last, second);
     }
 #endif
+#if defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 210000
+    // Its std::equal for bits is wrong if the ranges start at different places in a word. With a predicate it is a plain loop.
+    if constexpr (detail::bit_range<I> && detail::bit_range<J>)
+        return std::equal(first, last, second, [](bool a, bool b) { return a == b; });
+#endif
     return std::equal(first, last, second);
 }
 

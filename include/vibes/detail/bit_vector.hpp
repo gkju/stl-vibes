@@ -17,12 +17,14 @@
 #define VIBES_BIT_VECTOR 0
 #endif
 
-#if VIBES_BIT_VECTOR
 namespace vibes::detail {
-
 template<class I>
 concept bit_range = std::same_as<I, std::vector<bool>::iterator> ||
                     std::same_as<I, std::vector<bool>::const_iterator>;
+} // namespace vibes::detail
+
+#if VIBES_BIT_VECTOR
+namespace vibes::detail {
 
 using bit_word = std::remove_cvref_t<decltype(*std::vector<bool>::const_iterator{}._M_p)>;
 inline constexpr unsigned word_bits = 8 * sizeof(bit_word);
