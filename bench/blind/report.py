@@ -112,6 +112,8 @@ def outcome(work, package, kind, target):
         return row | {'outcome': 'tool failed'}
     if not switched['lines']:
         return row | {'outcome': 'nothing switched'}
+    if build not in builds and builds.get(f'{kind}-v3', {}).get('result', 'ok') == 'ok':
+        return row | {'outcome': 'to do'}
     if builds.get(build, {}).get('result') != 'ok':
         return row | {'outcome': 'does not build'}
     base, runs = builds[f'cxx20-{target}'], rows_of(work / 'times' / f'{package}.csv')

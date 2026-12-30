@@ -5780,5 +5780,86 @@
    ],
    "repeat": 124
   }
+ ],
+ "libvcflib": [
+  {
+   "folder": "/study/build",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {
+    "OMP_NUM_THREADS": "1"
+   },
+   "name": "vcffilter scaffold612.vcf",
+   "commands": [
+    [
+     "/study/build/vcffilter",
+     "-f",
+     "DP > 10",
+     "/study/src/samples/scaffold612.vcf"
+    ]
+   ]
+  },
+  {
+   "folder": "/study/build",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {
+    "OMP_NUM_THREADS": "1"
+   },
+   "name": "vcffilter sample.vcf",
+   "commands": [
+    [
+     "/study/build/vcffilter",
+     "-f",
+     "DP > 10",
+     "/study/src/samples/sample.vcf"
+    ]
+   ],
+   "repeat": 566
+  }
+ ],
+ "cvc4": [
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "name": "cvc4 bmc-ibm-1.smtv1.smt2",
+   "commands": [
+    [
+     "/study/build/bin/cvc4",
+     "/study/src/test/regress/regress3/bmc-ibm-1.smtv1.smt2"
+    ]
+   ],
+   "repeat": 2
+  },
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "name": "cvc4 friedman_n6_i4.smtv1.smt2",
+   "commands": [
+    [
+     "/study/build/bin/cvc4",
+     "/study/src/test/regress/regress3/friedman_n6_i4.smtv1.smt2"
+    ]
+   ],
+   "repeat": 3
+  },
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "name": "cvc4 bmc-ibm-5.smtv1.smt2",
+   "commands": [
+    [
+     "/study/build/bin/cvc4",
+     "/study/src/test/regress/regress3/bmc-ibm-5.smtv1.smt2"
+    ]
+   ],
+   "repeat": 3
+  }
  ]
 }
