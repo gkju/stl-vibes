@@ -13,7 +13,8 @@ running compilers is halted. When the last one has ended, or after 100 seconds, 
 import array, csv, fcntl, os, pathlib, signal, subprocess, sys, termios, time
 import study
 
-AT_ONCE, JOBS, TURN, LATE = 12, 32, 540, 100
+AT_ONCE, JOBS, SWITCHES = 2 # At once, because each takes up to 7 GB, also while it stands still.
+TURN, LATE = 12, 32, 540, 100
 COMPILERS = {'cc1plus', 'cc1', 'as', 'ld', 'ld.bfd', 'ld.gold', 'collect2', 'lto1', 'lto-wrapper', 'g++', 'gcc', 'c++', 'cc', 'ldc2', 'ldmd2', 'ar', 'ranlib', 'sleep'} # The last because cxx.sh waits for memory with it.
 
 
@@ -160,9 +161,12 @@ def main():
                 since = time.monotonic()
                 go_on()
             while ready and len(running) < AT_ONCE and (len(running) < 2 or study.memory()[0]['available_mb'] > 20480):
-                step = ready.pop(0)
+                step = next((step for step in ready if step[0] != 'switch' or sum(other[0] == 'switch' for other in running.values()) < SWITCHES), None)
+                if not step:
+                    break
+                ready.remove(step)
                 print(time.strftime('%H:%M:%S'), *step, flush=True)
-                running[subprocess.Popen([sys.executable, study.HERE / 'study.py', step[0], '--until', until, work.work, *step[1:]], env=environment)] = step
+                running[subprocess.Popen([sys.executable, study.HERE / 'study.py', step[0], '--until', until, work.work, *step[1:]], env=environment | ({'STUDY_JOBS': str(JOBS // SWITCHES - 2)} if step[0] == 'switch' else {}))] = step
                 cpus = None
             wanted = study.ALL
             if wanted == study.FEW:
