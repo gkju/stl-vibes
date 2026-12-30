@@ -204,7 +204,7 @@ The [roadmap](ROADMAP.md) has the details.
 | [samplesort.hpp](include/vibes/samplesort.hpp) | `vibes::samplesort`, in place, for 32- and 64-bit keys. On one thread `sort` is faster |
 | [parallel_sort.hpp](include/vibes/parallel_sort.hpp) | `vibes::parallel_sort`, the same on several threads. Worth it from about a million keys |
 
-Ordered containers, `unordered_set` and `unordered_map` also have `count_present`, which looks up many keys at once. See the [lookup study](bench/uarch/README.md).
+Ordered containers, `unordered_set` and `unordered_map` also have `count_present`, which looks up many keys at once. With 16 million integer keys on a Zen 5 it took 67 to 78% less time than single lookups.
 
 </details>
 

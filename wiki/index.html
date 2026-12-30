@@ -1164,7 +1164,7 @@ Key">Anything else</td>
 <li><strong>Measured</strong> on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs. For multisets at most two other cores were busy, for multimaps up to 3.5. The numbers for 4 and 16 elements are from a later run with the short blocks, on a busier machine.</li>
 <li><strong>Don't rely on the multimaps of 1,024 elements</strong> with different keys or strings. With GCC, most of those numbers differ by more than half between runs. So does about a third of them for strings in a multimap of 4 and for a few multisets of 4 and 16. The columns ending in <code>_spread</code> show the largest result divided by the smallest, for every number.</li>
 <li><strong>Not measured yet:</strong> a million elements, and for multisets all keys equal at 65,536. From 1,024 elements on, nothing was timed again after the short blocks were added.</li>
-<li><strong>All results</strong> are in <a href="https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results/multi.csv"><code>multi.csv</code></a>.</li>
+<li><strong>All results</strong> are in <a href="https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/ordered/results/multi.csv"><code>multi.csv</code></a>.</li>
 </ul>
 </details>
 <details>
@@ -1313,7 +1313,7 @@ Watch out for"><strong>Reading can move keys</strong></td>
 </tbody>
 </table></div>
 <p>It needs AVX-512 and numbers or pointers of 4 or 8 bytes with <code>std::less</code> or <code>std::greater</code>. With other keys, such as strings, it is the same as <code>fastfastset</code>.</p>
-<p>A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there. These are the medians of three rounds in <a href="https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/write-heavy.csv"><code>write-heavy.csv</code></a>, and other work ran on the machine:</p>
+<p>A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there. These are the medians of three rounds in <a href="https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/ordered/results/write-heavy.csv"><code>write-heavy.csv</code></a>, and other work ran on the machine:</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -2061,7 +2061,7 @@ Case"><code>size()</code> after every 18th change, 1,024 keys</td>
 </tr>
 </tbody>
 </table></div>
-<p>These numbers are from before the leaves moved their keys with vector instructions. In a <a href="https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/write-heavy.csv">later run</a>, adding in random order took 27 to 30% less in the fast versions, and removing one and adding one 35 to 46% less. <code>vibes::set</code> has not been timed again at this size.</p>
+<p>These numbers are from before the leaves moved their keys with vector instructions. In a <a href="https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/ordered/results/write-heavy.csv">later run</a>, adding in random order took 27 to 30% less in the fast versions, and removing one and adding one 35 to 46% less. <code>vibes::set</code> has not been timed again at this size.</p>
 <p>The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why lookups that wait for each other gain much less than the second row.</p>
 <details>
 <summary>Where they lose</summary>
@@ -2295,7 +2295,7 @@ Case">Walking a sorted array</td>
 <li><strong>A tree of separate nodes has it easy here.</strong> Its iterator is a pointer that stays right, so a change costs it nothing. <code>fastset</code> has to check, and sometimes search.</li>
 <li><strong>Erasing while walking</strong> pays off in <code>fastset</code> only for large sets. <code>vibes::set</code> is ahead of <code>std::set</code> at every size.</li>
 <li>With Clang, looking close by first made that walk slower for 32-bit keys: 6.6 to 12 ns with 16 keys, and 18 to 21 with 1,024. In return, <code>++</code> after one added key takes less than half as long from 1,024 keys on.</li>
-<li>The rows with 16 keys are in <a href="https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/iterators-small-gcc.csv"><code>iterators-small-gcc.csv</code></a>, measured after sets of few keys got their own form. The others are in <a href="https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/iterators-gcc.csv"><code>iterators-gcc.csv</code></a>, from before it. Both have maps too.</li>
+<li>The rows with 16 keys are in <a href="https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/ordered/results/iterators-small-gcc.csv"><code>iterators-small-gcc.csv</code></a>, measured after sets of few keys got their own form. The others are in <a href="https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/ordered/results/iterators-gcc.csv"><code>iterators-gcc.csv</code></a>, from before it. Both have maps too.</li>
 </ul>
 </details>
 <details>
@@ -2852,7 +2852,7 @@ Operation">Memory</td>
 <h3>In whole programs</h3>
 <ul>
 <li><strong>bedtools</strong>, a real program that compares pieces of the genome, runs 1.24× as fast as with <code>std::map</code> after replacing one map. <code>fastmap</code> gives 1.04×. Half of its lookups are for the same 7 keys, and the tool picked a dense map. It never needs the order, so a hash table would do too.</li>
-<li><strong>SymEngine, GEOS, Gmsh and Ninja</strong> gain nothing from knowing the keys. With the plain tree they run 1.33×, 1.03×, 1.03× and 1.02× as fast as with std. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/distribution/analysis/README.md">analysis</a> shows why, with plots.</li>
+<li><strong>SymEngine, GEOS, Gmsh and Ninja</strong> gain nothing from knowing the keys. With the plain tree they run 1.33×, 1.03×, 1.03× and 1.02× as fast as with std. The <a href="https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/distribution/analysis/README.md">analysis</a> shows why, with plots.</li>
 <li><strong>Infomap</strong>, a network analysis program, hardly uses ordered containers, so there is nothing to gain.</li>
 <li><strong>Textbook algorithms</strong> that keep random numbers in a set gain the most:</li>
 </ul>
@@ -4481,7 +4481,7 @@ Job"><code>fill</code>, <code>transform</code>, <code>accumulate</code></td>
 </details>
 <details>
 <summary>What was measured so far</summary>
-<p>How many times as fast as GCC's <code>std::</code> version and as a plain loop, for <code>uint32_t</code> on the Ryzen 9 9950X3D. Medians of five repetitions, from the <a href="https://github.com/gkju/stl-vibes/blob/main/bench/sequence/results/9950x3d.csv">recorded timings</a>. They are from before the versions for floats and lambdas:</p>
+<p>How many times as fast as GCC's <code>std::</code> version and as a plain loop, for <code>uint32_t</code> on the Ryzen 9 9950X3D. Medians of five repetitions, from the <a href="https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/sequence/results/9950x3d.csv">recorded timings</a>. They are from before the versions for floats and lambdas:</p>
 <div class="scroll"><table>
 <thead>
 <tr>

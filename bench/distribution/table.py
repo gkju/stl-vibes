@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Print a Markdown table of nanoseconds, or with --against TYPE of speedups over it.
 
-    table.py results/gcc-u32.csv --n 65536 --operations insert,find_hit,replace [--against fast]
+    table.py results.csv --n 65536 --operations insert,find_hit,replace [--against fast]
 """
 import argparse, csv
 

@@ -9,9 +9,6 @@ import struct
 import subprocess
 
 from compare import write_summary
-
-import sys
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "uarch"))
 from guard import guarded
 
 ROOT = Path(__file__).resolve().parents[2]

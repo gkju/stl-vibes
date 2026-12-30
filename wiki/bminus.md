@@ -195,7 +195,7 @@ Multisets of 32-bit keys, where each key occurs 4 times. Nanoseconds each, GCC, 
 - **Measured** on one core of a Ryzen 9 9950X3D under WSL, on 27 and 28 December 2026, with libstdc++ 15.2 and EASTL 3.27.01. Each number is the median of three separate runs. For multisets at most two other cores were busy, for multimaps up to 3.5. The numbers for 4 and 16 elements are from a later run with the short blocks, on a busier machine.
 - **Don't rely on the multimaps of 1,024 elements** with different keys or strings. With GCC, most of those numbers differ by more than half between runs. So does about a third of them for strings in a multimap of 4 and for a few multisets of 4 and 16. The columns ending in `_spread` show the largest result divided by the smallest, for every number.
 - **Not measured yet:** a million elements, and for multisets all keys equal at 65,536. From 1,024 elements on, nothing was timed again after the short blocks were added.
-- **All results** are in [`multi.csv`](https://github.com/gkju/stl-vibes/tree/main/bench/ordered/results/multi.csv).
+- **All results** are in [`multi.csv`](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/ordered/results/multi.csv).
 
 </details>
 
@@ -284,7 +284,7 @@ Two rules differ from `fastfastset`:
 
 It needs AVX-512 and numbers or pointers of 4 or 8 bytes with `std::less` or `std::greater`. With other keys, such as strings, it is the same as `fastfastset`.
 
-A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there. These are the medians of three rounds in [`write-heavy.csv`](https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/write-heavy.csv), and other work ran on the machine:
+A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there. These are the medians of three rounds in [`write-heavy.csv`](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/ordered/results/write-heavy.csv), and other work ran on the machine:
 
 | | `std::set` | `fastfastset` | `fastwriteset` |
 |---|---|---|---|
@@ -472,7 +472,7 @@ A million random 32-bit keys in a set, GCC, nanoseconds each:
 | Remove one, add one (each) | 524 | 612 | 127 | 72 | 65 |
 | Bytes for each key | 48 | 48 | 35 | 8 | 8 |
 
-These numbers are from before the leaves moved their keys with vector instructions. In a [later run](https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/write-heavy.csv), adding in random order took 27 to 30% less in the fast versions, and removing one and adding one 35 to 46% less. `vibes::set` has not been timed again at this size.
+These numbers are from before the leaves moved their keys with vector instructions. In a [later run](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/ordered/results/write-heavy.csv), adding in random order took 27 to 30% less in the fast versions, and removing one and adding one 35 to 46% less. `vibes::set` has not been timed again at this size.
 
 The CPU can work on several separate lookups at once if it doesn't have to guess the way down the tree. That is why lookups that wait for each other gain much less than the second row.
 
@@ -520,7 +520,7 @@ Nanoseconds each, GCC. The first number is for 32-bit keys, the second for keys 
 - **A tree of separate nodes has it easy here.** Its iterator is a pointer that stays right, so a change costs it nothing. `fastset` has to check, and sometimes search.
 - **Erasing while walking** pays off in `fastset` only for large sets. `vibes::set` is ahead of `std::set` at every size.
 - With Clang, looking close by first made that walk slower for 32-bit keys: 6.6 to 12 ns with 16 keys, and 18 to 21 with 1,024. In return, `++` after one added key takes less than half as long from 1,024 keys on.
-- The rows with 16 keys are in [`iterators-small-gcc.csv`](https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/iterators-small-gcc.csv), measured after sets of few keys got their own form. The others are in [`iterators-gcc.csv`](https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/iterators-gcc.csv), from before it. Both have maps too.
+- The rows with 16 keys are in [`iterators-small-gcc.csv`](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/ordered/results/iterators-small-gcc.csv), measured after sets of few keys got their own form. The others are in [`iterators-gcc.csv`](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/ordered/results/iterators-gcc.csv), from before it. Both have maps too.
 
 </details>
 
