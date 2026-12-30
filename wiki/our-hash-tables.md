@@ -200,7 +200,7 @@ The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordere
 - **There is no `unordered_multiset` or `unordered_multimap`** yet.
 - **Buckets are made up.** The table has no chains, so `bucket`, `bucket_size` and `begin(n)` work out which keys would share a bucket. The answers are consistent, but slower to get than in `std`. There are always exactly as many buckets as the table takes elements before it grows.
 - **`max_load_factor(x)` does nothing.** The standard allows that. There is never more than one element per bucket on average.
-- **`begin(n)` and `end(n)`**, which walk through a single bucket, give iterators that stop working when you `swap` or move the container. The standard says they should go on working in the other one. They do survive every insertion, even one that makes the table grow, which is more than the standard asks. The normal iterators, from `begin()` and `find()`, survive all of this.
+- **`begin(n)` and `end(n)`**, which walk through a single bucket, give large and slow iterators. Each step searches the bucket again. They survive a `swap`, a move and every insertion, even one that makes the table grow, which is more than the standard asks.
 - **Memory comes in blocks.** An allocator sees one request for many elements, and erasing an element does not always give memory back.
 - **`vibes::unordered_set s{1, 2, 3}`** without `<int>` doesn't compile, and the types can't be forward-declared like classes. They are aliases.
 
@@ -240,6 +240,7 @@ The container counts its erasures and its moves. An iterator remembers the count
 | `include/vibes/detail/hash_table.hpp` | Hashing, and the table of `unordered`: the two kinds of group, searching, growing |
 | `include/vibes/detail/segments.hpp` | The table of the fast ones: `segments`, its three kinds of line, and `element_store` for large elements |
 | `include/vibes/unordered.hpp` | The blocks (`arena`), the iterators and `stable_table` |
+| `include/vibes/detail/follower.hpp` | How iterators over one bucket learn that the table has grown |
 | `include/vibes/fast_unordered.hpp` | `flat_table`, which both fast ones share, then `fastfast_table`, `lazy_iterator` and `fast_table` |
 | `tests/unordered/unordered.cpp` | Random operations replayed against `std`, plus exceptions, allocators and the rules below |
 | `tests/unordered/nested.cpp` | Elements and allocators that use the table while it works on them |
@@ -274,13 +275,18 @@ The tests check most of these after random operations, in `tests/unordered/inspe
 
 - Every block on the main list has at least one live element. That keeps iteration proportional to the number of elements.
 - Blocks with room are on a second list, and only the first of those may be empty.
-- `bucket_count()` is exactly the number of elements at which an undisturbed table grows, so that the standard's formula, `max_load_factor() * bucket_count()`, is right.
+- `bucket_count()` is exactly the number of elements at which an undisturbed table grows, so that the standard's formula, `max_load_factor() * bucket_count()`, is right. The bucket of a key follows from its home group and the last bits of its tag, or for number keys from its filter bit. So walking a bucket can skip most other keys in its groups without hashing them.
 - Equal keys should have equal hashes, but some programs call almost equal keys equal. The standard forbids that and promises nothing. libstdc++ keeps such keys apart only if it saves the hashes and compares them. It may not save those of a `noexcept` hash function, and among up to 20 elements it doesn't compare those of strings. Then it can take two such keys for one. We compare the hash as well, unless the key is a number or a string and both functions are the standard's (`keys_suffice`). Looking at `std::hash` alone isn't enough, because programs may specialise it for their own types.
 - Among up to 20 elements, a string of more than 128 characters is compared with every key and not hashed, table or not. Comparing mostly ends at the length or the first characters, but hashing reads all of them. libstdc++ does the same.
 - Without a table, `index_` has no memory and just counts the elements. The first insertion past `VIBES_MOST_WITHOUT_HASH` puts all of them in a table, which stays until the container is destroyed or assigned.
 - Erasures can lower that limit, so the table may be rebuilt or even grow while the formula says it can't. Iterators over one bucket must survive that. They go through the bucket in the order of the elements' addresses, and remember how buckets were numbered when they were made.
 - A pointer in the table also holds the element's number in its block, in its top 6 bits, which x86-64 doesn't use for addresses. The two together give the address of the block. So erasing changes the block without reading the element first, and elements need no room for the number. On other processors, the number is stored next to the pointer.
 - Erasing through an iterator must not throw. So the hash is stored with the element, unless the key is a plain number and hashing it can't throw.
+
+**Iterators over one bucket**
+
+- They look into the memory of the table and not at the container, so `swap` and moves need no work.
+- They are on lists, and a table that gets other memory tells those that follow it. A program that never calls `begin(n)` only looks at an empty pointer when a table gives up its old memory.
 
 **The table of `fast` and `fastfast`**
 

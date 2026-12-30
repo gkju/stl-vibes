@@ -44,17 +44,7 @@ unordered_map,unordered_map,done,tests/standard,
 unordered_map,pmr::unordered_map,done,tests/standard,
 unordered_map,unordered_map::lookup,todo,,C++29
 unordered_map,unordered_map::merge,wip,,cannot take from unordered_multimap
-unordered_map,unordered_map::swap,api,,local iterators stop working after a swap or move
-unordered_map,unordered_map::local_iterator,api,,local iterators stop working after a swap or move
-unordered_map,unordered_map::const_local_iterator,api,,local iterators stop working after a swap or move
-unordered_map,unordered_map::count,api,,a key of another type that equals several elements finds one
-unordered_map,unordered_map::equal_range,api,,a key of another type that equals several elements finds one
 unordered_set,,wip,tests/standard and include/vibes/unordered.hpp,no unordered_multiset yet
 unordered_set,unordered_set,done,tests/standard,
 unordered_set,pmr::unordered_set,done,tests/standard,
 unordered_set,unordered_set::merge,wip,,cannot take from unordered_multiset
-unordered_set,unordered_set::swap,api,,local iterators stop working after a swap or move
-unordered_set,unordered_set::local_iterator,api,,local iterators stop working after a swap or move
-unordered_set,unordered_set::const_local_iterator,api,,local iterators stop working after a swap or move
-unordered_set,unordered_set::count,api,,a key of another type that equals several elements finds one
-unordered_set,unordered_set::equal_range,api,,a key of another type that equals several elements finds one

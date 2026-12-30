@@ -266,6 +266,21 @@ protected:
         }
         return -1;
     }
+    // For buckets, see bucket_shape. Which cells can have keys of a part.
+    static unsigned part(std::uint64_t h) noexcept { return probe(h).tag; }
+    unsigned in_part(std::size_t g, unsigned part, unsigned parts) const noexcept {
+#if VIBES_HASH_AVX512 || VIBES_HASH_SSE2
+        const __m128i all = _mm_load_si128(reinterpret_cast<const __m128i*>(tags_ + g));
+        const __m128i same = _mm_cmpeq_epi8(_mm_and_si128(all, _mm_set1_epi8(static_cast<char>(parts - 1))), _mm_set1_epi8(static_cast<char>(part)));
+        return static_cast<unsigned>(_mm_movemask_epi8(same)) & used(g);
+#else
+        unsigned m = 0;
+        for (unsigned i = 0; i < width; ++i) m |= static_cast<unsigned>((tags_[g].tag[i] & (parts - 1)) == part) << i;
+        return m & used(g);
+#endif
+    }
+    // Tag 1 also stands for 0, which has another bit.
+    bool part_overflowed(std::size_t g, unsigned part) const noexcept { return tags_[g].overflow & (1u << (part & 7) | (part == 1)); }
     // Cells and tags are apart in memory. Asking for both at once saves waiting
     // for one after the other in a table larger than the cache.
     void expect(std::size_t g) const noexcept { prefetch(cells_ + g * width); }
@@ -378,6 +393,12 @@ protected:
         const unsigned m = matches(g, k);
         return m ? std::countr_zero(m) : -1;
     }
+    static unsigned part(std::uint64_t h) noexcept { return static_cast<unsigned>(h >> (sizeof(Key) == 4 ? 60 : 59)); }
+    unsigned in_part(std::size_t g, unsigned, unsigned) const noexcept { return used(g); } // The caller hashes the keys.
+    bool part_overflowed(std::size_t g, unsigned part) const noexcept {
+        if constexpr (sizeof(Key) == 4) return groups_[g].marks >> (half + static_cast<int>(part)) & 1;
+        else return groups_[g].marks >> half & std::uint64_t{0x01010101} << part;
+    }
     void expect(std::size_t) const noexcept {}
     void fetch(std::size_t g) const noexcept { prefetch(groups_ + g); }
 
@@ -395,6 +416,20 @@ protected:
     }
     void unmark_match(std::size_t g, unsigned m) noexcept { groups_[g].marks ^= m; }
     void unmark(std::size_t pos) noexcept { groups_[pos >> shift].marks &= ~(word{1} << (pos & width)); }
+};
+
+// ----------------------------------------------------------------- buckets
+
+// The tables have no chains, so the buckets of the standard's interface are made up. There are
+// exactly as many as a table takes elements before it grows, since programs expect that nothing
+// happens until size() is bucket_count(). A bucket has the keys with the same home group whose
+// tag or overflow bit ends in one of a few values next to each other, its parts.
+struct bucket_shape {
+    std::size_t groups = 1, buckets = 1;
+    unsigned parts = 1; // Of a group, a power of two and at least as many as it has buckets.
+
+    std::size_t in_group(std::size_t g) const noexcept { return (buckets >> std::countr_zero(groups)) + (g < (buckets & (groups - 1))); }
+    std::size_t bucket(std::size_t g, std::size_t part) const noexcept { return g + groups * (part * in_group(g) >> std::countr_zero(parts)); }
 };
 
 // ------------------------------------------------------------------- table
@@ -424,6 +459,7 @@ public:
         if constexpr (requires { this->has_cells(); }) return this->has_cells();
         else return cells_and_state_ >> 2 != 0;
     }
+    const void* memory() const noexcept { return this->base(); }
 
     // ------------------------------------------------------- sizes
 
@@ -599,8 +635,39 @@ public:
     }
     // Whether some key is at a position that may come from an older table.
     bool holds(std::size_t pos) const noexcept { return pos >> shift <= mask_ && this->used(pos >> shift) >> (pos & width) & 1; }
-    unsigned used_in(std::size_t g) const noexcept { return this->used(g); }
-    bool any_overflow(std::size_t g) const noexcept { return this->overflowed(g); }
+
+    // ----------------------------------------------------- buckets
+
+    // While the table has no memory, the container keeps up to few elements without it.
+    bucket_shape shape(std::size_t few) const noexcept {
+        if (!allocated()) return {1, few, static_cast<unsigned>(std::bit_ceil(few))};
+        return {groups(), limit_of(cells()), static_cast<unsigned>(width + 1)};
+    }
+    static std::size_t bucket(const bucket_shape& s, std::uint64_t h) noexcept {
+        return s.bucket(static_cast<std::size_t>(h) & (s.groups - 1), Groups::part(h) & (s.parts - 1));
+    }
+    // f(position) for all keys of a bucket, as numbered when the table had the shape s, and maybe for others.
+    // The table may have grown since. The keys of one group are then at home in every group with the same
+    // low bits, and some positions may come twice.
+    template<class F>
+    void each_near(const bucket_shape& s, std::size_t bucket, F f) const {
+        const std::size_t first = bucket & (s.groups - 1);
+        unsigned from = 0, to = s.parts;
+        while (s.bucket(first, from) != bucket) ++from;
+        while (s.bucket(first, to - 1) != bucket) --to;
+        for (std::size_t home = first; home < groups(); home += s.groups)
+            for (std::size_t g = home, step = 0;;) {
+                unsigned m = 0;
+                bool more = false;
+                for (unsigned part = from; part < to; ++part) {
+                    m |= this->in_part(g, part, s.parts);
+                    more = more || this->part_overflowed(g, part);
+                }
+                for (; m; m &= m - 1) f(g << shift | static_cast<std::size_t>(std::countr_zero(m)));
+                if (!more || ++step >= groups()) break;
+                g = (g + step) & mask_;
+            }
+    }
     // f may remove the position it is given.
     template<class F>
     void for_each(F f) const {
