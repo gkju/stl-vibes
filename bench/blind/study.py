@@ -815,7 +815,7 @@ def profile(study, package, cpu, turn):
             with turn:
                 os.sched_setaffinity(0, {cpu})
                 before = bandwidth_of_loop(study, cpu)
-                done = sandbox(study, package, build, command, layers=['llvm'], input=request, limit=1800, binds=binds)
+                done = sandbox(study, package, build, command, layers=['llvm'], input=request, limit=300 if specification(package).get('kind') == 'C' else 1800, binds=binds)
                 loop = (before + bandwidth_of_loop(study, cpu)) / 2
                 os.sched_setaffinity(0, range(os.cpu_count()))
             os.sched_setaffinity(0, FEW)

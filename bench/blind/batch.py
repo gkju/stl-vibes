@@ -125,11 +125,11 @@ class Program:
 
 
 def ready(work):
-    """The projects that are switched and built, without timings, in the order of pool.py."""
+    """The projects with enough STL that are switched and built, without timings, in the order of pool.py."""
     commit = (work.work / 'tool' / 'commit').read_text().strip()
     rows = sorted((r for r in csv.DictReader((study.HERE / 'fields.csv').open()) if r['verdict'] == 'yes'), key=lambda r: int(r['cxx_lines']))
     states = {r['package']: work.state(r['package']) for r in rows}
-    return [p for p, s in states.items() if 'profile' in s and not pool.steps(work, p, commit) and not (work.work / 'times' / f'{p}.csv').exists()
+    return [p for p, s in states.items() if 'profile' in s and not s['profile']['fails'] and not pool.steps(work, p, commit) and not (work.work / 'times' / f'{p}.csv').exists()
             and any(s['builds'].get(f'{kind}-{target}', {}).get('result') == 'ok' for kind in study.SWITCHES for target in study.TARGETS)]
 
 

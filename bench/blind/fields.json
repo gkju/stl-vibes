@@ -269,6 +269,7 @@
     "program": "mold",
     "args": [
      "--no-threads",
+     "--no-fork",
      "@/study/inputs/link",
      "-o",
      "/study/scratch/out"
