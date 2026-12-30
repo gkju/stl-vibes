@@ -278,8 +278,13 @@ constexpr std::pair<I, I> equal_range(I first, I last, const T& key, C comp = {}
     // Two searches do the first steps twice.
     return std::equal_range(first, last, key, comp);
 #else
-    auto lo = vibes::lower_bound(first, last, key, comp);
-    return {lo, vibes::upper_bound(lo, last, key, comp)};
+#if VIBES_AVX512
+    if constexpr (detail::ordered_lanes<I, C> && detail::ordered_key<std::iter_value_t<I>, T>) {
+        const auto lo = vibes::lower_bound(first, last, key, comp);
+        return {lo, vibes::upper_bound(lo, last, key, comp)};
+    } else
+#endif
+        return std::equal_range(first, last, key, comp);
 #endif
 }
 
