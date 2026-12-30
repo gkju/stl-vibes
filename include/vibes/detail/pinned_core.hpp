@@ -1258,7 +1258,10 @@ protected:
     bool refill(const pinned_core& o) {
         if constexpr (!few::fits || !std::is_nothrow_copy_assignable_v<Compare>) return false;
         else {
-            if (!tree_.can_refill(o.tree_)) return false;
+            if (!tree_.can_refill(o.tree_)) {
+                if constexpr (calm()) return refill_tree(o);
+                else return false;
+            }
             if constexpr (!calm()) if (tree_.restless()) [[unlikely]] return false;
             if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) {
                 if (!same_alloc(o)) return false;
@@ -1280,6 +1283,35 @@ protected:
             }
             return true;
         }
+    }
+    // The same for a tree.
+    bool refill_tree(const pinned_core& o) {
+        if (!tree_.can_refill_tree(o.tree_)) return false;
+        // Many elements all over the place are laid out anew, and their leaves too, for later loops and assignments.
+        if (size() * sizeof(element) > 128 * 1024 && !tree_.in_a_row()) return false;
+        copy_tree<!std::is_trivially_destructible_v<value_type>>(o, [](value_type& v) -> const value_type& { return v; });
+        comp_ = o.comp_;
+        return true;
+    }
+    template<bool Reuse, class Values>
+    void copy_tree(const pinned_core& o, Values value) {
+        constexpr bool assigns = keeps_memory<value_type>;
+        const auto end = [this](link* e) { alloc_traits::destroy(alloc_, std::addressof(static_cast<element*>(e)->value)); };
+        const auto make = [this, value](void* place, link* e) -> link* {
+            auto* made = ::new (place) element;
+            alloc_traits::construct(alloc_, std::addressof(made->value), value(static_cast<element*>(e)->value));
+            return made;
+        };
+        const auto renew = [=](link* old, link* e) -> link* {
+            if constexpr (assigns) {
+                static_cast<element*>(old)->value = std::as_const(static_cast<element*>(e)->value);
+                return old;
+            } else {
+                end(old);
+                return make(old, e);
+            }
+        };
+        tree_.template copy_tree<Reuse, assigns>(alloc_, o.tree_, make, renew, end);
     }
     // Copying these doesn't run the user's code. This container has no memory yet.
     template<class Values>
@@ -1325,6 +1357,7 @@ protected:
             ~guard() { if (owner->empty()) owner->clear(); }
         } undo{this};
         tree_.plant(alloc_);
+        if constexpr (calm()) if (!o.tree_.small() && !tree_.alone()) return copy_tree<false>(o, value);
         tree_.reserve_elements(alloc_, o.size());
         bool known = false;
         for (auto it = o.begin(); it != o.end();) {
