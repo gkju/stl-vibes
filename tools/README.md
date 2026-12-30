@@ -77,7 +77,7 @@ CMake options go after `--`, as in `switch.py path/to/project -- -DBUILD_TESTING
 3. **It builds again.** If a changed file does not compile, that file goes back to `std` and it tries again.
 4. **It runs the same tests.** If one fails that passed or was skipped before, all original files come back, and it says which test it was. The same happens if you stop it with Ctrl-C. It warns about tests that fail without our library too, because they say nothing about the switch. If one of them now ends in another way, for example with a crash, it says so. CTest stops a test after 25 minutes, unless the project sets another limit. A test that hits its limit before the switch doesn't run again after it. While tests take long, it says which ones are running and when they are stopped.
 
-If Clang can't compile a file that your compiler accepts, that file stays as it is, and containers that it may use don't get a `fast` type. Files that you can't write to also stay as they are.
+If Clang can't compile a file that your compiler accepts, containers that it may use don't get a `fast` type. Files that you can't write to stay as they are.
 
 It refuses to start if git has uncommitted changes in the project. Builds, logs and the original files are kept in `project-vibes`, next to the project. To go back later:
 

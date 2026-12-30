@@ -411,10 +411,11 @@ private:
         ClangTool tool(commands_, source, std::make_shared<clang::PCHContainerOperations>(), llvm::vfs::createPhysicalFileSystem());
         tool.appendArgumentsAdjuster([&](const CommandLineArguments& args, llvm::StringRef) {
             CommandLineArguments r = for_clang(args);
-            add(r, {"-std=" + standard(args), "-Wno-everything", "-Wdangling", "-Wreturn-stack-address", "-Wno-error", "-ferror-limit=40", "-resource-dir", CLANG_RESOURCE_DIR, "-I" + o_.vibes});
+            add(r, {"-std=" + switched_standard(args), "-Wno-everything", "-Wdangling", "-Wreturn-stack-address", "-Wno-error", "-ferror-limit=40", "-resource-dir", CLANG_RESOURCE_DIR, "-I" + o_.vibes});
             return r;
         });
         if (edited) for (const auto& [f, s] : now_) tool.mapVirtualFile(f, s);
+        if (const auto h = o_.headers.find(source); h != o_.headers.end()) h->second.use(tool);
         collector_of_errors errors;
         tool.setDiagnosticConsumer(&errors);
         const int failed = tool.run(newFrontendActionFactory<clang::SyntaxOnlyAction>().get());
@@ -423,12 +424,6 @@ private:
         if (edited) for (auto& e : errors.all) for (auto& [file, line] : e.at)
             if (const auto it = added_.find(file); it != added_.end() && now_.count(file) && line >= it->second.first) line -= std::min(line - it->second.first, it->second.second);
         return errors.all;
-    }
-    static std::string standard(const CommandLineArguments& args) {
-        std::string s;
-        for (const auto& a : args) if (a.starts_with("-std=")) s = a.substr(5);
-        const bool gnu = s.empty() || s.starts_with("gnu");
-        return !s.empty() && (has(s, "++2") && !has(s, "++1")) ? s : gnu ? "gnu++20" : "c++20";
     }
     void step_down(int g, const std::string& why, std::set<int>& once) {
         auto& x = groups_[static_cast<std::size_t>(g)];

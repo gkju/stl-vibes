@@ -317,7 +317,7 @@ def summary(report, verb):
         print("  " + paint(f"{n:4} {kind:<12}" if listed else f"{n:4} {kind}", "bold") + listed + (paint(f"  ({notes[kind]})", "dim") if n and notes[kind] else ""))
     if report["with_errors"]:
         print()
-        block(f"Clang could not read {many(report['with_errors'], 'file')} in full. They stay as they are, and containers that they may use don't get a fast type.", 2, "yellow")
+        block(f"Clang could not read {many(report['with_errors'], 'file')} in full. Containers that they may use don't get a fast type.", 2, "yellow")
 
 
 def slow_ones(report, most=8, accepted=()):

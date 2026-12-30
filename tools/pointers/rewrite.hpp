@@ -1,5 +1,6 @@
 #pragma once
 
+#include "header.hpp"
 #include "link.hpp"
 
 #include <map>
@@ -20,6 +21,7 @@ struct rewrite_options {
     bool tuned = false;                  // Named containers that tools/profile can record.
     struct fastest { std::string type, unordered; }; // What tools/profile found. unordered: a faster hash table, if the order is never needed.
     std::map<std::string, fastest> measured; // By the name of a tuned container.
+    std::map<std::string, replaced_header> headers; // By source file.
     unsigned threads = 1;
 };
 
