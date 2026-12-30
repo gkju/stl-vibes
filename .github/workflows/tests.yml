@@ -15,13 +15,6 @@ concurrency:
   group: tests-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true # A new push replaces the run of the previous one.
 
-env:
-  # Has every AVX-512 extension the headers use. The tests also build without vectors.
-  ARCH: icelake-server
-  # Published on https://www.intel.com/content/www/us/en/download/684897/
-  SDE_URL: https://downloadmirror.intel.com/934942/sde-external-10.17.0-2026-12-02-lin.tar.xz
-  SDE_SHA512: 9c6d0d012648cb50eadb63d9fcb5813ae0d5dd253ac86201618e88742dfe5a30d6d184c8255243cb8a2047d6c36c772f40aa6fca5676c2858c30ef6b667cda43
-
 jobs:
   test:
     name: ${{ matrix.compiler }}, ${{ matrix.tests }}
@@ -47,57 +40,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      # Only some runners have AVX-512. On the others, Intel's emulator runs the tests.
-      # Its licence, the Intel Simplified Software License, allows this as long as it is unmodified.
-      - name: Find a way to run AVX-512
-        run: |
-          lscpu | grep 'Model name'
-          for flag in avx512{f,bw,cd,dq,vl,ifma,vbmi} avx512_{vbmi2,vnni,bitalg,vpopcntdq} gfni vaes vpclmulqdq; do
-            grep -qw "$flag" /proc/cpuinfo || missing="$missing $flag"
-          done
-          if [ -z "$missing" ]; then echo "Running on the CPU itself"; exit; fi
-          echo "Running in the emulator, because the CPU lacks$missing"
-          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/sde.tar.xz" "$SDE_URL"
-          echo "$SDE_SHA512  $RUNNER_TEMP/sde.tar.xz" | sha512sum -c -
-          mkdir "$RUNNER_TEMP/sde"
-          tar -xf "$RUNNER_TEMP/sde.tar.xz" -C "$RUNNER_TEMP/sde" --strip-components=1
-          echo "SDE=$RUNNER_TEMP/sde" >> "$GITHUB_ENV"
-          echo "LAUNCHER=$GITHUB_WORKSPACE/.github/emulate.sh" >> "$GITHUB_ENV"
-
-      # Most changes touch the headers of only some tests. The rest comes from the cache.
-      - name: Install ccache
-        run: sudo apt-get update -qq && sudo apt-get install -qq ccache
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: ./.github/actions/test
         with:
-          path: .ccache
-          key: ${{ matrix.compiler }}-${{ matrix.tests }}-${{ github.run_id }}
-          restore-keys: ${{ matrix.compiler }}-${{ matrix.tests }}-
-
-      - name: Build and test
-        env:
-          TESTS: ${{ matrix.tests }}
-          CMAKE_CXX_COMPILER_LAUNCHER: ccache
-          CCACHE_DIR: ${{ github.workspace }}/.ccache
-          CCACHE_COMPILERCHECK: content
-          CCACHE_MAXSIZE: 300M
-        run: |
-          shopt -s extglob
-          case "$TESTS" in
-            others) folders=(tests/!(distribution|ordered)/CMakeLists.txt) ;;
-            *) folders=("tests/$TESTS/CMakeLists.txt") ;;
-          esac
-          failed=
-          for folder in "${folders[@]}"; do
-            folder=$(dirname "$folder")
-            build=build/$folder
-            echo "::group::$folder"
-            cmake -S "$folder" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-              -DVIBES_ARCH="$ARCH" -DVIBES_CHECK_SPEED=OFF -DCMAKE_TEST_LAUNCHER="$LAUNCHER" &&
-            time cmake --build "$build" -- -k 0 &&
-            time ctest --test-dir "$build" -j "$(nproc)" --output-on-failure --timeout 2800 || failed="$failed $folder"
-            echo "::endgroup::"
-          done
-          ccache --show-stats
-          cat "$RUNNER_TEMP/emulator.log" 2>/dev/null || true
-          if [ -n "$failed" ]; then echo "::error::Failed:$failed"; exit 1; fi
+          compiler: ${{ matrix.compiler }}
+          tests: ${{ matrix.tests }}
+          arch: icelake-server # Has every AVX-512 extension the headers use. The tests also build without vectors.

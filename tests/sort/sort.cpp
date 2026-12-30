@@ -1,6 +1,7 @@
 #include <vibes/sort.hpp>
 
 #include "check.hpp"
+#include "../nan.hpp"
 
 #include <algorithm>
 #include <array>
@@ -216,15 +217,27 @@ void check_parts() {
 }
 
 template<class T>
-void nan_stays_in_bounds() {
+void nan_loses_no_keys() {
+    using O = vibes::detail::sorting::order<T, false>;
     std::mt19937_64 rng(3);
-    for (std::size_t n : {5, 100, 300, 5000}) {
-        std::vector<T> a(n + 32, T(77));
-        for (std::size_t i = 16; i < n + 16; ++i)
-            a[i] = rng() % 3 ? static_cast<T>(rng() % 100) : std::numeric_limits<T>::quiet_NaN();
-        vibes::sort(a.data() + 16, a.data() + 16 + n);
-        for (std::size_t i = 0; i < 16; ++i) CHECK(a[i] == T(77) && a[n + 16 + i] == T(77));
-    }
+    const auto all = [&](std::size_t n) {
+        check_with_nan<T>(n, rng, [](T* a, T* b) { vibes::sort(a, b); });
+        check_with_nan<T>(n, rng, [](T* a, T* b) { vibes::sort(a, b, std::greater<>{}); });
+        if (n <= vibes::detail::sorting::base_size<T>) return;
+        const auto depth = static_cast<int>(rng() % 5);
+        check_with_nan<T>(n, rng, [&](T* a, T* b) {
+            alignas(64) T buffer[vibes::detail::sorting::buffer_size<T>];
+            vibes::detail::sorting::random_bits random;
+            vibes::detail::sorting::quicksort<O>(a, b - a, depth, buffer, random);
+        });
+    };
+    vibes::detail::sorting::repeat<7>([&](auto i) {
+        constexpr std::size_t n = decltype(i)::value + 2;
+        for (int j = 0; j < 1000; ++j)
+            check_with_nan<T>(n, rng, [](T* a, T*) { vibes::detail::sorting::sort_exactly<O, n>(a); });
+    });
+    for (std::size_t n = 0; n < 1200; ++n) for (int i = 0; i < (n < 260 ? 20 : 2); ++i) all(n);
+    for (std::size_t n : {5000, 5001, 100'000}) for (int i = 0; i < 20; ++i) all(n);
 }
 #endif
 
@@ -329,8 +342,8 @@ int main() {
     type_cases<float>();
     type_cases<double>();
 #if VIBES_SORT_AVX512
-    nan_stays_in_bounds<float>();
-    nan_stays_in_bounds<double>();
+    nan_loses_no_keys<float>();
+    nan_loses_no_keys<double>();
 #endif
     fallback_cases();
 }

@@ -1,0 +1,41 @@
+name: Platforms
+
+# Not for pull requests, because these and the ones in tests.yml are more jobs than run at the same time.
+# Start it by hand to test a branch.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', '**.csv', '**.svg', 'wiki/**', 'conformance/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.compiler }}, ${{ matrix.tests }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [GCC 15 on ARM, GCC 15 with AVX2, GCC 12, Clang 16, MSVC]
+        tests: [distribution, ordered, others]
+        include:
+          - {compiler: GCC 15 on ARM, os: ubuntu-26.04-arm, cc: gcc-15, cxx: g++-15, arch: armv8.2-a}
+          - {compiler: GCC 15 with AVX2, os: ubuntu-26.04, cc: gcc-15, cxx: g++-15, arch: x86-64-v3}
+          - {compiler: GCC 12, os: ubuntu-24.04, cc: gcc-12, cxx: g++-12, arch: icelake-server}
+          - {compiler: Clang 16, os: ubuntu-24.04, cc: clang-16, cxx: clang++-16, arch: icelake-server}
+          - {compiler: MSVC, os: windows-2025-vs2026, cc: cl, cxx: cl, arch: native} # Only the code without AVX.
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/test
+        with:
+          compiler: ${{ matrix.compiler }}
+          tests: ${{ matrix.tests }}
+          arch: ${{ matrix.arch }}

@@ -90,6 +90,8 @@ struct play {
     using Key = typename C::key_type;
     using value = typename C::value_type;
     static constexpr bool is_map = !std::is_same_v<Key, value>;
+    // Whether the end of an element runs the script. Here, because MSVC needs it outside of functions.
+    static constexpr bool tells = std::is_same_v<typename C::allocator_type, nosy<value>> || requires(value v) { v.serial; } || requires(value v) { v.second.serial; };
     using model_type = std::conditional_t<multi, std::multimap<int, int>, std::map<int, int>>;
 
     static inline C* s;
@@ -331,7 +333,6 @@ struct play {
             if (from == to) return;
             // What is inserted in between can become the next one to erase.
             kept.emplace_back(from->first, to == model->end() ? std::numeric_limits<int>::max() : to->first);
-            constexpr bool tells = std::is_same_v<typename C::allocator_type, nosy<value>> || requires(value v) { v.serial; } || requires(value v) { v.second.serial; };
             restore<bool> e{erasing};
             erasing = true;
             if (whole(from, to) || !tells) {

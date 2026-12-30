@@ -23,6 +23,16 @@ template<std::size_t N> struct payload { std::uint32_t words[N / 4] = {}; };
 
 template<class S> constexpr bool is_map = requires { typename S::mapped_type; };
 
+// The compiler has to assume that x is used.
+template<class T>
+void use(const T& x) {
+#if defined(_MSC_VER) && !defined(__clang__)
+    [[maybe_unused]] const char first = reinterpret_cast<const volatile char&>(x);
+#else
+    asm volatile("" : : "m"(x));
+#endif
+}
+
 struct result {
     double ns;
     std::size_t outside;
@@ -75,8 +85,8 @@ result run(const recording& r, const site& s, const std::vector<std::vector<K>>&
             // does not say where they started, so they are left out for every type.
             case call::forward:
                 for (u64 i = 0; i < e.key && at != set.end(); ++i) {
-                    if constexpr (is_map<S>) asm volatile("" : : "m"(at->second));
-                    else { const K read = *at; asm volatile("" : : "m"(read)); }
+                    if constexpr (is_map<S>) use(at->second);
+                    else { const K read = *at; use(read); }
                     ++at;
                 }
                 break;

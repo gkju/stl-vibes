@@ -112,7 +112,7 @@ Our own vector code is written for AVX-512. The compiler's flags decide at build
 | AVX-512 F, BW and VL | The base of all vector code. The trees need only F and BW |
 | DQ, VBMI, VBMI2, VP2INTERSECT | Used where present: multiplying 64-bit integers, sets of bytes, packing 8- and 16-bit elements, and operations on sorted ranges |
 | SSE2 | The hash tables, if there is no AVX-512 |
-| Everything else, such as AVX2 | No code of its own. The same results from the standard library, plain loops and a branch-free binary search |
+| Everything else, such as AVX2 | No code of its own. The answers stay correct, but the speed is that of the standard library, plain loops and a branch-free binary search |
 
 Planned, and not started:
 

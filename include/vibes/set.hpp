@@ -19,6 +19,9 @@ public:
 
     using core::core;
     set() = default;
+    // The core has the same constructor, but GCC 12 deduces set{...} only from one here.
+    set(std::initializer_list<Key> keys, const std::type_identity_t<Compare>& comp = Compare(), const std::type_identity_t<Allocator>& alloc = Allocator())
+        : core(keys, comp, alloc) {}
     set(const set&) = default;
     set(set&&) = default;
     set(const set& o, const std::type_identity_t<Allocator>& alloc) : core(o, alloc) {}
@@ -53,6 +56,9 @@ public:
 
     using core::core;
     multiset() = default;
+    // The core has the same constructor, but GCC 12 deduces multiset{...} only from one here.
+    multiset(std::initializer_list<Key> keys, const std::type_identity_t<Compare>& comp = Compare(), const std::type_identity_t<Allocator>& alloc = Allocator())
+        : core(keys, comp, alloc) {}
     multiset(const multiset&) = default;
     multiset(multiset&&) = default;
     multiset(const multiset& o, const std::type_identity_t<Allocator>& alloc) : core(o, alloc) {}

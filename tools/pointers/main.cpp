@@ -36,6 +36,7 @@ cl::opt<std::string> root("root", cl::desc("The program's source folder. Paths a
 cl::list<std::string> also("container", cl::desc("Another template to treat like the one in std with the same name, such as boost::container::map"), cl::cat(category));
 cl::opt<bool> show("rewrite", cl::desc("Print a patch that uses this library's containers and algorithms"), cl::cat(category));
 cl::opt<bool> apply("apply", cl::desc("Like --rewrite, but change the files"), cl::cat(category));
+cl::opt<std::string> report_file("report", cl::desc("With --rewrite or --apply, also write what --json prints to this file, with the chosen types"), cl::value_desc("file"), cl::cat(category));
 cl::opt<std::string> backup("backup", cl::desc("With --apply, first copy each file that changes to this folder"), cl::value_desc("folder"), cl::cat(category));
 cl::list<std::string> leave("leave", cl::desc("Don't change this file or folder of the source folder, such as a copy of another project"), cl::value_desc("path"), cl::cat(category));
 cl::list<std::string> accept("accept", cl::desc("Let this container move its elements, although the tool is not sure: its name, or file:line"), cl::cat(category));
@@ -167,7 +168,7 @@ struct printer {
         const auto list = [](const auto& m) { llvm::json::Object o; for (const auto& [k, v] : m) o[k] = v; return o; };
         return llvm::json::Object{{"known", !mine.empty()}, {"iterator_uses", list(uses)}, {"order_seen_at", order.empty() ? "" : order.begin()->second}, {"std_because", list(only)}};
     }
-    void machine() const {
+    llvm::json::Array machine(const rewritten* changes = nullptr) const {
         std::map<sym, sym> up;
         llvm::json::Array all;
         for (const auto& [k, r] : reports) {
@@ -180,8 +181,12 @@ struct printer {
                 {"verdict", r.answer == verdict::movable ? "fast" : r.answer == verdict::stable ? "stable" : "check"}, {"fast_type", fast(i)},
                 {"proof", list(r.proof)}, {"maybe", list(r.maybe)}, {"iterators_that_search_again", list(r.searches)}, {"references_to_copies", list(r.copies)},
                 {"doubts", std::move(doubts)}, {"only_std", std::move(only)}, {"before_switching", std::move(before)}, {"types", types_of(k, up)}});
+            if (!changes) continue;
+            const auto& c = changes->chosen.at(k);
+            auto& o = *all.back().getAsObject();
+            o["becomes"] = c.type, o["why"] = llvm::json::Array(c.why);
         }
-        llvm::outs() << llvm::formatv("{0:2}\n", llvm::json::Value(std::move(all)));
+        return all;
     }
 };
 
@@ -322,7 +327,17 @@ int main(int argc, const char** argv) {
             if (e || (out.close(), out.has_error())) llvm::errs() << "Could not write " << file << "\n", ++failed;
         }
         llvm::errs() << r.summary;
-    } else if (json) p.machine();
+        if (!report_file.empty()) {
+            const auto number = [](std::size_t n) { return static_cast<std::int64_t>(n); };
+            llvm::json::Object left;
+            for (const auto& [at, why] : r.left) left[at] = why;
+            std::error_code e;
+            llvm::raw_fd_ostream out(full(report_file), e);
+            if (e) llvm::errs() << "Could not write " << report_file << "\n", ++failed;
+            else out << llvm::formatv("{0:2}\n", llvm::json::Value(llvm::json::Object{{"root", opts.root}, {"containers", p.machine(&r)}, {"algorithms", number(r.algorithms)}, {"algorithms_left", std::move(left)},
+                {"changed", number(r.after.size())}, {"sources", number(files.size())}, {"with_errors", failed.load()}}));
+        }
+    } else if (json) llvm::outs() << llvm::formatv("{0:2}\n", llvm::json::Value(p.machine()));
     else p.human();
     for (const sym s : all.unread) llvm::errs() << "Could not follow " << all.text[s] << ", so the answers may be incomplete.\n";
     if (failed) llvm::errs() << failed << " of " << files.size() << " files had errors, so the answers may be incomplete.\n";
