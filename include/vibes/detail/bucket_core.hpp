@@ -357,26 +357,33 @@ public:
         } else if (o.count_) {
             make_buckets(o.count_);
             places_.copy(alloc_, o.places_);
-            for (std::size_t i = o.occupied_.next(0); i != bit_tree::none; i = o.occupied_.next(i + 1)) {
-                const bucket& from = o.buckets_[i];
-                bucket& to = buckets_[i];
-                for (int p = 0; p < from.count; ++p) {
-                    to.mapped.make(p, from.mapped[p]);
-                    to.keys[p] = from.keys[p];
-                    ++inside_;
-                    if (!to.count++) occupied_.set(i); // So that an exception leaves something to destroy.
-                }
-                to.spilled = from.spilled;
-            }
+            copy_elements(o);
         }
         if (!o.rest_.empty()) rest_ = o.rest_;
-        limit_ = o.limit_;
-        spills_ = o.spills_;
-        patience_ = o.patience_;
-        above_ = o.above_;
-        below_ = o.below_;
-        failures_ = o.failures_;
-        fitted_ = o.fitted_;
+        copy_counts(o);
+    }
+    // Become a copy in the memory that is there, if both have one bucket. Returns whether it did.
+    // The allocators are equal. If this throws, clear() has to follow.
+    bool refill(const bucket_core& o) {
+        if (count_ != 1 || o.count_ != 1) return false;
+        if constexpr (all_plain) {
+            *static_cast<key_bucket<bits>*>(buckets_) = *o.buckets_;
+            if constexpr (is_map) { // Often half of the values are all. The compiler knows both lengths, so there is no call.
+                if (o.buckets_->count <= 8) std::memcpy(static_cast<void*>(buckets_->mapped.at), o.buckets_->mapped.at, sizeof(Mapped) * 8);
+                else std::memcpy(static_cast<void*>(buckets_->mapped.at), o.buckets_->mapped.at, sizeof(Mapped) * room);
+            }
+            occupied_.set_first(o.occupied_);
+            inside_ = o.inside_;
+        } else {
+            if constexpr (!std::is_trivially_destructible_v<Mapped>) for (int p = 0; p < buckets_->count; ++p) buckets_->mapped.destroy(p);
+            buckets_->count = buckets_->spilled = 0;
+            occupied_.reset(0);
+            inside_ = 0;
+            copy_elements(o);
+        }
+        if (!o.rest_.empty() || !rest_.empty()) rest_ = o.rest_;
+        copy_counts(o);
+        return true;
     }
     // This container is empty, and the allocators are equal.
     void steal(bucket_core& o) noexcept {
@@ -568,6 +575,29 @@ private:
         if (!b.count) occupied_.reset(i);
     }
 
+    // Into buckets that are empty.
+    void copy_elements(const bucket_core& o) {
+        for (std::size_t i = o.occupied_.next(0); i != bit_tree::none; i = o.occupied_.next(i + 1)) {
+            const bucket& from = o.buckets_[i];
+            bucket& to = buckets_[i];
+            for (int p = 0; p < from.count; ++p) {
+                to.mapped.make(p, from.mapped[p]);
+                to.keys[p] = from.keys[p];
+                ++inside_;
+                if (!to.count++) occupied_.set(i); // So that an exception leaves something to destroy.
+            }
+            to.spilled = from.spilled;
+        }
+    }
+    void copy_counts(const bucket_core& o) noexcept {
+        limit_ = o.limit_;
+        spills_ = o.spills_;
+        patience_ = o.patience_;
+        above_ = o.above_;
+        below_ = o.below_;
+        failures_ = o.failures_;
+        fitted_ = o.fitted_;
+    }
     void drop_buckets() noexcept {
         occupied_.release(alloc_);
         block_.deallocate(alloc_);
