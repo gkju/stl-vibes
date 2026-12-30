@@ -20,7 +20,7 @@ These counts describe public names. The [conformance tracker](../../conformance/
 
 ### Handwritten SIMD paths
 
-The table describes ordinary calls without an execution policy. The inputs must be contiguous. Unless stated otherwise, input and output element types must match. Known predicates are `vibes::equal_to{value}` and `vibes::less_than{value}`. "Any predicate" includes lambdas.
+The table describes AVX-512 builds. With AVX2 only, [fewer have vector code](../levels/README.md). It covers ordinary calls without an execution policy. The inputs must be contiguous. Unless stated otherwise, input and output element types must match. Known predicates are `vibes::equal_to{value}` and `vibes::less_than{value}`. "Any predicate" includes lambdas.
 
 | Operation | Accelerated cases |
 | --- | --- |

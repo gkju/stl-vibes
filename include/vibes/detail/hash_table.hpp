@@ -1,5 +1,6 @@
 #pragma once
 
+#include "narrow_nodes.hpp"
 #include "text_hash.hpp"
 
 #include <algorithm>
@@ -393,8 +394,15 @@ protected:
         if constexpr (sizeof(Key) == 4) m = _mm512_cmpeq_epi32_mask(keys, _mm512_set1_epi32(std::bit_cast<int>(k)));
         else m = _mm512_cmpeq_epi64_mask(keys, _mm512_set1_epi64(std::bit_cast<long long>(k)));
 #else
-        m = 0;
-        for (unsigned i = 0; i < width; ++i) m |= static_cast<unsigned>(at.key[i] == k) << i;
+        // Vectors of two keys gain too little.
+#if VIBES_NARROW
+        if constexpr (VIBES_NARROW == 32 || sizeof(Key) == 4) m = narrow::match_cells<width + 1>(at.key, k);
+        else
+#endif
+        {
+            m = 0;
+            for (unsigned i = 0; i < width; ++i) m |= static_cast<unsigned>(at.key[i] == k) << i;
+        }
 #endif
         // The spare bit after the keys stays clear. The filter starts above
         // all comparison bits, including the lane containing the marks.
@@ -441,7 +449,18 @@ protected:
     void expect(std::size_t) const noexcept {}
     void fetch(std::size_t g) const noexcept { prefetch(groups_ + g); }
 
-    bool overflowed(std::size_t g, const probe& p) const noexcept { return groups_[g].marks & p.bit; }
+    bool overflowed(std::size_t g, const probe& p) const noexcept {
+#if VIBES_NARROW && defined(__GNUC__) && !defined(__clang__) && defined(__x86_64__)
+        // GCC uses the zero of a & again as the null that a failed search returns. What the
+        // caller makes of that then waits for this group to arrive from memory, although the
+        // CPU has guessed the answer long ago. With AVX-512 this costs hash joins more than it gains.
+        bool yes;
+        asm("test %2, %1" : "=@ccnz"(yes) : "r"(groups_[g].marks), "r"(p.bit));
+        return yes;
+#else
+        return groups_[g].marks & p.bit;
+#endif
+    }
     bool overflowed(std::size_t g) const noexcept { return groups_[g].marks >> half; }
     void set_overflow(std::size_t g, const probe& p) noexcept { groups_[g].marks |= p.bit; }
     template<class C>

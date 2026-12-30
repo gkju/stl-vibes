@@ -170,13 +170,14 @@ This is a drop-in improvement for the STL, not for state-of-the-art specialised 
 | Your processor has | What you get |
 | --- | --- |
 | AVX-512 F, BW and VL | All vector code. DQ, VBMI, VBMI2 and VP2INTERSECT are used too where they help |
-| Only AVX2 or SSE2 | Correct answers, but **not the speedups above**. The trees and flat tables remain, and the hash tables use SSE2. Sorts and most algorithms go to the standard library or plain loops. We have hardly any timings of this, so some things may be slower than `std` |
+| AVX2, as in `-march=x86-64-v3` | Vector code for trees, hash tables, sorts, searches and filters, with smaller gains than AVX-512. The other algorithms go to the standard library or plain loops. [Which ones, and what loses](bench/levels/README.md) |
+| SSE4.2, as in `-march=x86-64-v2`, or less | Correct answers, but **not the speedups above**. Trees and hash tables have some vector code. Sorts and algorithms go to the standard library or plain loops |
 
 For questions and bug reports, open an issue or write to root@gkju.dev.
 
 ## What's next
 
-- **More processors:** AVX2 versions of the vector code, AVX10.2, and the AVX-512 extensions of Zen 5 that we don't use yet.
+- **More processors:** the rest of the vector code for AVX2, AVX10.2, and the AVX-512 extensions of Zen 5 that we don't use yet.
 - **More of the STL:** a vectorised `priority_queue` comes first.
 - **Into the compilers:** we want to add vectorisation passes to Clang and GCC, and to turn our gains into reusable optimisation and rewrite rules. Ordinary code could then gain without switching to our types. [What we have in mind](ROADMAP.md#beyond-the-standard-library)
 - **Later:** dense linear algebra such as BLAS, and ports to Rust, Node.js and Go.

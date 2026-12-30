@@ -2,6 +2,7 @@
 
 #include "checked.hpp"
 #include "failure.hpp"
+#include "narrow_nodes.hpp"
 #include "nodes.hpp"
 #include "quiet.hpp"
 
@@ -221,6 +222,12 @@ void close_cell(S* a, int p) noexcept {
     if constexpr (sizeof(S) == 4) store_lanes(a + i, to >> i, _mm512_maskz_loadu_epi32(static_cast<__mmask16>(all >> i), a + i + 1), false);
     else store_lanes(a + i, to >> i, _mm512_maskz_loadu_epi64(static_cast<__mmask8>(all >> i), a + i + 1), false);
 }
+#elif VIBES_NARROW
+// With vectors of 16 bytes, cells of 8 bytes would take 16 of them. memmove is faster.
+template<class S, int N>
+inline constexpr bool moves_as_vectors = N == slots - 1 && std::is_trivially_copyable_v<S> && (sizeof(S) == 4 || (sizeof(S) == 8 && VIBES_NARROW == 32));
+using narrow::close_cell;
+using narrow::open_cell;
 #else
 template<class S, int N>
 inline constexpr bool moves_as_vectors = false;
@@ -288,7 +295,7 @@ struct cells {
     void destroy(int i) noexcept { std::destroy_at(at + i); }
 
     void move_up(int from, int last, int d) noexcept {
-#if VIBES_BMINUS_AVX512
+#if VIBES_BMINUS_AVX512 || VIBES_NARROW
         if constexpr (moves_as_vectors<S, N>) if (d == 1) {
             if (from != last) open_cell(at, from);
             return;
@@ -304,7 +311,7 @@ struct cells {
     // The same as move_down(). It is faster if from changes from call to call,
     // but slower if elements go one by one from the front.
     void close_gap(int from, int last, int d) noexcept {
-#if VIBES_BMINUS_AVX512
+#if VIBES_BMINUS_AVX512 || VIBES_NARROW
         if constexpr (moves_as_vectors<S, N>) if (d == 1) {
             if (from != last) close_cell(at, from - 1);
             return;
@@ -411,6 +418,15 @@ int rank_number(const guides<K, true, D>& g, K q) noexcept {
     static_assert(sizeof(g) == slots * sizeof(K)); // The search reads the count's cell too.
     const int n = std::popcount(before_mask<Inclusive, D>(g.at, q) & 0x7fffffffu);
 #else
+#if VIBES_NARROW
+    // With two keys in a vector, the loop below is as good, and better if the CPU can learn
+    // where new keys go.
+    if constexpr (VIBES_NARROW == 32 || sizeof(K) < 8) {
+        static_assert(sizeof(g) == slots * sizeof(K));
+        const int n = narrow::rank_node<Inclusive, D == direction::up>(g.at, q);
+        return Inclusive ? std::min<int>(n, g.count) : n;
+    }
+#endif
     const auto before = [](K x, K y) { return D == direction::up ? std::less<K>()(x, y) : std::less<K>()(y, x); };
     int n = 0;
     for (int step : {16, 8, 4, 2, 1}) if (Inclusive ? !before(q, g.at[n + step - 1]) : before(g.at[n + step - 1], q)) n += step;
@@ -465,6 +481,9 @@ template<bool Inclusive, direction D, int Most = 64, class K>
     }
     return before;
 #else
+#if VIBES_NARROW
+    if constexpr (sizeof(K) >= 4) return narrow::rank_first<Inclusive, D == direction::up, Most>(a, n, q);
+#endif
     const auto less = [](K x, K y) { return D == direction::up ? std::less<K>()(x, y) : std::less<K>()(y, x); };
     int before = 0;
     for (int i = 0; i < n; ++i) before += Inclusive ? !less(q, a[i]) : less(a[i], q);
@@ -515,6 +534,8 @@ template<int Most = 64, class K>
         }
         return std::countr_zero(mask);
     }
+#elif VIBES_NARROW
+    if constexpr (is_number<K> && sizeof(K) >= 4) return std::countr_zero(narrow::match_first<Most>(a, n, q));
 #endif
     for (int i = 0; i < n; ++i) if (a[i] == q) return i;
     return 64;
@@ -596,12 +617,27 @@ std::uint32_t matching_cells(const T* a, int n, T x) noexcept {
     }
     return mask & ((std::uint32_t{1} << n) - 1);
 }
+#elif VIBES_NARROW
+template<class T>
+std::uint32_t matching_cells(const T* a, int n, T x) noexcept { return narrow::match_cells<slots>(a, x) & ((std::uint32_t{1} << n) - 1); }
+#endif
+#if VIBES_BMINUS_AVX512 || VIBES_NARROW
+// The same for the keys of a node, which are in order.
+template<class K, direction D>
+std::uint32_t matching_keys(const guides<K, true, D>& g, K q) noexcept {
+#if VIBES_NARROW
+    static_assert(sizeof(g) == slots * sizeof(K));
+    return narrow::match_node<D == direction::up>(g.at, q) & ((std::uint32_t{1} << g.count) - 1);
+#else
+    return matching_cells(g.at, g.count, q);
+#endif
+}
 #endif
 
 // Where x is among the first n of 32 readable cells, or -1.
 template<class T>
 int find_cell(const T* a, int n, T x) noexcept {
-#if VIBES_BMINUS_AVX512
+#if VIBES_BMINUS_AVX512 || VIBES_NARROW
     const std::uint32_t mask = matching_cells(a, n, x);
     return mask ? std::countr_zero(mask) : -1;
 #else

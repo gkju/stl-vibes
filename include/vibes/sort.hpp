@@ -1,5 +1,7 @@
 #pragma once
 
+#include "detail/simd.hpp"
+#include "detail/narrow_sort.hpp"
 #include "detail/sort.hpp"
 
 #include <algorithm>
@@ -22,6 +24,15 @@ VIBES_SORT_INLINE constexpr void sort(I first, I last, Compare comp) {
                 detail::sorting::vector_sort<detail::sorting::order<T, detail::sorting::sorts_down<Compare, T>>>(
                     std::to_address(first), static_cast<std::size_t>(last - first));
             return;
+        }
+    }
+#elif VIBES_NARROW == 32
+    if constexpr (detail::narrow::sortable<I>) {
+        using T = std::iter_value_t<I>;
+        constexpr bool down = detail::sorting::sorts_down<Compare, T>;
+        if constexpr (detail::sorting::sorts_up<Compare, T> || down) {
+            if (!std::is_constant_evaluated())
+                return detail::narrow::vector_sort<detail::narrow::order<T, down>>(std::to_address(first), static_cast<std::size_t>(last - first));
         }
     }
 #endif

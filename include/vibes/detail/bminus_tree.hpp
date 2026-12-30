@@ -144,10 +144,10 @@ public:
 
     // --------------------------------------------------------- searching
 
-#if VIBES_BMINUS_AVX512
+#if VIBES_BMINUS_AVX512 || VIBES_NARROW
     // Keys for which "equal" needs no rank in the leaf. Not floats, as -0.0 == 0.0.
     static constexpr bool exact = inner_guide == guide::number && Layout::leaf_guide == guide::number
-        && std::is_integral_v<Key> && (sizeof(Key) == 4 || sizeof(Key) == 8);
+        && std::is_integral_v<Key> && (sizeof(Key) == 4 || (sizeof(Key) == 8 && VIBES_NARROW != 16));
 #else
     static constexpr bool exact = false;
 #endif
@@ -168,7 +168,7 @@ public:
         handle n = root_;
         for (int h = height_; h-- > 0;) n = inner_at(n).children[rank_number<false>(inner_at(n).keys, k)];
         const auto& keys = at(n).keys;
-        const std::uint32_t mask = matching_cells(keys.at, keys.count, k);
+        const std::uint32_t mask = matching_keys(keys, k);
         pos = std::countr_zero(mask);
         return mask ? n : null;
     }
@@ -177,7 +177,7 @@ public:
         handle n = root_;
         for (int h = height_; h-- > 0;) n = inner_at(n).children[rank_number<false>(inner_at(n).keys, k)];
         const auto& keys = at(n).keys;
-        return matching_cells(keys.at, keys.count, k) != 0;
+        return matching_keys(keys, k) != 0;
     }
     // How many of these keys are in the tree. Up to 32 searches go down side by side, so
     // that they wait for the memory at the same time.
@@ -210,7 +210,7 @@ public:
                 for (int i = 0; i < batch; ++i) {
                     const leaf& l = at(nodes[i]);
                     if constexpr (lazy) total += Layout::find(l, keys[i]) >= 0;
-                    else total += matching_cells(l.keys.at, l.keys.count, keys[i]) != 0;
+                    else total += matching_keys(l.keys, keys[i]) != 0;
                 }
                 keys = keys.subspan(static_cast<std::size_t>(batch));
             }

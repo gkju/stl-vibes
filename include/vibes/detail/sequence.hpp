@@ -5,14 +5,16 @@
 #include <array>
 #include <functional>
 
+namespace vibes::detail {
+template<class F, template<class> class Op, class T>
+inline constexpr bool standard_op = std::same_as<F, Op<void>> || std::same_as<F, Op<T>>;
+} // namespace vibes::detail
+
 #if VIBES_AVX512
 namespace vibes::detail {
 
 template<class T>
 concept word = std::integral<T> && (sizeof(T) == 4 || sizeof(T) == 8);
-
-template<class F, template<class> class Op, class T>
-inline constexpr bool standard_op = std::same_as<F, Op<void>> || std::same_as<F, Op<T>>;
 
 template<class T, class F>
 inline constexpr bool lane_operation =

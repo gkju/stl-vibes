@@ -105,20 +105,22 @@ Phases 2 and 3 do not depend on each other and can run in parallel with phase 1.
 
 ## Instruction sets
 
-Our own vector code is written for AVX-512. The compiler's flags decide at build time what is used, and only the [shim](shim/README.md) checks the processor when a program starts.
+Most of our vector code is written for AVX-512. The compiler's flags decide at build time what is used, and only the [shim](shim/README.md) checks the processor when a program starts.
 
 | | Today |
 |---|---|
 | AVX-512 F, BW and VL | The base of all vector code. The trees need only F and BW |
 | DQ, VBMI, VBMI2, VP2INTERSECT | Used where present: multiplying 64-bit integers, sets of bytes, packing 8- and 16-bit elements, and operations on sorted ranges |
-| SSE2 | The hash tables, if there is no AVX-512 |
-| Everything else, such as AVX2 | No code of its own. The answers stay correct, but the speed is that of the standard library, plain loops and a branch-free binary search |
+| AVX2 | If there is no AVX-512: trees, hash tables, sorting of 4- and 8-byte numbers, searches, filters and extremes. [What is covered](bench/levels/README.md) |
+| SSE4.2 with POPCNT | If there is no AVX2: trees and hash tables |
+| SSE2 | The tags of the hash tables, if there is nothing newer |
+| Everything else | No code of its own. The answers stay correct, but the speed is that of the standard library, plain loops and a branch-free binary search |
 
-Planned, and not started:
+Planned:
 
-- **AVX2**, for the many processors without AVX-512. It has no mask registers and no instruction that packs selected elements together, so sorting and filtering need other kernels, not just narrower ones.
-- **The other AVX-512 extensions of Zen 5:** CD, IFMA, VNNI, BF16, VPOPCNTDQ and BITALG, and next to them GFNI, VAES and VPCLMULQDQ. Each has to beat the code it replaces, as under [Performance bar](#performance-bar).
-- **AVX10.2.** It includes the instructions above except VP2INTERSECT, always with 512-bit vectors, and adds others, such as minimum and maximum with the rules of IEEE 754-2019. Zen 5 doesn't have it, so timing it needs another processor.
+- **The rest for AVX2:** merges and sorted set operations, prefix sums, filters of 1- and 2-byte elements, and sorting of those.
+- **The other AVX-512 extensions of Zen 5**, not started: CD, IFMA, VNNI, BF16, VPOPCNTDQ and BITALG, and next to them GFNI, VAES and VPCLMULQDQ. Each has to beat the code it replaces, as under [Performance bar](#performance-bar).
+- **AVX10.2**, not started. It includes the instructions above except VP2INTERSECT, always with 512-bit vectors, and adds others, such as minimum and maximum with the rules of IEEE 754-2019. Zen 5 doesn't have it, so timing it needs another processor.
 
 ## Beyond the standard library
 
