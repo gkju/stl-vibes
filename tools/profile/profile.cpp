@@ -560,7 +560,10 @@ int main(int argc, char** argv) try {
         if (mixed) { std::printf("  This name is also used with other keys or another order, so the header keeps the tree. Give each its own name.\n"); continue; }
         if (!named.insert(s->name).second) continue; // The same keys with other values. The one with more calls counts.
         tables += table;
-        choices += "template<> struct vibes::choice<\"" + s->name + "\"> { using distribution = " + d + "; };\n";
+        const std::string line = "template<> struct vibes::choice<\"" + s->name + "\"> { using distribution = " + d + "; };\n";
+        // Before version 18, Clang has no floating-point template arguments. It keeps the tree.
+        const bool fraction = s->kind[0] == 'f' && (d.starts_with("vibes::dist::uniform<") || d.starts_with("vibes::dist::dense<")) && !d.ends_with("<>");
+        choices += fraction ? "#if !defined(__clang__) || __clang_major__ >= 18\n" + line + "#endif\n" : line;
     }
     if (!header.empty()) {
         std::ofstream out(header);

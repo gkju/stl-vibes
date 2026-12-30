@@ -233,6 +233,15 @@ inline std::string place(const std::source_location& at) {
     return std::string(path.substr(path.find_last_of("/\\") + 1)) + ":" + std::to_string(at.line());
 }
 
+// A template of its own, because MSVC looks at every branch of a lambda in a class.
+template<class Base, bool Ordered>
+consteval order order_of() {
+    if constexpr (!Ordered) return order::hashed;
+    else if constexpr (detail::sorts_up<typename Base::key_compare, typename Base::key_type>) return order::less;
+    else if constexpr (detail::sorts_down<typename Base::key_compare, typename Base::key_type>) return order::greater;
+    else return order::other;
+}
+
 } // namespace trace
 
 // Base is a set or map with the interface of std::set or std::map, or one of the
@@ -250,12 +259,7 @@ public:
     using typename Base::size_type;
     static constexpr bool is_map = requires { typename Base::mapped_type; };
     static constexpr bool ordered = requires(Base b, key_type k) { b.lower_bound(k); };
-    static constexpr trace::order way = [] {
-        if constexpr (!ordered) return trace::order::hashed;
-        else if constexpr (detail::sorts_up<typename Base::key_compare, key_type>) return trace::order::less;
-        else if constexpr (detail::sorts_down<typename Base::key_compare, key_type>) return trace::order::greater;
-        else return trace::order::other;
-    }();
+    static constexpr trace::order way = trace::order_of<Base, ordered>();
     using iterator = trace::stepper<recorded, typename Base::iterator>;
     using const_iterator = trace::stepper<recorded, typename Base::const_iterator>;
     using reverse_iterator = std::reverse_iterator<iterator>;

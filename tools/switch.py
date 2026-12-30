@@ -32,14 +32,20 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 CORES = os.cpu_count() or 1
 SOURCES = {".c", ".cc", ".cpp", ".cxx", ".c++", ".C", ".cp", ".CPP"}
 MADE_BY = "stl-vibes/tools/switch.py"
+TEST_LIMIT = 25 * 60 # Seconds for each test, unless the project says another limit.
+ENDED = re.compile(r"Test\s+#(\d+): (.+?) \.*\s*(Passed|\*\*\*(?:Not Run(?: \(Disabled\))?|\w+))") # In what CTest prints.
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "stl-vibes"
+BUILDS = ROOT / "build" if os.access(ROOT, os.W_OK) else CACHE / hashlib.sha256(str(ROOT).encode()).hexdigest()[:16]
 NAMES = ["c++", "g++", "clang++", *(f"g++-{n}" for n in range(11, 20)), *(f"clang++-{n}" for n in range(14, 30))]
 
 # Runs the compiler with C++20 or later, our headers, and more options. In place of a
@@ -69,16 +75,19 @@ def ways_to_stop():
 
 
 class stopping:
-    begun = starting = late = False
+    starting = late = False
+    last = -1.0
 
 
 def stop(*_):
-    """Only the first signal counts. A command that is just being started has to be known
-    first, or nobody could stop it."""
-    if not stopping.begun:
-        stopping.begun, stopping.late = True, stopping.starting
+    """A command that is just being started has to be known first, or nobody could stop it.
+    Signals that come together, as when a terminal closes, count as one. A later one counts
+    again, because Python drops the exception if it happens to run a destructor."""
+    if time.monotonic() - stopping.last > 1:
+        stopping.last = time.monotonic()
         if not stopping.starting:
             raise KeyboardInterrupt
+        stopping.late = True
 
 
 @contextlib.contextmanager
@@ -105,6 +114,7 @@ def call(command, **more):
         output = r.communicate()[0]
         return r.returncode, output
     except BaseException:
+        stopping.last = time.monotonic()
         stopping.starting = stopping.late = False
         if r:
             with not_stopped(), contextlib.suppress(ProcessLookupError): # Until none is left.
@@ -112,11 +122,95 @@ def call(command, **more):
                     os.killpg(r.pid, signal.SIGTERM if i == 0 else 0 if i < 50 else signal.SIGKILL)
                     r.poll()
                     time.sleep(0.1)
+        stopping.last = time.monotonic() # Time to get to the undo, if somebody keeps pressing Ctrl-C.
         raise
 
 
+class plain:
+    """How the script tells what it does. tools/stl-vibes has another one."""
+
+    quiet = 60 # Seconds until something is said about tests that still run.
+
+    def plan(self, count):
+        self.at, self.count = 0, count
+
+    def step(self, text):
+        self.at += 1
+        self.say(f"{self.at}/{self.count} {text}")
+
+    def part(self, text):
+        """The second half of a step."""
+
+    def first(self, text, indent=""):
+        """Something that is only needed once."""
+        self.say(indent + text)
+
+    def again(self):
+        """The step did not work, and comes once more."""
+        self.at -= 1
+
+    def failed(self):
+        """The step did not work, and there is no other."""
+
+    def say(self, text):
+        print(text, flush=True)
+
+    def warn(self, text):
+        """The step worked, but the user has to know something."""
+        self.say("    WARNING: " + text.replace("\n", "\n    "))
+
+    def testing(self, seconds, running, done, count):
+        """Comes about once a second while tests run. running has the name, the seconds and
+        the limit of each. The first two have no count if it is one command for all tests."""
+        if seconds >= self.quiet:
+            self.quiet = seconds + 5 * 60
+            print("    " + still_testing(seconds, running, done, count), flush=True)
+
+    def nothing(self, p):
+        self.say("    Nothing to switch.")
+
+    def switched(self, p, files, places, used):
+        """The end, when all went well."""
+        o = p.o
+        say(f"\nSwitched {len(files)} file{'' if len(files) == 1 else 's'}. The reasons for each container are in {p.work / 'switch.log'}.")
+        if o.profile:
+            say("These types come from the recording:\n" + "\n".join(f"    {places.get(n, '?')}: {n}" for n in used))
+        choices = f" and -include {p.work / 'choices.hpp'}" if o.profile else ""
+        docker = os.environ.get("VIBES_IN_DOCKER") # Its paths mean nothing outside.
+        if p.other or docker:
+            say(f"Compile it as C++20 with -I{'<stl-vibes>' if docker else ROOT}/include{choices}.")
+        else:
+            say(f"The new build is in {p.work / 'switched'}. For your own build, compile as C++20 with our headers{choices}, for example:\n    cmake -B build -DCMAKE_CXX_COMPILER_LAUNCHER={p.work / 'launcher'}")
+        undo = "the same docker command" if docker else shlex.join(["python3", sys.argv[0], str(o.project), *(["--work", str(o.work)] if o.work else [])])
+        say(f"To undo: {undo} --undo")
+
+
+shown = plain()
+
+
+def minutes(seconds):
+    n, unit = (round(seconds), "second") if seconds < 60 else (round(seconds / 60), "minute")
+    return f"{n} {unit}{'' if n == 1 else 's'}"
+
+
+def how_ended(end, limit=None):
+    return f"stopped after {minutes(limit)}" if end == "Timeout" and limit else "crashes" if end.startswith("Exception") else "could not start" if end == "Not Run" else ""
+
+
+def still_testing(seconds, running, done, count):
+    if not count:
+        return f"Still testing after {minutes(seconds)}, with {running[0][0]}. It has no time limit here, so if it hangs, stop it with Ctrl-C."
+    names = [f"{name} (for {minutes(t)}, " + (f"stopped after {minutes(limit)})" if limit else "no time limit)") for name, t, limit in running]
+    more = f" and {len(names) - 3} more" if len(names) > 3 else ""
+    return f"Still testing after {minutes(seconds)}, {done} of {count} tests are done." + (f" Running now: {', '.join(names[:3])}{more}." if names else "")
+
+
 def say(text):
-    print(text, flush=True)
+    shown.say(text)
+
+
+def step(text):
+    shown.step(text)
 
 
 def log_end(path, lines=25):
@@ -124,6 +218,21 @@ def log_end(path, lines=25):
     errors = [i for i, l in enumerate(text) if re.search(r"\berror\b|Error \d", l)]
     first = max(0, errors[0] - 2) if errors else max(0, len(text) - lines)
     return "\n".join("    " + l[:220] for l in text[first : first + lines])
+
+
+def clang_folder():
+    """The newest Clang with development files, where Ubuntu and Debian put them."""
+    found = [(int(m[1]), p) for p in Path("/usr/lib").glob("llvm-*") if (m := re.fullmatch(r"llvm-(\d+)", p.name)) and (p / "lib/cmake/clang").exists()]
+    return max(found)[1] if found else None
+
+
+def choice(name, key, distribution):
+    """The C++ that gives the containers with this name their distribution."""
+    line = f'template<> struct vibes::choice<"{name}"> {{ using distribution = {distribution}; }};\n'
+    # As in tools/profile. Before version 18, Clang has no floating-point template arguments. It keeps the tree.
+    if key.startswith("f") and re.fullmatch(r"vibes::dist::(uniform|dense)<.+>", distribution):
+        return f"#if !defined(__clang__) || __clang_major__ >= 18\n{line}#endif\n"
+    return line
 
 
 class project:
@@ -134,6 +243,7 @@ class project:
         self.state_file = self.work / "state.json"
         self.used = self.work / "launcher-used"
         self.started = False
+        self.snapshot = False # Whether to keep a copy of the built original, if the build is in the project.
         self.other, self.clean = bool(o.build), o.clean
         if o.undo and (state := self.state()):
             self.other, self.clean = state["in_place"], o.clean or state["clean"]
@@ -170,14 +280,29 @@ class project:
         self.write_state({})
         self.started = True
 
-    def run(self, name, command, cwd=None, env=None, shell=False):
-        """Runs a command with its output in a log, and tells whether it worked."""
+    def run(self, name, command, cwd=None, env=None, shell=False, watch=None):
+        """Runs a command with its output in a log, and tells whether it worked. watch is
+        called about once a second with the log."""
         log = self.work / f"{name}.log"
         shown = command if shell else shlex.join(map(str, command))
         with log.open("w") as f:
             f.write(f"$ {shown}\n")
             f.flush()
-            code, _ = call(command, cwd=cwd, env=env, shell=shell, stdout=f, stderr=subprocess.STDOUT)
+            over = threading.Event()
+
+            def look():
+                while not over.wait(1):
+                    watch(log)
+
+            looks = threading.Thread(target=look, daemon=True)
+            if watch:
+                looks.start()
+            try:
+                code, _ = call(command, cwd=cwd, env=env, shell=shell, stdout=f, stderr=subprocess.STDOUT)
+            finally:
+                over.set()
+                if watch:
+                    looks.join(5)
         return code == 0, log
 
     def write_wrapper(self, *extra):
@@ -212,12 +337,11 @@ class project:
         """The compiled tools/pointers. Builds it if it is not there."""
         if self.o.tool:
             return self.o.tool.resolve()
-        built = ROOT / "build" / "pointers"
+        built = BUILDS / "pointers"
         tool = built / "element-pointers"
         if not tool.exists() or tool.stat().st_mtime < max(f.stat().st_mtime for f in (ROOT / "tools" / "pointers").iterdir()):
-            say("Building the switching tool")
-            found = [(int(m[1]), p) for p in Path("/usr/lib").glob("llvm-*") if (m := re.fullmatch(r"llvm-(\d+)", p.name)) and (p / "lib/cmake/clang").exists()]
-            where = [f"-DCMAKE_PREFIX_PATH={max(found)[1]}"] if found else []
+            shown.first("Building the switching tool")
+            where = [f"-DCMAKE_PREFIX_PATH={clang}"] if (clang := clang_folder()) else []
             ok, log = self.run("tool", ["cmake", "-S", ROOT / "tools" / "pointers", "-B", built, "-DCMAKE_BUILD_TYPE=Release", *where])
             if not ok:
                 raise failed(f"The tool needs Clang's development files. On Ubuntu and Debian:\n    apt install clang-<version> libclang-<version>-dev llvm-<version>-dev\nwith version 18 or later. See {log}.")
@@ -233,9 +357,9 @@ class project:
             return self.o.profiler.resolve()
         used = [a[7:] for e in json.loads((commands / "compile_commands.json").read_text()) for a in e["arguments"] if a.startswith("-march=")]
         arch = "native" if self.o.native else used[-1] if used else {"arm64": "armv8-a", "aarch64": "armv8-a"}.get(platform.machine(), "x86-64")
-        built = ROOT / "build" / f"profile-{arch}"
+        built = BUILDS / f"profile-{arch}"
         if not (built / "profile").exists():
-            say(f"    Building the tool that compares the types, for {arch}. This takes a few minutes, but only the first time")
+            shown.first(f"Building the tool that compares the types, for {arch}. This takes a few minutes, but only the first time", "    ")
         ok, log = self.run("profiler", ["cmake", "-S", ROOT / "tools" / "profile", "-B", built, "-DCMAKE_BUILD_TYPE=Release", f"-DVIBES_ARCH={arch}"])
         if ok:
             ok, log = self.run("profiler", ["cmake", "--build", built, "--parallel", str(self.o.jobs)])
@@ -245,10 +369,27 @@ class project:
 
     # ------------------------------------------------------ building and testing
 
+    def renamed(self, text, to):
+        """text, which is str or bytes, with another path for the project's folder. It can have
+        two names in there, if somebody got to it through a link."""
+        names = {str(self.source), os.path.abspath(self.o.project)}
+        if os.path.isabs(here := os.environ.get("PWD", "")) and os.path.realpath(here) == os.getcwd():
+            names.add(os.path.normpath(os.path.join(here, self.o.project)))
+        names = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
+        # With a project in /src, $(top)/src is another folder, but -I/src is not.
+        pattern = rf"(?:(?<![^\s\0=:;,'\"`(\[{{<>|&@])|(?<=-[ILBF])|(?<=-isystem))(?:{names})(?![\w.-])"
+        if isinstance(text, bytes):
+            return re.sub(os.fsencode(pattern), lambda _: os.fsencode(to), text)
+        return re.sub(pattern, lambda _: str(to), text)
+
+    def environment(self, which):
+        """What makes a build or a test in the source folder use the wrappers."""
+        return {**os.environ, "PATH": f"{self.work / 'bin'}:{os.environ['PATH']}", "VIBES_COMMANDS": str(self.work / f"{which}-commands")}
+
     def build(self, which):
         """Builds what is in the source folder now, in a folder of its own."""
         if self.other:
-            env = {**os.environ, "PATH": f"{self.work / 'bin'}:{os.environ['PATH']}", "VIBES_COMMANDS": str(self.work / f"{which}-commands")}
+            env = self.environment(which)
             shutil.rmtree(env["VIBES_COMMANDS"], ignore_errors=True)
             if self.clean:
                 self.run(f"{which}-clean", self.clean, cwd=self.source, env=env, shell=True)
@@ -270,7 +411,7 @@ class project:
         entries = []
         if self.other:
             for f in sorted((self.work / "original-commands").glob("*")):
-                cwd, *args = f.read_bytes().decode(errors="surrogateescape").split("\0")[:-1]
+                cwd, *args = self.renamed(f.read_bytes(), self.source).decode(errors="surrogateescape").split("\0")[:-1]
                 for a in args[1:]:
                     if Path(a).suffix in SOURCES and (Path(cwd) / a).exists() and "-E" not in args and "-M" not in args and "-MM" not in args:
                         entries.append({"directory": cwd, "file": a, "arguments": [x for x in args if x == a or Path(x).suffix not in SOURCES]})
@@ -296,19 +437,76 @@ class project:
         (folder / "compile_commands.json").write_text(json.dumps(entries, indent=1))
         return folder, len({e["file"] for e in entries})
 
-    def test(self, which, only=None):
-        """The tests that pass and those that fail. Nothing if there are none."""
+    def has_tests(self, which):
+        return bool(self.o.test) or not self.other and (self.work / which / "CTestTestfile.cmake").exists()
+
+    def test(self, which, only=None, without=()):
+        """The tests that pass and those that fail. Nothing if there are none. self.ended says
+        how each one ended, in the words of CTest, and self.names what CTest calls it."""
+        start = time.monotonic()
+        shown.quiet = plain.quiet
+        self.ended, self.names = {}, {}
         if self.o.test:
-            ok, _ = self.run(f"{which}-test", self.o.test.replace("{build}", str(self.work / which)), cwd=self.source, shell=True)
+            def watch(log):
+                t = time.monotonic() - start
+                shown.testing(t, [(self.o.test, t, None)], 0, 0)
+
+            ok, _ = self.run(f"{which}-test", self.o.test.replace("{build}", str(self.work / which)), cwd=self.source, shell=True, watch=watch,
+                             env=self.environment(which) if self.other else None) # make check often compiles the tests.
             return {self.o.test: ok}
-        if self.other:
+        if not self.has_tests(which):
             return {}
         folder = self.work / which
-        if not (folder / "CTestTestfile.cmake").exists():
+        names = lambda tests: "^(" + "|".join(re.escape(t) for t in tests) + ")$"
+        pick = ["-R", names(only)] if only else ["-E", names(without)] if without else []
+        self.limits = self.time_limits(folder)
+        count, since = len(only or self.limits) - len(without), {}
+
+        def watch(log):
+            now, text = time.monotonic(), log.read_text(errors="replace")
+            done = {m[2] for m in ENDED.finditer(text)}
+            for t in re.findall(r"^ +Start +\d+: (.+)$", text, re.M):
+                since.setdefault(t, now)
+            running = [(t, now - s, self.limits.get(t, TEST_LIMIT)) for t, s in since.items() if t not in done]
+            shown.testing(now - start, running, len(done), max(count, len(done)))
+
+        _, log = self.run(f"{which}-test", ["ctest", "--test-dir", folder, "--parallel", str(self.o.jobs), "--timeout", str(TEST_LIMIT), *pick], watch=watch)
+        found = [(m[1], m[2], m[3].strip("*")) for m in ENDED.finditer(log.read_text(errors="replace"))]
+        same = Counter(name for _, name, _ in found) # Tests of two folders can have the same name.
+        for number, name, end in found:
+            t = name if same[name] == 1 else f"{name} (test {number})"
+            self.ended[t], self.names[t] = end, name
+        self.ended.update(dict.fromkeys(without, "Skipped"))
+        return {t: end == "Passed" for t, end in self.ended.items()}
+
+    def time_limits(self, folder):
+        """How many seconds CTest gives each test. None is for no limit."""
+        try:
+            _, found = call(["ctest", "--test-dir", folder, "--show-only=json-v1"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            return {t["name"]: next((x["value"] or None for x in t.get("properties", []) if x["name"] == "TIMEOUT"), TEST_LIMIT) for t in json.loads(found)["tests"]}
+        except (OSError, ValueError, KeyError, TypeError):
             return {}
-        pick = ["-R", "^(" + "|".join(re.escape(t) for t in only) + ")$"] if only else []
-        _, log = self.run(f"{which}-test", ["ctest", "--test-dir", folder, "--parallel", str(self.o.jobs), "--timeout", "1500", *pick])
-        return {m[1]: m[2] == "Passed" for m in re.finditer(r"Test\s+#\d+: (.+?) \.*\s*(Passed|\*\*\*\S+)", log.read_text(errors="replace"))}
+
+    def tell_tests(self, tests):
+        """Says how many tests pass. Returns those that fail, which leaves out the skipped ones."""
+        skipped = [t for t, end in self.ended.items() if end in ("Skipped", "Not Run (Disabled)")]
+        say(f"    {sum(tests.values())} of {len(tests)} tests pass" + (f", {len(skipped)} skipped" if skipped else ""))
+        return [t for t, passed in tests.items() if not passed and t not in skipped]
+
+    def failed_before(self, tests, failing):
+        """The warning about tests that fail in the original."""
+        if self.o.test:
+            shown.warn(f"This test command fails without our library too, so it says nothing about the switch: {self.o.test}\nIts output is in {self.work / 'original-test.log'}.")
+            return
+        one, lines = len(failing) == 1, []
+        for t in failing[:10]:
+            end = self.ended[t]
+            how = how_ended(end, self.limits.get(self.names[t], TEST_LIMIT))
+            lines.append(f"    {t}" + (f" ({how})" if how else ""))
+        if len(failing) > 10:
+            lines.append(f"    and {len(failing) - 10} more")
+        shown.warn(("This test fails" if one else f"These {len(failing)} tests fail") + f" without our library too, so {'it says' if one else 'they say'} nothing about the switch:\n" + "\n".join(lines)
+                   + ("" if any(tests.values()) else "\nNo other test passes, so nothing will check the switched version.") + f"\nThe output of CTest is in {self.work / 'original-test.log'}.")
 
     def printed(self, which):
         """What the tests printed, without times."""
@@ -352,17 +550,35 @@ class project:
             if s["distribution"]:
                 table = re.search(r"struct (\w+)", s["definitions"])
                 unique = lambda t: re.sub(rf"\b{table[1]}\b", f"{table[1]}_{i}", t) if table else t
-                text += unique(s["definitions"]) + f'template<> struct vibes::choice<"{name}"> {{ using distribution = {unique(s["distribution"])}; }};\n'
+                text += unique(s["definitions"]) + choice(name, s["key"], unique(s["distribution"]))
         (self.work / "choices.hpp").write_text(text)
         return sites
 
-    def measure(self, which):
+    def keep_original(self):
+        """A copy of the project as it is, with what the build made, to compare with later."""
+        try:
+            self.copy_to(self.work / "original-tree")
+        except OSError as e: # Many errors come as one.
+            shutil.rmtree(self.work / "original-tree", ignore_errors=True)
+            say(f"    Could not keep a copy of the original to time later: {str(e)[:200]}")
+
+    def copy_to(self, copy):
+        def skip(folder, names):
+            paths = [Path(folder) / n for n in names]
+            return [f.name for f in paths if f.name == ".git" or f == self.work or not (f.is_symlink() or f.is_file() or f.is_dir())]
+
+        shutil.rmtree(copy, ignore_errors=True)
+        shutil.copytree(self.source, copy, symlinks=True, ignore=skip)
+
+    def measure(self, which, once=False):
         """The best time of three runs of --run, or more if they are short, and a hash of what it printed."""
         command = self.command(self.o.run or self.o.profile, which)
+        copy = self.work / "original-tree"
+        cwd = copy if once and self.other and which == "original" else self.source # With once, the source is switched.
         times, output = [], None
-        while len(times) < 3 or (sum(times) < 1 and len(times) < 50):
+        while not times or (not once and (len(times) < 3 or (sum(times) < 1 and len(times) < 50))):
             start = time.perf_counter()
-            code, printed = call(command, shell=True, cwd=self.source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            code, printed = call(command, shell=True, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             times.append(time.perf_counter() - start)
             if code:
                 raise failed(f"This failed in the {which} version: {command}")
@@ -382,11 +598,18 @@ class project:
                     r.append(str((Path(folder) / n).relative_to(self.source)))
         return r
 
+    def tool_options(self, commands, leave=(), stable=False, root=None):
+        """root is a copy of the project."""
+        leave = [*self.o.leave, *self.others(), *leave]
+        if root:
+            leave = [str(root / Path(f).relative_to(self.source)) if Path(f).is_relative_to(self.source) else f for f in leave]
+        return ["-p", commands, f"--root={root or self.source}", f"--vibes={ROOT / 'include'}", *([] if root and root.is_relative_to(self.work) else [f"--leave={self.work}"]), f"--report={self.work / 'report.json'}",
+                *(f"--leave={f}" for f in leave), *(f"--accept={n}" for n in self.o.accept), *(["--stable-only"] if stable or self.o.stable_only else [])]
+
     def switch(self, tool, commands, leave=(), stable=False, more=()):
         before = self.work / "before"
         shutil.rmtree(before, ignore_errors=True)
-        command = [tool, "--apply", "-p", commands, f"--root={self.source}", f"--backup={before}", f"--vibes={ROOT / 'include'}", f"--leave={self.work}",
-                   *(f"--leave={f}" for f in (*self.o.leave, *self.others(), *leave)), *(["--stable-only"] if stable or self.o.stable_only else []), *more]
+        command = [tool, "--apply", f"--backup={before}", *self.tool_options(commands, leave, stable), *more]
         self.write_state(None) # For --undo, if this is interrupted.
         ok, log = self.run("switch", command)
         text = log.read_text(errors="replace")
@@ -445,13 +668,19 @@ class project:
             return
         if not self.clean:
             say("The compiled files in the project are still those of the switched version. Delete them all before you build again, or give the command for it with --undo --clean.")
-        elif self.run("undo-clean", self.clean, cwd=self.source, shell=True)[0]:
+            return
+        try:
+            cleaned = self.run("undo-clean", self.clean, cwd=self.source, shell=True)[0]
+        except KeyboardInterrupt: # The source files are back already.
+            cleaned = False
+        if cleaned:
             say(f"The compiled files of the switched version are gone too: {self.clean}")
         else:
-            say(f"This failed: {self.clean}\nThe compiled files in the project are still those of the switched version. Delete them all before you build again.")
+            say(f"This failed or was stopped: {self.clean}\nThe compiled files in the project are still those of the switched version. Delete them all before you build again.")
 
     def give_up(self, why):
         """Undoes the switch and stops."""
+        shown.failed()
         _, changed, errors = self.undo()
         left = [*(f"{c}: changed during the build" for c in changed), *errors]
         self.clean_up()
@@ -508,15 +737,7 @@ def change(p, tool, commands, which, leave=(), more=()):
         else:
             leave, stable = [], True
             say("    It does not build. Trying again with only the types that follow the standard")
-        steps[0] -= 1
-
-
-steps = [0, 4]
-
-
-def step(text):
-    steps[0] += 1
-    say(f"{steps[0]}/{steps[1]} {text}")
+        shown.again()
 
 
 def named(p, files):
@@ -583,24 +804,35 @@ def switch(p):
     p.own_folder()
     tool = p.tool()
     p.write_wrapper()
-    steps[:] = [0, 7 if o.profile else 4]
+    shown.plan(7 if o.profile else 4)
 
     step("Building the original, as C++20")
     ok, log = p.build("original")
     if not ok:
         raise failed(f"The project does not build as C++20, even before the switch:\n{log_end(log)}\nThe whole log is {log}.")
+    if timed := o.run or o.profile:
+        p.command(timed, "original") # It may not exist.
     if not p.other and not p.used.exists():
         raise failed("The project does not use the compiler launcher that CMake was given. Does it set CMAKE_CXX_COMPILER_LAUNCHER itself, for example for ccache? Turn that off with an option after --, and remove " + str(p.work) + ".")
+    if p.has_tests("original"):
+        shown.part("Testing the original")
     tests = p.test("original")
+    was, names = p.ended, p.names
+    # Not if another test has the same name, because CTest can only leave out both.
+    hung = [t for t, end in was.items() if end == "Timeout" and names[t] == t]
     if tests:
-        say(f"    {sum(tests.values())} of {len(tests)} tests pass")
+        if failing := p.tell_tests(tests):
+            p.failed_before(tests, failing)
         old = p.printed("original")
-    timed = o.run or o.profile
+    if timed:
+        shown.part(f"Timing {timed}")
     before = p.measure("original") if timed else None
+    if p.snapshot and p.other:
+        p.keep_original()
 
     commands, count = p.commands()
-    step(f"Checking every container in {count} source files and switching. This can take two to four times as long as the build")
-    leave, more = [], []
+    step(f"Checking every container in {count} source file{'' if count == 1 else 's'} and switching. This can take two to four times as long as the build")
+    leave, more, places, used = [], [], {}, []
     if o.profile:
         better, places, leave = choose(p, tool, commands)
         if not better:
@@ -612,7 +844,7 @@ def switch(p):
         step("Switching to the types that were fastest")
     files, text, _ = change(p, tool, commands, "switched", leave, more)
     if not files:
-        say("    Nothing to switch.")
+        shown.nothing(p)
         if o.profile:
             p.clean_up()
         return True
@@ -626,23 +858,44 @@ def switch(p):
             p.give_up("None of the types that were faster can be used, {back}.")
 
     step("Testing the switched version")
-    after = p.test("switched", None)
-    worse = [t for t, passed in tests.items() if passed and not after.get(t)]
+    after = p.test("switched", without=hung) # They would only take as long again.
+    ended = p.ended
+
+    def is_worse(t, passes, ends):
+        """A test that is skipped, for example without a network, does not fail. It may say so again, but not fail now."""
+        return not passes.get(t) and (tests[t] or was.get(t) == "Skipped" and ends.get(t) != "Skipped")
+
+    worse, shaky = [t for t in tests if is_worse(t, after, ended)], []
     if worse and not o.test:
-        again = p.test("switched", worse) # Some tests fail now and then.
-        worse = [t for t in worse if not again.get(t)]
+        again = p.test("switched", list(dict.fromkeys(names[t] for t in worse))) # Some tests fail now and then.
+        still = [t for t in worse if is_worse(t, again, p.ended)]
+        shaky, worse = [t for t in worse if t not in still], still
     if worse:
-        which = ":\n" + "\n".join("    " + t for t in worse[:10]) + f"\nSee {p.work / 'switched-test.log'}."
+        which = ":\n" + "\n".join("    " + t + (" (skipped before)" if was.get(t) == "Skipped" else "") for t in worse[:10]) + f"\nSee {p.work / 'switched-test.log'}."
         if o.keep:
             raise failed("These tests passed before and fail now" + which)
         p.give_up("Tests that passed before fail now, {back}" + which)
     if tests:
-        say(f"    {sum(after.values())} of {len(after)} tests pass")
+        p.ended = ended # Of all tests, not only those that ran again.
+        failing = p.tell_tests(after)
+        if hung:
+            say(f"    Skipped, because {'it' if len(hung) == 1 else 'they'} hit the time limit before the switch: {', '.join(hung[:10])}" + (f" and {len(hung) - 10} more" if len(hung) > 10 else ""))
+        if not any(tests.values()) and not o.test:
+            shown.warn("No test passed before the switch either, so nothing has checked the switched version. Test it before you rely on it.")
+        old_ones = [t for t in failing if t not in shaky]
+        if not o.test:
+            if old_ones and any(tests.values()):
+                say(f"    {'One' if len(old_ones) == 1 else len(old_ones)} of them failed before the switch too")
+            if other := [t for t in old_ones if ended[t] != was.get(t)]:
+                shown.warn("These failed before too, but now they end in another way, which can be because of the switch:\n" + "\n".join(f"    {t} ({how_ended(ended[t]) or ended[t].lower()})" for t in other[:10]))
+            if shaky:
+                shown.warn(f"Failed after the switch and passed at the second try, so run {'it' if len(shaky) == 1 else 'them'} a few more times: {', '.join(shaky[:10])}")
         if o.test and not any(tests.values()):
-            say("    This test command also failed before the switch. It prints " + ("the same as before." if p.printed("switched") == old else f"something else now, so compare original-test.log and switched-test.log in {p.work}."))
+            shown.warn("This test command also failed before the switch. It prints " + ("the same as before." if p.printed("switched") == old else f"something else now, so compare original-test.log and switched-test.log in {p.work}."))
     else:
         say("    The project has no tests that this can run. Test it before you rely on it.")
     if before:
+        shown.part(f"Timing {timed}")
         try:
             now = p.measure("switched")
         except failed as e:
@@ -655,26 +908,17 @@ def switch(p):
         if not o.run:
             say("    That is the input it was recorded with. For a fair number, time it on another one with --run.")
 
-    say(f"\nSwitched {len(files)} files. The reasons for each container are in {p.work / 'switch.log'}.")
-    if o.profile:
-        say("These types come from the recording:\n" + "\n".join(f"    {places.get(n, '?')}: {n}" for n in used))
-    choices = f" and -include {p.work / 'choices.hpp'}" if o.profile else ""
-    docker = os.environ.get("VIBES_IN_DOCKER") # Its paths mean nothing outside.
-    if p.other or docker:
-        say(f"Compile it as C++20 with -I{'<stl-vibes>' if docker else ROOT}/include{choices}.")
-    else:
-        say(f"The new build is in {p.work / 'switched'}. For your own build, compile as C++20 with our headers{choices}, for example:\n    cmake -B build -DCMAKE_CXX_COMPILER_LAUNCHER={p.work / 'launcher'}")
-    undo = "the same docker command" if docker else shlex.join(["python3", sys.argv[0], str(o.project), *(["--work", str(o.work)] if o.work else [])])
-    say(f"To undo: {undo} --undo")
+    shown.switched(p, files, places, used)
     return True
 
 
-def main():
+def options():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("project", type=Path)
     a.add_argument("--undo", action="store_true", help="put the original files back")
     a.add_argument("--stable-only", action="store_true", help="only use types whose elements stay in place, as in std")
     a.add_argument("--leave", action="append", default=[], metavar="PATH", help="don't change this file or folder, such as a copy of another project")
+    a.add_argument("--accept", action="append", default=[], metavar="NAME", help="let this container move its elements although that is not proven to be safe, after you checked it")
     a.add_argument("--target", action="append", default=[], help="build only this CMake target")
     a.add_argument("--native", action="store_true", help="compile both versions with -march=native. The library is fastest with AVX-512")
     a.add_argument("--run", metavar="COMMAND", help="also time this command before and after, and compare what it prints. {build} is the build folder")
@@ -688,47 +932,60 @@ def main():
     a.add_argument("--tool", type=Path, help="a compiled element-pointers")
     a.add_argument("--profiler", type=Path, help="a compiled tools/profile")
     a.add_argument("--jobs", "-j", type=int, default=CORES)
+    return a
+
+
+def main():
     args = sys.argv[1:]
     cmake = []
     if "--" in args:
         cmake = args[args.index("--") + 1 :]
         args = args[: args.index("--")]
-    o = a.parse_args(args)
+    o = options().parse_args(args)
     o.cmake = cmake
-    p = project(o)
-    if not p.source.is_dir():
-        sys.exit(f"{o.project} is not a folder.")
     try:
-        if o.undo:
-            state = p.state()
-            if not state or state["files"] == {}:
-                say("Nothing to undo.")
-                return
-            n, changed, errors = p.undo()
-            say(f"{n} files are as they were." if n or changed or errors else "Every file is already as it was.")
-            p.clean_up()
-            left = ""
-            if changed:
-                left += "These have changed since the switch, so they stay:\n" + "\n".join("    " + c for c in changed) + "\n"
-            if errors:
-                left += "These could not be put back. Run this again when they can be written:\n" + "\n".join("    " + e for e in errors) + "\n"
-            if left:
-                sys.exit(left + f"The originals are in {p.work / 'before'}.")
-            return
-        for s in ways_to_stop():
-            signal.signal(s, stop)
-        try:
-            switch(p)
-        except failed:
-            raise
-        except BaseException as e: # Ctrl-C, or something that nobody expected.
-            if not isinstance(e, KeyboardInterrupt):
-                traceback.print_exc()
-            if p.started:
-                p.give_up("Stopped, {back}.")
-            raise failed("Stopped. Nothing was changed.")
+        go(project(o))
     except failed as e:
         sys.exit(f"\n{e}")
+
+
+def undo(p):
+    state = p.state()
+    if not state or state["files"] == {}:
+        say("Nothing to undo.")
+        return
+    n, changed, errors = p.undo()
+    say(f"{n} file{' is' if n == 1 else 's are'} as {'it was' if n == 1 else 'they were'}." if n or changed or errors else "Every file is already as it was.")
+    p.clean_up()
+    left = ""
+    if changed:
+        left += "These have changed since the switch, so they stay:\n" + "\n".join("    " + c for c in changed) + "\n"
+    if errors:
+        left += "These could not be put back. Run this again when they can be written:\n" + "\n".join("    " + e for e in errors) + "\n"
+    if left:
+        sys.exit(left + f"The originals are in {p.work / 'before'}.")
+
+
+def go(p, act=None):
+    """Does what the options say, and puts the files back if that fails or is stopped.
+    act is done in place of switch()."""
+    if not p.source.is_dir():
+        sys.exit(f"{p.o.project} is not a folder.")
+    if p.o.undo:
+        return undo(p)
+    for s in ways_to_stop():
+        signal.signal(s, stop)
+    try:
+        return (act or switch)(p)
+    except failed:
+        raise
+    except BaseException as e: # Ctrl-C, or something that nobody expected.
+        stopping.last = time.monotonic()
+        if not isinstance(e, KeyboardInterrupt):
+            traceback.print_exc()
+        if p.started:
+            p.give_up("Stopped, {back}.")
+        raise failed("Stopped. Nothing was changed.")
 
 
 if __name__ == "__main__":

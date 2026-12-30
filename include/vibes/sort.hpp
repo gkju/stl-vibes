@@ -10,7 +10,8 @@ namespace vibes {
 
 // Contiguous 16-, 32- and 64-bit integers, float and double sort with AVX-512
 // under std::less or std::greater. Everything else goes to std::sort. As there,
-// equal keys keep no particular order and NaN breaks the ordering precondition.
+// equal keys keep no particular order and NaN breaks the ordering precondition. With
+// NaN the order means nothing, but every key is still there.
 template<class I, class Compare>
 VIBES_SORT_INLINE constexpr void sort(I first, I last, Compare comp) {
 #if VIBES_SORT_AVX512

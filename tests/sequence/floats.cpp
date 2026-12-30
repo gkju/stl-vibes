@@ -3,6 +3,7 @@
 #include <vibes/numeric.hpp>
 #include "check.hpp"
 #include "sizes.hpp"
+#include "../nan.hpp"
 
 #include <cmath>
 #include <cstring>
@@ -36,8 +37,10 @@ std::vector<T> values(std::mt19937& rng, int n, kind k) {
 template<class T, class C>
 void extremes(const std::vector<T>& v, bool numbers, C comp) {
     const auto a = v.begin(), b = v.end();
-    CHECK(vibes::min_element(a, b, comp) == std::min_element(a, b, comp));
-    CHECK(vibes::max_element(a, b, comp) == std::max_element(a, b, comp));
+    // With NaN the std of MSVC gives another answer than a loop. Without AVX-512 ours is that one.
+    const auto low = vibes::min_element(a, b, comp), high = vibes::max_element(a, b, comp);
+    CHECK(low == plain_min(a, b, comp) || (!numbers && low == std::min_element(a, b, comp)));
+    CHECK(high == plain_max(a, b, comp) || (!numbers && high == std::max_element(a, b, comp)));
     if (numbers) CHECK(vibes::minmax_element(a, b, comp) == std::minmax_element(a, b, comp));
 }
 
@@ -172,8 +175,29 @@ void sums(std::mt19937& rng, int n) {
     for (T x : minus) CHECK(std::signbit(x));
 }
 
+#if VIBES_SORT_AVX512
+template<class T>
+void nan_loses_no_keys() {
+    std::mt19937_64 rng(78);
+    const auto all = [&](std::size_t n, auto comp) {
+        const auto k = static_cast<std::ptrdiff_t>(rng() % (n + 1));
+        check_with_nan<T>(n, rng, [&](T* a, T* b) { vibes::nth_element(a, a + k, b, comp); });
+        check_with_nan<T>(n, rng, [&](T* a, T* b) { vibes::partial_sort(a, a + k, b, comp); });
+        check_with_nan<T>(n, rng, [&](T* a, T* b) { vibes::stable_sort(a, b, comp); });
+    };
+    for (std::size_t n = 0; n < 1100; ++n) for (int i = 0; i < (n < 260 ? 8 : 1); ++i) {
+        all(n, std::less<>{});
+        all(n, std::greater<>{});
+    }
+    all(50'000, std::less<>{});
+}
+#endif
+
 template<class T>
 void check() {
+#if VIBES_SORT_AVX512
+    nan_loses_no_keys<T>();
+#endif
     std::mt19937 rng(77);
     auto sizes = test_sizes<T>();
     for (int n : {4095, 4096, 4097, 9001}) sizes.push_back(n);

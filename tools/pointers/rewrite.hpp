@@ -26,6 +26,10 @@ struct rewrite_options {
 struct rewritten {
     std::map<std::string, std::string> before, after; // By path, only files that change.
     std::string summary;
+    struct choice { std::string type; std::set<std::string> why; }; // The type in the new source, and why not a faster one.
+    std::map<sym, choice> chosen;                     // By the key of the container in the reports.
+    std::map<std::string, std::string> left;          // Calls of algorithms that stay in std, by place, and why.
+    std::size_t algorithms = 0;                       // How many are replaced.
     std::string diff(const std::string& root) const;
 };
 

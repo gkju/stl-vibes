@@ -241,6 +241,26 @@ VIBES_SORT_INLINE void run_network(Key (&key)[N]) {
     repeat<network<N>.size()>([&](auto i) { O::exchange(key[network<N>[i].first], key[network<N>[i].second]); });
 }
 
+// Lanes where a or b is NaN.
+template<std::floating_point T>
+bits unordered(__m512i a, __m512i b) {
+    if constexpr (sizeof(T) == 4) return _mm512_cmp_ps_mask(_mm512_castsi512_ps(a), _mm512_castsi512_ps(b), _CMP_UNORD_Q);
+    else return _mm512_cmp_pd_mask(_mm512_castsi512_pd(a), _mm512_castsi512_pd(b), _CMP_UNORD_Q);
+}
+
+// Whether one of the keys is NaN. Exchanges keep both keys even then, so sorting a grid
+// without gaps can't lose any. But padding, and keys that are in a grid twice, may end up
+// anywhere, and a caller that drops them would drop other keys instead. As NaN has no
+// place in the order, the functions below then leave their keys as they are.
+template<class T, std::size_t N>
+VIBES_SORT_INLINE bool has_nan(const __m512i (&keys)[N]) {
+    bits found = 0;
+    // One comparison looks at two vectors.
+    if constexpr (std::is_floating_point_v<T>)
+        repeat<(N + 1) / 2>([&](auto i) { found |= unordered<T>(keys[2 * i], keys[std::min(2 * i + 1, N - 1)]); });
+    return found;
+}
+
 // The bitonic merge steps that compare keys in different rows. Reversing one row
 // of each pair lines its keys up with their partners, so nothing is transposed.
 template<class O, std::size_t C, std::size_t Rows, std::size_t Group = Rows>
@@ -316,8 +336,9 @@ __m128i load_apart(const T* from) {
     return v;
 }
 
-// Whether 5 to 8 keys are in order, each in the lowest lane of its register.
-template<class O, std::size_t N>
+// Whether 5 to 8 keys are in order, each in the lowest lane of its register. With
+// 'OrNan' also if one of them is NaN, see has_nan().
+template<class O, bool OrNan = false, std::size_t N>
 VIBES_SORT_INLINE bool in_order(const __m128i (&key)[N]) {
     using T = typename O::key;
     static_assert(N > 4 && N <= 8);
@@ -342,7 +363,9 @@ VIBES_SORT_INLINE bool in_order(const __m128i (&key)[N]) {
         v = _mm512_inserti64x4(_mm512_castsi256_si512(_mm256_set_m128i(two[1], two[0])), _mm256_set_m128i(two[3], two[2]), 1);
         next = _mm512_alignr_epi64(v, v, 1);
     }
-    return !(O::after(v, next) & active(N - 1));
+    const bool ordered = !(O::after(v, next) & active(N - 1));
+    if constexpr (OrNan && std::is_floating_point_v<T>) return ordered || unordered<T>(v, v) & active(N);
+    else return ordered;
 }
 
 // Exactly N keys, a number known when compiling. From 5 keys on, keys that are
@@ -381,9 +404,12 @@ VIBES_SORT_FLAT void sort_up_to_4(typename O::key* keys, std::size_t n) {
     c = choose(n == 4, c, high);
     O::exchange(c, b);
     // With fewer than 4 keys, later stores replace what the first ones wrote.
-    store_one(keys + (n - 2), b);
+    constexpr bool may_be_nan = std::is_floating_point_v<typename O::key>;
+    if constexpr (!may_be_nan) store_one(keys + (n - 2), b);
     store_one(keys + 1, c);
     store_one(keys + (n - 1), d);
+    // With 3 keys d equals b, but not next to NaN, where only b is sure to be missing.
+    if constexpr (may_be_nan) store_one(keys + ((n - 1) & 2), b);
     store_one(keys, a);
 }
 
@@ -413,7 +439,7 @@ VIBES_SORT_FLAT void sort_up_to_8(typename O::key* keys, std::size_t n) {
         }
         key[i] = load_apart(from + i);
     });
-    if (in_order<O>(key)) return;
+    if (in_order<O, true>(key)) return;
     run_network<O>(key);
     // Padding lands on the last key first, and the right one then replaces it.
     repeat<8>([&](auto i) {
@@ -479,6 +505,7 @@ VIBES_SORT_FLAT VIBES_SORT_APART void sort_vector(typename O::key* keys, std::si
         std::reverse(keys, keys + n);
         return;
     }
+    if (has_nan<T>({v})) [[unlikely]] return;
     // Padding replaces the keys that are there twice.
     const auto padding = splat(O::last_value());
     const auto twice = active(C + C / 2 - n) ^ active(C / 2);
@@ -511,6 +538,7 @@ VIBES_SORT_FLAT VIBES_SORT_APART void sort_rows(typename O::key* keys, std::size
             row[r] = pick_lanes<T>(padding, active(rest), lane_numbers<T>(w - rest), _mm512_loadu_si512(keys + n - w));
         else row[r] = padding;
     });
+    if (has_nan<T>(row)) [[unlikely]] return;
     run_network<O>(row);
     merge_columns<O, w>(row);
     repeat<Rows>([&](auto r) {
@@ -579,6 +607,7 @@ VIBES_SORT_FLAT VIBES_SORT_APART void sort_halves(typename O::key* keys, std::si
             v = pick_lanes<T>(padding, active(rest), lane_numbers<T>(w - rest), _mm512_loadu_si512(keys + n - w));
         high[7 - r] = swap_lanes<T, w - 1>(v);
     });
+    if (has_nan<T>(low) || has_nan<T>(high)) [[unlikely]] return;
     repeat<8>([&](auto r) { O::exchange(low[r], high[r]); });
     const auto finish = [](__m512i (&row)[8]) {
         repeat<4>([&](auto r) { O::exchange(row[r], row[r + 4]); });

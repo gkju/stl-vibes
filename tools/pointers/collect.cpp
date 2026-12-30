@@ -1083,11 +1083,14 @@ private:
         for (const auto* a : args) if (!a->isPRValue() && keeps(to, a->getType())) add(r, itself(location(a, s)));
         return r;
     }
+    bool refers_to(const CXXRecordDecl* r, QualType of) {
+        return r->getIdentifier() && in(r->getName(), {"reference_wrapper", "atomic_ref"}) && file::any_type_arg(r, [&](QualType a) { return f_.contains(of, a); });
+    }
     // Whether t has an object without constructors in it that a reference or a view to an `of` can go into.
     bool keeps(QualType t, QualType of, int depth = 0) {
         const auto* r = record(t);
         if (!r || !r->hasDefinition() || depth > 5) return false;
-        if (f_.foreign(r)) return file::any_type_arg(r, [&](QualType a) { return keeps(a, of, depth + 1); });
+        if (f_.foreign(r)) return refers_to(r, of) || file::any_type_arg(r, [&](QualType a) { return keeps(a, of, depth + 1); });
         if (!r->isAggregate()) return false;
         return file::parts(r, [&](QualType p) {
             if (p->isReferenceType()) return f_.contains(of, p->getPointeeType());

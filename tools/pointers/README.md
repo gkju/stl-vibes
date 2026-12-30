@@ -65,6 +65,7 @@ A container gets a `fast` type only if the answer is "can be". Otherwise it gets
 | `--stable-only` | Only `vibes::set`, `map` and the unordered ones, whose elements stay in place |
 | `--accept=NAME` | Let this container move its elements although the answer was not "can be", after you checked the places in the notes |
 | `--leave=PATH` | Don't change this file or folder |
+| `--report=FILE` | Also write the answers to this file as JSON, with the type that each container gets, and why not a faster one |
 | `--backup=DIR` | With `--apply`, first copy each file that changes to this folder |
 | `--keep-std` | Leave containers whose elements must stay in place in `std` |
 | `--pick` | Make a sorted container a hash table if no code sees its order, and its key is a number, pointer or string |
@@ -142,7 +143,7 @@ The tool does not run the program. It assumes that every branch can be taken and
 
 It is a program too, and may have mistakes. These tests look for them, and the first two run in `ctest`:
 
-- 449 small programs, most of which keep a pointer in a way that is hard to follow. Each is switched, built with `VIBES_CHECK_POINTERS` and AddressSanitizer, run, and compared with the original.
+- 450 small programs, most of which keep a pointer in a way that is hard to follow. Each is switched, built with `VIBES_CHECK_POINTERS` and AddressSanitizer, run, and compared with the original.
 - Random programs that keep, pass and drop pointers in many ways, tested in the same way: `tests/pointers/random_programs.py <element-pointers> --count 1000`.
 - The [real programs](#real-programs) below.
 
