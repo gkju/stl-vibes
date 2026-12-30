@@ -295,7 +295,7 @@ template<class I, class C = std::less<>>
 constexpr std::pair<I, I> minmax_element(I first, I last, C comp = {}) {
 #if VIBES_LANES
     if constexpr (detail::ordered_lanes<I, C>) {
-        if (detail::use_lanes(first, last)) {
+        if (detail::use_lanes(first, last, 8)) {
             using T = std::iter_value_t<I>;
             constexpr bool down = detail::sorting::sorts_down<C, T>;
             const auto p = std::to_address(first);

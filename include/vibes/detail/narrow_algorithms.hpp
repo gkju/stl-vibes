@@ -65,6 +65,28 @@ std::size_t last_match(std::size_t n, Test test) noexcept {
     return n;
 }
 
+// One bit for each of up to 64 elements, at least one vector, for which test(i) says yes.
+template<class T, class Test>
+std::uint64_t short_mask(std::size_t n, Test test) noexcept {
+    constexpr std::size_t w = width<T>;
+    std::uint64_t mask = std::uint64_t{lanes_of<T>(test(n - w))} << (n - w);
+    for (std::size_t i = 0; i + w < n; i += w) mask |= std::uint64_t{lanes_of<T>(test(i))} << i;
+    return mask;
+}
+// Each lane gets the one ahead of it, and the first the last one of 'last'.
+template<class T>
+reg shift_in(reg v, reg last) noexcept {
+    return _mm256_alignr_epi8(v, _mm256_permute2x128_si256(last, v, 0x21), 16 - static_cast<int>(sizeof(T)));
+}
+template<class T>
+T last_lane(reg v) noexcept {
+    T x;
+    const auto high = _mm256_extracti128_si256(v, 1);
+    const auto lane = _mm_shuffle_epi32(high, sizeof(T) == 8 ? 0xee : 0xff);
+    std::memcpy(&x, &lane, sizeof x);
+    return x;
+}
+
 // The larger or the smaller of each lane. If either is NaN, or both are zeros, it is b.
 template<bool Max, class T>
 reg extreme(reg a, reg b) noexcept {
@@ -135,20 +157,20 @@ inline constexpr std::size_t fewest_lanes = narrow::width<T>;
 inline constexpr std::ptrdiff_t search_start = 8;
 template<class T>
 inline constexpr std::ptrdiff_t extremes_start = sizeof(T) == 8 && std::is_integral_v<T> ? 128 : 16;
-// Before these sizes the host's loop was faster on a Zen 5, with GCC or Clang, once the
-// processor had learned the branches. Where no size gains for sure, the host does them all.
+// Before these sizes the host's loop is faster, with GCC or Clang, once the processor has
+// learned the branches. For copies and partition() that comes from timings on a Zen 5.
 enum class filter { known, known_copy, any, any_copy, unique, unique_copy, partition };
 template<class T, filter F>
 inline constexpr std::ptrdiff_t filter_start = [] {
     constexpr bool wide = sizeof(T) == 8;
     constexpr auto never = std::numeric_limits<std::ptrdiff_t>::max();
     switch (F) {
-    case filter::known: return never;
-    case filter::known_copy: return wide ? never : 40;
-    case filter::any: return std::ptrdiff_t{8};
-    case filter::any_copy: return std::ptrdiff_t{wide ? 1000 : 40};
-    case filter::unique: return std::ptrdiff_t{1000};
-    case filter::unique_copy: return wide ? never : 64;
+    case filter::known:
+    case filter::any:
+    case filter::unique: return std::ptrdiff_t{8};
+    case filter::known_copy: return std::ptrdiff_t{wide ? 1000 : 16};
+    case filter::any_copy: return std::ptrdiff_t{wide ? 1000 : 24};
+    case filter::unique_copy: return wide ? never : 16;
     case filter::partition: break;
     }
     return std::ptrdiff_t{wide ? 64 : 16};
@@ -236,23 +258,79 @@ void replace_matches(T* p, std::size_t n, P pred, T replacement) noexcept {
     constexpr std::size_t w = width<T>;
     const lane_test<T, P> test(pred);
     const reg value = splat(replacement);
-    const auto step = [&](std::size_t i) {
-        const reg v = load(p + i);
-        store(p + i, choose(v, value, test(v)));
-    };
-    std::size_t i = 0;
-    for (; n - i >= w; i += w) step(i);
-    if (i != n) step(n - w); // Replacing twice changes nothing.
+    const auto step = [&](reg v) { return choose(v, value, test(v)); };
+    // The last vector overlaps the one before. It is read first, because reading what has
+    // just been written in two parts makes the processor wait.
+    const reg end = step(load(p + n - w));
+    for (std::size_t i = 0; i + w < n; i += w) store(p + i, step(load(p + i)));
+    store(p + n - w, end);
 }
 
 // ---- Filters ----
 
-// Takes the elements that a filter keeps. In place, whole vectors go to where they
-// belong, because everything up to the end of the vector just read is free. Other
-// outputs may have room for the kept elements only, so there they are collected first.
-template<class T, bool InPlace>
+// In place, filters ask first whether anything goes, and return if not. Otherwise each vector goes
+// to where it belongs as a whole, because everything up to the end of the vector just read is
+// free. Up to 64 elements the question has no branch for each vector, as a wrong guess costs
+// more than the comparisons.
+
+// Whether test(i) says no for all of n elements, at least one vector.
+template<class T, class Test>
+bool none(std::size_t n, Test test) noexcept {
+    constexpr std::size_t w = narrow::width<T>;
+    auto any = test(n - w);
+    for (std::size_t i = 0; i + w < n; i += w) any = narrow::either(any, test(i));
+    return !narrow::bytes_of(any);
+}
+
+// 'ask' says which lanes of the vector at i stay, and 'one' does for a single element.
+template<class T, class Ask, class One>
+std::size_t keep_here(T* p, std::size_t n, std::size_t i, Ask ask, One one) {
+    constexpr std::size_t w = narrow::width<T>;
+    std::size_t written = i;
+    for (; n - i >= w; i += w) {
+        const auto v = narrow::load(p + i);
+        const std::uint32_t keep = ask(v, i);
+        narrow::store(p + written, narrow::gather_lanes<T>(v, keep));
+        written += static_cast<std::size_t>(std::popcount(keep));
+    }
+    for (; i != n; ++i) {
+        const T x = p[i];
+        const bool stays = one(x, i);
+        p[written] = x;
+        written += stays;
+    }
+    return written;
+}
+
+namespace narrow {
+
+// Copies those of up to 64 elements that a mask names, in order. There may be no room after
+// the last one.
+template<class T>
+std::size_t copy_named(const T* p, std::uint64_t named, T* to) noexcept {
+    constexpr std::size_t w = width<T>;
+    const auto total = static_cast<std::size_t>(std::popcount(named));
+    std::size_t written = 0;
+    while (written + w <= total) {
+        const auto some = static_cast<std::uint32_t>(named) & ((1u << w) - 1);
+        store(to + written, gather_lanes<T>(load(p), some));
+        written += static_cast<std::size_t>(std::popcount(some));
+        p += w;
+        named >>= w;
+    }
+    for (; named; named &= named - 1) to[written++] = p[std::countr_zero(named)];
+    return written;
+}
+
+} // namespace narrow
+
+// Takes the elements that a filter copies. The output may have room for these only, so they
+// are collected first. That needs a frame, so filters use it from functions of their own and
+// only for more than 64 elements. Up to there they first find out which elements stay, and
+// so know the room there is.
+template<class T>
 class kept_elements {
-    static constexpr std::size_t w = narrow::width<T>, room = InPlace ? 0 : 1024 / sizeof(T);
+    static constexpr std::size_t w = narrow::width<T>, room = 1024 / sizeof(T);
     T* to_;
     std::size_t written_ = 0, held_ = 0;
     alignas(32) T buffer_[room + 2 * w];
@@ -260,28 +338,16 @@ class kept_elements {
 public:
     explicit kept_elements(T* to) noexcept : to_(to) {}
     void put(narrow::reg v, std::uint32_t keep) noexcept {
-        const auto packed = narrow::gather_lanes<T>(v, keep);
-        const auto count = static_cast<std::size_t>(std::popcount(keep));
-        if constexpr (InPlace) {
-            narrow::store(to_ + written_, packed);
-            written_ += count;
-        } else {
-            narrow::store(buffer_ + held_, packed);
-            held_ += count;
-            if (held_ >= room) flush();
-        }
+        narrow::store(buffer_ + held_, narrow::gather_lanes<T>(v, keep));
+        held_ += static_cast<std::size_t>(std::popcount(keep));
+        if (held_ >= room) flush();
     }
     void put_one(T x, bool keep) noexcept {
-        if constexpr (InPlace) {
-            to_[written_] = x;
-            written_ += keep;
-        } else {
-            buffer_[held_] = x;
-            held_ += keep;
-        }
+        buffer_[held_] = x;
+        held_ += keep;
     }
     void flush() noexcept {
-        if (InPlace || !held_) return; // An output without room may be a null pointer.
+        if (!held_) return; // An output without room may be a null pointer.
         std::memcpy(to_ + written_, buffer_, held_ * sizeof(T));
         written_ += held_;
         held_ = 0;
@@ -292,12 +358,12 @@ public:
     }
 };
 
-template<bool Invert, bool InPlace, class T, class P>
-std::size_t compact_to(const T* p, std::size_t n, T* dest, P pred) noexcept {
+template<bool Invert, class T, class P>
+[[gnu::noinline]] std::size_t compact_long(const T* p, std::size_t n, T* dest, P pred) noexcept {
     constexpr std::size_t w = narrow::width<T>;
     constexpr std::uint32_t all = (1u << w) - 1;
     const lane_test<T, P> test(pred);
-    kept_elements<T, InPlace> kept(dest);
+    kept_elements<T> kept(dest);
     std::size_t i = 0;
     for (; n - i >= w; i += w) {
         const auto v = narrow::load(p + i);
@@ -308,41 +374,77 @@ std::size_t compact_to(const T* p, std::size_t n, T* dest, P pred) noexcept {
 }
 template<bool Invert, class T, class P>
 std::size_t compact(const T* p, std::size_t n, T* dest, P pred) noexcept {
-    return dest == p ? compact_to<Invert, true>(p, n, dest, pred) : compact_to<Invert, false>(p, n, dest, pred);
+    constexpr std::size_t w = narrow::width<T>;
+    const lane_test<T, P> test(pred);
+    if (dest == p) {
+        std::size_t i = 0;
+        if (n > 64) {
+            i = scan<!Invert>(p, n, pred);
+            if (i == n) return n;
+            i -= i % w; // Aligned input stays so.
+        } else if (Invert && none<T>(n, [&](std::size_t j) { return test(narrow::load(p + j)); })) return n;
+        return keep_here(dest, n, i, [&](narrow::reg v, std::size_t) { return narrow::lanes_of<T>(test(v)) ^ (Invert ? (1u << w) - 1 : 0); },
+                         [&](T x, std::size_t) { return pred(x) != Invert; });
+    }
+    if (n > 64) return compact_long<Invert>(p, n, dest, pred);
+    const auto yes = narrow::short_mask<T>(n, [&](std::size_t i) { return test(narrow::load(p + i)); });
+    return narrow::copy_named(p, Invert ? yes ^ ~std::uint64_t{0} >> (64 - n) : yes, dest);
 }
 
-template<bool InPlace, class T>
-std::size_t unique_to(const T* p, std::size_t n, T* dest) noexcept {
+template<class T>
+[[gnu::noinline]] std::size_t unique_long(const T* p, std::size_t n, T* dest) noexcept {
     constexpr std::size_t w = narrow::width<T>;
     constexpr std::uint32_t all = (1u << w) - 1;
-    kept_elements<T, InPlace> kept(dest);
-    T before = p[0];
-    kept.put_one(before, true);
+    kept_elements<T> kept(dest);
+    kept.put_one(p[0], true);
     std::size_t i = 1;
-    // In place, the element ahead of a vector may already be another one. Read it early.
-    if (n - i >= w) {
-        auto ahead = narrow::load(p);
-        for (;;) {
-            const auto v = narrow::load(p + i);
-            i += w;
-            const bool more = n - i >= w;
-            const auto next = more ? narrow::load(p + i - 1) : v;
-            before = p[i - 1];
-            kept.put(v, narrow::lanes_of<T>(narrow::equal<T>(v, ahead)) ^ all);
-            if (!more) break;
-            ahead = next;
-        }
+    for (; n - i >= w; i += w) {
+        const auto v = narrow::load(p + i);
+        kept.put(v, narrow::lanes_of<T>(narrow::equal<T>(v, narrow::load(p + i - 1))) ^ all);
     }
-    for (; i != n; ++i) {
-        const T x = p[i];
-        kept.put_one(x, !(x == before));
-        before = x;
-    }
+    for (; i != n; ++i) kept.put_one(p[i], !(p[i] == p[i - 1]));
     return kept.finish();
 }
 template<class T>
 std::size_t unique_values(const T* p, std::size_t n, T* dest) noexcept {
-    return dest == p ? unique_to<true>(p, n, dest) : unique_to<false>(p, n, dest);
+    constexpr std::size_t w = narrow::width<T>;
+    constexpr std::uint32_t all = (1u << w) - 1;
+    if (dest == p) {
+        const auto same = [&](std::size_t j) { return narrow::equal<T>(narrow::load(p + j), narrow::load(p + j + 1)); };
+        std::size_t i = 0;
+        if (n > 64) {
+            i = compare_ranges<false>(p, p + 1, n - 1) + 1;
+            if (i == n) return n;
+            i -= i % w;
+        } else if (n > w && none<T>(n - 1, same)) return n;
+        // The elements ahead of a vector may be others by now, so the last ones stay in a register.
+        std::size_t written = i;
+        auto last = narrow::load(i ? p + i - w : p);
+        T before = p[i ? i - 1 : 0];
+        bool first = !i;
+        for (; n - i >= w; i += w) {
+            const auto v = narrow::load(p + i);
+            const std::uint32_t keep = (narrow::lanes_of<T>(narrow::equal<T>(v, narrow::shift_in<T>(v, last))) ^ all) | first;
+            first = false;
+            last = v;
+            before = p[i + w - 1];
+            narrow::store(dest + written, narrow::gather_lanes<T>(v, keep));
+            written += static_cast<std::size_t>(std::popcount(keep));
+        }
+        for (; i != n; ++i) {
+            const T x = p[i];
+            dest[written] = x;
+            written += !(x == before);
+            before = x;
+        }
+        return written;
+    }
+    if (n > 64) return unique_long(p, n, dest);
+    const auto same = narrow::short_mask<T>(n, [&](std::size_t i) {
+        const auto v = narrow::load(p + i);
+        return narrow::equal<T>(v, i ? narrow::load(p + i - 1) : narrow::shift_in<T>(v, v));
+    });
+    return narrow::copy_named(p, (same ^ ~std::uint64_t{0} >> (64 - n)) | 1, dest);
 }
 
 // ---- The smallest and the largest element ----
@@ -388,11 +490,7 @@ reg extreme_lanes(const T* p, std::size_t n, reg a) noexcept {
 // stops early would branch on where that is, and a short input can't repay a wrong guess.
 template<class T>
 std::uint64_t short_matches(const T* p, std::size_t n, reg value) noexcept {
-    constexpr std::size_t w = width<T>;
-    const auto test = [&](std::size_t i) { return std::uint64_t{lanes_of<T>(equal<T>(load(p + i), value))}; };
-    std::uint64_t found = test(n - w) << (n - w);
-    for (std::size_t i = 0; i + w < n; i += w) found |= test(i) << i;
-    return found;
+    return short_mask<T>(n, [&](std::size_t i) { return equal<T>(load(p + i), value); });
 }
 
 } // namespace narrow
@@ -426,8 +524,9 @@ std::size_t extreme_index(const T* p, std::size_t n) noexcept {
 }
 
 // The first smallest and the last largest, or with Down the other way round. No NaN in front.
+// In a function of its own, so that shorter ranges don't pay for its frame.
 template<bool Down, class T>
-std::pair<std::size_t, std::size_t> extreme_indices(const T* p, std::size_t n) noexcept {
+[[gnu::noinline]] std::pair<std::size_t, std::size_t> extreme_indices(const T* p, std::size_t n) noexcept {
     using namespace narrow;
     const reg start = splat(p[0]);
     const reg lo = spread_extreme<Down, T>(extreme_lanes<Down>(p, n, start)), hi = spread_extreme<!Down, T>(extreme_lanes<!Down>(p, n, start));
@@ -442,19 +541,72 @@ std::pair<std::size_t, std::size_t> extreme_indices(const T* p, std::size_t n) n
 template<class T>
 constexpr bool use_bound(std::ptrdiff_t n) { return static_cast<std::size_t>(n) <= (std::size_t{1} << 18) / sizeof(T); }
 
+// How many of the vector at a are before the key, when the elements are in order. Stated
+// without equality for floats, so that a NaN key gives the answer std gives.
+template<bool Upper, bool Down, class T>
+std::size_t count_before(const T* a, T key) noexcept {
+    using order = narrow::before<T, Upper, !Down>;
+    const auto v = narrow::comparable<T>(narrow::load(a)), k = narrow::comparable<T>(narrow::splat(key));
+    std::uint32_t mask;
+    if constexpr (std::is_floating_point_v<T> && Upper) mask = ~narrow::bytes_of(Down ? narrow::below<T>(v, k) : narrow::below<T>(k, v));
+    else mask = order::inverts ? ~narrow::bytes_of(order::test(v, k)) : narrow::bytes_of(order::test(v, k));
+    return static_cast<std::size_t>(std::popcount(mask)) / sizeof(T);
+}
+
+// Up to so many elements every one is compared. So no load waits for a comparison, no branch
+// depends on the key, and a search in a few cache lines loads them all at once. Looking for both
+// bounds takes twice the comparisons, so there std's branches are ahead earlier.
+inline constexpr std::size_t bound_end = 64;
+template<class T>
+inline constexpr std::ptrdiff_t bounds_end = sizeof(T) >= 4 ? 8 * narrow::width<T> : 0;
+
+namespace narrow {
+
+template<class T>
+reg minus(reg a, reg b) noexcept {
+    if constexpr (sizeof(T) == 8) return _mm256_sub_epi64(a, b);
+    else return _mm256_sub_epi32(a, b);
+}
+// Minus the sum of test(v) over all elements of 4 or 8 bytes, at least one vector.
+template<class T, class Test>
+std::size_t count_short(const T* a, std::size_t size, Test test) noexcept {
+    constexpr std::size_t w = width<T>;
+    reg total = _mm256_setzero_si256();
+    std::size_t i = 0;
+    for (; size - i >= w; i += w) total = minus<T>(total, test(comparable<T>(load(a + i))));
+    if (i != size) {
+        // The last vector overlaps the one before. Only its new lanes count.
+        alignas(32) static constexpr auto fresh = [] {
+            std::array<std::conditional_t<sizeof(T) == 4, std::int32_t, std::int64_t>, 2 * w> x{};
+            for (std::size_t j = w; j < 2 * w; ++j) x[j] = -1;
+            return x;
+        }();
+        total = minus<T>(total, both(test(comparable<T>(load(a + size - w))), load(fresh.data() + (size - i))));
+    }
+    auto half = _mm_add_epi64(_mm256_castsi256_si128(total), _mm256_extracti128_si256(total, 1));
+    half = _mm_add_epi64(half, _mm_unpackhi_epi64(half, half));
+    const auto sum = static_cast<std::uint64_t>(_mm_cvtsi128_si64(half));
+    return static_cast<std::size_t>(sizeof(T) == 8 ? sum : (sum + (sum >> 32)) & 0xffffffff);
+}
+
+} // namespace narrow
+
 // Halve down to one register, then count.
 template<bool Upper, bool Down, class T>
 std::size_t bound(const T* a, std::size_t size, T key) noexcept {
-    using order = narrow::before<T, Upper, !Down>;
     constexpr std::size_t w = narrow::width<T>;
     const auto before = [key](T x) {
-        // Stated without equality, so that a NaN key gives the answer std gives.
         std::size_t yes = Upper ? !(Down ? x < key : key < x) : (Down ? key < x : x < key);
 #if defined(__GNUC__)
         asm("" : "+r"(yes)); // Or it may become a branch.
 #endif
         return yes;
     };
+    if (sizeof(T) >= 4 && size >= (sizeof(T) == 8 ? w : 2 * w + 1) && size <= bound_end) {
+        const auto k = narrow::comparable<T>(narrow::splat(key));
+        const auto count = narrow::count_short(a, size, [k](narrow::reg v) { return Down == Upper ? narrow::below<T>(v, k) : narrow::below<T>(k, v); });
+        return Upper ? size - count : count;
+    }
     std::size_t lo = 0, n = size;
     for (const std::size_t enough = size < w ? 1 : w; n > enough;) {
         const std::size_t half = n / 2;
@@ -464,11 +616,20 @@ std::size_t bound(const T* a, std::size_t size, T key) noexcept {
     if (size < w) return n ? lo + before(a[lo]) : 0;
     // Everything ahead of lo is before the key, so it may be counted again.
     const std::size_t from = std::min(lo, size - w);
-    const auto v = narrow::comparable<T>(narrow::load(a + from)), k = narrow::comparable<T>(narrow::splat(key));
-    std::uint32_t mask;
-    if constexpr (std::is_floating_point_v<T> && Upper) mask = ~narrow::bytes_of(Down ? narrow::below<T>(v, k) : narrow::below<T>(k, v));
-    else mask = order::inverts ? ~narrow::bytes_of(order::test(v, k)) : narrow::bytes_of(order::test(v, k));
-    return from + static_cast<std::size_t>(std::popcount(mask)) / sizeof(T);
+    return from + count_before<Upper, Down>(a + from, key);
+}
+
+// Both bounds, in ranges of at least one vector and up to 65535 elements.
+template<bool Down, class T>
+std::pair<std::size_t, std::size_t> bounds(const T* a, std::size_t size, T key) noexcept {
+    using namespace narrow;
+    const auto k = comparable<T>(splat(key));
+    const auto high = splat(std::conditional_t<sizeof(T) == 4, std::int32_t, std::int64_t>{-65536});
+    const auto sum = count_short(a, size, [k, high](reg v) {
+        const auto less = below<T>(v, k), more = below<T>(k, v);
+        return either(Down ? more : less, both(Down ? less : more, high)); // The other bound counts in the high half.
+    });
+    return {sum & 0xffff, size - (sum >> 16)};
 }
 
 } // namespace vibes::detail

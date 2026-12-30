@@ -302,6 +302,19 @@ constexpr I upper_bound(I first, I last, const T& key, C comp = {}) {
 template<class I, class T, class C = std::less<>>
 constexpr std::pair<I, I> equal_range(I first, I last, const T& key, C comp = {}) {
 #if VIBES_NARROW
+#if VIBES_NARROW == 32
+    if constexpr (detail::ordered_lanes<I, C>) {
+        using V = std::iter_value_t<I>;
+        if constexpr (detail::ordered_key<V, T>) {
+            V same;
+            if (detail::use_lanes(first, last, 8) && last - first <= detail::bounds_end<V> && (std::same_as<V, T> || detail::exact_key(key, same))) {
+                if constexpr (std::same_as<V, T>) same = key;
+                const auto [lo, hi] = detail::bounds<detail::sorting::sorts_down<C, V>>(std::to_address(first), static_cast<std::size_t>(last - first), same);
+                return {first + static_cast<std::iter_difference_t<I>>(lo), first + static_cast<std::iter_difference_t<I>>(hi)};
+            }
+        }
+    }
+#endif
     // Two searches do the first steps twice.
     return std::equal_range(first, last, key, comp);
 #else
