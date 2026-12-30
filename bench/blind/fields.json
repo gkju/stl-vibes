@@ -534,30 +534,29 @@
    }
   ]
  },
- "macromoleculebuilder": {
+ "libvcflib": {
   "kind": "C",
-  "prepare": "cp -n resources/* examples/",
+  "prepare": "cp -a debian/ext/* contrib/",
   "options": [
-   "-DENABLE_LEPTON=OFF",
-   "-DGEMMI_DIR=/usr",
-   "-DOpenMM_INCLUDE_DIR=/usr/include",
-   "-DSimTKmolmodel=/usr",
-   "-DCMAKE_CXX_FLAGS=-DBuildNtC -DUSE_OPENMM"
+   "-DOPENMP=ON",
+   "-DZIG=OFF",
+   "-DWFA_GITMODULE=OFF",
+   "-DHTSLIB_FOUND=ON",
+   "-DTABIX_FOUND=ON"
   ],
   "jobs": [
    {
-    "program": "MMB",
-    "folder": "/study/src/examples",
+    "program": "vcffilter",
     "args": [
-     "-C",
+     "-f",
+     "QUAL > 20",
      "{input}"
     ],
     "inputs": [
-     "examples/commands.*.dat"
+     "samples/*.vcf"
     ],
     "count": 3,
     "environment": {
-     "OPENMM_CPU_THREADS": "1",
      "OMP_NUM_THREADS": "1"
     }
    }

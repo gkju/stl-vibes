@@ -61,8 +61,9 @@ Every report gives the number of projects listed, how many reach 10%, all result
 - Netgen needed another folder in its environment, and Binaryen an input that is made without OpenSSL.
 - To save time, all projects are built and switched before their profiles are known. Only those with at least 10% in the STL are timed.
 
-30 December 2026, after 12 of the 15 projects had been profiled and before anything was timed: only three of those 12 (BamTools, Binaryen, Ceres) spend at least 10% of their cycles in the STL. So that more than a few projects are timed, **the list gets two more projects from every field**, the next ones by the same rule: CasADi (the only solver left, because the list of that field ends there), SolveSpace, SFCGAL, Qbs, LFortran, MacroMoleculeBuilder and GATB-Core. They and their workloads were chosen and written down before any of them was built or profiled. From here on a project is only switched after its profile has shown at least 10%.
+30 December 2026, after 12 of the 15 projects had been profiled and before anything was timed: only three of those 12 (BamTools, Binaryen, Ceres) spend at least 10% of their cycles in the STL. So that more than a few projects are timed, **the list gets two more projects from every field**, the next ones by the same rule: CasADi (the only solver left, because the list of that field ends there), SolveSpace, SFCGAL, Qbs, LFortran, GATB-Core and vcflib. They and their workloads were chosen and written down before any of them was built or profiled. From here on a project is only switched after its profile has shown at least 10%.
 
 - CasADi has no benchmark. Its larger examples need solvers that the package leaves out, or mostly run a compiler. Its largest that works without those is `chain_qp`.
 - The benchmark of SolveSpace runs for a fixed time, so its command line program is timed instead, writing the meshes of test models.
 - Every report shows the share of the STL for all projects, also those below 10%.
+- MacroMoleculeBuilder came before vcflib, but needs a package that this release of Ubuntu does not have.
