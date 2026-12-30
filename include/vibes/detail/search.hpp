@@ -288,11 +288,16 @@ constexpr std::pair<I, I> equal_range(I first, I last, const T& key, C comp = {}
             }
         }
     }
-    // Two searches would do the first steps twice.
-    if constexpr (std::random_access_iterator<I>) return std::equal_range(first, last, key, comp);
+#elif VIBES_AVX512
+    if constexpr (detail::ordered_lanes<I, C>) {
+        if constexpr (detail::ordered_key<std::iter_value_t<I>, T>) {
+            const auto lo = vibes::lower_bound(first, last, key, comp);
+            return {lo, vibes::upper_bound(lo, last, key, comp)};
+        }
+    }
 #endif
-    auto lo = vibes::lower_bound(first, last, key, comp);
-    return {lo, vibes::upper_bound(lo, last, key, comp)};
+    // Two searches would do the first steps twice.
+    return std::equal_range(first, last, key, comp);
 }
 
 template<class I, class T, class C = std::less<>>
