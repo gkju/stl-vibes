@@ -96,7 +96,8 @@ constexpr T transform_reduce(I first, I last, J second, T init, Sum add, Product
     // version of the plain loop is the slower one while it has no full vector.
     if constexpr (detail::integer_dot<I, J, T, Sum, Product>) {
 #if defined(__clang__)
-        if (last - first < 16)
+        // It adds products to each other before it adds them to a wider sum. They could overflow.
+        if (sizeof(T) == sizeof(std::iter_value_t<I>) && last - first < 16)
             return std::transform_reduce(first, last, second, init, add, mul);
 #endif
         return std::inner_product(first, last, second, init);

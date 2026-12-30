@@ -146,6 +146,10 @@ int main() {
     std::vector<std::int32_t> neg(1007, -130), pos(1007, 17);
     CHECK(vibes::inner_product(neg.begin(), neg.end(), pos.begin(), 5LL) == 5LL - 130LL * 17 * 1007);
     CHECK(vibes::transform_reduce(neg.begin(), neg.end(), pos.begin(), 5LL) == 5LL - 130LL * 17 * 1007);
+#if VIBES_AVX512  // Elsewhere it is the host's, which adds these products as ints.
+    std::vector<std::int32_t> wide(4, 40000);
+    CHECK(vibes::transform_reduce(wide.begin(), wide.end(), wide.begin(), 0LL) == 4LL * 40000 * 40000);
+#endif
     auto x = high;
     vibes::partial_sum(high.begin(), high.end(), x.begin(), std::bit_xor<>{});
     CHECK(x[63] == 0 && x[64] == high[64]);
