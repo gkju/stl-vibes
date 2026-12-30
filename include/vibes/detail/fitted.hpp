@@ -135,7 +135,10 @@ public:
         if (this == std::addressof(o)) return *this;
         clear();
         if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) core_.set_allocator(o.core_.allocator());
-        core_.copy(o.core_);
+        VIBES_TRY { core_.copy(o.core_); } VIBES_CATCH(...) {
+            core_.clear(); // What a copy that stopped halfway leaves is no valid container.
+            VIBES_THROW_AGAIN;
+        }
         return *this;
     }
     fitted& operator=(fitted&& o) noexcept(alloc_traits::is_always_equal::value) {
