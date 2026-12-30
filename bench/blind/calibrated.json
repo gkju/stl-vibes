@@ -5862,5 +5862,153 @@
    "repeat": 3
   }
  ],
- "casadi": []
+ "casadi": [
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {
+    "CASADIPATH": "/study/build/lib",
+    "LD_LIBRARY_PATH": "/study/build/lib"
+   },
+   "name": "chain_qp",
+   "commands": [
+    [
+     "/study/build/bin/chain_qp",
+     "qrqp"
+    ]
+   ],
+   "repeat": 331
+  }
+ ],
+ "gatb-core": [
+  {
+   "folder": "/study/build/bin/Release",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "dbgh5 reads3.fa.gz",
+   "commands": [
+    [
+     "/study/build/bin/Release/dbgh5",
+     "-in",
+     "/study/src/gatb-core/test/db/reads3.fa.gz",
+     "-out",
+     "/study/scratch/graph",
+     "-nb-cores",
+     "1"
+    ]
+   ],
+   "repeat": 2
+  },
+  {
+   "folder": "/study/build/bin/Release",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "dbgh5 reads2.fa",
+   "commands": [
+    [
+     "/study/build/bin/Release/dbgh5",
+     "-in",
+     "/study/src/gatb-core/test/db/reads2.fa",
+     "-out",
+     "/study/scratch/graph",
+     "-nb-cores",
+     "1"
+    ]
+   ],
+   "repeat": 8
+  },
+  {
+   "folder": "/study/build/bin/Release",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "dbgh5 reads1.fa",
+   "commands": [
+    [
+     "/study/build/bin/Release/dbgh5",
+     "-in",
+     "/study/src/gatb-core/test/db/reads1.fa",
+     "-out",
+     "/study/scratch/graph",
+     "-nb-cores",
+     "1"
+    ]
+   ],
+   "repeat": 13
+  }
+ ],
+ "lfortran": [
+  {
+   "folder": "/study/build/src/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "lfortran intrinsics_179.f90",
+   "commands": [
+    [
+     "/study/build/src/bin/lfortran",
+     "-c",
+     "/study/src/integration_tests/intrinsics_179.f90",
+     "-o",
+     "/study/scratch/out.o"
+    ]
+   ],
+   "repeat": 3
+  },
+  {
+   "folder": "/study/build/src/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "lfortran lfortran_intrinsic_sin.f90",
+   "commands": [
+    [
+     "/study/build/src/bin/lfortran",
+     "-c",
+     "/study/src/integration_tests/lfortran_intrinsic_sin.f90",
+     "-o",
+     "/study/scratch/out.o"
+    ]
+   ],
+   "repeat": 78
+  },
+  {
+   "folder": "/study/build/src/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "lfortran modules_15b.f90",
+   "commands": [
+    [
+     "/study/build/src/bin/lfortran",
+     "-c",
+     "/study/src/integration_tests/modules_15b.f90",
+     "-o",
+     "/study/scratch/out.o"
+    ]
+   ],
+   "repeat": 209
+  }
+ ]
 }

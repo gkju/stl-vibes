@@ -85,7 +85,7 @@ class Lane(threading.Thread):
                 continue
             with self.lock:
                 if rows:
-                    with (self.work.folder('times') / f'{package}.jsonl').open('a') as file:
+                    with (self.work.folder('times') / f'{table(package, builds)}.jsonl').open('a') as file:
                         file.write(json.dumps(rows) + '\n')
                 else:
                     print(package, job['name'], number, 'disturbed:', self.why, flush=True)
@@ -93,6 +93,11 @@ class Lane(threading.Thread):
 
 class stop:
     at, lanes = 0, 0
+
+
+def table(package, builds):
+    """The extra build of a project, which is not part of the study, has a table of its own."""
+    return f'{package}-algorithms' if ('algorithms-zn5', '') in builds else package
 
 
 def known(work, package):
@@ -147,9 +152,19 @@ def programs(work, package, lanes):
     return [Program(package, job, builds, blocks, lanes) for job in study.workload(package)]
 
 
+def extra_programs(work):
+    """Always alone, and after the others."""
+    found = []
+    for package in study.EXTRA:
+        builds = [('cxx20-zn5', ''), ('compliant-zn5', ''), ('algorithms-zn5', ''), ('cxx20-zn5', '-again')]
+        if work.state(package).get('builds', {}).get('algorithms-zn5', {}).get('result') == 'ok' and (work.work / 'times' / f'{package}.csv').exists():
+            found += [Program(package, job, builds, known(work, table(package, builds)), 1) for job in study.workload(package)]
+    return found
+
+
 def write(work, package, found):
     fields = ['package', 'program', 'build', 'round', 'value', 'wall', 'cpu', 'peak_kb', 'failed', 'output', 'l3_mb', 'lanes', 'other_cores', 'available_mb', 'swap_used_mb', 'error']
-    with (work.folder('times') / f'{package}.csv').open('w', newline='') as file:
+    with (work.folder('times') / f'{table(package, found[0].builds)}.csv').open('w', newline='') as file:
         writer = csv.DictWriter(file, fields, lineterminator='\n', extrasaction='ignore')
         writer.writeheader()
         writer.writerows(row for program in found for row in program.counted())
@@ -193,7 +208,10 @@ def to_time(work, named, lanes):
         if all(p.done for p in found) and not (work.work / 'times' / f'{package}.csv').exists():
             write(work, package, found)
         todo += [p for p in found if not p.done]
-    return todo
+    more = [] if named else extra_programs(work)
+    if more and all(p.done for p in more) and not (work.work / 'times' / f'{table(more[0].package, more[0].builds)}.csv').exists():
+        write(work, more[0].package, more)
+    return todo + [p for p in more if not p.done]
 
 
 def to_profile(work):

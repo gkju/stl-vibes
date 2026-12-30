@@ -27,6 +27,7 @@ FILTER_AGAIN = {'busy': .9, 'bandwidth': .25}
 LINES = 'r100000865:u' # l2_fill_rsp_src.dram_io_near, by its number because the sandbox has no list of names.
 TARGETS = {'v3': '-march=x86-64-v3', 'zn5': '-march=znver5'}
 SWITCHES = {'compliant': ['--stable-only'], 'relaxed': []}
+EXTRA = {'mold': ('src/mold.h', ' ranges::upper_bound(frag_offsets', ' vibes::ranges::upper_bound(frag_offsets')} # Outside the study, see FIELDS.md: one more build, algorithms-zn5, with a change by hand.
 BUILDS = ['original-v3'] + [f'{source}-{target}' for source in ('cxx20', *SWITCHES) for target in TARGETS]
 BUILD_LIMIT, TOOL_LIMIT, TEST_LIMIT = 2 * 3600, 3600, 1800
 FEATURE = re.compile(r'(BUILD|ENABLE|WITH|RUN).*((?<!LA)TEST|BENCH)|(TEST|BENCH)\w*(BUILD|ENABLE)|(^|_)(TESTS?|TESTING|UNIT_?TESTS|BENCHMARKS?|BENCH)$', re.I)
@@ -280,7 +281,7 @@ def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limi
         env = env | {'MAKEFLAGS': '-j32 --jobserver-auth=fifo:/study/jobs'}
     for name in ('gcc', 'g++', 'cc', 'c++'):
         argv += ['--ro-bind', HERE / 'cxx.sh', f'/study/cc/{name}']
-    if build.split('-')[0] in SWITCHES:
+    if build.split('-')[0] in (*SWITCHES, 'algorithms'):
         argv += ['--ro-bind', study.work / 'tool' / 'include', '/study/vibes']
     spent = study.folder(*place) / 'spent'
     spent.write_text('')
@@ -319,7 +320,7 @@ def workload(package):
 
 def source_of(study, package, build):
     kind = build.split('-')[0]
-    return study.work / 'trees' / package / kind if kind in SWITCHES else study.work / 'projects' / package / 'source'
+    return study.work / 'trees' / package / kind if kind in (*SWITCHES, 'algorithms') else study.work / 'projects' / package / 'source'
 
 
 # Setting up
@@ -615,6 +616,19 @@ def apply_tool(study, package, kind, options, leave):
     return facts, [str(pathlib.Path(name).relative_to(tree)) for name in re.findall(rf'^\+\+\+ ({re.escape(str(tree))}/[^\t\n]+)', difference, re.M)]
 
 
+def extra(study, package):
+    """The compliant source with one more change, made by hand."""
+    tree, (name, old, new) = study.work / 'trees' / package / 'algorithms', EXTRA[package]
+    if not (study.work / 'builds' / package / 'algorithms-zn5' / 'begun').exists():
+        shutil.rmtree(tree, ignore_errors=True)
+        shutil.copytree(study.work / 'trees' / package / 'compliant', tree, symlinks=True)
+        text = (tree / name).read_text()
+        if text.count(old) != 1:
+            sys.exit(f'{package}: the place to change is not there once')
+        (tree / name).write_text(text.replace(old, new).replace('#include', '#include <vibes/algorithm.hpp>\n#include', 1))
+    add_build(study, package, 'algorithms-zn5')
+
+
 def recheck(study, package, kind):
     """Switches a project once more with the later tool. If the changes are the same, its builds and timings stay, otherwise all of that begins again."""
     changes = lambda: re.sub(r'^((---|\+\+\+) [^\t\n]*)\t.*', r'\1', (study.work / 'switched' / package / kind / 'patch').read_text(), flags=re.M) # Without the dates.
@@ -623,7 +637,8 @@ def recheck(study, package, kind):
     same = changes() == before
     print(package, kind, 'again:', 'the same changes' if same else 'other changes', facts, flush=True)
     if same:
-        return study.record_in(package, 'switched', kind, facts | {name: old[name] for name in ('tries', 'leave', 'options', 'finished')})
+        study.record_in(package, 'switched', kind, facts | {name: old[name] for name in ('tries', 'leave', 'options', 'finished')})
+        return
     def drop(state):
         state['switched'].pop(kind)
         for target in TARGETS:
@@ -1033,7 +1048,7 @@ def time_package(study, package, rounds):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('step', choices=['root', 'tool', 'dependencies', 'candidate', 'calibrate', 'profile', 'baseline', 'switch', 'recheck', 'build', 'test', 'time', 'shell'])
+    parser.add_argument('step', choices=['root', 'tool', 'dependencies', 'candidate', 'calibrate', 'profile', 'baseline', 'switch', 'recheck', 'extra', 'build', 'test', 'time', 'shell'])
     parser.add_argument('work', type=lambda x: pathlib.Path(x).resolve())
     parser.add_argument('rest', nargs='*')
     parser.add_argument('--rounds', type=int, default=10)
@@ -1074,6 +1089,8 @@ def main():
         return make_root(study) if args.step == 'root' else make_tool(study, *args.rest)
     global taking_turns
     taking_turns = 'STUDY_JOBSERVER' not in os.environ # pool.py has the lock for its children.
+    if args.step == 'extra':
+        return extra(study, *args.rest)
     if args.step == 'recheck':
         return recheck(study, *args.rest)
     if args.step == 'test':
