@@ -66,13 +66,13 @@ A Ryzen 9 9950X3D with the same compilers and `-march=x86-64-v3`, medians of thr
 
 | | GCC | Clang |
 | --- | ---: | ---: |
-| Operations on containers, `std` over ours | 2.8 | 2.6 |
-| The same, before | 1.5 | 1.8 |
+| Operations on containers, `std` over ours | 3.1 | 3.0 |
+| The same, before | 1.9 | 2.2 |
 | `sort` of random numbers of 4 and 8 bytes, `std` over ours | 4.5 to 23 | 3.5 to 20 |
 | `find` of numbers in `unordered_*`, before over now | 1.8 to 3.8 | 1.6 to 2.5 |
 | Random lookups in `set` and `map` of 8-byte numbers, from 100 elements, before over now | 1.3 to 7.5 | 1.04 to 2.1 |
 
-The containers of these runs were filled with evenly spaced keys, whose order the processor learns. In the cloud that made growing look up to twice as fast for `std` as random keys do, so the first two rows probably understate ours. The benchmark uses random keys now.
+The first two rows are averages of 240 operations and sizes, and in none of them `std` is faster. An earlier version of this table had 2.8 / 2.6 and 1.5 / 1.8. It used evenly spaced keys, whose order the processor learns, and `std` gained more from that.
 
 A `std` that branches is slow on random values. Against a loop without branches the filters and `lower_bound` gain less.
 
@@ -90,7 +90,7 @@ On the Zen 5, with v3:
 - **`minmax_element` with GCC** on 4 to 24 elements of 8 bytes and 8 to 12 of 4, 1.1 to 3.1 times the time of `std`, up to 3 ns.
 - **`nth_element`** of 12 to 64 elements of 8 bytes, 1.2 to 2.3 times.
 - **`is_sorted` with Clang** on 5 to 8 `float`, 1.4 to 1.5 times the time of `std`, about 1.5 ns.
-- **Four elements with Clang:** replacing in `unordered_map<int64_t, …>` takes 18.7 ns, 15.4 before and 16.3 with `std`. Filling `unordered_set<int>` takes 25.1, 22.8 before and 19.8 with `std`.
+- **Some operations on trees are ahead of `std` but slower than before.** With Clang, `lower_bound` in a `fastmap<int64_t, …>`, each waiting for the one before, takes 20 to 31% longer from 100 elements on (16.4 ns in 2,000 elements, 12.5 before, 34.4 with `std`). With 4 elements a few operations take 1 to 3 ns longer, such as `find` in a `map<string, …>` with GCC (8.3 ns, 6.1 before, 23.0 with `std`).
 
 With v2 nothing new loses beyond the noise. Dependent lookups in hash tables with four 64-bit keys, 0.8 to 0.9 before, are at about 0.9.
 
