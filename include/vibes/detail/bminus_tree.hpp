@@ -869,7 +869,9 @@ public:
     template<class Compare>
     [[gnu::always_inline]] bool lookup_few(int& p, const Key& k, const Compare& comp) const {
         const int n = static_cast<int>(size_);
-        if (n == 0) return false;
+        if constexpr (Layout::leaf_guide == guide::number) {
+            if (n < 2) return p = 0, n != 0 && few_slots()[0] == k;
+        } else if (n == 0) return false;
         if constexpr (Layout::leaf_guide == guide::number) p = find_some<few::limit>(few_slots(), n, k);
         else if constexpr (Layout::leaf_guide == guide::prefix) {
             const auto code = code_of(k);
