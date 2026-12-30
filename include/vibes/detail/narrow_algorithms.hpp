@@ -310,6 +310,9 @@ template<bool Invert, class T, class P>
 std::size_t compact(const T* p, std::size_t n, T* dest, P pred) noexcept {
     return dest == p ? compact_to<Invert, true>(p, n, dest, pred) : compact_to<Invert, false>(p, n, dest, pred);
 }
+// Calls that work in place say so for the AVX-512 version. Here it shows in dest.
+template<bool Invert, bool InPlace, class T, class P>
+std::size_t compact(const T* p, std::size_t n, T* dest, P pred) noexcept { return compact<Invert>(p, n, dest, pred); }
 
 template<bool InPlace, class T>
 std::size_t unique_to(const T* p, std::size_t n, T* dest) noexcept {
@@ -344,6 +347,8 @@ template<class T>
 std::size_t unique_values(const T* p, std::size_t n, T* dest) noexcept {
     return dest == p ? unique_to<true>(p, n, dest) : unique_to<false>(p, n, dest);
 }
+template<bool InPlace, class T>
+std::size_t unique_values(const T* p, std::size_t n, T* dest) noexcept { return unique_values(p, n, dest); }
 
 // ---- The smallest and the largest element ----
 
