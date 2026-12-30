@@ -1304,7 +1304,7 @@ protected:
         };
         const auto renew = [=](link* old, link* e) -> link* {
             if constexpr (assigns) {
-                static_cast<element*>(old)->value = std::as_const(static_cast<element*>(e)->value);
+                assign_in_place(static_cast<element*>(old)->value, static_cast<element*>(e)->value);
                 return old;
             } else {
                 end(old);

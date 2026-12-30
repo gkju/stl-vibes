@@ -232,6 +232,22 @@ void memory_after(std::size_t n) {
     }
 }
 
+// A container that had long texts gives back their memory when it is assigned short ones.
+template<class C>
+void long_texts() {
+    for (int n : {1, 3, 20, 100, 1000}) for (int longer : {20, 300, 5000}) {
+        C texts, shorter;
+        for (int i = 0; i < n; ++i) {
+            texts.insert(std::string(static_cast<std::size_t>(longer), 'x') + std::to_string(i));
+            shorter.insert(std::to_string(i));
+        }
+        texts = shorter;
+        check(texts, shorter);
+        CHECK(texts == shorter);
+        for (const std::string& s : texts) CHECK(s.capacity() <= 2 * s.size() + 64);
+    }
+}
+
 int main() {
     const int rounds = sanitized ? 120 : 400;
 #if VIBES_TEST_PART == 0
@@ -248,6 +264,8 @@ int main() {
     large<vibes::set<std::string>, std::set<std::string>>();
     memory_after<std::string>(100);
     memory_after<std::string>(1000);
+    long_texts<vibes::set<std::string>>();
+    long_texts<vibes::multiset<std::string>>();
 #else
     sets<std::pair<int, int>>(rounds);
     maps<int, std::string>(rounds);
