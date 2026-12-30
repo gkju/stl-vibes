@@ -153,6 +153,7 @@ public:
 #endif
     // Whether a search takes so few instructions that a call would cost more. Containers
     // inline it by force then. Other keys, such as text, need a lot of code for it.
+    static constexpr bool few_fit = few::fits;
     static constexpr bool quick = Layout::leaf_guide == guide::number;
     // GCC makes a branch of an inlined contains() if the leaf is searched by rank. The CPU
     // guesses it wrong when only some of the keys are there. In a function of its own it doesn't.
@@ -900,6 +901,8 @@ public:
         } while (small());
         return true;
     }
+    // Whether there is no memory yet, and so no element.
+    bool blank() const noexcept requires(pinned) { return rest_ == nullptr && room_ == 0 && small(); }
     // The first block. Its size is known when compiling, which makes this short.
     template<class Allocator>
     void start_few(const Allocator& alloc) {
@@ -1232,6 +1235,20 @@ public:
             shift_up_some(mapped, p, n);
             ::new (static_cast<void*>(mapped + p)) typename few::Mapped(std::move(m));
         }
+    }
+    // The same after start_few().
+    void insert_first(Key&& k, auto&& m) noexcept requires(!pinned) {
+        size_ = 1;
+        if constexpr (few::with_slots) ::new (static_cast<void*>(few::slots_of(nodes_))) typename few::slot(Layout::slot_of(k));
+        ::new (static_cast<void*>(few::keys(nodes_, few::first_room))) Key(std::move(k));
+        if constexpr (few::with_mapped) ::new (static_cast<void*>(few::mapped(nodes_, few::first_room))) typename few::Mapped(std::move(m));
+    }
+    void insert_first(link* e) noexcept requires(pinned) {
+        size_ = 1;
+        list()[0] = e;
+        seal();
+        if constexpr (few::has_keys) ::new (static_cast<void*>(few::keys(root_, few::first_room))) slot(Layout::slot_of(Layout::key_of(e)));
+        e->home = few::tag(root_, few::first_room);
     }
     void insert_few(int p, link* e) noexcept requires(pinned) {
         const int n = static_cast<int>(size_++);

@@ -925,6 +925,7 @@ protected:
     template<bool Assign, class Find, class... Args>
     [[gnu::always_inline]] std::pair<iterator, bool> add(cursor& c, Find& find, Args&&... args) {
         if constexpr (calm() && (quiet<Args> && ...)) {
+            if constexpr (std_allocator<Allocator> && few::fits) if (tree_.blank()) return {add_first(std::forward<Args>(args)...), true};
             if (reserve_element() && !empty()) tree_.place(c, c.pos);
             if (!tree_.small()) tree_.prepare(alloc_, c);
             put(c, create(std::forward<Args>(args)...));
@@ -935,6 +936,17 @@ protected:
             if (find(c, layout::traits::key(made))) return {taken<Assign>(c, made), false};
             return add<false>(c, find, std::move(made));
         } else return add_watched<Assign, true>(c, find, std::forward<Args>(args)...);
+    }
+    // The first element, before the container has any memory. Nothing has to move, and the
+    // compiler knows where in the first block everything is.
+    template<class... Args>
+    VIBES_OUT_OF_LINE iterator add_first(Args&&... args) {
+        tree_.start_few(alloc_);
+#if defined(__GNUC__)
+        if (!tree_.small()) __builtin_unreachable(); // Or GCC warns about reading a tree in the block.
+#endif
+        tree_.insert_first(create(std::forward<Args>(args)...));
+        return iterator(tree_.list());
     }
     template<bool Assign, bool Found, class Find, class... Args>
     std::pair<iterator, bool> add_watched(cursor& c, Find& find, Args&&... args) {

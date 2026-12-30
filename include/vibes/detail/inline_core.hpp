@@ -410,6 +410,9 @@ protected:
     [[gnu::always_inline]] bool add_few_here(cursor& c, K&& k, Args&&... args) {
         c.leaf = 0;
         if (tree_.find_few(c.pos, k, comp_)) return false;
+#if defined(__clang__) // GCC's code for 4 to 16 elements would get up to 20% slower.
+        if constexpr (tree::few_fit) if (tree_.room() == 0) return add_first(std::forward<K>(k), std::forward<Args>(args)...), true;
+#endif
         Key key(std::forward<K>(k));
         Mapped mapped(std::forward<Args>(args)...);
         if (tree_.prepare_few(alloc_)) {
@@ -419,6 +422,18 @@ protected:
         ++version_;
         return true;
     }
+#if defined(__clang__)
+    // The first element, before there is any memory. Nothing has to move, and the compiler
+    // knows where in the first block everything is.
+    template<class K, class... Args>
+    VIBES_OUT_OF_LINE void add_first(K&& k, Args&&... args) {
+        Key key(std::forward<K>(k));
+        Mapped mapped(std::forward<Args>(args)...);
+        tree_.start_few(alloc_);
+        tree_.insert_first(std::move(key), std::move(mapped));
+        ++version_;
+    }
+#endif
     bool place(cursor& c, Key&& k, Mapped&& m) noexcept {
         return tree_.insert(c, [&](leaf& l, int p, index) { layout::put(l, p, std::move(k), std::move(m)); });
     }
