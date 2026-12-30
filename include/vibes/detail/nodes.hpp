@@ -22,8 +22,9 @@
 // them, and the linker tells the others, see sign.
 //
 // Without ELF there is only a flag, which is set too late for global containers that are filled
-// before it, and plugins loaded at run time come too late for all containers that are in use. A program
-// that has these can define VIBES_NODE_HANDLES as 1 for all its files. Then every container
+// before it, and plugins loaded at run time come too late for all containers that are in use. The linker
+// also misses a library that uses node handles if the program is only linked to another one that needs it.
+// A program that has these can define VIBES_NODE_HANDLES as 1 for all its files. Then every container
 // allocates each element by itself. Otherwise extract() and merge() throw there.
 namespace vibes::detail::nodes {
 

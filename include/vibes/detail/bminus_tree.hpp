@@ -832,10 +832,16 @@ public:
         do {
             // In a pinned container an element that isn't listed yet can have a place.
             if (pinned ? rest_ != nullptr : size_ < room_) [[likely]] return moves_soon(alloc), false;
-            if constexpr (pinned) if (const auto* code = becomes_alone(alloc)) [[unlikely]] return code->prepare(*this, alloc);
+            if (few::fits && room_ == 0) {
+                if constexpr (pinned) if (const auto* code = starts_alone(alloc)) [[unlikely]] return code->prepare(*this, alloc);
+                start_few(alloc);
+                if constexpr (!again) return false;
+                continue;
+            }
+            // Here and not in becomes_alone(), so that it is one test.
+            if constexpr (pinned) if (few::fits ? few::alone(root_) : becomes_alone(alloc) != nullptr) [[unlikely]] return becomes_alone(alloc)->prepare(*this, alloc);
             if (few::fits && room_ < few::limit) {
-                if (room_ == 0) start_few(alloc);
-                else grow_few(alloc, few::room_after(room_));
+                grow_few(alloc, few::room_after(room_));
                 if constexpr (!again) return false;
             } else {
                 plant(alloc);
@@ -875,7 +881,7 @@ public:
         room_ = static_cast<std::uint8_t>(room);
     }
     template<bool Alone = false, class Allocator>
-    void grow_few(const Allocator& alloc, int room) requires(pinned) {
+    VIBES_OUT_OF_LINE void grow_few(const Allocator& alloc, int room) requires(pinned) {
         const allocating<Allocator> now(*this);
         void* b;
         if constexpr (Alone) {
@@ -936,10 +942,18 @@ public:
     const alone_code<Allocator>* code_for(const Allocator&) const noexcept requires(pinned) {
         return static_cast<const alone_code<Allocator>*>(small() ? few::code_of(root_) : rest().more.alone);
     }
-    // Asked when it needs memory.
+    // Asked when it needs its first memory.
+    template<class Allocator>
+#if defined(__GNUC__)
+    [[gnu::always_inline]] // One load and one test, which take less than a call.
+#endif
+    static const alone_code<Allocator>* starts_alone(const Allocator&) noexcept requires(pinned) {
+        return static_cast<const alone_code<Allocator>*>(nodes::wanted_code<typename Layout::template nodes<Allocator>>());
+    }
+    // Asked when it needs more.
     template<class Allocator>
     const alone_code<Allocator>* becomes_alone(const Allocator& alloc) const noexcept requires(pinned) {
-        if (small() && room_ == 0) return static_cast<const alone_code<Allocator>*>(nodes::wanted_code<typename Layout::template nodes<Allocator>>());
+        if (small() && room_ == 0) return starts_alone(alloc);
         return alone() ? code_for(alloc) : nullptr;
     }
     // How many elements the small form has memory for. Whoever brings one or takes one away changes it.
