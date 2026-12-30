@@ -1323,6 +1323,33 @@ void kept_texts() {
         CHECK(!s.contains(*held[i]));
     }
     for (auto& i : held) if (++i != s.end()) CHECK(i.key() == *i);
+
+    // The same in small tables, which compare instead of hashing. Each iterator has shown its key before it changes.
+    for (std::size_t n = 1; n <= texts.size(); ++n) {
+        set few(texts.begin(), texts.begin() + static_cast<std::ptrdiff_t>(n));
+        std::vector<iterator> old;
+        for (std::size_t i = 0; i < n; ++i) old.push_back(few.find(texts[i]));
+        const auto check = [&] {
+            for (std::size_t i = 0; i < n; ++i) {
+                const auto now = few.find(texts[i]);
+                CHECK(*old[i] == texts[i] && old[i].key() == texts[i] && (now == few.end() || (old[i] == now && std::addressof(*old[i]) == std::addressof(*now))));
+                CHECK(n == 1 || old[i] != old[(i + 1) % n]);
+            }
+        };
+        few.insert("one more");
+        few.erase("one more");
+        check();
+        few.reserve(500);
+        check();
+        few.erase(texts[0]);
+        check();
+        iterator walker = old[0];
+        for (std::size_t i = 0; i < n; ++i) {
+            CHECK(walker.key() == texts[i ? i - 1 : 0]);
+            walker = old[i]; // Shorter and longer ones in turn.
+            CHECK(walker.key() == texts[i] && *walker == texts[i]);
+        }
+    }
 }
 
 // The returned iterator copies the key. If that throws, nothing has been added or erased, as in std.

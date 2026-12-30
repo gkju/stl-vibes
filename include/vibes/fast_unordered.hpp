@@ -440,6 +440,22 @@ protected:
         return at ? position(at, h) : npos;
     }
 
+    // For a text that is in no std::string.
+    std::size_t position_of_text(std::string_view q) const requires (texts && std::is_same_v<Key, std::string>) {
+        const auto same = [&](spot at) { return key_at(at) == q; };
+        if (by_key(q, size() <= VIBES_MOST_WITHOUT_HASH)) {
+            const spot at = index_.find_in_only(same);
+            return at ? position(at, 0) : npos;
+        }
+#if VIBES_WIDE_PRODUCT
+        const std::uint64_t h = hash_bytes(q.data(), q.size());
+#else
+        const std::uint64_t h = mix(static_cast<std::uint64_t>(std::hash<std::string_view>()(q)));
+#endif
+        const spot at = index_.find(h, q, same);
+        return at ? position(at, h) : npos;
+    }
+
     template<class V>
     placed put_value(V&& v) {
         if constexpr (is_map) return put(std::forward<V>(v).first, std::forward<V>(v).second);
@@ -670,12 +686,14 @@ class kept_key {
 public:
     // To hand it to a function, without the address of the iterator if possible.
     using handed = std::conditional_t<plain && sizeof(Key) <= 16, const Key, const Key&>;
+    struct more {}; // The second half of a text.
 
     kept_key() = default;
     explicit kept_key(const Key& k) : k_(k) {}
     void take(const Key& k) { k_ = k; } // Uses the memory of the key before.
     handed hand() const noexcept { return whole(); }
-    static const Key& whole(const Key& k) noexcept { return k; }
+    more rest() const noexcept { return {}; }
+    static const Key& whole(const Key& k, more) noexcept { return k; }
     const Key& whole() const noexcept {
         if constexpr (plain) return k_;
         else return *k_;
@@ -716,18 +734,44 @@ class kept_key<std::string> {
         }
         size_ = n;
     }
+    // Leaves nothing behind, so that compilers see in a loop that there is nothing to free at the next step.
+    [[gnu::always_inline]] void forget() noexcept {
+        if (shown_) [[unlikely]] drop(nullptr, std::exchange(shown_, nullptr));
+    }
     [[gnu::noinline]] static void drop(void* far, std::string* shown) noexcept {
         if (far) ::operator delete(far);
         delete shown;
     }
 
 public:
-    struct handed {
-        std::uint64_t near[2];
+    // In two halves, which fit into registers. Copied in memory as one, they would be written in small pieces and
+    // read in large ones, and the CPU would wait for that.
+    struct handed { std::uint64_t near[2]; };
+    struct more {
         std::size_t size;
         const char* far;
-        std::string_view text() const noexcept { return {far ? far : reinterpret_cast<const char*>(near), size}; }
     };
+    struct all { // For calls from rare branches of loops, see whole_key.
+        handed k;
+        more m;
+    };
+    static std::string_view text(const handed& k, const more& m) noexcept { return {m.far ? m.far : reinterpret_cast<const char*>(k.near), m.size}; }
+    static bool same(const handed& a, const more& am, const handed& b, const more& bm) noexcept {
+        if (am.size != bm.size) return false;
+        if constexpr (std::endian::native == std::endian::little)
+            if (!am.far && !bm.far) return same_near(a, b, am.size);
+        return text(a, am) == text(b, bm);
+    }
+    static bool same(const handed& a, const more& am, const std::string& k) noexcept {
+        if (am.size != k.size()) return false;
+        if constexpr (all_have_room && std::endian::native == std::endian::little)
+            if (!am.far) {
+                handed b;
+                std::memcpy(b.near, k.data(), 16);
+                return same_near(a, b, am.size);
+            }
+        return text(a, am) == k;
+    }
 
     kept_key() = default;
     explicit kept_key(const std::string& k) { take(k); }
@@ -741,7 +785,15 @@ public:
     }
     kept_key(kept_key&& o) noexcept { swap(o); }
     kept_key& operator=(const kept_key& o) {
-        if (this != &o) kept_key(o).swap(*this);
+        if (this == &o) return *this;
+        if (o.far_) [[unlikely]] take(o.far_, o.size_); // Uses the memory of the key before.
+        else {
+            if (far_) ::operator delete(std::exchange(far_, nullptr));
+            near_[0] = o.near_[0];
+            near_[1] = o.near_[1];
+            size_ = o.size_;
+        }
+        forget();
         return *this;
     }
     kept_key& operator=(kept_key&& o) noexcept {
@@ -760,33 +812,33 @@ public:
     }
 
     [[gnu::always_inline]] void take(const std::string& k) { // Inlined, or the iterator would have to be in memory.
-        if (shown_) [[unlikely]] drop(nullptr, std::exchange(shown_, nullptr));
+        forget();
         const std::size_t n = k.size();
         if (n > 15 || far_) [[unlikely]] return take(k.data(), n);
         if constexpr (all_have_room) std::memcpy(near_, k.data(), 16);
         else std::memcpy(near_, k.data(), n);
         size_ = n;
     }
-    handed hand() const noexcept { return {{near_[0], near_[1]}, size_, far_}; }
-    static std::string whole(const handed& k) { return std::string(k.text()); }
-    std::string whole() const { return whole(hand()); }
+    handed hand() const noexcept { return {{near_[0], near_[1]}}; }
+    more rest() const noexcept { return {size_, far_}; }
+    static std::string whole(const handed& k, const more& m) { return std::string(text(k, m)); }
 
     // The same for as long as the iterator isn't changed. shown() isn't for several threads at once.
     [[gnu::always_inline]] const std::string& shown() const {
-        if (!shown_) shown_ = make(hand());
+        if (!shown_) shown_ = make({hand(), rest()});
         return *shown_;
     }
     const std::string& shown_to_all() const {
 #if defined(__GNUC__) // Clang's library got std::atomic_ref late.
         std::string* s = __atomic_load_n(&shown_, __ATOMIC_ACQUIRE);
         if (s) return *s;
-        std::string* const mine = make(hand());
+        std::string* const mine = make({hand(), rest()});
         if (__atomic_compare_exchange_n(&shown_, &s, mine, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return *mine;
 #else
         std::atomic_ref<std::string*> now(shown_);
         std::string* s = now.load(std::memory_order_acquire);
         if (s) return *s;
-        std::string* const mine = make(hand());
+        std::string* const mine = make({hand(), rest()});
         if (now.compare_exchange_strong(s, mine)) return *mine;
 #endif
         delete mine;
@@ -794,7 +846,12 @@ public:
     }
 
 private:
-    [[gnu::noinline]] static std::string* make(handed k) { return new std::string(k.text()); }
+    // Up to 15 characters, compared as two numbers.
+    static bool same_near(const handed& a, const handed& b, std::size_t n) noexcept {
+        const auto used = [](std::size_t n) { return n >= 8 ? ~std::uint64_t{} : (std::uint64_t{1} << 8 * n) - 1; };
+        return !(((a.near[0] ^ b.near[0]) & used(n)) | ((a.near[1] ^ b.near[1]) & used(n > 8 ? n - 8 : 0)));
+    }
+    [[gnu::noinline]] static std::string* make(const all& k) { return new std::string(text(k.k, k.m)); }
 };
 
 template<class Key, class Mapped, class Hash, class Equal, class Allocator>
@@ -879,7 +936,7 @@ public:
             else if (table_->steps_reach_all()) [[likely]] pos_ = npos;
             else land(further(table_, pos_));
         } else {
-            land(after_changes(table_, pos_, changes_, key_.hand()));
+            land(after_changes(table_, pos_, changes_, whole_key{key_.hand(), key_.rest()}));
             changes_ = table_->changes_.n;
         }
         return *this;
@@ -925,30 +982,44 @@ private:
     bool is_at(const lazy_iterator<Table, C>& o) const {
         if (pos_ == npos || o.pos_ == npos) return pos_ == o.pos_;
         if (changes_ == o.changes_) return pos_ == o.pos_;
-        return same_key(table_, key_.hand(), o.key_.hand());
+        return same_key(table_, key_.hand(), key_.rest(), o.key_.hand(), o.key_.rest());
     }
     // Where the element is now, or npos.
     [[gnu::always_inline]] std::size_t place() const {
         if (changes_ == table_->changes_.n) [[likely]] return pos_;
-        return place_now(table_, pos_, key_.hand());
+        return place_of(table_, pos_, whole_key{key_.hand(), key_.rest()});
     }
     // The rare steps of a loop are calls that get copies of what they need. If they got the address of the
     // iterator, compilers would keep it in memory, and every step would wait for what the last one wrote.
     using handed_key = typename kept::handed;
-    [[gnu::noinline]] static bool same_key(const Table* t, handed_key a, handed_key b) { return t->equal()(kept::whole(a), kept::whole(b)); }
-    [[gnu::noinline]] static std::size_t place_now(const Table* t, std::size_t pos, handed_key k) {
-        using equal = std::remove_cvref_t<decltype(t->equal())>;
-        constexpr bool same_text = text && (std::is_same_v<equal, std::equal_to<key_type>> || std::is_same_v<equal, std::equal_to<>>);
-        if constexpr (same_text) if (t->holds(pos) && t->key_at(t->seen_at(pos)) == k.text()) return t->usual(pos);
-        const auto& whole = kept::whole(k);
-        if constexpr (!same_text) if (t->holds(pos) && t->equal()(t->key_at(t->seen_at(pos)), whole)) return t->usual(pos);
-        return t->position_of(whole);
+    using more = typename kept::more;
+    // For the rare branches of loops, by reference. As arguments, the halves would take registers from the loop.
+    struct whole_key {
+        handed_key k;
+        [[no_unique_address]] more m;
+    };
+    template<class Equal> // Whether equal means the same text, so that nobody needs a std::string for it.
+    static constexpr bool same_text = text && (std::is_same_v<Equal, std::equal_to<key_type>> || std::is_same_v<Equal, std::equal_to<>>);
+    [[gnu::noinline]] static bool same_key(const Table* t, handed_key a, more am, handed_key b, more bm) {
+        if constexpr (same_text<std::remove_cvref_t<decltype(t->equal())>>) return kept::same(a, am, b, bm);
+        else return t->equal()(kept::whole(a, am), kept::whole(b, bm));
     }
+    [[gnu::noinline]] static std::size_t place_now(const Table* t, std::size_t pos, handed_key k, more m) {
+        constexpr bool texts = same_text<std::remove_cvref_t<decltype(t->equal())>>;
+        if constexpr (texts) if (t->holds(pos) && kept::same(k, m, t->key_at(t->seen_at(pos)))) return t->usual(pos);
+        if constexpr (requires { t->position_of_text(std::string_view()); }) return t->position_of_text(kept::text(k, m));
+        else {
+            const auto& whole = kept::whole(k, m);
+            if constexpr (!texts) if (t->holds(pos) && t->equal()(t->key_at(t->seen_at(pos)), whole)) return t->usual(pos);
+            return t->position_of(whole);
+        }
+    }
+    [[gnu::noinline]] static std::size_t place_of(const Table* t, std::size_t pos, const whole_key& k) { return place_now(t, pos, k.k, k.m); }
     [[gnu::noinline, gnu::pure]] static landed further(const Table* t, std::size_t pos) noexcept { return t->land_at(t->next(pos)); }
     // The next element if the container may have changed since the iterator last looked.
-    [[gnu::noinline]] static landed after_changes(const Table* t, std::size_t pos, std::uint64_t changes, handed_key k) {
+    [[gnu::noinline]] static landed after_changes(const Table* t, std::size_t pos, std::uint64_t changes, const whole_key& k) {
         if (changes != t->changes_.n) {
-            const std::size_t now = place_now(t, pos, k);
+            const std::size_t now = place_now(t, pos, k.k, k.m);
             if (now != npos) pos = now;
             else if ((changes ^ t->changes_.n) >= change_count::one_move) return {};
         }
