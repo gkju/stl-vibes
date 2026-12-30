@@ -136,12 +136,17 @@ class Program:
         return [row for rows in (self.single if self.off else self.beside).values() for row in rows]
 
 
+def blocking(steps):
+    """The study ends early, at 16:00 on 30 December 2026. In its last hour a project is timed with the builds that it has, if only relaxed ones are missing."""
+    return [step for step in steps if time.strftime('%H') < '15' or 'relaxed' not in step[-1]]
+
+
 def ready(work):
     """The projects with enough STL that are switched and built, without timings, in the order of pool.py."""
     commit = (work.work / 'tool' / 'commit').read_text().strip()
     rows = sorted((r for r in csv.DictReader((study.HERE / 'fields.csv').open()) if r['verdict'] == 'yes'), key=lambda r: int(r['cxx_lines']))
     states = {r['package']: work.state(r['package']) for r in rows}
-    return [p for p, s in states.items() if 'profile' in s and not s['profile']['fails'] and not pool.steps(work, p, commit) and not (work.work / 'times' / f'{p}.csv').exists()
+    return [p for p, s in states.items() if 'profile' in s and not s['profile']['fails'] and not blocking(pool.steps(work, p, commit)) and not (work.work / 'times' / f'{p}.csv').exists()
             and any(s['builds'].get(f'{kind}-{target}', {}).get('result') == 'ok' for kind in study.SWITCHES for target in study.TARGETS)]
 
 
