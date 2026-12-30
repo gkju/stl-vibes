@@ -16,6 +16,8 @@
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <map>
 #include <numeric>
 #include <sstream>
 #include <unordered_map>
@@ -327,6 +329,20 @@ std::vector<timing> replay(const recording& r, const site& s, const fit& f, int 
     return t;
 }
 
+// For tests, which must not depend on how busy the computer is. VIBES_REPLAY_TIMES takes the
+// place of what was measured, such as "std=90,vibes=60,fast=50,uniform<>=20". Types that it
+// leaves out are not chosen.
+void fix(std::vector<timing>& t, std::string times) {
+    std::map<std::string, double> ns;
+    std::istringstream in(times);
+    for (std::string one; std::getline(in, one, ',');) {
+        const auto at = one.rfind('=');
+        if (at == one.npos || !(ns[one.substr(0, at)] = std::strtod(one.c_str() + at + 1, nullptr))) throw std::runtime_error("no time in VIBES_REPLAY_TIMES: " + one);
+    }
+    for (const int id : {std_, vibes_, fast_}) if (!ns.count(types[id])) throw std::runtime_error(std::string("VIBES_REPLAY_TIMES needs ") + types[id]);
+    for (auto& x : t) x.ns = x.ns && ns.count(x.type) ? ns[x.type] : 0;
+}
+
 // The faster of the two trees.
 int tree_of(const std::vector<timing>& t) { return t[vibes_].ns < t[fast_].ns ? vibes_ : fast_; }
 
@@ -534,6 +550,7 @@ int main(int argc, char** argv) try {
 
         const fit f = fit_of(p);
         auto t = replay(r, *s, f, rounds);
+        if (const char* times = std::getenv("VIBES_REPLAY_TIMES")) fix(t, times);
         const int best = choose(t);
         note(as_json(*s, p, t, f));
         const auto print = [&](const char* what) {
