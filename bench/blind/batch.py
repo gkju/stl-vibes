@@ -197,6 +197,7 @@ def to_profile(work):
 def main():
     work, until, lanes, named = study.Study(pathlib.Path(sys.argv[1]).resolve()), sys.argv[2], int(sys.argv[3]), sys.argv[4:]
     end = time.mktime(time.strptime(time.strftime('%Y-%m-%d ') + until, '%Y-%m-%d %H:%M'))
+    os.environ.setdefault('STUDY_QUIET', str(work.work / 'quiet')) # The times when nothing may run.
     rng = random.Random()
     os.sched_setaffinity(0, {0, 1})
     while time.time() < end:

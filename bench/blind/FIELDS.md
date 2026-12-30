@@ -53,3 +53,10 @@ Every report gives the number of projects listed, how many reach 10%, all result
   - If the median time of `std` beside other programs is within 5% of that, the timings count. Otherwise they are all left out, and the program is timed again with nothing beside it.
   - This looks at the times of `std` only, never at a speedup.
 - The projects are built, switched and timed in the order of their lines of C++, the smallest first. If the time does not suffice for all, the rest follows later in the same order, and a report until then says how many are missing.
+
+30 December 2026, before any project but BamTools was profiled and before anything was timed:
+
+- The benchmark of llama.cpp cannot be built from the package, because the package leaves out what it measures. Two more were visited, and GetDP took its place.
+- Some projects need an option to be built at all with this version of CMake, or did not build with the tests or benchmarks that the study turns on. [`fields.json`](fields.json) has these options. OpenSCAD only compiles as C++20 with `-fno-char8_t`, so all its builds have that.
+- Netgen needed another folder in its environment, and Binaryen an input that is made without OpenSSL.
+- To save time, all projects are built and switched before their profiles are known. Only those with at least 10% in the STL are timed.

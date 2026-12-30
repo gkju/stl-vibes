@@ -5633,5 +5633,84 @@
    ],
    "repeat": 3
   }
+ ],
+ "openscad": [
+  {
+   "folder": "/study/build",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "openscad example017.scad",
+   "commands": [
+    [
+     "/study/build/openscad",
+     "-o",
+     "/study/scratch/out.stl",
+     "/study/src/examples/Old/example017.scad"
+    ]
+   ],
+   "repeat": 4
+  },
+  {
+   "folder": "/study/build",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "openscad animation.scad",
+   "commands": [
+    [
+     "/study/build/openscad",
+     "-o",
+     "/study/scratch/out.stl",
+     "/study/src/examples/Advanced/animation.scad"
+    ]
+   ]
+  },
+  {
+   "folder": "/study/build",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "openscad example020.scad",
+   "commands": [
+    [
+     "/study/build/openscad",
+     "-o",
+     "/study/scratch/out.stl",
+     "/study/src/examples/Old/example020.scad"
+    ]
+   ]
+  }
+ ],
+ "mold": [
+  {
+   "folder": "/study/build",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "mold",
+   "commands": [
+    [
+     "/study/build/mold",
+     "--no-threads",
+     "@/study/inputs/link",
+     "-o",
+     "/study/scratch/out"
+    ]
+   ],
+   "repeat": 104
+  }
  ]
 }

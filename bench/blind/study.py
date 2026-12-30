@@ -976,6 +976,7 @@ def main():
         hour, minute = map(int, args.until.split(':'))
         deadline = datetime.datetime.now().replace(hour=hour, minute=minute, second=0).timestamp()
     study = Study(args.work)
+    os.environ.setdefault('STUDY_QUIET', str(args.work / 'quiet')) # The times when nothing may run.
     if args.step == 'shell':
         package, build, command = args.rest
         done = sandbox(study, package, build, command)

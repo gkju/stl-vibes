@@ -53,6 +53,7 @@ def finish_switch(state, kind):
 
 def main():
     work, until = study.Study(pathlib.Path(sys.argv[1]).resolve()), sys.argv[2]
+    os.environ.setdefault('STUDY_QUIET', str(work.work / 'quiet')) # The times when nothing may run.
     commit = (work.work / 'tool' / 'commit').read_text().strip()
     rows = sorted((row for row in csv.DictReader((study.HERE / 'fields.csv').open()) if row['verdict'] == 'yes'), key=lambda row: int(row['cxx_lines']))
     packages = [row['package'] for row in rows]
