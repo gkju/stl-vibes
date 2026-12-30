@@ -12,6 +12,8 @@
 
 `lazyset` pays off if a program makes many more changes than lookups and steps. [pogo++](../../tools/profile/profile.cpp) replays a recording on it, with every step of its iterators, and suggests it, `growset` or `smallmap` when one is clearly faster than the other types.
 
+[What each guarantee costs, where these lose, and what is open](COSTS.md)
+
 ## What the benchmark does
 
 - **Operations** on sets of 8 to 1,000,000 random 64-bit keys. `fill` starts from empty sets, and `dependent` makes each lookup wait for the one before. The others may overlap. `first_walk` comes right after filling, and `change_range10` walks ten elements after each change.
