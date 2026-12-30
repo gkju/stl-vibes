@@ -438,14 +438,16 @@
  "sfcgal": {
   "kind": "C",
   "options": [
-   "-DUSE_CCACHE=OFF"
+   "-DUSE_CCACHE=OFF",
+   "-Dboost_system_DIR=/study/src/study-cmake"
   ],
   "jobs": [
    {
     "program": "bench-SFCGAL",
     "args": []
    }
-  ]
+  ],
+  "prepare": "mkdir -p study-cmake && printf 'if(NOT TARGET Boost::system)\\n  add_library(Boost::system INTERFACE IMPORTED)\\n  target_link_libraries(Boost::system INTERFACE Boost::headers)\\nendif()\\nset(boost_system_FOUND TRUE)\\n' > study-cmake/boost_systemConfig.cmake && printf 'set(PACKAGE_VERSION \"${PACKAGE_FIND_VERSION}\")\\nset(PACKAGE_VERSION_EXACT TRUE)\\nset(PACKAGE_VERSION_COMPATIBLE TRUE)\\n' > study-cmake/boost_systemConfigVersion.cmake"
  },
  "casadi": {
   "kind": "C",
@@ -542,7 +544,8 @@
    "-DZIG=OFF",
    "-DWFA_GITMODULE=OFF",
    "-DHTSLIB_FOUND=ON",
-   "-DTABIX_FOUND=ON"
+   "-DTABIX_FOUND=ON",
+   "-DCMAKE_INSTALL_PREFIX=/usr"
   ],
   "jobs": [
    {

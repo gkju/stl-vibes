@@ -69,3 +69,5 @@ Every report gives the number of projects listed, how many reach 10%, all result
 - MacroMoleculeBuilder came before vcflib, but needs a package that this release of Ubuntu does not have.
 
 30 December 2026, before anything was timed: a run counted only if nothing at all was swapped meanwhile. A few pages of idle programs are swapped in every few seconds, so all blocks of the first try were left out for that. Now up to 1 MB is allowed.
+
+30 December 2026, before SFCGAL and vcflib were built: SFCGAL asks for a library of Boost that consists of headers only since version 1.89, so a small CMake file stands for it. vcflib has to be told where a library is installed.

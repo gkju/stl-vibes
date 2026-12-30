@@ -5712,5 +5712,73 @@
     ]
    ]
   }
+ ],
+ "solvespace": [
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {
+    "OMP_NUM_THREADS": "1"
+   },
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "solvespace-cli normal_v22.slvs",
+   "commands": [
+    [
+     "/study/build/bin/solvespace-cli",
+     "export-mesh",
+     "--output",
+     "/study/scratch/out.stl",
+     "/study/src/test/group/translate_nd/normal_v22.slvs"
+    ]
+   ],
+   "repeat": 62
+  },
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {
+    "OMP_NUM_THREADS": "1"
+   },
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "solvespace-cli normal.slvs",
+   "commands": [
+    [
+     "/study/build/bin/solvespace-cli",
+     "export-mesh",
+     "--output",
+     "/study/scratch/out.stl",
+     "/study/src/test/group/translate_nd/normal.slvs"
+    ]
+   ],
+   "repeat": 61
+  },
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {
+    "OMP_NUM_THREADS": "1"
+   },
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "solvespace-cli normal_v22.slvs #2",
+   "commands": [
+    [
+     "/study/build/bin/solvespace-cli",
+     "export-mesh",
+     "--output",
+     "/study/scratch/out.stl",
+     "/study/src/test/group/translate_asy/normal_v22.slvs"
+    ]
+   ],
+   "repeat": 124
+  }
  ]
 }
