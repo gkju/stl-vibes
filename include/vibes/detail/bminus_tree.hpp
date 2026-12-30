@@ -694,6 +694,25 @@ public:
             set_root(rest().front = rest().leaves.take(), 0);
         }
     }
+    // Empties a restless container, which keeps its memory. Returns its elements from the last
+    // to the first, each with the next one as its home.
+    link* unlist_all() noexcept requires(pinned) {
+        link* all = nullptr;
+        if (size_ == 0) return all;
+        if (small()) {
+            for (std::size_t i = 0; i < size_; ++i) all = chain(std::exchange(list()[i], no_element()), all);
+            list()[size_] = no_element();
+            size_ = 0;
+            seal();
+        } else {
+            take_apart(root_, height_, all);
+            size_ = 0;
+            height_ = 0;
+            root_ = rest().front = null;
+            keep_root();
+        }
+        return all;
+    }
     handle root() const noexcept { return root_; }
 
 private:
@@ -708,6 +727,22 @@ private:
             blocks = next;
             room = before;
         } while (blocks);
+    }
+    static link* chain(link* e, link* next) noexcept requires(pinned) {
+        e->home = next;
+        return e;
+    }
+    VIBES_RARE void take_apart(handle n, int h, link*& all) noexcept requires(pinned) {
+        if (h) {
+            inner& in = inner_at(n);
+            for (int i = 0; i <= in.keys.count; ++i) take_apart(in.children[i], h - 1, all);
+            return rest().inners.give(n);
+        }
+        leaf& l = at(n);
+        const int count = l.keys.count;
+        for (int i = 0; i < count; ++i) all = chain(l.items[i], all);
+        l.wipe(0, count);
+        rest().leaves.give(n);
     }
     template<class Allocator>
     VIBES_OUT_OF_LINE static void release_rest(const Allocator& alloc, remainder& r) noexcept {
@@ -749,6 +784,7 @@ public:
     // at its list.
 
     int room() const noexcept { return room_; }
+    const slot* few_keys() const noexcept requires(pinned) { return few::keys(root_, room_); }
     static link* no_element() noexcept requires(pinned) { return Layout::no_element(); }
     link** list() const noexcept requires(pinned) { return few::list(root_); }
 
@@ -780,6 +816,13 @@ public:
         p = 0;
         if (n == 0) return false;
         if constexpr (Layout::leaf_guide == guide::number) {
+            // One key needs no search. This is a branch, so the CPU need not wait for the answer.
+            if (n == 1) {
+                const auto only = few_slots()[0];
+                if (only == k) return true;
+                p = dir == direction::up ? only < k : only > k;
+                return false;
+            }
             p = rank_fresh<false, dir, few::limit>(few_slots(), n, k);
             return p < n && few_slots()[p] == k;
         } else if constexpr (Layout::leaf_guide == guide::prefix) {
@@ -1034,6 +1077,35 @@ public:
             blocks = next.block;
             room = next.room;
         }
+    }
+    // Copy a few elements, given with their keys. This has no memory yet, so the places in its
+    // block can be used one after the other. make() puts a copy at a place, and may throw.
+    template<class Allocator, class Make>
+    void copy_few(const Allocator& alloc, link* const* from, const slot* keys, int n, Make make) requires(pinned) {
+        const int room = few::room_for(n);
+        void* b = few::allocate(alloc, room, room);
+        ::new (b) std::uintptr_t(0);
+        struct guard {
+            tree& t;
+            void* b;
+            int room, made = 0;
+            ~guard() { // The other places are free.
+                t.rest_ = nullptr;
+                for (int i = room; i > made; --i) t.rest_ = ::new (few::place(b, room, i - 1)) free_place{static_cast<free_place*>(t.rest_)};
+                t.root_ = b;
+                t.room_ = static_cast<std::uint8_t>(room);
+                t.size_ = static_cast<std::size_t>(made);
+                t.seal();
+            }
+        } done{*this, b, room};
+        void* home = few::tag(b, room);
+        do {
+            const int i = done.made;
+            link* e = make(few::place(b, room, i), from[i]);
+            e->home = home;
+            few::list(b)[i] = e;
+            if constexpr (few::has_keys) ::new (static_cast<void*>(few::keys(b, room) + i)) slot(keys[i]);
+        } while (++done.made < n);
     }
     // To element p. With one more than there are, to where it would go.
     void place(cursor& c, int p) const noexcept {
@@ -1483,35 +1555,37 @@ private:
     // Child c.slot[h] was split. s separates it from right, its second half.
     VIBES_OUT_OF_LINE
     void add_child(const cursor& c, int h, slot s, item e, handle right) noexcept {
-        if (h == height_) {
-            const handle top = rest().inners.take();
-            inner& in = inner_at(top);
-            in.children[0] = root_;
-            set_parent(h, root_, top);
-            ++height_;
-            set_root(top, height_);
-            put_child(top, h, 0, s, e, right);
-            return;
+        // Not recursive, since GCC makes a copy of this for each of the first levels then.
+        for (; h != height_; ++h) {
+            const handle left = c.node[h];
+            inner& l = inner_at(left);
+            const int i = c.slot[h];
+            if (l.keys.count < capacity - 1) return put_child(left, h, i, s, e, right);
+            // 31 children: 16 stay, 15 move, and the separator between them goes up.
+            constexpr int keep = slots / 2, moved = capacity - keep;
+            const handle fresh = rest().inners.take();
+            inner& f = inner_at(fresh);
+            const slot up = l.keys[keep - 1];
+            const item up_item = l.items[keep - 1];
+            f.keys.take(0, l.keys, keep, moved - 1);
+            f.items.take(0, l.items, keep, moved - 1);
+            move_children(f, fresh, 0, l, keep, moved, h);
+            f.keys.count = moved - 1;
+            l.keys.count = keep - 1;
+            l.keys.pad(keep - 1);
+            if (i < keep) put_child(left, h, i, s, e, right);
+            else put_child(fresh, h, i - keep, s, e, right);
+            std::construct_at(&s, up); // Keys needn't be assignable, or do something else then.
+            e = up_item;
+            right = fresh;
         }
-        const handle left = c.node[h];
-        inner& l = inner_at(left);
-        const int i = c.slot[h];
-        if (l.keys.count < capacity - 1) return put_child(left, h, i, s, e, right);
-        // 31 children: 16 stay, 15 move, and the separator between them goes up.
-        constexpr int keep = slots / 2, moved = capacity - keep;
-        const handle fresh = rest().inners.take();
-        inner& f = inner_at(fresh);
-        const slot up = l.keys[keep - 1];
-        const item up_item = l.items[keep - 1];
-        f.keys.take(0, l.keys, keep, moved - 1);
-        f.items.take(0, l.items, keep, moved - 1);
-        move_children(f, fresh, 0, l, keep, moved, h);
-        f.keys.count = moved - 1;
-        l.keys.count = keep - 1;
-        l.keys.pad(keep - 1);
-        if (i < keep) put_child(left, h, i, s, e, right);
-        else put_child(fresh, h, i - keep, s, e, right);
-        add_child(c, h + 1, up, up_item, fresh);
+        const handle top = rest().inners.take();
+        inner& in = inner_at(top);
+        in.children[0] = root_;
+        set_parent(h, root_, top);
+        ++height_;
+        set_root(top, height_);
+        put_child(top, h, 0, s, e, right);
     }
     void put_child(handle n, int h, int i, slot s, item e, handle right) noexcept {
         inner& in = inner_at(n);

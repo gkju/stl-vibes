@@ -294,11 +294,11 @@ struct cells {
             return;
         }
 #endif
-        if constexpr (std::is_trivially_copyable_v<S>) std::memmove(at + from + d, at + from, bytes(last - from));
+        if constexpr (std::is_trivially_copyable_v<S>) std::memmove(static_cast<void*>(at + from + d), at + from, bytes(last - from));
         else for (int i = last - 1; i >= from; --i) relocate(at + i + d, at + i);
     }
     void move_down(int from, int last, int d) noexcept {
-        if constexpr (std::is_trivially_copyable_v<S>) std::memmove(at + from - d, at + from, bytes(last - from));
+        if constexpr (std::is_trivially_copyable_v<S>) std::memmove(static_cast<void*>(at + from - d), at + from, bytes(last - from));
         else for (int i = from; i < last; ++i) relocate(at + i - d, at + i);
     }
     // The same as move_down(). It is faster if from changes from call to call,
@@ -313,7 +313,7 @@ struct cells {
         move_down(from, last, d);
     }
     void take(int to, cells& o, int from, int n) noexcept {
-        if constexpr (std::is_trivially_copyable_v<S>) std::memcpy(at + to, o.at + from, bytes(n));
+        if constexpr (std::is_trivially_copyable_v<S>) std::memcpy(static_cast<void*>(at + to), o.at + from, bytes(n));
         else for (int i = 0; i < n; ++i) relocate(at + to + i, o.at + from + i);
     }
     void take_one(int to, cells& o, int from) noexcept { relocate(at + to, o.at + from); }
@@ -952,6 +952,8 @@ struct few_layout {
         ::new (static_cast<void*>(&earlier_of(b, room))) earlier{old, old_room, old ? earlier_of(old, old_room).made : 0};
     }
 
+    static void* place(void* b, int room, int i) noexcept { return bytes(b) + places_at(room) + sizeof(element) * static_cast<std::size_t>(i); }
+
     static void copy_keys(slot* to, const slot* from, int n) noexcept {
         if constexpr (has_keys) std::uninitialized_copy_n(from, n, to);
     }
@@ -986,11 +988,18 @@ struct row_layout {
     static constexpr std::size_t size(int room) noexcept { return round(mapped_at(room) + (with_mapped ? sizeof(Mapped) * static_cast<std::size_t>(room) : 0), align); }
 
     // At least n, and what else fits in the block malloc() uses for that many.
-    static constexpr int room_for(int n) noexcept {
+    static constexpr int room_for(int n) noexcept { return rooms.of[n]; }
+    static constexpr int fitting(int n) noexcept {
         const std::size_t usable = std::max<std::size_t>(24, round(size(n) + 8, 16) - 8);
         while (n < limit && size(n + 1) <= usable) ++n;
         return n;
     }
+    struct table { std::uint8_t of[limit + 1]; };
+    static constexpr table rooms = [] {
+        table t{};
+        for (int n = 1; n <= limit; ++n) t.of[n] = static_cast<std::uint8_t>(fitting(n));
+        return t;
+    }();
     static constexpr int first_room = room_for(size(1) > 64 ? 1 : 2);
     static int room_after(int n) noexcept { return n == 0 ? first_room : n >= limit * 3 / 4 ? limit : room_for(std::min(2 * n, limit)); }
 

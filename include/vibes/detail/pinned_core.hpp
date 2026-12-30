@@ -534,7 +534,10 @@ public:
             return before - size();
         }
         cursor c;
-        if (!anywhere()(c, k)) return 0;
+        if (layout::leaf_guide == guide::number && tree_.small()) {
+            c.leaf = nullptr;
+            if (!tree_.find_few_here(c.pos, k, comp_)) return 0; // Clang wouldn't inline anywhere(), which costs 2 ns.
+        } else if (!anywhere()(c, k)) return 0;
         if constexpr (!calm_end()) {
             const std::uint16_t before = tree_.swap_state(1);
             link* e = *cell(c);
@@ -765,6 +768,15 @@ protected:
     // The called_ ones leave it to the compiler whether to inline them.
     [[gnu::always_inline]] bool has(const Key& k) const {
         int p;
+#if (VIBES_BMINUS_AVX512 || VIBES_NARROW) && !defined(__clang__)
+        // GCC would compute the answer from the last comparison of the texts. After a branch,
+        // the CPU goes on with its guess and need not wait until it has read the element.
+        // Clang makes a branch by itself, and would wait with this.
+        if constexpr (layout::leaf_guide == guide::prefix) {
+            if (tree_.small() ? !tree_.lookup_few(p, k, comp_) : !tree_.lookup(k, comp_, p)) return false;
+            return one_by_one(true);
+        }
+#endif
         if (tree_.small()) return tree_.lookup_few(p, k, comp_);
         return tree_.lookup(k, comp_, p) != nullptr;
     }
@@ -971,9 +983,11 @@ protected:
     };
     // Forget the changes so far. Those outside of this will ask again in any case.
     void settle() noexcept { tree_.swap_state(1); }
+    // Writes the state once on each path. GCC 13 to 15 drop a write before stay_restless() also
+    // where that isn't called, if an exception is on its way.
     void calm_down(std::uint16_t before) noexcept {
-        tree_.swap_state(0);
         if (before || (empty() && !tree_.small())) [[unlikely]] stay_restless(before);
+        else tree_.swap_state(0);
     }
     // Inside another watch, or in a tree without any element left.
     VIBES_RARE void stay_restless(std::uint16_t before) noexcept {
@@ -981,18 +995,15 @@ protected:
         if (before) tree_.note_change();
         else tree_.release(alloc_);
     }
-    // Inlined into clear(), this would make it eight times as large.
+    // All elements leave the container before the first is destroyed. Erasing one at a time
+    // would put the code that balances a tree into every program that destroys one.
     VIBES_RARE void clear_restless() noexcept {
-        while (!empty()) {
-            cursor c;
-            c.leaf = nullptr;
-            c.pos = static_cast<int>(size()) - 1;
-            if (!tree_.small()) tree_.last(c);
-            const std::uint16_t before = tree_.swap_state(1);
-            link* e = *cell(c);
-            unlist(c);
+        link* e = tree_.unlist_all();
+        note_change();
+        while (e) {
+            auto* next = static_cast<link*>(e->home);
             destroy(e);
-            calm_down(before);
+            e = next;
         }
     }
     void note_change() noexcept { if constexpr (!calm()) tree_.note_change(); }
@@ -1179,6 +1190,10 @@ protected:
     void append_all(const pinned_core& o, Values value) {
         if (o.empty()) return;
         if constexpr (!calm()) if (tree_.restless()) [[unlikely]] return append_rest(o.begin(), o.end(), value); // It has memory already.
+        if constexpr (calm()) {
+            if (o.tree_.small()) return copy_few(o.tree_.list(), o.tree_.few_keys(), static_cast<int>(o.size()), value);
+            else return append_many(o, value);
+        }
         cursor to;
         to.leaf = nullptr;
         to.pos = 0;
@@ -1209,6 +1224,20 @@ protected:
             else for (auto it = o.begin(); it != o.end(); ++it) add(it.item_);
         } else append_many(o, value);
     }
+    // Copying these doesn't run the user's code. This container has no memory yet.
+    template<class Values>
+    VIBES_OUT_OF_LINE void copy_few(link* const* from, const typename layout::inner_slot* keys, int n, Values value) {
+        if (const auto* code = tree_.becomes_alone(alloc_)) [[unlikely]] {
+            code->expect(tree_, alloc_, few::room_for(n), static_cast<size_type>(n));
+            for (int i = 0; i < n; ++i) tree_.insert_few(i, create(value(static_cast<element*>(from[i])->value)));
+            return;
+        }
+        tree_.copy_few(alloc_, from, keys, n, [&](void* place, link* e) -> link* {
+            auto* made = ::new (place) element;
+            alloc_traits::construct(alloc_, std::addressof(made->value), value(static_cast<element*>(e)->value));
+            return made;
+        });
+    }
     // Without a hint, since programs that insert at all have the code for that already.
     template<class Values>
     VIBES_RARE void append_rest(const_iterator it, const const_iterator& last, Values value) {
@@ -1216,6 +1245,19 @@ protected:
     }
     template<class Values>
     VIBES_OUT_OF_LINE void append_many(const pinned_core& o, Values value) {
+        if constexpr (calm() && few::fits) if (o.size() <= few::limit) { // The tree has shrunk.
+            link* from[few::limit];
+            union room { // Not all keys can be default-constructed or assigned.
+                typename layout::inner_slot at[few::limit];
+                room() {}
+            } keys;
+            int n = 0;
+            for (auto it = o.begin(); it != o.end(); ++it, ++n) {
+                from[n] = it.item_;
+                std::construct_at(keys.at + n, layout::slot_of(layout::key_of(it.item_)));
+            }
+            return copy_few(from, keys.at, n, value);
+        }
         cursor to;
         to.leaf = nullptr;
         to.pos = 0;
