@@ -156,8 +156,8 @@ def extra_programs(work):
     """Always alone, and after the others."""
     found = []
     for package in study.EXTRA:
-        builds = [('cxx20-zn5', ''), ('cast-zn5', ''), ('algorithms-zn5', ''), ('cast-zn5', '-again')]
-        if all(work.state(package).get('builds', {}).get(f'{kind}-zn5', {}).get('result') == 'ok' for kind in study.BY_HAND) and (work.work / 'times' / f'{package}.csv').exists():
+        builds = [('cxx20-zn5', ''), ('algorithms-zn5', ''), ('cxx20-zn5', '-again')]
+        if work.state(package).get('builds', {}).get('algorithms-zn5', {}).get('result') == 'ok' and (work.work / 'times' / f'{package}.csv').exists():
             found += [Program(package, job, builds, known(work, table(package, builds)), 1) for job in study.workload(package)]
     return found
 

@@ -57,8 +57,8 @@ def steps(work, package, commit):
                 found.append(('switch', package, kind))
             elif builds.get(f'{kind}-v3', {}).get('result') == 'ok' and f'{kind}-zn5' not in builds:
                 found.append(('build', package, f'{kind}-zn5'))
-    if package in study.EXTRA and not found:
-        found = [('extra', package, kind) for kind in study.BY_HAND if f'{kind}-zn5' not in builds]
+    if package in study.EXTRA and not found and 'algorithms-zn5' not in builds and (work.work / 'tool-later' / 'include').exists():
+        found = [('extra', package)]
     return found
 
 
