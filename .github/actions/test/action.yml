@@ -83,7 +83,7 @@ runs:
           cmake -S "$folder" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DVIBES_ARCH="$ARCH" -DVIBES_CHECK_SPEED=OFF -DCMAKE_TEST_LAUNCHER="$LAUNCHER" &&
           time cmake --build "$build" -- -k 0 &&
-          time ctest --test-dir "$build" -j "$(nproc)" --output-on-failure --timeout 2800 || failed="$failed $folder"
+          time ctest --test-dir "$build" -j "$(nproc 2>/dev/null || sysctl -n hw.ncpu)" --output-on-failure --timeout 2800 || failed="$failed $folder"
           echo "::endgroup::"
         done
         if [ "$RUNNER_OS" = Linux ]; then ccache --show-stats; fi
