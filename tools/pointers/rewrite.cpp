@@ -411,9 +411,7 @@ private:
         ClangTool tool(commands_, source, std::make_shared<clang::PCHContainerOperations>(), llvm::vfs::createPhysicalFileSystem());
         tool.appendArgumentsAdjuster([&](const CommandLineArguments& args, llvm::StringRef) {
             CommandLineArguments r = for_clang(args);
-            r.push_back("-std=" + standard(args));
-            for (const char* f : {"-Wno-everything", "-Wdangling", "-Wreturn-stack-address", "-Wno-error", "-ferror-limit=40", "-resource-dir", CLANG_RESOURCE_DIR}) r.push_back(f);
-            r.push_back("-I" + o_.vibes);
+            add(r, {"-std=" + standard(args), "-Wno-everything", "-Wdangling", "-Wreturn-stack-address", "-Wno-error", "-ferror-limit=40", "-resource-dir", CLANG_RESOURCE_DIR, "-I" + o_.vibes});
             return r;
         });
         if (edited) for (const auto& [f, s] : now_) tool.mapVirtualFile(f, s);
