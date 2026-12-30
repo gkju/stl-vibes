@@ -1,9 +1,10 @@
 // Times maps from strings to int, mostly with only a few strings, and prints
 // CSV rows. few_strings.py runs the matrix. One process times one container:
-//   few_strings std|unordered|fast|fastfast from-to:same all repeat rounds strings...
+//   few_strings std|unordered|fast|fastfast|own-std|own-unordered from-to:same all repeat rounds strings...
 // The strings have from to "to" characters, and the first "same" ones are the
 // same in all. "all" strings are divided among the maps. If repeat isn't 0, the
 // same lookups come again after so many, in the same order.
+//   own-std and own-unordered have keys of an own type with an own hash and ==
 #include <vibes/fast_unordered.hpp>
 #include <vibes/unordered.hpp>
 
@@ -22,12 +23,23 @@
 
 namespace {
 
-using lookup = std::pair<std::size_t, std::string>; // which map, and what to look for
+// A type that the containers know nothing about, unlike std::string.
+struct own {
+    std::string text;
+    friend bool operator==(const own& a, const own& b) { return a.text == b.text; }
+};
+struct own_hash {
+    std::size_t operator()(const own& k) const { return std::hash<std::string>()(k.text); }
+};
 
+template<class Key>
+using lookup = std::pair<std::size_t, Key>; // which map, and what to look for
+
+template<class Key>
 struct work {
     std::size_t strings, maps;
-    std::vector<std::string> keys; // those of the first map, then those of the second, ...
-    std::vector<lookup> hits, misses, all;
+    std::vector<Key> keys; // those of the first map, then those of the second, ...
+    std::vector<lookup<Key>> hits, misses, all;
 };
 
 volatile long sink;
@@ -50,14 +62,15 @@ long sum(const Map& m) {
 }
 
 template<class Map>
-std::vector<Map> filled(const work& w) {
+std::vector<Map> filled(const work<typename Map::key_type>& w) {
     std::vector<Map> maps(w.maps);
     for (std::size_t i = 0; i < w.keys.size(); ++i) maps[i / w.strings].insert({w.keys[i], static_cast<int>(i)});
     return maps;
 }
 
 template<class Map>
-void run(const char* what, const work& w, int rounds) {
+void run(const char* what, const work<typename Map::key_type>& w, int rounds) {
+    using key = typename Map::key_type;
     constexpr bool iterates = requires(const Map& m) { m.begin(); };
     const auto found = [](const Map& m, const auto& it) { if constexpr (iterates) return it != m.end(); else return static_cast<bool>(it); };
     const auto value = [](const auto& it) { if constexpr (iterates) return it->second; else return *it; };
@@ -68,7 +81,7 @@ void run(const char* what, const work& w, int rounds) {
         if (at == times.end()) at = times.insert(at, {operation, {}});
         at->second.push_back(ns);
     };
-    const auto find_all = [&](const std::vector<Map>& maps, const std::vector<lookup>& keys) {
+    const auto find_all = [&](const std::vector<Map>& maps, const std::vector<lookup<key>>& keys) {
         return time(keys.size(), [&] {
             long total = 0;
             for (const auto& [m, k] : keys) {
@@ -153,6 +166,19 @@ void run(const char* what, const work& w, int rounds) {
     std::fflush(stdout);
 }
 
+// The same work with another type of key.
+template<class Key>
+work<Key> with(const work<std::string>& w) {
+    const auto keys = [](const std::vector<lookup<std::string>>& from) {
+        std::vector<lookup<Key>> to;
+        for (const auto& [m, k] : from) to.push_back({m, Key{k}});
+        return to;
+    };
+    work<Key> to{w.strings, w.maps, {}, keys(w.hits), keys(w.misses), keys(w.all)};
+    for (const std::string& k : w.keys) to.keys.push_back(Key{k});
+    return to;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -162,7 +188,7 @@ int main(int argc, char** argv) {
     const auto number = [&](int i) { return static_cast<std::size_t>(std::atoll(argv[i])); };
     const std::size_t all = number(3), repeat = number(4), lookups = 12000;
     for (int a = 6; a < argc; ++a) {
-        work w;
+        work<std::string> w;
         w.strings = number(a), w.maps = std::max<std::size_t>(1, all / w.strings);
         std::mt19937_64 random(w.strings + 17);
         std::unordered_set<std::string> seen;
@@ -178,14 +204,16 @@ int main(int argc, char** argv) {
         for (std::size_t m = 0; m < w.maps; ++m) std::shuffle(w.all.begin() + static_cast<std::ptrdiff_t>(m * w.strings), w.all.begin() + static_cast<std::ptrdiff_t>((m + 1) * w.strings), random);
         for (std::size_t i = 0; i < lookups; ++i) {
             const std::size_t k = random() % w.keys.size();
-            w.hits.push_back(repeat && i >= repeat ? w.hits[i - repeat] : lookup(k / w.strings, w.keys[k]));
-            w.misses.push_back(repeat && i >= repeat ? w.misses[i - repeat] : lookup(random() % w.maps, fresh()));
+            w.hits.push_back(repeat && i >= repeat ? w.hits[i - repeat] : lookup<std::string>(k / w.strings, w.keys[k]));
+            w.misses.push_back(repeat && i >= repeat ? w.misses[i - repeat] : lookup<std::string>(random() % w.maps, fresh()));
         }
         const int rounds = std::atoi(argv[5]);
         if (container == "std") run<std::unordered_map<std::string, int>>(argv[2], w, rounds);
         else if (container == "unordered") run<vibes::unordered_map<std::string, int>>(argv[2], w, rounds);
         else if (container == "fast") run<vibes::fast_unordered_map<std::string, int>>(argv[2], w, rounds);
         else if (container == "fastfast") run<vibes::fastfast_unordered_map<std::string, int>>(argv[2], w, rounds);
+        else if (container == "own-std") run<std::unordered_map<own, int, own_hash>>(argv[2], with<own>(w), rounds);
+        else if (container == "own-unordered") run<vibes::unordered_map<own, int, own_hash>>(argv[2], with<own>(w), rounds);
         else return std::fputs("unknown container\n", stderr), 1;
     }
 }

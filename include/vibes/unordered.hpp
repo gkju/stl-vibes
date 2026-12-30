@@ -451,8 +451,8 @@ public:
 
     // ------------------------------------------------------- lookup
 
-    [[gnu::always_inline]] iterator find(const Key& k) { return find_key<iterator>(k); }
-    [[gnu::always_inline]] const_iterator find(const Key& k) const { return find_key<const_iterator>(k); }
+    [[gnu::always_inline]] iterator find(const Key& k) { return find_here<iterator>(k); }
+    [[gnu::always_inline]] const_iterator find(const Key& k) const { return find_here<const_iterator>(k); }
     bool contains(const Key& k) const {
         if constexpr (keeps_keys) return index_.template lookup_key<false>(hash_with(hash_, k), k);
         else return find_key<const_iterator>(k) != const_iterator();
@@ -925,7 +925,7 @@ private:
     // The same for a key whose hash is known.
     template<class Q>
     place_of look_for(const Q& q, std::uint64_t h) const {
-        if constexpr (saves_hash && standard_text_hash<Hash>)
+        if constexpr (saves_hash && (standard_text_hash<Hash> || !only_keys))
             if (side_by_side()) [[likely]] {
                 // Which element matches is hard to guess, so all hashes are compared without a branch.
                 element* const first = arena_.first()->at(0);
@@ -996,6 +996,11 @@ private:
         }
         const place_of e = look_up(k);
         return e.get() ? It(e) : It();
+    }
+    template<class It>
+    [[gnu::always_inline]] It find_here(const Key& k) const {
+        if constexpr (!only_keys && saves_hash) return find_own<It>(k); // Clang would call find_key() for it.
+        else return find_key<It>(k);
     }
 #if defined(__clang__)
     // Clang inlines this well by itself, and makes slower code if it is split.
