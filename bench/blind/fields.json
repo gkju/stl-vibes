@@ -4,7 +4,8 @@
   "options": [
    "-DMPI=OFF",
    "-DXML=OFF",
-   "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+   "-DCMAKE_POLICY_VERSION_MINIMUM=3.5",
+   "-DBENCH=OFF"
   ],
   "jobs": [
    {
@@ -139,7 +140,6 @@
  "openscad": {
   "kind": "C",
   "options": [
-   "-DNULLGL=ON",
    "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
   ],
   "jobs": [
@@ -322,7 +322,7 @@
    }
   ],
   "setup": [
-   "head -c 200000 /dev/zero | openssl enc -aes-128-ctr -K 0 -iv 0 2>/dev/null > /study/inputs/bytes && @wasm-opt -ttf /study/inputs/bytes -all -o /study/inputs/generated.wasm"
+   "python3 -c 'import random, sys; sys.stdout.buffer.write(random.Random(1).randbytes(200000))' > /study/inputs/bytes && @wasm-opt -ttf /study/inputs/bytes -all -o /study/inputs/generated.wasm"
   ]
  },
  "proj": {

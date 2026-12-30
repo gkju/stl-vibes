@@ -5248,7 +5248,75 @@
    "status": 2560
   }
  ],
- "netgen": [],
+ "netgen": [
+  {
+   "folder": "/study/build/ng",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {
+    "NETGENDIR": "/study/src/ng",
+    "LD_LIBRARY_PATH": "/study/build"
+   },
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "netgen shaft.geo",
+   "commands": [
+    [
+     "/study/build/ng/netgen",
+     "-batchmode",
+     "-geofile=/study/src/tutorials/shaft.geo",
+     "-meshfile=/study/scratch/out.vol",
+     "-veryfine"
+    ]
+   ]
+  },
+  {
+   "folder": "/study/build/ng",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {
+    "NETGENDIR": "/study/src/ng",
+    "LD_LIBRARY_PATH": "/study/build"
+   },
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "netgen extrusion.geo",
+   "commands": [
+    [
+     "/study/build/ng/netgen",
+     "-batchmode",
+     "-geofile=/study/src/tutorials/extrusion.geo",
+     "-meshfile=/study/scratch/out.vol",
+     "-veryfine"
+    ]
+   ],
+   "repeat": 2
+  },
+  {
+   "folder": "/study/build/ng",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {
+    "NETGENDIR": "/study/src/ng",
+    "LD_LIBRARY_PATH": "/study/build"
+   },
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "netgen cubeandring.geo",
+   "commands": [
+    [
+     "/study/build/ng/netgen",
+     "-batchmode",
+     "-geofile=/study/src/tutorials/cubeandring.geo",
+     "-meshfile=/study/scratch/out.vol",
+     "-veryfine"
+    ]
+   ]
+  }
+ ],
  "llama.cpp": [],
  "proj": [
   {
@@ -5341,5 +5409,142 @@
     ]
    ]
   }
- ]
+ ],
+ "getdp": [
+  {
+   "folder": "/study/build",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "getdp",
+   "commands": [
+    [
+     "/study/build/getdp",
+     "/study/src/examples/magnet.pro",
+     "-name",
+     "/study/scratch/magnet",
+     "-msh",
+     "/study/src/examples/magnet.msh",
+     "-solve",
+     "#1",
+     "-pos",
+     "#1"
+    ]
+   ],
+   "repeat": 8
+  }
+ ],
+ "lib2geom": [
+  {
+   "folder": "/study/build/src/performance-tests",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "name": "bezier-utils-test",
+   "commands": [
+    [
+     "/study/build/src/performance-tests/bezier-utils-test"
+    ]
+   ],
+   "repeat": 9
+  },
+  {
+   "folder": "/study/build/src/performance-tests",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "name": "example-performance-test",
+   "commands": [
+    [
+     "/study/build/src/performance-tests/example-performance-test"
+    ]
+   ],
+   "repeat": 21
+  },
+  {
+   "folder": "/study/build/src/performance-tests",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "name": "parse-svg-test",
+   "commands": [
+    [
+     "/study/build/src/performance-tests/parse-svg-test"
+    ]
+   ],
+   "repeat": 63
+  },
+  {
+   "folder": "/study/build/src/performance-tests",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "name": "path-operations-test",
+   "commands": [
+    [
+     "/study/build/src/performance-tests/path-operations-test"
+    ]
+   ],
+   "repeat": 161
+  },
+  {
+   "folder": "/study/build/src/performance-tests",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "name": "bendpath-test",
+   "commands": [
+    [
+     "/study/build/src/performance-tests/bendpath-test"
+    ]
+   ],
+   "repeat": 12
+  }
+ ],
+ "toulbar2": [
+  {
+   "folder": "/study/build/bin/Linux",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "name": "toulbar2 1CM1.uai.xz",
+   "commands": [
+    [
+     "/study/build/bin/Linux/toulbar2",
+     "/study/src/web/EXAMPLES/1CM1.uai.xz"
+    ]
+   ]
+  },
+  {
+   "folder": "/study/build/bin/Linux",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "name": "toulbar2 CELAR6-SUB1.wcsp",
+   "commands": [
+    [
+     "/study/build/bin/Linux/toulbar2",
+     "/study/src/cover/CELAR6-SUB1.wcsp"
+    ]
+   ]
+  },
+  {
+   "folder": "/study/build/bin/Linux",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "name": "toulbar2 CELAR7-SUB0.wcsp",
+   "commands": [
+    [
+     "/study/build/bin/Linux/toulbar2",
+     "/study/src/cover/CELAR7-SUB0.wcsp"
+    ]
+   ],
+   "repeat": 62
+  }
+ ],
+ "binaryen": []
 }

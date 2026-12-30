@@ -460,6 +460,9 @@ def candidate(study, package, version):
         if attempt == 'package':
             all_dependencies(study, package, version)
             facts, options = packaged_options(study, package, build)
+            if specification(package).get('kind') == 'C':
+                shutil.copy(study.work / 'builds' / package / build / 'log', study.work / 'state' / f'{package}-defaults.log')
+                options = options + [o for o in specification(package).get('options', []) if o.split('=')[0] not in [x.split('=')[0] for x in options]]
             study.record(package, **facts)
         else:
             options = specification(package).get('options', [])
