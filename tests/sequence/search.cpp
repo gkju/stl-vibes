@@ -88,6 +88,28 @@ void sorted_cases(Compare comp) {
     }
 }
 
+// Few and many equal elements, at every distance from the edges of a register.
+template<class T, class Compare>
+void equal_runs(Compare comp) {
+    std::mt19937 rng(77);
+    for (int trial = 0; trial < 3000; ++trial) {
+        std::vector<T> v;
+        const std::size_t n = rng() % (trial % 4 ? 90 : 1500);
+        for (int x = 1; v.size() < n; ++x) v.insert(v.end(), rng() % (trial % 3 ? 9 : 400), static_cast<T>(x % 120));
+        if (std::floating_point<T> && trial % 5 == 0) v.insert(v.end(), rng() % 40, T(0)), v.insert(v.end(), rng() % 40, -T(0));
+        std::sort(v.begin(), v.end(), comp);
+        for (int i = 0; i < 12; ++i) {
+            const T key = v.empty() || i < 2 ? static_cast<T>(i * 121) : v[rng() % v.size()];
+            CHECK(vibes::equal_range(v.begin(), v.end(), key, comp) == std::equal_range(v.begin(), v.end(), key, comp));
+            CHECK(vibes::equal_range(v.begin(), v.end(), static_cast<int>(key), comp) == std::equal_range(v.begin(), v.end(), static_cast<int>(key), comp));
+        }
+        if constexpr (std::floating_point<T>) {
+            const T nan = std::numeric_limits<T>::quiet_NaN();
+            CHECK(vibes::equal_range(v.begin(), v.end(), nan, comp) == std::equal_range(v.begin(), v.end(), nan, comp));
+        }
+    }
+}
+
 // Elements without vector code: the host's answers, with no more comparisons.
 void check_strings() {
     std::vector<std::string> words;
@@ -107,6 +129,12 @@ void check_strings() {
 
 int main() {
     check_strings();
+    equal_runs<std::uint8_t>(std::less<>{});
+    equal_runs<std::int16_t>(std::greater<>{});
+    equal_runs<std::uint32_t>(std::less<>{});
+    equal_runs<std::int64_t>(std::greater<std::int64_t>{});
+    equal_runs<float>(std::less<float>{});
+    equal_runs<double>(std::greater<>{});
     search_cases<std::uint8_t>();
     search_cases<std::int16_t>();
     search_cases<unsigned>();
