@@ -3,7 +3,9 @@
 #include <vibes/algorithm.hpp>
 #include <vibes/numeric.hpp>
 
+#include <csignal>
 #include <cstdio>
+#include <exception>
 #include <vector>
 
 #if defined(__cpp_lib_execution) && defined(__cpp_exceptions) && __has_include(<sys/wait.h>)
@@ -14,6 +16,7 @@
 namespace {
 
 int errors = 0;
+constexpr int ended = 5;
 
 template<class F>
 void ends(const char* what, F f) {
@@ -21,13 +24,18 @@ void ends(const char* what, F f) {
     const pid_t child = fork();
     if (!child) {
         if (!std::freopen("/dev/null", "w", stderr)) _exit(4);
+        // With a status of our own, because an emulator can turn a signal into any other.
+        std::set_terminate([] { _exit(ended); });
+        std::signal(SIGSEGV, [](int) { _exit(ended); }); // Built with Clang, some of libstdc++'s parallel sorts crash instead.
         try { f(); } catch (...) { _exit(2); }
         _exit(3);
     }
     int status = 0;
     waitpid(child, &status, 0);
-    if (WIFSIGNALED(status)) return; // Built with Clang, some of libstdc++'s parallel sorts crash instead of calling terminate().
-    std::printf("%s %s\n", what, WEXITSTATUS(status) == 2 ? "let the exception out" : "did not end the program");
+    if (WIFSIGNALED(status) || WEXITSTATUS(status) == ended) return;
+    if (WEXITSTATUS(status) == 2) std::printf("%s let the exception out\n", what);
+    else if (WEXITSTATUS(status) == 3) std::printf("%s did not end the program\n", what);
+    else std::printf("%s ended with status %d\n", what, WEXITSTATUS(status));
     ++errors;
 }
 #define ENDS(name, ...) ends(#name, [&] { (void)vibes::name(policy, __VA_ARGS__); })

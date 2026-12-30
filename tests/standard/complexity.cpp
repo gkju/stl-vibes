@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <exception>
 #include <functional>
 #include <iterator>
 #include <numeric>
@@ -43,6 +44,15 @@ const auto never = [](int) { ++calls; return false; };
 const auto plus = [](auto a, auto b) { ++calls; return a + b; };
 const auto twice = [](int a) { ++calls; return a * 2; };
 double log(double n) { return std::log2(n); }
+
+// The merge sort of Microsoft's library first sorts 32 elements at a time by insertion, which takes up to
+// 15.5 comparisons per element, so it goes past the standard's limit. Its minmax_element makes one too many.
+// Both get their calls from us unchanged.
+#if defined(_MSVC_STL_VERSION)
+constexpr int sort_more = 16, minmax_more = 1;
+#else
+constexpr int sort_more = 0, minmax_more = 0;
+#endif
 
 void algorithms(int n, int m, std::mt19937& rng) {
     std::vector<int> sorted(n), other(m), out(2 * (n + m) + 2), out2(out.size());
@@ -115,10 +125,10 @@ void algorithms(int n, int m, std::mt19937& rng) {
     // Sorting and picking.
     BOTH_EXACTLY(N - 1, min_element, mixed.begin(), mixed.end(), less);
     BOTH_EXACTLY(N - 1, max_element, mixed.begin(), mixed.end(), less);
-    BOTH_AT_MOST(3 * (N - 1) / 2, minmax_element, mixed.begin(), mixed.end(), less);
+    BOTH_AT_MOST(3 * (N - 1) / 2 + minmax_more, minmax_element, mixed.begin(), mixed.end(), less);
     MIXED_AT_MOST(2 * N * log(n) + 20, sort, w.begin(), w.end(), less);
     BOTH_AT_MOST(2 * N * log(n) + 20, sort, w.begin(), w.end(), less); // Sorted already.
-    MIXED_AT_MOST(N * log(n) + N, stable_sort, w.begin(), w.end(), less);
+    MIXED_AT_MOST(N * log(n) + N + sort_more * N, stable_sort, w.begin(), w.end(), less);
     MIXED_AT_MOST(10 * N + 20, nth_element, w.begin(), w.begin() + n / 2, w.end(), less); // "Linear on average."
     MIXED_AT_MOST(3 * N * log(m + 1) + 20, partial_sort, w.begin(), w.begin() + std::min(n, m), w.end(), less);
     BOTH_AT_MOST(3 * N * log(m + 1) + 20, partial_sort_copy, b, e, o, o + m, less);
@@ -195,7 +205,7 @@ void algorithms(int n, int m, std::mt19937& rng) {
     EXACTLY(N, vibes::ranges::count_if(sorted, std::identity{}, id));
     EXACTLY(N - 1, vibes::ranges::max_element(mixed, less));
     AT_MOST(4 * N * log(n) + 40, vibes::ranges::sort(fresh(), lt, id));
-    AT_MOST(2 * (N * log(n) + N), vibes::ranges::stable_sort(fresh(), lt, id));
+    AT_MOST(2 * (N * log(n) + N + sort_more * N), vibes::ranges::stable_sort(fresh(), lt, id));
     AT_MOST(log(n) + 1, vibes::ranges::lower_bound(sorted, n / 2, lt, id));
     AT_MOST(2 * both, vibes::ranges::merge(sorted, other, o, lt, id, id));
     AT_MOST(4 * both, vibes::ranges::set_union(sorted, other, o, lt, id, id));
@@ -349,7 +359,7 @@ void unordered(int n) {
 
 } // namespace
 
-int main() {
+int main() try {
     std::mt19937 rng(1);
     for (const int n : {3, 17, 100, 1000, 30000})
         for (const int m : {1, 20, n}) algorithms(n, m, rng);
@@ -363,4 +373,7 @@ int main() {
         unordered<vibes::unordered_map<int, int, hash, equal>>(n);
     }
     return errors != 0;
+} catch (const std::exception& e) { // Without this Windows says nothing about it.
+    std::printf("%s\n", e.what());
+    return 1;
 }

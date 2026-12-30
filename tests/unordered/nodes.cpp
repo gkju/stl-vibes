@@ -237,6 +237,16 @@ vibes::unordered_map<short, plain> early = [] {
 }();
 void globals() {
     const plain* const address = &early.at(250);
+#if defined(__cpp_exceptions) && !VIBES_NODE_SIGNS
+    // Without ELF the order in which globals are made decides whether this one knew. If not, it refuses and
+    // stays as it is.
+    if (!vibes::detail::nodes::always) try {
+        early.insert(early.extract(early.begin()));
+    } catch (const std::logic_error&) {
+        CHECK(early.size() == 500);
+        return;
+    }
+#endif
     auto node = early.extract(250);
     CHECK(&node.mapped() == address && early.size() == 499);
 }
@@ -278,6 +288,9 @@ void strangers() {
 struct trie {
     vibes::unordered_map<char, trie> children;
 };
+struct multi_trie {
+    vibes::unordered_multimap<char, multi_trie> children;
+};
 void recursive() {
     trie t;
     t.children['a'].children['b'];
@@ -285,6 +298,12 @@ void recursive() {
     u.children.at('a').children.merge(t.children.at('a').children);
     auto node = u.children.extract('a');
     CHECK(node.mapped().children.size() == 1 && u.children.empty());
+    multi_trie m;
+    m.children.emplace('a', multi_trie());
+    m.children.emplace('a', multi_trie());
+    m.children.begin()->second.children.emplace('b', multi_trie());
+    const multi_trie n = m;
+    CHECK(n.children.count('a') == 2 && n.children.begin()->second.children.size() == 1);
 }
 
 // Running out of memory or an exception from the caller's functions must lose no element,

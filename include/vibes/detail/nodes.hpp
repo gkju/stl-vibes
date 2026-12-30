@@ -105,7 +105,14 @@ struct VIBES_SHARED linked {
     static constinit inline finder find = weak_sign<name_of<Kind>()>();
     struct request {
         request() noexcept;
+#if VIBES_NODE_SIGNS
         void make() const noexcept {}
+#else
+        // Microsoft's linker drops an object of a template together with its constructor if no code is left that
+        // refers to it. So this has to read something.
+        void make() const noexcept { [[maybe_unused]] const char seen = const_cast<const volatile char&>(here); }
+        char here = 1;
+#endif
     };
     VIBES_FIRST static inline request requested{};
 };

@@ -259,6 +259,16 @@ vibes::set<early_key> early = [] {
 }();
 void globals() {
     const early_key* const address = &*early.find({250});
+#if defined(__cpp_exceptions) && !VIBES_NODE_SIGNS
+    // Without ELF the order in which globals are made decides whether this one knew. If not, it refuses and
+    // stays as it is.
+    if (!vibes::detail::nodes::always) try {
+        early.insert(early.extract(early.begin()));
+    } catch (const std::logic_error&) {
+        CHECK(early.size() == 500);
+        return;
+    }
+#endif
     auto node = early.extract({250});
     CHECK(&node.value() == address && early.size() == 499);
 }

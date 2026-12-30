@@ -45,9 +45,6 @@ struct VIBES_SHARED multi_nodes { // As hash_nodes.
 // again, but the blocks go back to the allocator only when the container is cleared.
 template<class Element, class Lone, class Nodes>
 class multi_pool {
-    static constexpr std::size_t align = std::max(alignof(Element), std::size_t{16});
-    static constexpr std::size_t most = std::max<std::size_t>(1, 32 * 1024 / sizeof(Element));
-
     void* newest_ = nullptr; // Each block starts with the address of the one before.
     in_list* free_ = nullptr;
     std::byte* fresh_ = nullptr; // Places in the newest block that nobody has used yet.
@@ -59,6 +56,8 @@ class multi_pool {
     [[gnu::noinline]] void grow(const A& alloc, std::size_t n) {
         if (!newest_) if (const void* c = nodes::wanted_code<Nodes>()) [[unlikely]] be_alone(c);
         if (alone()) [[unlikely]] return put_back(code<A>()->add(alloc));
+        // Not members, because MSVC computes those at once, and an element can still be incomplete then.
+        constexpr std::size_t align = std::max(alignof(Element), std::size_t{16}), most = std::max<std::size_t>(1, 32 * 1024 / sizeof(Element));
         n = std::min(n, most);
         void* const b = hashing::allocate(alloc, align + n * sizeof(Element), align);
         while (fresh_ != end_) put_back(fresh()); // The allocator has used the container.

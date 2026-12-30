@@ -125,17 +125,21 @@ constexpr auto extremes(I a, I b) {
     }
 }
 
-// Braces do not deduce a forwarding reference.
-template<auto& Standard, class Base>
-struct takes_list : Base {
-    using Base::operator();
+// Braces do not deduce a forwarding reference. This calls Kernel itself, because calling the operator()
+// of its base crashes MSVC 19.52.
+template<auto& Standard, auto Kernel>
+struct takes_list : algorithm<Standard, Kernel> {
+    using algorithm<Standard, Kernel>::operator();
     template<class T> requires std::invocable<decltype(Standard), std::initializer_list<T>>
-    constexpr auto operator()(std::initializer_list<T> list) { return Base::operator()(list); }
+    constexpr auto operator()(std::initializer_list<T> list) {
+        if constexpr (detail::lane_range<const T*>) return Kernel(list.begin(), list.end());
+        else return Standard(list);
+    }
 };
 } // namespace impl
 #define VIBES_RANGE_VALUE(name, part) \
-    [[maybe_unused]] inline constinit impl::takes_list<std::ranges::name, impl::algorithm<std::ranges::name, \
-        [](auto a, auto b) { return impl::extremes<part>(a, b); }>> name{};
+    [[maybe_unused]] inline constinit impl::takes_list<std::ranges::name, \
+        [](auto a, auto b) { return impl::extremes<part>(a, b); }> name{};
 VIBES_RANGE_VALUE(min, 0)
 VIBES_RANGE_VALUE(max, 1)
 VIBES_RANGE_VALUE(minmax, 2)

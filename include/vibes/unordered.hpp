@@ -153,7 +153,8 @@ struct VIBES_SHARED hash_nodes {
 template<class Element, class Lone, class Nodes>
 class arena {
     using block = hashing::block<Element>;
-    static constexpr std::size_t most = std::clamp<std::size_t>(32 * 1024 / sizeof(Element), 1, 64);
+    // A function, because MSVC computes constants at once, and an element can still be incomplete here.
+    static constexpr std::size_t most() noexcept { return std::clamp<std::size_t>(32 * 1024 / sizeof(Element), 1, 64); }
 
     block* last_ = nullptr;
     block* open_ = nullptr;
@@ -361,7 +362,7 @@ private:
                 be_alone(c);
                 return code<A>()->add(*this, alloc);
             }
-            const std::size_t n = std::min<std::size_t>(most, size());
+            const std::size_t n = std::min<std::size_t>(most(), size());
             b = static_cast<block*>(allocate_block(alloc, block::header() + n * sizeof(Element)));
             ::new (static_cast<void*>(b)) block; // Whoever links it sets the pointers.
             if constexpr (Element::busy) b->taken = 0;
