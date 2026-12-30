@@ -135,7 +135,8 @@ public:
         if constexpr (!few::with_slots) return reinterpret_cast<const Key*>(reinterpret_cast<std::uintptr_t>(nodes_) + sizeof(leaf) * l);
         else return small() ? few::keys(nodes_, room_) : std::addressof(Layout::key(at(l), 0));
     }
-    auto* mapped(handle l) const noexcept requires(!pinned) { return small() ? few::mapped(nodes_, room_) : std::addressof(const_cast<tree*>(this)->at(l).mapped[0]); }
+    auto* few_mapped() const noexcept requires(!pinned) { return few::mapped(nodes_, room_); }
+    auto* mapped(handle l) const noexcept requires(!pinned) { return small() ? few_mapped() : std::addressof(const_cast<tree*>(this)->at(l).mapped[0]); }
     const Key& key(const cursor& c) const noexcept {
         if constexpr (pinned) return Layout::key(at(c.leaf), c.pos);
         else return keys(c.leaf)[c.pos];
@@ -847,6 +848,12 @@ public:
             return find_text<true>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
         } else p = rank_few<false>(k, comp);
         return p < n && !comp(k, few_key(p));
+    }
+    // Whether k is the only key, for a program that changes an element again and again. This
+    // answers false whenever it isn't cheap to tell. There is no tree.
+    [[gnu::always_inline]] bool few_are_only(const Key& k) const noexcept {
+        if constexpr (Layout::leaf_guide == guide::number) return size_ == 1 && few_slots()[0] == k;
+        else return false;
     }
     // Whether k is there. p is its place, if so.
     template<class Compare>

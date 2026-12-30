@@ -382,7 +382,19 @@ protected:
 #if defined(__GNUC__)
     [[gnu::noinline]]
 #endif
-    bool add_few(cursor& c, K&& k, Args&&... args) {
+    bool add_few(cursor& c, K&& k, Args&&... args) { return add_few_here(c, std::forward<K>(k), std::forward<Args>(args)...); }
+    // Where the value for k is then. With add_few() and value_at(), the place would go through memory.
+    template<class K, class... Args>
+#if defined(__GNUC__)
+    [[gnu::noinline]]
+#endif
+    auto* value_in_few(K&& k, Args&&... args) {
+        cursor c;
+        if (!add_few_here(c, std::forward<K>(k), std::forward<Args>(args)...)) return tree_.few_mapped() + c.pos;
+        return value_at(c.leaf, c.pos);
+    }
+    template<class K, class... Args>
+    [[gnu::always_inline]] bool add_few_here(cursor& c, K&& k, Args&&... args) {
         c.leaf = 0;
         if (tree_.find_few(c.pos, k, comp_)) return false;
         Key key(std::forward<K>(k));

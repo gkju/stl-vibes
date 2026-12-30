@@ -758,6 +758,16 @@ protected:
     link** cell(const cursor& c) const noexcept { return (c.leaf ? static_cast<leaf*>(c.leaf)->items.at : tree_.list()) + c.pos; }
     iterator here(const cursor& c) const noexcept { return iterator(cell(c)); }
 
+    // Whether k is the only key, for ++m[k]. With Clang, which calls insert_at(), asking here
+    // would cost the other sizes as much as it gains with one element.
+    [[gnu::always_inline]] bool has_only([[maybe_unused]] const Key& k) const noexcept {
+#if defined(__clang__)
+        return false;
+#else
+        return tree_.size() == 1 && tree_.small() && tree_.few_are_only(k);
+#endif
+    }
+    iterator only() const noexcept { return iterator(tree_.list()); }
     template<class It>
     It first() const noexcept {
         if (empty()) return It(tree_.end_link());

@@ -346,6 +346,33 @@ void counts() {
     }
 }
 
+// Counting in a hundred maps at a time, so that empty ones and ones of every small size take turns.
+template<class Map, class K, class C>
+void counters() {
+    std::mt19937 rng(3);
+    for (int kinds : {1, 2, 3, 9}) {
+        std::vector<Map> a(100);
+        std::vector<std::map<K, int, C>> m(100);
+        for (int step = 0; step < 6000; ++step) {
+            const std::size_t i = rng() % a.size();
+            const K k = key<K>(static_cast<int>(rng() % static_cast<unsigned>(kinds)));
+            if (rng() % 4 == 0) CHECK(a[i].erase(k) == m[i].erase(k));
+            else if (rng() % 64 == 0) a[i] = Map(), m[i].clear();
+            else if (rng() % 2) CHECK(++a[i][k] == ++m[i][k]);
+            else CHECK(++a[i][K(k)] == ++m[i][k]);
+            CHECK(a[i].size() == m[i].size() && a[i].contains(k) == m[i].contains(k));
+            check_tree(a[i]);
+            if (m[i].contains(k)) CHECK(a[i].at(k) == m[i].at(k) && a[i].find(k)->second == m[i].at(k));
+            else CHECK(a[i].find(k) == a[i].end());
+        }
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            auto at = m[i].begin();
+            for (auto it = a[i].begin(); it != a[i].end(); ++it, ++at) CHECK(at != m[i].end() && it->first == at->first && it->second == at->second);
+            CHECK(at == m[i].end());
+        }
+    }
+}
+
 // Equal keys, in the order in which they came.
 template<class K, class C = std::less<K>>
 void equal_keys() {
@@ -387,6 +414,8 @@ void all_kinds() {
     counts<vibes::fastset<K, C>>();
     counts<vibes::fastfastset<K, C>>();
     equal_keys<K, C>();
+    counters<vibes::map<K, int, C>, K, C>();
+    counters<vibes::fastmap<K, int, C>, K, C>();
     sizes<vibes::set<K, C>, K, C>();
     sizes<vibes::fastset<K, C>, K, C>();
     sizes<vibes::fastfastset<K, C>, K, C>();
