@@ -21,15 +21,23 @@ class bit_tree {
 public:
     std::size_t places() const noexcept { return places_; }
 
+    // The memory that a tree of so many places takes.
+    static std::size_t bytes_for(std::size_t places) noexcept {
+        std::size_t total = 0;
+        for (std::size_t n = words(places); ; n = words(n)) { total += n; if (n <= 1) break; }
+        return total * sizeof(word);
+    }
     // All bits are 0 afterwards. The tree held no memory before.
     template<class A>
     void allocate(const A& alloc, std::size_t places) {
-        std::size_t total = 0;
-        for (std::size_t n = words(places); ; n = words(n)) { total += n; if (n <= 1) break; }
-        const block b = block::allocate(alloc, total * sizeof(word));
-        word* at = reinterpret_cast<word*>(b.aligned());
-        std::uninitialized_fill_n(at, total, word{0});
+        const block b = block::allocate(alloc, bytes_for(places));
+        use(b.aligned(), places);
         block_ = b;
+    }
+    // The same in memory that the caller gives back, after release().
+    [[gnu::always_inline]] void use(std::byte* memory, std::size_t places) noexcept {
+        word* at = reinterpret_cast<word*>(memory);
+        std::uninitialized_fill_n(at, bytes_for(places) / sizeof(word), word{0});
         places_ = places;
         levels_ = 0;
         for (std::size_t n = words(places); ; n = words(n)) {
@@ -38,6 +46,8 @@ public:
             if (n <= 1) break;
         }
     }
+    // The same bits as a tree of the same size.
+    void set_as(const bit_tree& o) noexcept { std::memcpy(level_[0], o.level_[0], bytes_for(places_)); }
     template<class A>
     void release(const A& alloc) noexcept {
         block_.deallocate(alloc);
