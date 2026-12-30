@@ -361,6 +361,21 @@ def make_tool(study, repository, commit):
     (study.work / 'tool' / 'commit').write_text(subprocess.run(['git', '-C', repository, 'rev-parse', commit], check=True, capture_output=True, text=True).stdout)
 
 
+def later_tool(study):
+    """Builds tools/pointers from tool-next, and puts it in the place of the first one. The library stays."""
+    place = study.work / 'tool-next'
+    argv = ['bwrap', '--unshare-all', '--die-with-parent', *(x for layer in ('base', 'packages', 'llvm') for x in ('--overlay-src', study.work / 'layers' / layer)),
+            '--tmp-overlay', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--bind', place, '/study/tool', 'bash', '-c',
+            f'cmake -G Ninja -S /study/tool/source/tools/pointers -B /study/tool/build -DCMAKE_BUILD_TYPE=Release && cmake --build /study/tool/build -j{jobs()} --target element-pointers']
+    subprocess.run(argv, check=True)
+    tool = study.work / 'tool'
+    shutil.copy2(tool / 'build' / 'element-pointers', tool / 'build' / 'element-pointers.first')
+    shutil.copy2(place / 'build' / 'element-pointers', tool / 'build' / 'element-pointers.new')
+    (tool / 'build' / 'element-pointers.new').rename(tool / 'build' / 'element-pointers')
+    (tool / 'pointers').write_text((place / 'pointers').read_text())
+    print('the later tool is in place', flush=True)
+
+
 def uncover(study, package):
     """A folder that a layer creates hides the same folder in layers below. Where both llvm and the project's packages have it, both have to show."""
     layers, count = study.work / 'layers', 0
@@ -472,13 +487,19 @@ def test(study, package, build):
     """Three runs of the project's tests, as {test: [passed, passed, passed]}."""
     results = {}
     system, out = build_system(study, package, build), study.work / 'builds' / package / build / 'out'
+    script = specification(package).get('test_script')
     for _ in range(3):
-        if system == 'cmake':
+        if script:
+            command, report = 'bash /study/tests.sh', out / 'study-tests.xml'
+        elif system == 'cmake':
             command, report = f"ctest -j4 --timeout {2400 if 'STUDY_JOBSERVER' in os.environ else 300} --output-junit /study/build/study-tests.xml {shlex.join(specification(package).get('tests', []))}", out / 'study-tests.xml'
         else:
             command, report = f'meson test --no-rebuild --num-processes 4', out / 'meson-logs' / 'testlog.junit.xml'
         report.unlink(missing_ok=True)
-        sandbox(study, package, build, command, log=out.parent / 'tests.log', limit=TEST_LIMIT)
+        sandbox(study, package, build, command, log=out.parent / 'tests.log', limit=TEST_LIMIT, **({'layers': ['llvm'], 'binds': ['--ro-bind', HERE / script, '/study/tests.sh']} if script else {}))
+        if script:
+            for line in (out / 'study-tests.txt').read_text().splitlines():
+                results.setdefault(line.split()[0], []).append(line.split()[1] == '0')
         if report.exists():
             for case in xml.etree.ElementTree.parse(report).iter('testcase'):
                 name = f"{case.get('classname', '')}/{case.get('name')}"
@@ -569,19 +590,6 @@ def others(source):
     return found
 
 
-def as_compiled(path, target):
-    """Writes the compile commands with the standard that cxx.sh adds where the project names none, because the tool would read the source as C++17."""
-    commands = json.loads(path.read_text())
-    for entry in commands:
-        words = shlex.split(entry.pop('command')) if 'command' in entry else entry['arguments']
-        if words[0].endswith('++'):
-            if not any(word.startswith('-std=') for word in words):
-                words.append('-std=gnu++20')
-        entry['arguments'] = words
-    target.write_text(json.dumps(commands))
-    return target
-
-
 def apply_tool(study, package, kind, options, leave):
     """Switches a new copy of the source. Returns what happened, and the files that changed."""
     source, tree = study.work / 'projects' / package / 'source', study.work / 'trees' / package / kind
@@ -590,21 +598,39 @@ def apply_tool(study, package, kind, options, leave):
     commands = study.work / 'builds' / package / 'cxx20-v3' / 'out'
     logs = study.folder('switched', package, kind)
     (logs / 'log').unlink(missing_ok=True)
-    seen = as_compiled(commands / 'compile_commands.json', logs / 'compile_commands.json')
     # The build folder is there for generated headers and compile_commands.json, and is not to be changed.
     done = sandbox(study, package, f'{kind}-v3', shlex.join(
         ['/study/tool/build/element-pointers', '--apply', '-p', '/study/ready', '--root=/study/src', '--vibes=/study/vibes', f'-j={jobs()}', *options,
          *(f'--leave={path}' for path in others(source) + leave)]),
-        layers=['llvm'], binds=['--ro-bind', study.work / 'tool', '/study/tool', '--ro-bind', commands, '/study/ready', '--ro-bind', seen, '/study/ready/compile_commands.json',
+        layers=['llvm'], binds=['--ro-bind', study.work / 'tool', '/study/tool', '--ro-bind', commands, '/study/ready',
                                 '--ro-bind', commands, '/study/build', '--bind', tree, '/study/src'],
         env={'PATH': '/usr/bin:/usr/sbin'}, log=logs / 'log', limit=TOOL_LIMIT, pause=True)
     difference = subprocess.run(['diff', '-ru', '--no-dereference', source, tree], capture_output=True, text=True, errors='replace').stdout
     (logs / 'patch').write_text(difference)
     text = (logs / 'log').read_text(errors='replace')
     unread = re.search(r'^(\d+ of \d+) files had errors', text, re.M)
-    facts = {'exit': done.returncode, 'cpu_s': round(done.cpu, 1), 'files_with_errors': unread[1] if unread else '', 'lines': len(re.findall(r'^\+(?!\+\+)', difference, re.M)),
+    tool = study.work / 'tool' / 'pointers'
+    facts = {'exit': done.returncode, 'tool': tool.read_text().strip() if tool.exists() else '', 'cpu_s': round(done.cpu, 1), 'files_with_errors': unread[1] if unread else '', 'lines': len(re.findall(r'^\+(?!\+\+)', difference, re.M)),
              'becomes': {name: text.count(f'becomes {name}') for name in sorted(set(re.findall(r'becomes (vibes::\w+)', text)))}}
     return facts, [str(pathlib.Path(name).relative_to(tree)) for name in re.findall(rf'^\+\+\+ ({re.escape(str(tree))}/[^\t\n]+)', difference, re.M)]
+
+
+def recheck(study, package, kind):
+    """Switches a project once more with the later tool. If the changes are the same, its builds and timings stay, otherwise all of that begins again."""
+    changes = lambda: re.sub(r'^((---|\+\+\+) [^\t\n]*)\t.*', r'\1', (study.work / 'switched' / package / kind / 'patch').read_text(), flags=re.M) # Without the dates.
+    before, old = changes(), study.state(package)['switched'][kind]
+    facts, _ = apply_tool(study, package, kind, old['options'], old['leave'])
+    same = changes() == before
+    print(package, kind, 'again:', 'the same changes' if same else 'other changes', facts, flush=True)
+    if same:
+        return study.record_in(package, 'switched', kind, facts | {name: old[name] for name in ('tries', 'leave', 'options', 'finished')})
+    def drop(state):
+        state['switched'].pop(kind)
+        for target in TARGETS:
+            state['builds'].pop(f'{kind}-{target}', None)
+    study.change(package, drop)
+    for path in (study.work / 'times').glob(f'{package}.*'):
+        path.rename(study.folder('times', 'first tool') / path.name)
 
 
 def switch(study, package, only=None):
@@ -1007,7 +1033,7 @@ def time_package(study, package, rounds):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('step', choices=['root', 'tool', 'dependencies', 'candidate', 'calibrate', 'profile', 'baseline', 'switch', 'build', 'time', 'shell'])
+    parser.add_argument('step', choices=['root', 'tool', 'dependencies', 'candidate', 'calibrate', 'profile', 'baseline', 'switch', 'recheck', 'build', 'test', 'time', 'shell'])
     parser.add_argument('work', type=lambda x: pathlib.Path(x).resolve())
     parser.add_argument('rest', nargs='*')
     parser.add_argument('--rounds', type=int, default=10)
@@ -1041,11 +1067,20 @@ def main():
         for package in args.rest:
             print(package, dependencies(study, package, versions[package]), flush=True)
         return
+    if args.step == 'tool' and args.rest == ['later']:
+        return later_tool(study)
     if args.step in ('root', 'tool'):
         turn.take()
         return make_root(study) if args.step == 'root' else make_tool(study, *args.rest)
     global taking_turns
     taking_turns = 'STUDY_JOBSERVER' not in os.environ # pool.py has the lock for its children.
+    if args.step == 'recheck':
+        return recheck(study, *args.rest)
+    if args.step == 'test':
+        package, part = args.rest
+        results = test(study, package, part)
+        study.change(package, lambda state: state['builds'][part].update(tests=results))
+        return print(package, part, tests_summary(results), flush=True)
     if args.step == 'build' or args.step == 'switch' and args.rest[1:] and args.rest[1] in SWITCHES: # One part of a project, for pool.py.
         package, part = args.rest
         if args.step == 'switch':

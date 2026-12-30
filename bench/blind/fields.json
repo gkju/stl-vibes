@@ -286,6 +286,7 @@
    "-DENABLE_WERROR=OFF",
    "-DBUILD_TESTS=OFF"
   ],
+  "test_script": "binaryen_tests.sh",
   "jobs": [
    {
     "program": "wasm-opt",
