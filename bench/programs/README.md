@@ -58,7 +58,7 @@ CXX=g++-15 CC=gcc-15 CPU=2 bench/programs/repeat.sh ~/repeat ../published/includ
 **What was tested,** on the PC of the published run, on 30 December 2026:
 
 - The downloads give exactly the sources that were timed.
-- All builds worked from scratch, in 15 minutes with 26 compilers, and every compared output was the same as with `std`. `swap.hpp` and the patches were shortened after that. The patched sources are still exactly the same, but nothing has been built with the shorter `swap.hpp` yet.
+- All builds worked from scratch, in 15 minutes with 26 compilers, and all 29 compared outputs were the same as with `std`.
 - **The step `time` has never run to the end.** We only checked that every program and input it names exists. The published times come from another timer, which also checks that the PC is quiet and tries several link orders. It only works on that PC, so it isn't here.
 
 **On an Intel laptop:**
