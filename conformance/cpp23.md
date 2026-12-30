@@ -46,13 +46,13 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<algorithm>`: 25 names
 
-- Free names: ☐ `ranges::contains`, ☐ `ranges::contains_subrange`, ☐ `ranges::ends_with`, ☐ `ranges::find_last`, ☐ `ranges::find_last_if`, ☐ `ranges::find_last_if_not`, ☐ `ranges::fold_left`, ☐ `ranges::fold_left_first`, ☐ `ranges::fold_left_first_with_iter`, ☐ `ranges::fold_left_first_with_iter_result`, ☐ `ranges::fold_left_with_iter`, ☐ `ranges::fold_left_with_iter_result`, ☐ `ranges::fold_right`, ☐ `ranges::fold_right_last`, ☐ `ranges::shift_left`, ☐ `ranges::shift_right`, ☐ `ranges::starts_with`
-- **ranges::in_value_result** (new): ☐ `(conversion)`, ☐ `in`, ☐ `value`
-- **ranges::out_value_result** (new): ☐ `(conversion)`, ☐ `out`, ☐ `value`
+- Free names: ☑ `ranges::contains`, ☑ `ranges::contains_subrange`, ☑ `ranges::ends_with`, ☑ `ranges::find_last`, ☑ `ranges::find_last_if`, ☑ `ranges::find_last_if_not`, ☑ `ranges::fold_left`, ☑ `ranges::fold_left_first`, ☑ `ranges::fold_left_first_with_iter`, ☑ `ranges::fold_left_first_with_iter_result`, ☑ `ranges::fold_left_with_iter`, ☑ `ranges::fold_left_with_iter_result`, ☑ `ranges::fold_right`, ☑ `ranges::fold_right_last`, ◒ `ranges::shift_left`, ◒ `ranges::shift_right`, ☑ `ranges::starts_with`
+- **ranges::in_value_result** (new): ☑ `(conversion)`, ☑ `in`, ☑ `value`
+- **ranges::out_value_result** (new): ☑ `(conversion)`, ☑ `out`, ☑ `value`
 
 ### `<numeric>`: 2 names
 
-- Free names: ☐ `ranges::iota`, ☐ `ranges::iota_result`
+- Free names: ☑ `ranges::iota`, ☑ `ranges::iota_result`
 
 ### `<vector>`: 6 names
 
@@ -73,13 +73,13 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<map>`: 2 names
 
-- **map**: ☐ `insert_range`
-- **multimap**: ☐ `insert_range`
+- **map**: ☑ `insert_range`
+- **multimap**: ☑ `insert_range`
 
 ### `<set>`: 2 names
 
-- **multiset**: ☐ `insert_range`
-- **set**: ☐ `insert_range`
+- **multiset**: ☑ `insert_range`
+- **set**: ☑ `insert_range`
 
 ### `<queue>`: 2 names
 
@@ -96,13 +96,13 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<unordered_map>`: 2 names
 
-- **unordered_map**: ☐ `insert_range`
-- **unordered_multimap**: ☐ `insert_range`
+- **unordered_map**: ☑ `insert_range`
+- **unordered_multimap**: ☑ `insert_range`
 
 ### `<unordered_set>`: 2 names
 
-- **unordered_multiset**: ☐ `insert_range`
-- **unordered_set**: ☐ `insert_range`
+- **unordered_multiset**: ☑ `insert_range`
+- **unordered_set**: ☑ `insert_range`
 
 ### `<flat_map>`: 109 names
 

@@ -26,6 +26,10 @@ public:
 protected:
     template<class K, class... Args>
     T* slot(K&& k, Args&&... args) {
+        if (this->tree_.small()) {
+            if (this->tree_.few_are_only(k)) return this->tree_.few_mapped();
+            return this->value_in_few(std::forward<K>(k), std::forward<Args>(args)...);
+        }
         typename Core::cursor c;
         this->add(c, std::forward<K>(k), std::forward<Args>(args)...);
         return this->value_at(c.leaf, c.pos);

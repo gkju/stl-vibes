@@ -359,6 +359,19 @@ protected:
     template<class F>
     void run_between(kept<Key> lo, kept<Key> hi, F& f) const {
         if (!comp_(lo, hi)) return;
+        if (tree_.small()) { // Without cursors, which would go through memory.
+            if (empty()) return;
+            int first = 0, last = 1;
+            if (size() == 1) {
+                const Key& only = *tree_.keys(0);
+                if (comp_(only, lo) || !comp_(only, hi)) return;
+            } else {
+                first = tree_.template rank_few<false>(lo, comp_);
+                last = tree_.template rank_few<false>(hi, comp_);
+            }
+            run_leaf(0, first, last, f);
+            return;
+        }
         run(bound<false>(lo), bound<false>(hi), f);
     }
 
@@ -382,9 +395,24 @@ protected:
 #if defined(__GNUC__)
     [[gnu::noinline]]
 #endif
-    bool add_few(cursor& c, K&& k, Args&&... args) {
+    bool add_few(cursor& c, K&& k, Args&&... args) { return add_few_here(c, std::forward<K>(k), std::forward<Args>(args)...); }
+    // Where the value for k is then. With add_few() and value_at(), the place would go through memory.
+    template<class K, class... Args>
+#if defined(__GNUC__)
+    [[gnu::noinline]]
+#endif
+    auto* value_in_few(K&& k, Args&&... args) {
+        cursor c;
+        if (!add_few_here(c, std::forward<K>(k), std::forward<Args>(args)...)) return tree_.few_mapped() + c.pos;
+        return value_at(c.leaf, c.pos);
+    }
+    template<class K, class... Args>
+    [[gnu::always_inline]] bool add_few_here(cursor& c, K&& k, Args&&... args) {
         c.leaf = 0;
         if (tree_.find_few(c.pos, k, comp_)) return false;
+#if defined(__clang__) // GCC's code for 4 to 16 elements would get up to 20% slower.
+        if constexpr (tree::few::fits) if (tree_.room() == 0) return add_first(std::forward<K>(k), std::forward<Args>(args)...), true;
+#endif
         Key key(std::forward<K>(k));
         Mapped mapped(std::forward<Args>(args)...);
         if (tree_.prepare_few(alloc_)) {
@@ -394,6 +422,18 @@ protected:
         ++version_;
         return true;
     }
+#if defined(__clang__)
+    // The first element, before there is any memory. Nothing has to move, and the compiler
+    // knows where in the first block everything is.
+    template<class K, class... Args>
+    VIBES_OUT_OF_LINE void add_first(K&& k, Args&&... args) {
+        Key key(std::forward<K>(k));
+        Mapped mapped(std::forward<Args>(args)...);
+        tree_.start_few(alloc_);
+        tree_.insert_first(std::move(key), std::move(mapped));
+        ++version_;
+    }
+#endif
     bool place(cursor& c, Key&& k, Mapped&& m) noexcept {
         return tree_.insert(c, [&](leaf& l, int p, index) { layout::put(l, p, std::move(k), std::move(m)); });
     }
@@ -488,12 +528,21 @@ private:
         else append_all(o, [](const auto& x) -> const auto& { return x; });
         ++version_;
     }
+    // The same if o has one element and no tree. In append_all(), it would slow GCC's code for the others.
+    template<class Other, class Pass>
+    VIBES_OUT_OF_LINE void append_only(Other& o, Pass pass) {
+        using K = std::conditional_t<std::is_const_v<Other>, const Key, Key>;
+        auto& key = const_cast<K&>(*o.tree_.keys(0));
+        if constexpr (is_map) tree_.append_one(alloc_, o.tree_, pass(key), pass(*values_of(o.tree_, 0)));
+        else tree_.append_one(alloc_, o.tree_, pass(key), none{});
+    }
     template<class Other, class Pass>
     void append_all(Other& o, Pass pass) {
         cursor from, to = past_end();
         bool known = false;
         if (o.empty()) return;
         const guard undo{this};
+        if constexpr (tree::few::fits) if (o.size() == 1 && o.tree_.small()) return append_only(o, pass);
         if (!tree::few::fits || o.size() > capacity) tree_.plant(alloc_);
         else tree_.grow_few(alloc_, tree::few::room_for(static_cast<int>(o.size())));
         const bool small = tree_.small();
@@ -624,7 +673,13 @@ public:
     [[gnu::always_inline]] friend bool operator==(const lazy_iterator& a, const lazy_iterator& b) {
         const auto [l, p] = a.place();
         const auto [m, q] = b.place();
+#if defined(__clang__)
+        // The position at the end is always 0. Without a comparison of it, Clang sees that an
+        // iterator into a leaf is not the end. GCC makes loops over one element slower from this.
+        return l == m && (l == nowhere || p == q);
+#else
         return l == m && p == q;
+#endif
     }
 
 private:

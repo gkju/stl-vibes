@@ -7,12 +7,34 @@
 
 #include "keys.hpp"
 
+#include <cstdlib>
 #include <map>
 #include <memory>
+#include <new>
 #include <random>
 #include <set>
 #include <stdexcept>
 #include <vector>
+
+// Lets only so many more allocations succeed, or all with -1.
+static long allowed_news = -1;
+#if defined(__GNUC__)
+[[gnu::noinline]]
+#endif
+void* operator new(std::size_t n) {
+    if (allowed_news == 0) throw std::bad_alloc();
+    if (allowed_news > 0) --allowed_news;
+    if (void* p = std::malloc(n)) return p;
+    throw std::bad_alloc();
+}
+#if defined(__GNUC__)
+[[gnu::noinline]]
+#endif
+void operator delete(void* p) noexcept { std::free(p); }
+#if defined(__GNUC__)
+[[gnu::noinline]]
+#endif
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 namespace {
 
@@ -324,6 +346,71 @@ void counts() {
     }
 }
 
+// Ranges from every key to every other, also with loops that stop early.
+template<class S, class C>
+void ranges() {
+    using K = typename S::key_type;
+    const C comp;
+    S s;
+    std::set<K, C> m;
+    for (int n = 0; n <= 20; ++n) {
+        for (int a = 0; a <= n + 2; ++a) for (int b = 0; b <= n + 2; ++b) {
+            const K lo = key<K>(a), hi = key<K>(b);
+            std::vector<K> model, all, some;
+            if (comp(lo, hi)) model.assign(m.lower_bound(lo), m.lower_bound(hi));
+            s.for_each(lo, hi, [&](const K& k) { all.push_back(k); });
+            CHECK(all == model);
+            s.for_each(lo, hi, [&](const K& k) { some.push_back(k); return some.size() < 2; });
+            model.resize(std::min<std::size_t>(model.size(), 2), lo);
+            CHECK(some == model);
+        }
+        s.insert(key<K>(n));
+        m.insert(key<K>(n));
+    }
+}
+
+// Counting in a hundred maps at a time, so that empty ones and ones of every small size take turns.
+template<class Map, class K, class C>
+void counters() {
+    std::mt19937 rng(3);
+    for (int kinds : {1, 2, 3, 9}) {
+        std::vector<Map> a(100);
+        std::vector<std::map<K, int, C>> m(100);
+        for (int step = 0; step < 6000; ++step) {
+            const std::size_t i = rng() % a.size();
+            const K k = key<K>(static_cast<int>(rng() % static_cast<unsigned>(kinds)));
+            if (rng() % 4 == 0) CHECK(a[i].erase(k) == m[i].erase(k));
+            else if (rng() % 64 == 0) a[i] = Map(), m[i].clear();
+            else if (rng() % 2) CHECK(++a[i][k] == ++m[i][k]);
+            else CHECK(++a[i][K(k)] == ++m[i][k]);
+            CHECK(a[i].size() == m[i].size() && a[i].contains(k) == m[i].contains(k));
+            check_tree(a[i]);
+            if (m[i].contains(k)) CHECK(a[i].at(k) == m[i].at(k) && a[i].find(k)->second == m[i].at(k));
+            else CHECK(a[i].find(k) == a[i].end());
+        }
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            const Map copy(a[i]); // Many of them had more elements before.
+            check_tree(copy);
+            CHECK(copy == a[i] && copy.size() == m[i].size());
+            auto at = m[i].begin();
+            for (auto it = copy.begin(); it != copy.end(); ++it, ++at) CHECK(at != m[i].end() && it->first == at->first && it->second == at->second);
+            CHECK(at == m[i].end());
+        }
+    }
+}
+
+// A map as a member of its own value type, which is incomplete when the map's class is made.
+struct branch {
+    vibes::map<char, branch> next;
+    int words = 0;
+};
+void branches() {
+    branch a;
+    a.next['x'].next['y'].words = 3;
+    branch b = a;
+    CHECK(b.next.size() == 1 && b.next['x'].next.size() == 1 && b.next['x'].next['y'].words == 3);
+}
+
 // Equal keys, in the order in which they came.
 template<class K, class C = std::less<K>>
 void equal_keys() {
@@ -365,6 +452,11 @@ void all_kinds() {
     counts<vibes::fastset<K, C>>();
     counts<vibes::fastfastset<K, C>>();
     equal_keys<K, C>();
+    ranges<vibes::fastset<K, C>, C>();
+    ranges<vibes::fastfastset<K, C>, C>();
+    ranges<vibes::fastwriteset<K, C>, C>();
+    counters<vibes::map<K, int, C>, K, C>();
+    counters<vibes::fastmap<K, int, C>, K, C>();
     sizes<vibes::set<K, C>, K, C>();
     sizes<vibes::fastset<K, C>, K, C>();
     sizes<vibes::fastfastset<K, C>, K, C>();
@@ -372,9 +464,52 @@ void all_kinds() {
     stable<K, C>();
 }
 
+// Memory runs out at each allocation of a copy in turn. What was assigned to stays usable.
+template<class C>
+void copies_without_memory() {
+    using K = typename C::key_type;
+    const auto k = [](int i) {
+        if constexpr (std::is_same_v<K, std::string>) return "a text that needs memory of its own " + std::to_string(100 + i);
+        else return i;
+    };
+    const auto add = [&](C& c, int i) {
+        if constexpr (requires { typename C::mapped_type; }) c.try_emplace(k(i), std::string(40, 'v'));
+        else c.insert(k(i));
+    };
+    for (int n : {1, 2, 3, 4, 7, 8, 16, 20, 31, 48, 60}) {
+        C from;
+        for (int i = 0; i < n; ++i) add(from, i);
+        bool complete = false;
+        for (long allowed = 0; !complete; ++allowed) {
+            C to;
+            add(to, 500);
+            allowed_news = allowed;
+            try {
+                to = from;
+                complete = true;
+            } catch (const std::bad_alloc&) {}
+            allowed_news = -1;
+            check_tree(to);
+            CHECK(complete ? to == from : to.size() <= from.size());
+            for (int i = 0; i < static_cast<int>(to.size()); ++i) CHECK(to.contains(k(i)));
+            add(to, 501);
+            check_tree(to);
+            CHECK(to.contains(k(501)));
+            allowed_news = allowed;
+            try {
+                const C copy(from);
+                allowed_news = -1;
+                CHECK(complete && copy == from);
+            } catch (const std::bad_alloc&) {}
+            allowed_news = -1;
+        }
+    }
+}
+
 } // namespace
 
 int main() {
+    branches();
     if (in_part(0)) {
         all_kinds<int>();
         all_kinds<std::uint64_t, std::greater<std::uint64_t>>();
@@ -401,6 +536,11 @@ int main() {
         refused<vibes::fastfastset<std::string, std::less<std::string>, counting<std::string>>>();
         refused<vibes::set<wide, std::less<wide>, counting<wide>>>();
         refused<vibes::fastset<wide, std::less<wide>, counting<wide>>>();
+        copies_without_memory<vibes::set<std::string>>();
+        copies_without_memory<vibes::map<std::string, std::string>>();
+        copies_without_memory<vibes::map<int, std::string>>();
+        copies_without_memory<vibes::fastset<std::string>>();
+        copies_without_memory<vibes::fastmap<int, std::string>>();
         throwing<vibes::set<moody>>();
         throwing<vibes::fastfastset<moody>>();
     }

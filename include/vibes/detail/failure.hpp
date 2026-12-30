@@ -1,5 +1,7 @@
 #pragma once
 
+#include <exception>
+#include <new>
 #include <stdexcept>
 #include <type_traits>
 
@@ -34,6 +36,19 @@ template<class Error>
     std::fputs(what, stderr);
     std::fputc('\n', stderr);
     std::abort();
+#endif
+}
+
+// Calls an algorithm with an execution policy. Exceptions of the caller's functions have to end
+// the program there. Libstdc++ lets them out of some. Only running out of memory may be reported.
+template<class F>
+decltype(auto) or_terminate(F f) {
+#if defined(__cpp_exceptions)
+    try { return f(); }
+    catch (const std::bad_alloc&) { throw; }
+    catch (...) { std::terminate(); }
+#else
+    return f();
 #endif
 }
 

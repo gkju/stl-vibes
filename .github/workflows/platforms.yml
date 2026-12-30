@@ -31,11 +31,22 @@ jobs:
           - {compiler: GCC 12, os: ubuntu-24.04, cc: gcc-12, cxx: g++-12, arch: icelake-server}
           - {compiler: Clang 16, os: ubuntu-24.04, cc: clang-16, cxx: clang++-16, arch: icelake-server}
           - {compiler: Clang 22, os: ubuntu-26.04, cc: clang-22, cxx: clang++-22, arch: icelake-server}
+          # One job each. The other jobs of Clang here and in tests.yml build for AVX-512.
+          - {compiler: Clang 21 with AVX2, tests: all, os: ubuntu-26.04, cc: clang-21, cxx: clang++-21, arch: x86-64-v3}
+          - {compiler: GCC 15 with SSE4.2, tests: all, os: ubuntu-26.04, cc: gcc-15, cxx: g++-15, arch: x86-64-v2}
+          - compiler: Clang 21 with AVX2 and sanitizers
+            tests: all
+            os: ubuntu-26.04
+            cc: clang-21
+            cxx: clang++-21
+            arch: x86-64-v3
+            flags: -fsanitize=address,undefined -fno-sanitize-recover=all -g1
           - {compiler: MSVC, os: windows-2025-vs2026, cc: cl, cxx: cl, arch: native} # Only the code without AVX.
           - {compiler: Apple Clang on ARM, os: macos-26, cc: clang, cxx: clang++, arch: armv8.2-a}
     env:
       CC: ${{ matrix.cc }}
       CXX: ${{ matrix.cxx }}
+      CXXFLAGS: ${{ matrix.flags }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

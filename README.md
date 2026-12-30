@@ -4,9 +4,9 @@
 
 **A faster STL for C++.** Drop-in `map`, `set`, `unordered_map`, `sort` and algorithms, built for the vector units of modern CPUs. Change a name, or let one command switch your whole project.
 
-![Run time compared with std. 11 open-source projects are 1.12 times as fast on average, 23 classic algorithms 1.81 times](bench/images/speedup.png)
+![Run time compared with std. 11 open-source projects are 1.11 times as fast on average, 23 classic algorithms 1.83 times](bench/images/speedup.png)
 
-Timed against GCC's standard library on one Zen 5 core, the projects as whole programs. Some inputs get slower, down to 0.94×. [Every input is below](#results).
+Timed against GCC's standard library on one Zen 5 core, the projects as whole programs. Some inputs get slower, down to 0.96×. We looked for projects that use the STL heavily, so they aren't a random sample. [Every input is below](#results).
 
 - **Drop-in.** `vibes::map` and `vibes::set` keep the rules of C++11: elements never move, and pointers and iterators stay valid.
 - **Automatic.** One command checks a project, switches it, and tests it again. It is a fixed set of rules: no LLM, no tokens, and the same input always gives the same result.
@@ -92,7 +92,7 @@ g++ -std=c++20 -O3 -march=native -Istl-vibes/include app.cpp -o app
 
 ### See it on your machine
 
-This counts the words of a generated text and sorts them by frequency, first with `std::unordered_map` and `std::sort`, then with ours, and prints the seconds each one takes. On a Ryzen 9 9950X3D (Zen 5) with GCC 15.2, ours is about 1.9× as fast.
+This counts the words of a generated text and sorts them by frequency, first with `std::unordered_map` and `std::sort`, then with ours, and prints the seconds each one takes. On a Ryzen 9 9950X3D (Zen 5) with GCC 15.2, ours is about 1.8× as fast.
 
 ```sh
 for lib in 0 2; do   # 0 is std, 2 is stl-vibes
@@ -132,7 +132,7 @@ A compiler's profile-guided optimisation arranges code by what a program did in 
 
 ![bedtools intersect takes 32.2 ms with std and PGO, 32.7 ms with stl-vibes and PGO, and 26.9 ms with pogo++](bench/images/pogo.png)
 
-In `bedtools intersect` it replaced one map by a bitset for the hot keys, with a tree for the rest. All three builds use the compiler's PGO. So does the average of 1.11× in the picture, which compares `std` with PGO and stl-vibes with PGO. Without PGO it is the 1.12× from the top of this page. pogo++ found something to change in 1 of our 11 projects, so expect it to help where numbers follow a pattern, and not elsewhere. It never swaps an ordered container for a hash table by itself.
+In `bedtools intersect` it replaced one map by a bitset for the hot keys, with a tree for the rest. All three builds use the compiler's PGO. So does the average of 1.11× in the picture, which compares `std` with PGO and stl-vibes with PGO. These timings are from an older run, at commit ff42d03, where the average without PGO was 1.12×. pogo++ found something to change in 1 of our 11 projects, so expect it to help where numbers follow a pattern, and not elsewhere. It never swaps an ordered container for a hash table by itself.
 
 One command records a run of your program, picks the types and switches the project:
 
@@ -144,18 +144,20 @@ stl-vibes pogo -- myprogram typical-input.txt
 
 ## Results
 
-![Speedup for all 49 inputs of the 11 projects, from 0.94 to 1.81 times](bench/images/inputs.png)
+![Speedup for all 49 inputs of the 11 projects, from 0.96 to 1.80 times](bench/images/inputs.png)
 
 | Average speed relative to `std` | 11 real programs | 23 classic programs |
 | --- | --: | --: |
-| Only versions that keep the guarantees of `std` | 1.13× | 1.76× |
-| Best version of the ordered containers for each program, as in the pictures | 1.12× | 1.81× |
+| Only versions that keep the guarantees of `std` | 1.11× | 1.79× |
+| Best version of the ordered containers for each program, as in the pictures | 1.11× | 1.83× |
 
-- **How the best version is chosen:** only where our checker finds it safe, on training inputs, and then timed on others. Hash containers always keep the guarantees of `std`, and an ordered container stays ordered.
-- **What gains most:** the [classic programs](bench/classic/README.md) are short textbook ones that spend most of their time in containers and sorts. They range from 1.00× to 5.20×. Without the two that gain most, their averages are 1.60× and 1.65×. Dijkstra's algorithm uses a set in both versions, though a `priority_queue` is the usual choice. Without it the averages are 1.78× and 1.83×.
-- **What loses most:** `bedtools merge` runs at 0.94× and `bedtools closest` at 0.96×. The other losses are 2% or less.
-- **The one command** makes its own choices, so its results differ, and some programs get slower. We are timing it again with a stricter checker.
-- **Conditions:** one core of a Ryzen 9 9950X3D, GCC 15.2, `-O3 -march=znver5`, the library at commit ff42d03. Three of the projects needed a small exception. [How we measure, and all exceptions](bench/README.md)
+- **What to expect:** the median project gains 1.05×. The three best, fastBPE, SymEngine and Assimp, carry the average, and without them it is also 1.05×. We looked for projects that use the STL heavily, so typical software gains less.
+- **One input stands out:** HiGHS gains 1.80× on `large-int-bounds`, from one loop over a `std::multimap`. Without that input HiGHS is at 1.02×, and the average of all projects at 1.10×.
+- **How the best version is chosen:** only where our checker finds it safe, on training inputs, and then timed on others. Hash containers always keep the guarantees of `std`, and an ordered container stays ordered. In this run all 11 projects use the versions with the guarantees of `std`, so both rows are the same for them.
+- **What gains most:** the [classic programs](bench/classic/README.md) are short textbook ones that spend most of their time in containers and sorts. They range from 0.99× to 5.22×. Without the two that gain most, their averages are 1.63× and 1.67×. Dijkstra's algorithm uses a set in both versions, though a `priority_queue` is the usual choice. Without it the averages are 1.81× and 1.86×.
+- **What loses most:** SymEngine's `expand7` runs at 0.96×. The other losses are 1% or less.
+- **The one command** makes its own choices, so its results differ. On inputs of bedtools, HiGHS and Ninja it ran between 0.96× (`bedtools merge`) and 1.80× (`large-int-bounds`).
+- **Conditions:** one core of a Ryzen 9 9950X3D, GCC 15.2, `-O3 -march=znver5`, the library at commit 61e7db0. Boost was on and the clock wasn't fixed. [How we measure](bench/README.md)
 
 This is a drop-in improvement for the STL, not for state-of-the-art specialised libraries. Those may be as fast or faster, and so may code rewritten around the right data structure.
 
@@ -189,9 +191,9 @@ The [roadmap](ROADMAP.md) has the details.
 
 | Header | Contents |
 | --- | --- |
-| [set.hpp](include/vibes/set.hpp), [map.hpp](include/vibes/map.hpp) | `vibes::set`, `multiset`, `map` and `multimap`, following C++11 |
+| [set.hpp](include/vibes/set.hpp), [map.hpp](include/vibes/map.hpp) | `vibes::set`, `multiset`, `map` and `multimap`, following C++23 |
 | [fastset.hpp](include/vibes/fastset.hpp), [fastmap.hpp](include/vibes/fastmap.hpp), [fastbuffer.hpp](include/vibes/fastbuffer.hpp) | `fastset` and `fastfastset`, their maps, and [versions for sets that mostly change](wiki/bminus.md) |
-| [unordered.hpp](include/vibes/unordered.hpp) | `vibes::unordered_set` and `unordered_map`, following C++11. No `extract` or `merge` |
+| [unordered.hpp](include/vibes/unordered.hpp) | `vibes::unordered_set`, `unordered_multiset`, `unordered_map` and `unordered_multimap`, following C++23 |
 | [fast_unordered.hpp](include/vibes/fast_unordered.hpp) | `fast_unordered_*` and `fastfast_unordered_*`. They grow piece by piece, without long pauses. [Where they are slower than `std`](bench/unordered/README.md) |
 | [distset.hpp](include/vibes/distset.hpp), [distmap.hpp](include/vibes/distmap.hpp) | Sorted containers for numbers that follow a pattern. Keys that don't follow it go to a tree inside. [Measurements](bench/distribution/README.md) |
 | [record.hpp](include/vibes/record.hpp), [tuned.hpp](include/vibes/tuned.hpp) | A recorder for the calls a program makes, and `tuned_set` and `tuned_map`, whose type [pogo++](tools/profile/profile.cpp) picks from the recording |

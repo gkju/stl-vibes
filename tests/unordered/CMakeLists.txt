@@ -10,6 +10,8 @@ if(NOT CMAKE_BUILD_TYPE)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
+find_package(Threads REQUIRED)
+
 enable_testing()
 function(unordered_test file part suffix)
   set(name ${file}_${part}${suffix})
@@ -28,11 +30,22 @@ foreach(part RANGE 3) # Parts only spread the compile time.
   unordered_test(unordered ${part} "" ${VIBES_VECTOR})
   unordered_test(unordered ${part} "_scalar" -DVIBES_DISABLE_SIMD)
   unordered_test(unordered ${part} "_small_segments" ${VIBES_VECTOR} -DVIBES_SEGMENT_BYTES=2048) # Splits much earlier.
+  unordered_test(multi ${part} "" ${VIBES_VECTOR})
+  unordered_test(multi ${part} "_scalar" -DVIBES_DISABLE_SIMD)
+  target_link_libraries(multi_${part} PRIVATE Threads::Threads)
+  target_link_libraries(multi_${part}_scalar PRIVATE Threads::Threads)
 endforeach()
 foreach(part RANGE 2)
   unordered_test(nested ${part} "" ${VIBES_VECTOR})
   unordered_test(nested ${part} "_scalar" -DVIBES_DISABLE_SIMD)
+  unordered_test(nested ${part} "_lone" ${VIBES_VECTOR} -DVIBES_NODE_HANDLES=1) # As in programs that use node handles.
+  unordered_test(nodes ${part} "" ${VIBES_VECTOR})
+  unordered_test(nodes ${part} "_scalar" -DVIBES_DISABLE_SIMD)
 endforeach()
+option(VIBES_CHECK_SPEED "Fail if something is slower than it should be. Not for shared machines" ON)
+if(VIBES_CHECK_SPEED AND NOT VIBES_SANITIZE)
+  unordered_test(speed 0 "" ${VIBES_VECTOR})
+endif()
 
 if(UNIX)
   add_library(unordered_plugin_part MODULE plugin.cpp)

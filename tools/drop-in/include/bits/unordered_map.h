@@ -16,8 +16,7 @@
 #include_next <bits/unordered_map.h>
 #include "../vibes_drop_in/close.h"
 
-#include "../vibes_drop_in/allocators.h"
-namespace vibes::detail::hashing { template<class, class, class, class, class> class VIBES_DROP_IN_TAG stable_table; }
+#include "../vibes_drop_in/unordered.h"
 #include <vibes/unordered.hpp>
 
 namespace vibes::detail::hashing {
@@ -29,10 +28,18 @@ public:
     using original::operator=;
     stable_table() = default;
 };
+template<class Key, class T, class Hash, class Equal, class Allocator> requires (!std::is_void_v<T> && drop_in::own_allocator<Allocator>)
+class multi_table<Key, T, Hash, Equal, Allocator> : public std::__standard::unordered_multimap<Key, T, Hash, Equal, Allocator> {
+    using original = std::__standard::unordered_multimap<Key, T, Hash, Equal, Allocator>;
+public:
+    using original::original;
+    using original::operator=;
+    multi_table() = default;
+};
 }
 
 namespace std {
 using vibes::unordered_map;
-using __standard::unordered_multimap; // We have none.
+using vibes::unordered_multimap;
 }
 #endif

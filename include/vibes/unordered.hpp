@@ -1,7 +1,10 @@
 #pragma once
 
 #include "detail/failure.hpp"
+#include "detail/follower.hpp"
+#include "detail/guides.hpp"
 #include "detail/hash_table.hpp"
+#include "detail/nodes.hpp"
 #include "detail/quiet.hpp"
 
 #include <algorithm>
@@ -10,6 +13,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <memory_resource>
 #include <span>
 #include <stdexcept>
 #include <tuple>
@@ -19,14 +23,15 @@ namespace detail::hashing {
 
 // ------------------------------------------------------------------- arena
 
-template<bool> struct saved_hash { std::uint64_t hash; };
-template<> struct saved_hash<false> {};
+template<bool> struct VIBES_SHARED saved_hash { std::uint64_t hash; };
+template<> struct VIBES_SHARED saved_hash<false> {};
 
 template<class Value, bool SavesHash, class Allocator>
-struct element : saved_hash<SavesHash> {
+struct VIBES_SHARED element : saved_hash<SavesHash> { // Shared, or the flags for it aren't either.
     // Whether code of the user's may run while an element is made or destroyed. It can use
     // the container, so everything has to be in order by then.
     static constexpr bool busy = !(std_allocator<Allocator> && quiet<Value>);
+    static constexpr std::size_t offset = SavesHash ? std::max(sizeof(std::uint64_t), alignof(Value)) : 0; // Of the value.
     union { Value value; };
     element() noexcept {}
     ~element() {}
@@ -78,7 +83,7 @@ struct spot {
 
 // Busy elements take their place before they are made, and give it back after they are
 // destroyed. Their blocks have a bit for each place that is taken.
-template<bool> struct taken_places { std::uint64_t taken; };
+template<bool> struct taken_places { std::uint64_t unused, taken; }; // So the header is a multiple of 16 bytes.
 template<> struct taken_places<false> {};
 
 // Up to 64 elements that never move, and a bit for each one that is alive.
@@ -86,9 +91,11 @@ template<> struct taken_places<false> {};
 // time in proportion to the elements, however many were erased.
 template<class Element>
 struct block : taken_places<Element::busy> {
-    block *next, *prev;           // All blocks, oldest first.
     block *open_next, *open_prev; // Blocks with room.
-    std::uint64_t live, full;     // Close to the first element, which is often on the same cache line.
+    std::uint64_t full;
+    // An element with memory of its own has only these in front.
+    block *next, *prev;           // All blocks, oldest first.
+    std::uint64_t live;           // Close to the first element, which is often on the same cache line.
 
     static constexpr std::size_t align = std::max(alignof(Element), std::size_t{16});
     static constexpr std::size_t header() noexcept { return (sizeof(block) + align - 1) / align * align; }
@@ -104,10 +111,50 @@ struct block : taken_places<Element::busy> {
     }
 };
 
-template<class Element>
+// One element with memory of its own, which can move to another container. See nodes.hpp.
+// Whether hashes are saved can differ between those containers, so there is always room for one.
+template<class Value, class Allocator>
+struct lone {
+    using plain = element<Value, false, Allocator>;
+    static constexpr std::size_t align = std::max(alignof(Value), sizeof(void*));
+    static constexpr std::size_t links = block<plain>::header() - sizeof(block<plain>) + 2 * sizeof(void*) + sizeof(std::uint64_t); // From next on.
+    static constexpr std::size_t before = (align + links + align - 1) / align * align;
+    struct alignas(align) memory { std::byte bytes[(before + sizeof(Value) + align - 1) / align * align]; };
+    using traits = typename std::allocator_traits<Allocator>::template rebind_traits<memory>;
+
+    static Value* allocate(const Allocator& alloc) {
+        typename traits::allocator_type a(alloc);
+        return reinterpret_cast<Value*>(std::to_address(traits::allocate(a, 1))->bytes + before);
+    }
+
+    // What a node handle has to know.
+    static Value& value(void* v) noexcept { return *static_cast<Value*>(v); }
+    static void free(const Allocator& alloc, void* v) noexcept {
+        typename traits::allocator_type a(alloc);
+        auto start = reinterpret_cast<std::uintptr_t>(v) - before;
+#if defined(__GNUC__)
+        __asm__("" : "+r"(start)); // GCC warns about freeing the middle of a block, as the table's block starts earlier.
+#endif
+        auto* const m = reinterpret_cast<memory*>(start);
+        traits::deallocate(a, std::pointer_traits<typename traits::pointer>::pointer_to(*m), 1);
+    }
+    template<class Handle> static Handle make(Value* v, const Allocator& alloc) { return Handle(v, alloc); }
+    template<class Handle> static Value* look(const Handle& h) noexcept { return static_cast<Value*>(h.place_); }
+    template<class Handle> static void forget(Handle& h) noexcept { h.forget(); }
+};
+
+// For nodes::linked. Its name is what files and libraries know such tables by.
+template<class Value, bool SavesHash, class Allocator>
+struct VIBES_SHARED hash_nodes {
+    using element = hashing::element<Value, false, Allocator>; // Where hashes are saved can differ.
+    static const void* code() noexcept;
+};
+
+template<class Element, class Lone, class Nodes>
 class arena {
     using block = hashing::block<Element>;
-    static constexpr std::size_t most = std::clamp<std::size_t>(32 * 1024 / sizeof(Element), 1, 64);
+    // A function, because MSVC computes constants at once, and an element can still be incomplete here.
+    static constexpr std::size_t most() noexcept { return std::clamp<std::size_t>(32 * 1024 / sizeof(Element), 1, 64); }
 
     block* last_ = nullptr;
     block* open_ = nullptr;
@@ -124,8 +171,8 @@ public:
     template<class A, class Size>
     [[gnu::always_inline]] spot<Element> reserve(const A& alloc, Size size) {
         while (!open_) [[unlikely]] {
-            if constexpr (Element::busy) new_block(alloc, size); // Every small map takes one.
-            else add_block(alloc, size);
+            if constexpr (!Element::busy) add_block(alloc, size);
+            else if (block* const own = new_block(alloc, size)) [[unlikely]] return {own, 0}; // Every small map takes one.
         }
         block* const b = open_;
         const auto i = static_cast<std::size_t>(std::countr_zero(~b->used()));
@@ -146,6 +193,11 @@ public:
             b->next = nullptr;
             (last_ ? last_->next : first_) = b;
             last_ = b;
+            if constexpr (!Element::busy) if (alone()) [[unlikely]] {
+                b->live = 1;
+                open_ = nullptr;
+                return;
+            }
         }
         b->live |= std::uint64_t{1} << at.place;
         if (!Element::busy && b->live == b->full) close(b);
@@ -153,21 +205,21 @@ public:
     template<class A>
     void remove(const A& alloc, const spot<Element>& at) noexcept {
         block* b = at.in;
-        if (b->live == b->full) open(b);
-        unlist(at);
-        if (!b->live) [[unlikely]] give_up(alloc, b);
+        const std::uint64_t before = b->live, left = before & ~(std::uint64_t{1} << at.place);
+        if (!left) [[unlikely]] return remove_last(alloc, b);
+        if (before == b->full) open(b);
+        b->live = left;
     }
     // For busy elements the same in two steps, before and after one is destroyed.
     void unlist(const spot<Element>& at) noexcept {
         block* b = at.in;
         b->live &= ~(std::uint64_t{1} << at.place);
-        if (b->live) [[likely]] return;
-        (b->prev ? b->prev->next : first_) = b->next;
-        (b->next ? b->next->prev : last_) = b->prev;
+        if (!b->live) [[unlikely]] unlink(b);
     }
     template<class A>
     void give_back(const A& alloc, const spot<Element>& at) noexcept {
         block* b = at.in;
+        if (alone()) [[unlikely]] return code<A>()->drop(alloc, b);
         if (b->taken == b->full) open(b);
         b->taken &= ~(std::uint64_t{1} << at.place);
         if (!b->taken) [[unlikely]] give_up(alloc, b);
@@ -175,16 +227,46 @@ public:
     // Frees the blocks of an arena that holds nothing and ends here.
     template<class A>
     void free_unused(const A& alloc) noexcept {
+        if (spare_) [[unlikely]] return release(alloc);
         if (open_) deallocate(alloc, open_);
-        if (spare_) [[unlikely]] deallocate(alloc, spare_);
     }
     // Frees the blocks. The values must be gone already.
     template<class A>
     void release(const A& alloc) noexcept {
-        if (open_ && !open_->used()) deallocate(alloc, open_);
-        if (spare_) deallocate(alloc, spare_);
-        for (block* b = first_; b;) deallocate(alloc, std::exchange(b, b->next));
-        *this = arena();
+        if (spare_) return release_spare(alloc);
+        release_blocks(alloc);
+    }
+
+    // Whether each element has memory of its own. Such an arena has no open blocks, except
+    // for an element that isn't committed yet, and never a spare one. Instead spare_ says what
+    // it does differently, with the lowest bit set.
+    bool alone() const noexcept { return reinterpret_cast<std::uintptr_t>(spare_) & 1; }
+    void be_alone(const void* code) noexcept { spare_ = reinterpret_cast<block*>(reinterpret_cast<std::uintptr_t>(code) | 1); }
+    template<class A>
+    struct alignas(8) alone_code {
+        block* (*add)(arena&, const A&);
+        void (*drop)(const A&, block*) noexcept;
+        void (*release)(arena&, const A&) noexcept;
+
+        static const alone_code* all() noexcept {
+            static constexpr alone_code code{
+                [](arena& a, const A& alloc) { return a.add_alone(alloc); },
+                [](const A& alloc, block* b) noexcept { Lone::free(alloc, std::addressof(b->at(0)->value)); },
+                [](arena& a, const A& alloc) noexcept { a.release_alone(alloc); }};
+            return &code;
+        }
+    };
+    // Take the block of an element out, or add one that comes from elsewhere.
+    void let_go(located<Element> e) noexcept { unlink(block::of(e)); }
+    located<Element> take_in(void* v) noexcept { // Its type can be incomplete here.
+        const located<Element> e(reinterpret_cast<Element*>(static_cast<std::byte*>(v) - Element::offset), 0);
+        block* b = block::of(e); // Nothing is made with new, or GCC drops what was just written to the value.
+        b->live = 1;
+        b->prev = last_;
+        b->next = nullptr;
+        (last_ ? last_->next : first_) = b;
+        last_ = b;
+        return e;
     }
 
 private:
@@ -202,12 +284,54 @@ private:
         if constexpr (direct<A>) ::operator delete(b);
         else hashing::deallocate(alloc, b);
     }
+    template<class A>
+    const alone_code<A>* code() const noexcept { return reinterpret_cast<const alone_code<A>*>(reinterpret_cast<std::uintptr_t>(spare_) - 1); }
+    void unlink(block* b) noexcept {
+        (b->prev ? b->prev->next : first_) = b->next;
+        (b->next ? b->next->prev : last_) = b->prev;
+    }
+    template<class A>
+    [[gnu::noinline]] void remove_last(const A& alloc, block* b) noexcept {
+        unlink(b);
+        if (alone()) [[unlikely]] return code<A>()->drop(alloc, b);
+        if (b->live == b->full) open(b);
+        b->live = 0;
+        give_up(alloc, b);
+    }
+    template<class A>
+    void release_alone(const A& alloc) noexcept {
+        if (open_) Lone::free(alloc, std::addressof(open_->at(0)->value));
+        for (block* b = first_; b;) Lone::free(alloc, std::addressof(std::exchange(b, b->next)->at(0)->value));
+        *this = arena();
+    }
+    template<class A>
+    block* add_alone(const A& alloc) {
+        auto* const v = reinterpret_cast<std::byte*>(Lone::allocate(alloc));
+        block* b = block::of({::new (static_cast<void*>(v - Element::offset)) Element, 0});
+        b->live = 0;
+        if constexpr (!Element::busy) open_ = b;
+        return b;
+    }
+
     // Nothing is left in an open block.
     template<class A>
     void give_up(const A& alloc, block* b) noexcept {
         if (b == open_ && !b->open_next) return; // Still the block to fill next.
         close(b);
         keep(alloc, b);
+    }
+    template<class A>
+    void release_blocks(const A& alloc) noexcept {
+        if (open_ && !open_->used()) deallocate(alloc, open_);
+        for (block* b = first_; b;) deallocate(alloc, std::exchange(b, b->next));
+        *this = arena();
+    }
+    // A call, because an empty block to spare is rare.
+    template<class A>
+    [[gnu::noinline]] void release_spare(const A& alloc) noexcept {
+        if (alone()) [[unlikely]] return code<A>()->release(*this, alloc);
+        deallocate(alloc, spare_);
+        release_blocks(alloc);
     }
     template<class A>
     void keep(const A& alloc, block* b) noexcept {
@@ -228,22 +352,36 @@ private:
     }
     // A call, so that reserve() stays small enough to inline.
     template<class A, class Size>
-    [[gnu::noinline]] void add_block(const A& alloc, Size size) { new_block(alloc, size); }
+    [[gnu::noinline]] block* add_block(const A& alloc, Size size) { return new_block(alloc, size); }
+    // Returns the block if it is for one element that has memory of its own.
     template<class A, class Size>
-    void new_block(const A& alloc, Size size) {
-        block* b = std::exchange(spare_, nullptr);
+    block* new_block(const A& alloc, Size size) {
+        block* b = spare_;
         if (!b) {
-            const std::size_t n = std::min<std::size_t>(most, size());
+            if (!first_) if (const void* c = nodes::wanted_code<Nodes>()) [[unlikely]] {
+                be_alone(c);
+                return code<A>()->add(*this, alloc);
+            }
+            const std::size_t n = std::min<std::size_t>(most(), size());
             b = static_cast<block*>(allocate_block(alloc, block::header() + n * sizeof(Element)));
             ::new (static_cast<void*>(b)) block; // Whoever links it sets the pointers.
             if constexpr (Element::busy) b->taken = 0;
             b->live = 0;
             b->full = ~std::uint64_t{0} >> (64 - n);
-            if (Element::busy && open_) return keep(alloc, b); // The allocator has used the container.
+            if (Element::busy && open_) return keep(alloc, b), nullptr; // The allocator has used the container.
+        } else {
+            if (alone()) [[unlikely]] return code<A>()->add(*this, alloc);
+            spare_ = nullptr;
         }
         open(b);
+        return nullptr;
     }
 };
+
+template<class Value, bool SavesHash, class Allocator>
+const void* hash_nodes<Value, SavesHash, Allocator>::code() noexcept {
+    return arena<hashing::element<Value, SavesHash, Allocator>, lone<Value, Allocator>, hash_nodes>::template alone_code<Allocator>::all();
+}
 
 // Reading goes straight to the element, as with a pointer. Only ++ needs the
 // block, and finding it here lets a loop over a block keep it in a register.
@@ -314,6 +452,12 @@ struct stable_types<Key, void> {
 template<class I>
 concept input_iterator = requires { typename std::iterator_traits<I>::iterator_category; };
 
+template<class Key, class Mapped, class Hash, class Equal, class Allocator>
+class multi_table; // With equal keys, see multi_table.hpp.
+
+template<class Key, class Hash, class Equal>
+inline constexpr bool saves_hash = !std::is_nothrow_invocable_v<const Hash&, const Key&> || !(plain_key<Key, Hash, Equal> || std::is_scalar_v<Key>);
+
 // Elements in an arena, and a table of pointers to them. Integer keys are also
 // copied into the table, so that a search touches an element only to return it.
 template<class Key, class Mapped, class Hash, class Equal, class Allocator>
@@ -329,10 +473,12 @@ class stable_table : public stable_types<Key, Mapped> {
     static constexpr std::size_t most_unplaced = keeps_keys ? 0 : most_few;
     // Otherwise a few elements are compared by hash as well.
     static constexpr bool only_keys = keys_suffice<Key, Hash, Equal>;
-    static constexpr bool saves_hash = !std::is_nothrow_invocable_v<const Hash&, const Key&> || !(keeps_keys || std::is_scalar_v<Key>);
+    static constexpr bool saves_hash = hashing::saves_hash<Key, Hash, Equal>;
 
     using element = hashing::element<value, saves_hash, Allocator>;
     using block = hashing::block<element>;
+    using lone = hashing::lone<value, Allocator>;
+    using nodes_kind = hash_nodes<value, saves_hash, Allocator>;
     using place_of = located<element>;
     using spot = hashing::spot<element>;
     using index = table<std::conditional_t<keeps_keys, key_groups<Key, place_of>, tag_groups<place_of>>>;
@@ -342,6 +488,8 @@ class stable_table : public stable_types<Key, Mapped> {
     static constexpr bool other_key = !keeps_keys && transparent<Hash> && transparent<Equal>;
 
     friend struct inspect;
+    template<class, class, class, class, class> friend class stable_table; // To merge.
+    template<class, class, class, class, class> friend class multi_table;
 
 public:
     using key_type = Key;
@@ -357,11 +505,14 @@ public:
     using const_pointer = typename alloc_traits::const_pointer;
     using const_iterator = stable_iterator<const value_type, element>;
     using iterator = std::conditional_t<is_map, stable_iterator<value_type, element>, const_iterator>;
+    using node_type = nodes::handle<lone, Key, Mapped, Allocator>;
+    using insert_return_type = nodes::insert_result<iterator, node_type>;
 
     // ------------------------------------------------- construction
 
     stable_table() noexcept(std::is_nothrow_default_constructible_v<Hash> && std::is_nothrow_default_constructible_v<Equal> &&
-                            std::is_nothrow_default_constructible_v<Allocator>) = default;
+                            std::is_nothrow_default_constructible_v<Allocator>)
+        requires std::is_default_constructible_v<Hash> && std::is_default_constructible_v<Equal> && std::is_default_constructible_v<Allocator> = default;
     explicit stable_table(size_type buckets, const Hash& hash = Hash(), const Equal& equal = Equal(), const Allocator& alloc = Allocator())
         : hash_(hash), equal_(equal), alloc_(alloc) { if (buckets) rehash(buckets); }
     stable_table(size_type buckets, const Allocator& alloc) : stable_table(buckets, Hash(), Equal(), alloc) {}
@@ -380,6 +531,21 @@ public:
     stable_table(std::initializer_list<value_type> values, size_type buckets, const Allocator& alloc) : stable_table(values, buckets, Hash(), Equal(), alloc) {}
     stable_table(std::initializer_list<value_type> values, size_type buckets, const Hash& hash, const Allocator& alloc)
         : stable_table(values, buckets, hash, Equal(), alloc) {}
+    template<input_iterator I>
+    stable_table(I first, I last, const Allocator& alloc) : stable_table(first, last, 0, Hash(), Equal(), alloc) {}
+    stable_table(std::initializer_list<value_type> values, const Allocator& alloc) : stable_table(values, 0, Hash(), Equal(), alloc) {}
+#if VIBES_CPP23_RANGES
+    template<elements_of<value_type> R>
+    stable_table(std::from_range_t, R&& r, size_type buckets = 0, const Hash& hash = Hash(), const Equal& equal = Equal(), const Allocator& alloc = Allocator())
+        : stable_table(buckets, hash, equal, alloc) { insert_range(std::forward<R>(r)); }
+    template<elements_of<value_type> R>
+    stable_table(std::from_range_t, R&& r, size_type buckets, const Allocator& alloc) : stable_table(std::from_range, std::forward<R>(r), buckets, Hash(), Equal(), alloc) {}
+    template<elements_of<value_type> R>
+    stable_table(std::from_range_t, R&& r, size_type buckets, const Hash& hash, const Allocator& alloc)
+        : stable_table(std::from_range, std::forward<R>(r), buckets, hash, Equal(), alloc) {}
+    template<elements_of<value_type> R>
+    stable_table(std::from_range_t, R&& r, const Allocator& alloc) : stable_table(std::from_range, std::forward<R>(r), 0, Hash(), Equal(), alloc) {}
+#endif
 
     stable_table(const stable_table& o)
         : stable_table(0, o.hash_, o.equal_, alloc_traits::select_on_container_copy_construction(o.alloc_)) { copy_elements(o); }
@@ -387,13 +553,14 @@ public:
 
     stable_table(stable_table&& o) noexcept(std::is_nothrow_copy_constructible_v<Hash> && std::is_nothrow_copy_constructible_v<Equal>)
         : hash_(o.hash_), equal_(o.equal_), alloc_(std::move(o.alloc_)) { steal(o); }
-    stable_table(stable_table&& o, const std::type_identity_t<Allocator>& alloc) : stable_table(0, o.hash_, o.equal_, alloc) {
+    stable_table(stable_table&& o, const std::type_identity_t<Allocator>& alloc)
+        noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_copy_constructible_v<Hash> && std::is_nothrow_copy_constructible_v<Equal>) : stable_table(0, o.hash_, o.equal_, alloc) {
         if (same_alloc(o)) steal(o);
         else move_elements(o);
     }
 
     ~stable_table() {
-        if constexpr (!busy()) destroy();
+        if constexpr (std::is_trivially_destructible_v<value_type> && !busy()) destroy_here();
         else if (empty() && !index_.allocated()) arena_.free_unused(alloc_); // As with many small maps.
         else destroy_rest();
     }
@@ -408,7 +575,8 @@ public:
         copy_elements(o);
         return *this;
     }
-    stable_table& operator=(stable_table&& o) noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_move_assignable_v<Hash> &&
+    stable_table& operator=(stable_table&& o) noexcept((alloc_traits::is_always_equal::value || alloc_traits::propagate_on_container_move_assignment::value) &&
+                                                       std::is_nothrow_move_assignable_v<Hash> &&
                                                        std::is_nothrow_move_assignable_v<Equal>) {
         if (this == std::addressof(o)) return *this;
         constexpr bool new_alloc = alloc_traits::propagate_on_container_move_assignment::value;
@@ -450,7 +618,9 @@ public:
 
     [[nodiscard]] bool empty() const noexcept { return index_.size() == 0; }
     size_type size() const noexcept { return index_.size(); }
-    size_type max_size() const noexcept { return static_cast<size_type>(std::numeric_limits<difference_type>::max()) / (sizeof(element) + 2 * sizeof(void*)); }
+    size_type max_size() const noexcept {
+        return std::min<size_type>(alloc_traits::max_size(alloc_), static_cast<size_type>(std::numeric_limits<difference_type>::max()) / (sizeof(element) + 2 * sizeof(void*)));
+    }
 
     // ------------------------------------------------------- lookup
 
@@ -525,6 +695,13 @@ public:
         for (; first != last; ++first) emplace(*first);
     }
     void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
+#if VIBES_CPP23_RANGES
+    template<elements_of<value_type> R>
+    void insert_range(R&& r) {
+        if constexpr (std::ranges::common_range<R> && input_iterator<std::ranges::iterator_t<R>>) insert(std::ranges::begin(r), std::ranges::end(r));
+        else for (auto&& v : r) emplace(std::forward<decltype(v)>(v));
+    }
+#endif
 
     template<class... Args>
     std::pair<iterator, bool> emplace(Args&&... args) {
@@ -608,6 +785,63 @@ public:
         return 1;
     }
 
+#if __cplusplus > 202002L
+    // Not for what converts to an iterator, which means the element there.
+    template<class Q> requires (other_key<Q> && !std::convertible_to<Q, iterator> && !std::convertible_to<Q, const_iterator>)
+    size_type erase(Q&& q) {
+        const place_of e = look_up(q);
+        if (!e.get()) return 0;
+        remove(e);
+        return 1;
+    }
+#endif
+
+    // ------------------------------------------------- node handles
+
+    // An element leaves with its memory and can go to any container with the same elements
+    // and an equal allocator. See nodes.hpp.
+    node_type extract(const_iterator pos) {
+        want();
+        if (!arena_.alone()) nodes::refuse();
+        node_type node = lone::template make<node_type>(std::addressof(pos.at_->value), alloc_);
+        detach(pos.get());
+        return node;
+    }
+    node_type extract(iterator pos) requires is_map { return extract(const_iterator(pos)); }
+    node_type extract(const Key& k) {
+        const const_iterator it = std::as_const(*this).find(k);
+        return it == end() ? node_type() : extract(it);
+    }
+#if __cplusplus > 202002L
+    template<class Q> requires (other_key<Q> && !std::convertible_to<Q, iterator> && !std::convertible_to<Q, const_iterator>)
+    node_type extract(Q&& q) {
+        const const_iterator it = std::as_const(*this).find(q);
+        return it == end() ? node_type() : extract(it);
+    }
+#endif
+    insert_return_type insert(node_type&& node) {
+        want();
+        insert_return_type r;
+        if (node) {
+            std::tie(r.position, r.inserted) = adopt(lone::look(node), [&] { lone::forget(node); });
+            r.node = std::move(node);
+        }
+        return r;
+    }
+    iterator insert(const_iterator, node_type&& node) { return insert_kept(node); }
+
+    template<class H, class E>
+    void merge(stable_table<Key, Mapped, H, E, Allocator>& o) {
+        if constexpr (std::is_same_v<stable_table<Key, Mapped, H, E, Allocator>, stable_table>) if (this == std::addressof(o)) return;
+        take_new(o);
+    }
+    template<class H, class E>
+    void merge(stable_table<Key, Mapped, H, E, Allocator>&& o) { merge(o); }
+    template<class H, class E>
+    void merge(multi_table<Key, Mapped, H, E, Allocator>& o) { take_new(o); }
+    template<class H, class E>
+    void merge(multi_table<Key, Mapped, H, E, Allocator>&& o) { take_new(o); }
+
     // Destructors must not use the container here, as with std.
     void clear() noexcept {
         if (restless()) [[unlikely]] return clear_restless();
@@ -616,7 +850,8 @@ public:
         index_.forget_all();
     }
 
-    void swap(stable_table& o) noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_swappable_v<Hash> && std::is_nothrow_swappable_v<Equal>) {
+    // Allocators don't throw when they are swapped, and unequal ones that stay behind are not allowed.
+    void swap(stable_table& o) noexcept(std::is_nothrow_swappable_v<Hash> && std::is_nothrow_swappable_v<Equal>) {
         using std::swap;
         if constexpr (alloc_traits::propagate_on_container_swap::value) swap(alloc_, o.alloc_);
         swap(hash_, o.hash_);
@@ -627,15 +862,6 @@ public:
     friend void swap(stable_table& a, stable_table& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
     friend bool operator==(const stable_table& a, const stable_table& b) { return a.equals(b); }
-    template<class Pred>
-    friend size_type erase_if(stable_table& t, Pred pred) {
-        const size_type before = t.size();
-        for (auto it = t.begin(); it != t.end();) {
-            if (pred(*it)) it = t.erase(it);
-            else ++it;
-        }
-        return before - t.size();
-    }
 
     // ------------------------------------------------------ buckets
 
@@ -656,50 +882,30 @@ private:
         return true;
     }
 
-    // The table has no chains, so buckets are made up. There are exactly as many
-    // as the table takes elements before it grows, so the standard's promises
-    // about bucket_count() and max_load_factor() hold. All keys of a bucket have
-    // the same home group, and hash bits that searches don't use divide the keys
-    // of a group between its buckets.
-    struct shape {
-        size_type groups = 1, buckets = 1;
-
-        size_type group(size_type bucket) const noexcept { return bucket & (groups - 1); }
-        size_type bucket(std::uint64_t h) const noexcept {
-            const size_type g = group(static_cast<size_type>(h));
-            const size_type share = buckets / groups + (g < buckets % groups);
-            return g + groups * static_cast<size_type>((h >> 32) % share);
-        }
-    };
-    shape shape_now() const noexcept {
-        return index_.allocated() ? shape{index_.groups(), index::limit_of(index_.cells())} : shape{1, std::max<size_type>(most_unplaced, 1)};
+    // See bucket_shape in hash_table.hpp.
+    bucket_shape shape_now() const noexcept { return index_.shape(std::max<size_type>(most_unplaced, 1)); }
+    template<class H> // Hash, or no_hash if the elements know theirs.
+    static std::uint64_t hash_by(const H& hash, const element* e) noexcept(saves_hash || std::is_nothrow_invocable_v<const Hash&, const Key&>) {
+        if constexpr (saves_hash) return e->hash;
+        else return hash_with(hash, types::key_of(e->value));
     }
-    // f(element) for the elements of a bucket, as numbered when the table had
-    // the shape s. It may have grown since: the elements of one group are then
-    // at home in every group with the same low bits. May visit elements twice
-    // in that case.
-    template<class F>
-    void each_in_bucket(const shape& s, size_type bucket, F f) const {
-        if (empty()) return;
-        if (most_unplaced && !index_.allocated()) return for_each([&](place_of e) { if (s.bucket(hash_of(e.get())) == bucket) f(e.get()); });
-        for (size_type home = s.group(bucket); home < index_.groups(); home += s.groups) {
-            for (size_type g = home, step = 0;;) {
-                for (unsigned m = index_.used_in(g); m; m &= m - 1) {
-                    element* e = index_.cell(g << index::shift | static_cast<std::size_t>(std::countr_zero(m)))->get();
-                    if (s.bucket(hash_of(e)) == bucket) f(e);
-                }
-                if (!index_.any_overflow(g) || ++step >= index_.groups()) break;
-                g = (g + step) & (index_.groups() - 1);
-            }
-        }
+    // f(element) for the elements of a bucket, as numbered when the table had the shape s. May visit
+    // some twice if the table has grown since.
+    template<class H, class F>
+    static void each_in_bucket(const index& t, const H& hash, const bucket_shape& s, size_type bucket, F f) {
+        t.each_near(s, bucket, [&](size_type pos) {
+            const place_of e = *t.cell(pos);
+            if constexpr (keeps_keys && !saves_hash) {
+                if (index::bucket(s, hash_with(hash, t.key(pos))) == bucket) f(e);
+            } else if (index::bucket(s, hash_by(hash, e.get())) == bucket) f(e);
+        });
     }
 
 public:
-    // Goes through a bucket in the order of the addresses, which never change.
-    // So it survives every rebuild that doesn't make the table smaller. Each
-    // step searches the bucket again, which only matters if the hash is so bad
-    // that buckets are long.
-    class const_local_iterator {
+    // Goes through a bucket in the order of the addresses, which never change. Each step searches the
+    // bucket again, unless there was nothing more when it got to its element. Without a table it goes
+    // through the few elements in the order of the container.
+    class const_local_iterator : follower {
     public:
         using iterator_category = std::forward_iterator_tag;
         using value_type = value;
@@ -708,27 +914,46 @@ public:
         using reference = const value&;
 
         const_local_iterator() = default;
-        reference operator*() const noexcept { return at_->value; }
-        pointer operator->() const noexcept { return std::addressof(at_->value); }
+        reference operator*() const noexcept { return *at_; }
+        pointer operator->() const noexcept { return at_.operator->(); }
         const_local_iterator& operator++() { advance(); return *this; }
         const_local_iterator operator++(int) { const_local_iterator old = *this; advance(); return old; }
         friend bool operator==(const const_local_iterator& a, const const_local_iterator& b) noexcept { return a.at_ == b.at_; }
 
     protected:
         friend class stable_table;
-        const_local_iterator(const stable_table& t, size_type bucket) : table_(&t), shape_(t.shape_now()), bucket_(bucket) { advance(); }
+        const_local_iterator(const stable_table& t, size_type bucket) : hash_(t.hash_), shape_(t.shape_now()), bucket_(bucket) {
+            if (t.empty()) return;
+            if (!t.index_.allocated()) skip(at_ = t.cbegin());
+            else if (step(t.index_)) this->follow(t.index_);
+        }
         void advance() {
-            element* next = nullptr;
-            table_->each_in_bucket(shape_, bucket_, [&](element* e) {
+            if (this->following()) {
+                if (!step(this->template table<index>())) this->leave();
+            } else if (shape_.groups) skip(++at_);
+            else at_ = const_iterator();
+        }
+        // Returns whether there is another one after that.
+        bool step(const index& t) {
+            place_of next, last;
+            each_in_bucket(t, hash_.hash(), shape_, bucket_, [&](place_of e) {
                 const std::less<element*> before;
-                if ((!at_ || before(at_, e)) && (!next || before(e, next))) next = e;
+                if (at_ != const_iterator() && !before(at_.get().get(), e.get())) return;
+                if (!next.get() || before(e.get(), next.get())) next = e;
+                if (!last.get() || before(last.get(), e.get())) last = e;
             });
-            at_ = next;
+            at_ = next.get() ? const_iterator(next) : const_iterator();
+            if (next.get() != last.get()) return true;
+            shape_.groups = 0; // The next step ends.
+            return false;
+        }
+        void skip(const_iterator&) {
+            while (at_ != const_iterator() && index::bucket(shape_, hash_by(hash_.hash(), at_.get().get())) != bucket_) ++at_;
         }
 
-        const stable_table* table_ = nullptr;
-        element* at_ = nullptr;
-        shape shape_;
+        const_iterator at_;
+        [[no_unique_address]] std::conditional_t<saves_hash, no_hash, hash_copy<Hash>> hash_;
+        bucket_shape shape_;
         size_type bucket_ = 0;
     };
     class mutable_local_iterator : public const_local_iterator {
@@ -739,8 +964,8 @@ public:
         using pointer = value*;
         using reference = value&;
         mutable_local_iterator() = default;
-        reference operator*() const noexcept { return this->at_->value; }
-        pointer operator->() const noexcept { return std::addressof(this->at_->value); }
+        reference operator*() const noexcept { return const_cast<reference>(*this->at_); }
+        pointer operator->() const noexcept { return std::addressof(**this); }
         mutable_local_iterator& operator++() { this->advance(); return *this; }
         mutable_local_iterator operator++(int) { mutable_local_iterator old = *this; this->advance(); return old; }
     };
@@ -748,10 +973,11 @@ public:
 
     size_type bucket_count() const noexcept { return shape_now().buckets; }
     size_type max_bucket_count() const noexcept { return max_size(); }
-    size_type bucket(const Key& k) const { return shape_now().bucket(hash_with(hash_, k)); }
+    size_type bucket(const Key& k) const { return index::bucket(shape_now(), hash_with(hash_, k)); }
     size_type bucket_size(size_type n) const {
         size_type count = 0;
-        each_in_bucket(shape_now(), n, [&](element*) { ++count; });
+        if (index_.allocated()) each_in_bucket(index_, hash_, shape_now(), n, [&](place_of) { ++count; });
+        else for_each([&](place_of e) { count += index::bucket(shape_now(), hash_of(e.get())) == n; });
         return count;
     }
     local_iterator begin(size_type n) { return local_iterator(*this, n); }
@@ -840,8 +1066,7 @@ private:
     void note_change() noexcept { if constexpr (busy()) index_.set_state((index_.state() & 1) * 3); }
 
     std::uint64_t hash_of(const element* e) const noexcept(saves_hash || std::is_nothrow_invocable_v<const Hash&, const Key&>) {
-        if constexpr (saves_hash) return e->hash;
-        else return hash_with(hash_, types::key_of(e->value));
+        return hash_by(hash_, e);
     }
 
     // The element with this key, or a place without one.
@@ -1039,9 +1264,9 @@ private:
 #endif
         if constexpr (keeps_keys) {
             auto* p = index_.template lookup_key<true>(hash_with(hash_, k), k);
-#if VIBES_NARROW == 32 && defined(__clang__)
+#if (VIBES_HASH_AVX512 && defined(__GNUC__)) || (VIBES_NARROW == 32 && defined(__clang__))
             // A cell in use is never null. Knowing that, find(k) != end() doesn't wait for it.
-            // GCC then guesses in hash joins too, where that loses, and Clang gains only with AVX2.
+            // With AVX2, GCC then guesses in hash joins too, where that loses.
             if (p && !p->get()) __builtin_unreachable();
 #endif
             return p ? It(*p) : It();
@@ -1169,6 +1394,57 @@ private:
         if constexpr (Assign) if constexpr (std::is_move_assignable_v<typename types::mapped_type>) e->value.second = std::move(made.second);
         return {iterator(e), false};
     }
+    iterator insert_kept(node_type& node) {
+        want();
+        return node ? adopt(lone::look(node), [&] { lone::forget(node); }).first : end();
+    }
+    // Add an element that has memory of its own, unless its key is here. Calls leave() once
+    // nothing can fail any more.
+    template<class Leave>
+    std::pair<iterator, bool> adopt(value_type* v, Leave leave) {
+        if (!arena_.alone()) {
+            if (!empty() || restless()) nodes::refuse();
+            arena_.release(alloc_);
+            arena_.be_alone(nodes_kind::code());
+        }
+        const Key& k = types::key_of(*v);
+        std::uint64_t h = 0;
+        while (true) { // The allocator may use the container, so a larger table means asking again.
+            if (const place_of e = look_before_adding(k, h); e.get()) return {iterator(e), false};
+            const bool no_table = most_unplaced && !index_.allocated();
+            if (size() < (no_table ? most_unplaced : index_.limit())) break;
+            rebuild(no_table ? std::max(index::cells_for(size() + 1), index::width) : index_.cells_for_one_more());
+        }
+        leave();
+        const place_of e = arena_.take_in(v);
+        if constexpr (saves_hash) e->hash = h;
+        if (most_unplaced && !index_.allocated()) index_.count_one();
+        else place(index_, e, h, k);
+        note_change();
+        return {iterator(e), true};
+    }
+    // What another container has and this one doesn't.
+    template<class Table>
+    void take_new(Table& o) {
+        want();
+        o.want();
+        if (o.empty()) return;
+        if (!o.has_lone_elements()) nodes::refuse();
+        for (auto it = o.cbegin(); it != o.cend();) {
+            const auto at = it++;
+            adopt(const_cast<value_type*>(std::addressof(*at)), [&] { o.let_go(at); });
+        }
+    }
+    static void want() noexcept { nodes::want<nodes_kind>(); }
+    bool has_lone_elements() const noexcept { return arena_.alone(); }
+    void let_go(const_iterator at) noexcept { detach(at.get()); }
+    // Take an element out, but leave it as it is.
+    void detach(place_of e) noexcept {
+        if (most_unplaced && !index_.allocated()) index_.uncount_one();
+        else index_.remove(position(e));
+        arena_.let_go(e);
+        note_change();
+    }
     // Nothing can fail once the table has room.
     iterator link(pending& made, std::uint64_t h) { return link_here<false>(made, h); }
     // The same, always inlined. GCC would call it from the loop that copies a table.
@@ -1196,7 +1472,10 @@ private:
         const spot at(b, i);
         if (most_unplaced && !index_.allocated()) return remove_unplaced(at);
         const place_of e = at.packed();
-        unlink(index_.find(hash_of(e.get()), types::key_of(e->value), [e](place_of c) { return c == e; }), e);
+        unlink(position(e), e);
+    }
+    [[gnu::always_inline]] std::size_t position(place_of e) const noexcept {
+        return index_.find(hash_of(e.get()), types::key_of(e->value), [e](place_of c) { return c == e; });
     }
     [[gnu::always_inline]] void remove_unplaced(const spot& at) noexcept {
         index_.uncount_one();
@@ -1243,6 +1522,7 @@ private:
             for_each_hashed(fresh.table, [&](place_of e, std::uint64_t h) { place(fresh.table, e, h, types::key_of(e->value)); });
         }
         std::swap(index_, fresh.table);
+        follower::rebuilt(fresh.table, index_);
         if constexpr (busy()) note_change();
     }
 
@@ -1285,7 +1565,7 @@ private:
     }
     void steal(stable_table& o) noexcept {
         arena_ = std::exchange(o.arena_, {});
-        index_ = std::exchange(o.index_, {});
+        index_.steal(o.index_);
     }
     void destroy_values() noexcept {
         constexpr bool by_allocator = requires(Allocator& a, value_type* v) { a.destroy(v); };
@@ -1297,31 +1577,42 @@ private:
     }
     // A call, so that the destructor of an empty map is small enough to inline.
     [[gnu::noinline]] void destroy_rest() noexcept { destroy(); }
-    void destroy() noexcept {
+    void destroy() noexcept { destroy_here(); }
+    [[gnu::always_inline]] void destroy_here() noexcept {
         destroy_values();
         arena_.release(alloc_);
         index_.release(alloc_);
     }
 
-    arena<element> arena_;
+    arena<element, lone, nodes_kind> arena_;
     index index_;
-    [[no_unique_address]] Hash hash_;
-    [[no_unique_address]] Equal equal_;
-    [[no_unique_address]] Allocator alloc_;
+    // Values even for types whose default constructor does nothing, such as pointers to functions.
+    [[no_unique_address]] Hash hash_ = Hash();
+    [[no_unique_address]] Equal equal_ = Equal();
+    [[no_unique_address]] Allocator alloc_ = Allocator();
 };
+
+template<class T, class Pred>
+std::size_t erase_where(T& t, Pred& pred) {
+    const std::size_t before = t.size();
+    for (auto it = t.begin(); it != t.end();) {
+        if (pred(*it)) it = t.erase(it);
+        else ++it;
+    }
+    return before - t.size();
+}
 
 } // namespace detail::hashing
 
-// std::unordered_set and std::unordered_map as C++11 describes them, plus the
-// later members that need no node handles: contains, try_emplace,
-// insert_or_assign, erase_if and lookups with other key types. There is no
-// extract, merge or node_type.
+// std::unordered_set and std::unordered_map as of C++23. If a program uses extract,
+// merge or node handles, the tables of that type allocate every element by itself,
+// as std does (detail/nodes.hpp).
 //
 // References, pointers and iterators stay valid until their element is erased.
 // Unlike in std, that includes iterators across a rehash. Local iterators
-// survive every insertion too, but not a rehash(0) that makes the table smaller,
-// and not a swap or a move of the container. Iteration follows the arena, which
-// is insertion order until something is erased.
+// survive every insertion too, but not a rehash(0) that makes the table smaller.
+// Iteration follows the arena, which is insertion order until something is erased.
+// unordered_multiset and unordered_multimap are in detail/multi_table.hpp.
 //
 // Elements may use the table they are in from their constructors, copies and destructors,
 // except while it is being cleared or assigned to. std::unordered_map only allows some
@@ -1329,10 +1620,117 @@ private:
 // Hash functions and comparisons must not change the table. While an element is being made or
 // erased, nothing may swap the table, move it away or move elements into it, but m = map() works.
 template<class Key, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>, class Allocator = std::allocator<Key>>
-using unordered_set = detail::hashing::stable_table<Key, void, Hash, Equal, Allocator>;
+class unordered_set : public detail::hashing::stable_table<Key, void, Hash, Equal, Allocator> {
+    using core = detail::hashing::stable_table<Key, void, Hash, Equal, Allocator>;
 
-template<class Key, class Mapped, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>,
-         class Allocator = std::allocator<std::pair<const Key, Mapped>>>
-using unordered_map = detail::hashing::stable_table<Key, Mapped, Hash, Equal, Allocator>;
+public:
+    using core::core;
+    unordered_set() = default;
+    unordered_set(std::initializer_list<typename core::value_type> values) : core(values) {} // GCC 12 deduces nothing from a list without it.
+    unordered_set(const unordered_set&) = default;
+    unordered_set(unordered_set&&) = default;
+    unordered_set(const unordered_set& o, const std::type_identity_t<Allocator>& alloc) : core(o, alloc) {}
+    unordered_set(unordered_set&& o, const std::type_identity_t<Allocator>& alloc) noexcept(std::is_nothrow_constructible_v<core, core, const Allocator&>) : core(std::move(o), alloc) {}
+    unordered_set& operator=(const unordered_set&) = default;
+    unordered_set& operator=(unordered_set&&) = default;
+    unordered_set& operator=(std::initializer_list<typename core::value_type> values) {
+        core::operator=(values);
+        return *this;
+    }
+
+    void swap(unordered_set& o) noexcept(noexcept(std::declval<core&>().swap(o))) { core::swap(o); }
+    friend void swap(unordered_set& a, unordered_set& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
+};
+
+template<detail::guides::iterator I, detail::guides::hash H = std::hash<detail::guides::element_t<I>>, detail::guides::not_allocator E = std::equal_to<detail::guides::element_t<I>>, detail::guides::allocator A = std::allocator<detail::guides::element_t<I>>>
+unordered_set(I, I, std::size_t = 0, H = H(), E = E(), A = A()) -> unordered_set<detail::guides::element_t<I>, H, E, A>;
+template<detail::guides::iterator I, detail::guides::allocator A>
+unordered_set(I, I, std::size_t, A) -> unordered_set<detail::guides::element_t<I>, std::hash<detail::guides::element_t<I>>, std::equal_to<detail::guides::element_t<I>>, A>;
+template<detail::guides::iterator I, detail::guides::allocator A>
+unordered_set(I, I, A) -> unordered_set<detail::guides::element_t<I>, std::hash<detail::guides::element_t<I>>, std::equal_to<detail::guides::element_t<I>>, A>;
+template<detail::guides::iterator I, detail::guides::hash H, detail::guides::allocator A>
+unordered_set(I, I, std::size_t, H, A) -> unordered_set<detail::guides::element_t<I>, H, std::equal_to<detail::guides::element_t<I>>, A>;
+template<class K, detail::guides::hash H = std::hash<K>, detail::guides::not_allocator E = std::equal_to<K>, detail::guides::allocator A = std::allocator<K>>
+unordered_set(std::initializer_list<K>, std::size_t = 0, H = H(), E = E(), A = A()) -> unordered_set<K, H, E, A>;
+template<class K, detail::guides::allocator A>
+unordered_set(std::initializer_list<K>, std::size_t, A) -> unordered_set<K, std::hash<K>, std::equal_to<K>, A>;
+template<class K, detail::guides::allocator A>
+unordered_set(std::initializer_list<K>, A) -> unordered_set<K, std::hash<K>, std::equal_to<K>, A>;
+template<class K, detail::guides::hash H, detail::guides::allocator A>
+unordered_set(std::initializer_list<K>, std::size_t, H, A) -> unordered_set<K, H, std::equal_to<K>, A>;
+#if VIBES_CPP23_RANGES
+template<std::ranges::input_range R, detail::guides::hash H = std::hash<std::ranges::range_value_t<R>>, detail::guides::not_allocator E = std::equal_to<std::ranges::range_value_t<R>>, detail::guides::allocator A = std::allocator<std::ranges::range_value_t<R>>>
+unordered_set(std::from_range_t, R&&, std::size_t = 0, H = H(), E = E(), A = A()) -> unordered_set<std::ranges::range_value_t<R>, H, E, A>;
+template<std::ranges::input_range R, detail::guides::allocator A>
+unordered_set(std::from_range_t, R&&, std::size_t, A) -> unordered_set<std::ranges::range_value_t<R>, std::hash<std::ranges::range_value_t<R>>, std::equal_to<std::ranges::range_value_t<R>>, A>;
+template<std::ranges::input_range R, detail::guides::allocator A>
+unordered_set(std::from_range_t, R&&, A) -> unordered_set<std::ranges::range_value_t<R>, std::hash<std::ranges::range_value_t<R>>, std::equal_to<std::ranges::range_value_t<R>>, A>;
+template<std::ranges::input_range R, detail::guides::hash H, detail::guides::allocator A>
+unordered_set(std::from_range_t, R&&, std::size_t, H, A) -> unordered_set<std::ranges::range_value_t<R>, H, std::equal_to<std::ranges::range_value_t<R>>, A>;
+#endif
+
+template<class Key, class Mapped, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>, class Allocator = std::allocator<std::pair<const Key, Mapped>>>
+class unordered_map : public detail::hashing::stable_table<Key, Mapped, Hash, Equal, Allocator> {
+    using core = detail::hashing::stable_table<Key, Mapped, Hash, Equal, Allocator>;
+
+public:
+    using core::core;
+    unordered_map() = default;
+    unordered_map(std::initializer_list<typename core::value_type> values) : core(values) {} // GCC 12 deduces nothing from a list without it.
+    unordered_map(const unordered_map&) = default;
+    unordered_map(unordered_map&&) = default;
+    unordered_map(const unordered_map& o, const std::type_identity_t<Allocator>& alloc) : core(o, alloc) {}
+    unordered_map(unordered_map&& o, const std::type_identity_t<Allocator>& alloc) noexcept(std::is_nothrow_constructible_v<core, core, const Allocator&>) : core(std::move(o), alloc) {}
+    unordered_map& operator=(const unordered_map&) = default;
+    unordered_map& operator=(unordered_map&&) = default;
+    unordered_map& operator=(std::initializer_list<typename core::value_type> values) {
+        core::operator=(values);
+        return *this;
+    }
+
+    void swap(unordered_map& o) noexcept(noexcept(std::declval<core&>().swap(o))) { core::swap(o); }
+    friend void swap(unordered_map& a, unordered_map& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
+};
+
+template<detail::guides::iterator I, detail::guides::hash H = std::hash<detail::guides::key_of<I>>, detail::guides::not_allocator E = std::equal_to<detail::guides::key_of<I>>, detail::guides::allocator A = std::allocator<detail::guides::pair_of<I>>>
+unordered_map(I, I, std::size_t = 0, H = H(), E = E(), A = A()) -> unordered_map<detail::guides::key_of<I>, detail::guides::mapped_of<I>, H, E, A>;
+template<detail::guides::iterator I, detail::guides::allocator A>
+unordered_map(I, I, std::size_t, A) -> unordered_map<detail::guides::key_of<I>, detail::guides::mapped_of<I>, std::hash<detail::guides::key_of<I>>, std::equal_to<detail::guides::key_of<I>>, A>;
+template<detail::guides::iterator I, detail::guides::allocator A>
+unordered_map(I, I, A) -> unordered_map<detail::guides::key_of<I>, detail::guides::mapped_of<I>, std::hash<detail::guides::key_of<I>>, std::equal_to<detail::guides::key_of<I>>, A>;
+template<detail::guides::iterator I, detail::guides::hash H, detail::guides::allocator A>
+unordered_map(I, I, std::size_t, H, A) -> unordered_map<detail::guides::key_of<I>, detail::guides::mapped_of<I>, H, std::equal_to<detail::guides::key_of<I>>, A>;
+template<class K, class T, detail::guides::hash H = std::hash<std::remove_const_t<K>>, detail::guides::not_allocator E = std::equal_to<std::remove_const_t<K>>, detail::guides::allocator A = std::allocator<std::pair<const K, T>>>
+unordered_map(std::initializer_list<std::pair<K, T>>, std::size_t = 0, H = H(), E = E(), A = A()) -> unordered_map<std::remove_const_t<K>, T, H, E, A>;
+template<class K, class T, detail::guides::allocator A>
+unordered_map(std::initializer_list<std::pair<K, T>>, std::size_t, A) -> unordered_map<std::remove_const_t<K>, T, std::hash<std::remove_const_t<K>>, std::equal_to<std::remove_const_t<K>>, A>;
+template<class K, class T, detail::guides::allocator A>
+unordered_map(std::initializer_list<std::pair<K, T>>, A) -> unordered_map<std::remove_const_t<K>, T, std::hash<std::remove_const_t<K>>, std::equal_to<std::remove_const_t<K>>, A>;
+template<class K, class T, detail::guides::hash H, detail::guides::allocator A>
+unordered_map(std::initializer_list<std::pair<K, T>>, std::size_t, H, A) -> unordered_map<std::remove_const_t<K>, T, H, std::equal_to<std::remove_const_t<K>>, A>;
+#if VIBES_CPP23_RANGES
+template<std::ranges::input_range R, detail::guides::hash H = std::hash<detail::guides::range_key<R>>, detail::guides::not_allocator E = std::equal_to<detail::guides::range_key<R>>, detail::guides::allocator A = std::allocator<detail::guides::range_pair<R>>>
+unordered_map(std::from_range_t, R&&, std::size_t = 0, H = H(), E = E(), A = A()) -> unordered_map<detail::guides::range_key<R>, detail::guides::range_mapped<R>, H, E, A>;
+template<std::ranges::input_range R, detail::guides::allocator A>
+unordered_map(std::from_range_t, R&&, std::size_t, A) -> unordered_map<detail::guides::range_key<R>, detail::guides::range_mapped<R>, std::hash<detail::guides::range_key<R>>, std::equal_to<detail::guides::range_key<R>>, A>;
+template<std::ranges::input_range R, detail::guides::allocator A>
+unordered_map(std::from_range_t, R&&, A) -> unordered_map<detail::guides::range_key<R>, detail::guides::range_mapped<R>, std::hash<detail::guides::range_key<R>>, std::equal_to<detail::guides::range_key<R>>, A>;
+template<std::ranges::input_range R, detail::guides::hash H, detail::guides::allocator A>
+unordered_map(std::from_range_t, R&&, std::size_t, H, A) -> unordered_map<detail::guides::range_key<R>, detail::guides::range_mapped<R>, H, std::equal_to<detail::guides::range_key<R>>, A>;
+#endif
+
+template<class K, class H, class E, class A, class P>
+std::size_t erase_if(unordered_set<K, H, E, A>& s, P pred) { return detail::hashing::erase_where(s, pred); }
+template<class K, class T, class H, class E, class A, class P>
+std::size_t erase_if(unordered_map<K, T, H, E, A>& m, P pred) { return detail::hashing::erase_where(m, pred); }
+
+namespace pmr {
+template<class Key, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>>
+using unordered_set = vibes::unordered_set<Key, Hash, Equal, std::pmr::polymorphic_allocator<Key>>;
+template<class Key, class Mapped, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>>
+using unordered_map = vibes::unordered_map<Key, Mapped, Hash, Equal, std::pmr::polymorphic_allocator<std::pair<const Key, Mapped>>>;
+} // namespace pmr
 
 } // namespace vibes
+
+#include "detail/multi_table.hpp"

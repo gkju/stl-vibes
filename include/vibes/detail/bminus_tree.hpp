@@ -135,7 +135,8 @@ public:
         if constexpr (!few::with_slots) return reinterpret_cast<const Key*>(reinterpret_cast<std::uintptr_t>(nodes_) + sizeof(leaf) * l);
         else return small() ? few::keys(nodes_, room_) : std::addressof(Layout::key(at(l), 0));
     }
-    auto* mapped(handle l) const noexcept requires(!pinned) { return small() ? few::mapped(nodes_, room_) : std::addressof(const_cast<tree*>(this)->at(l).mapped[0]); }
+    auto* few_mapped() const noexcept requires(!pinned) { return few::mapped(nodes_, room_); }
+    auto* mapped(handle l) const noexcept requires(!pinned) { return small() ? few_mapped() : std::addressof(const_cast<tree*>(this)->at(l).mapped[0]); }
     const Key& key(const cursor& c) const noexcept {
         if constexpr (pinned) return Layout::key(at(c.leaf), c.pos);
         else return keys(c.leaf)[c.pos];
@@ -626,6 +627,16 @@ public:
         if (o.size_ == 0) return;
         if (o.small()) {
             const int n = static_cast<int>(o.size_);
+            if constexpr (constexpr int room = few::room_for(1); few::fits) if (n <= room) {
+                // Copy all places of the smallest block. A length that the compiler knows needs no call.
+                nodes_ = few::allocate(alloc, room);
+                room_ = room;
+                std::memcpy(static_cast<void*>(few::keys(nodes_, room)), few::keys(o.nodes_, o.room_), sizeof(Key) * room);
+                if constexpr (few::with_slots) std::memcpy(static_cast<void*>(few::slots_of(nodes_)), few::slots_of(o.nodes_), sizeof(typename few::slot) * room);
+                if constexpr (few::with_mapped) std::memcpy(static_cast<void*>(few::mapped(nodes_, room)), few::mapped(o.nodes_, o.room_), sizeof(typename few::Mapped) * room);
+                size_ = o.size_;
+                return;
+            }
             grow_few(alloc, few::room_for(n));
             std::uninitialized_copy_n(few::keys(o.nodes_, o.room_), n, few::keys(nodes_, room_));
             if constexpr (few::with_slots) std::uninitialized_copy_n(few::slots_of(o.nodes_), n, few::slots_of(nodes_));
@@ -647,24 +658,32 @@ public:
     template<class Allocator>
     void release(const Allocator& alloc) noexcept {
         if constexpr (pinned) {
+            if (small()) {
+                void* const blocks = root_;
+                if (!blocks) return; // Without memory it has nothing to forget either.
+                if (!few::alone(blocks)) [[likely]] {
+                    const int room = room_;
+                    forget(); // First, as another allocator may use the container again.
+                    return release_blocks(alloc, blocks, room);
+                }
+            }
+        }
+        release_memory(alloc);
+    }
+    template<class Allocator>
+    VIBES_OUT_OF_LINE void release_memory(const Allocator& alloc) noexcept {
+        if constexpr (pinned) {
+            if (alone()) [[unlikely]] return code_for(alloc)->release(*this, alloc, nullptr);
             void* blocks = root_;
             int room = room_;
             remainder* r = small() ? nullptr : &rest();
-            // Another allocator may use the container again.
-            if constexpr (!std_allocator<Allocator>) forget();
+            forget();
             if (r) {
                 blocks = r->more.blocks;
                 room = r->more.room;
                 release_rest(alloc, *r);
             }
-            while (blocks) {
-                const int before = few::room_before(blocks);
-                void* next = few::block_before(blocks);
-                few::block(blocks, room, room - before).deallocate(alloc);
-                blocks = next;
-                room = before;
-            }
-            if constexpr (std_allocator<Allocator>) forget();
+            if (blocks) release_blocks(alloc, blocks, room);
         } else {
             if (small()) few::deallocate(alloc, nodes_, room_);
             else release_rest(alloc, rest());
@@ -686,10 +705,56 @@ public:
             set_root(rest().front = rest().leaves.take(), 0);
         }
     }
+    // Empties a restless container, which keeps its memory. Returns its elements from the last
+    // to the first, each with the next one as its home.
+    link* unlist_all() noexcept requires(pinned) {
+        link* all = nullptr;
+        if (size_ == 0) return all;
+        if (small()) {
+            for (std::size_t i = 0; i < size_; ++i) all = chain(std::exchange(list()[i], no_element()), all);
+            list()[size_] = no_element();
+            size_ = 0;
+            seal();
+        } else {
+            take_apart(root_, height_, all);
+            size_ = 0;
+            height_ = 0;
+            root_ = rest().front = null;
+            keep_root();
+        }
+        return all;
+    }
     handle root() const noexcept { return root_; }
 
 private:
     struct remainder;
+    // The small blocks, the newest first.
+    template<class Allocator>
+    static void release_blocks(const Allocator& alloc, void* blocks, int room) noexcept {
+        do {
+            const int before = few::room_before(blocks);
+            void* next = few::block_before(blocks);
+            few::block(blocks, room, room - before).deallocate(alloc);
+            blocks = next;
+            room = before;
+        } while (blocks);
+    }
+    static link* chain(link* e, link* next) noexcept requires(pinned) {
+        e->home = next;
+        return e;
+    }
+    VIBES_RARE void take_apart(handle n, int h, link*& all) noexcept requires(pinned) {
+        if (h) {
+            inner& in = inner_at(n);
+            for (int i = 0; i <= in.keys.count; ++i) take_apart(in.children[i], h - 1, all);
+            return rest().inners.give(n);
+        }
+        leaf& l = at(n);
+        const int count = l.keys.count;
+        for (int i = 0; i < count; ++i) all = chain(l.items[i], all);
+        l.wipe(0, count);
+        rest().leaves.give(n);
+    }
     template<class Allocator>
     VIBES_OUT_OF_LINE static void release_rest(const Allocator& alloc, remainder& r) noexcept {
         r.leaves.release(alloc);
@@ -730,6 +795,7 @@ public:
     // at its list.
 
     int room() const noexcept { return room_; }
+    const slot* few_keys() const noexcept requires(pinned) { return few::keys(root_, room_); }
     static link* no_element() noexcept requires(pinned) { return Layout::no_element(); }
     link** list() const noexcept requires(pinned) { return few::list(root_); }
 
@@ -761,6 +827,13 @@ public:
         p = 0;
         if (n == 0) return false;
         if constexpr (Layout::leaf_guide == guide::number) {
+            // One key needs no search. This is a branch, so the CPU need not wait for the answer.
+            if (n == 1) {
+                const auto only = few_slots()[0];
+                if (only == k) return true;
+                p = dir == direction::up ? only < k : only > k;
+                return false;
+            }
             p = rank_fresh<false, dir, few::limit>(few_slots(), n, k);
             return p < n && few_slots()[p] == k;
         } else if constexpr (Layout::leaf_guide == guide::prefix) {
@@ -786,6 +859,12 @@ public:
         } else p = rank_few<false>(k, comp);
         return p < n && !comp(k, few_key(p));
     }
+    // Whether k is the only key, for a program that changes an element again and again. This
+    // answers false whenever it isn't cheap to tell. There is no tree.
+    [[gnu::always_inline]] bool few_are_only(const Key& k) const noexcept {
+        if constexpr (Layout::leaf_guide == guide::number) return size_ == 1 && few_slots()[0] == k;
+        else return false;
+    }
     // Whether k is there. p is its place, if so.
     template<class Compare>
     [[gnu::always_inline]] bool lookup_few(int& p, const Key& k, const Compare& comp) const {
@@ -804,19 +883,36 @@ public:
     // Make room for one more. Returns whether there is a tree now, in which place()
     // gives the old positions. Changes nothing if it throws.
     template<class Allocator>
+#if defined(__GNUC__)
+    [[gnu::always_inline]] // Else it inlines this one's caller instead, and insertions get too large to inline.
+#endif
     bool prepare_few(const Allocator& alloc) {
-        // In a pinned container an element that isn't listed yet can have a place.
-        if (pinned ? rest_ != nullptr : size_ < room_) [[likely]] return moves_soon(alloc), false;
-        if (few::fits && room_ < few::limit) {
-            if (room_ == 0) start_few(alloc);
-            else grow_few(alloc, few::room_after(room_));
-            if constexpr (pinned && !std_allocator<Allocator>) return prepare_few(alloc) || !small(); // It could have done nothing.
-            return false;
-        }
-        plant(alloc);
-        if constexpr (pinned && !std_allocator<Allocator>) if (small()) return prepare_few(alloc);
+        // Another allocator may use the container meanwhile, so that nothing or more was done.
+        constexpr bool again = pinned && !std_allocator<Allocator>;
+        do {
+            // In a pinned container an element that isn't listed yet can have a place.
+            if (pinned ? rest_ != nullptr : size_ < room_) [[likely]] return moves_soon(alloc), false;
+            if (few::fits && room_ == 0) {
+                if constexpr (pinned) if (const auto* code = starts_alone(alloc)) [[unlikely]] return code->prepare(*this, alloc);
+                start_few(alloc);
+                if constexpr (!again) return false;
+                continue;
+            }
+            // Here and not in becomes_alone(), so that it is one test.
+            if constexpr (pinned) if (few::fits ? few::alone(root_) : becomes_alone(alloc) != nullptr) [[unlikely]] return becomes_alone(alloc)->prepare(*this, alloc);
+            if (few::fits && room_ < few::limit) {
+                grow_few(alloc, few::room_after(room_));
+                if constexpr (!again) return false;
+            } else {
+                plant(alloc);
+                if constexpr (!again) return true;
+            }
+        } while (small());
         return true;
     }
+    // Whether there is no memory yet, and the first element will get a place in a block.
+    template<class Allocator>
+    bool blank(const Allocator& alloc) const noexcept requires(pinned) { return rest_ == nullptr && room_ == 0 && small() && !starts_alone(alloc); }
     // The first block. Its size is known when compiling, which makes this short.
     template<class Allocator>
     void start_few(const Allocator& alloc) {
@@ -847,13 +943,20 @@ public:
         nodes_ = b;
         room_ = static_cast<std::uint8_t>(room);
     }
-    template<class Allocator>
-    void grow_few(const Allocator& alloc, int room) requires(pinned) {
-        const int places = room - room_;
+    template<bool Alone = false, class Allocator>
+    VIBES_OUT_OF_LINE void grow_few(const Allocator& alloc, int room) requires(pinned) {
         const allocating<Allocator> now(*this);
-        void* b = few::allocate(alloc, room, places);
-        if (now.disturbed()) return few::block(b, room, places).deallocate(alloc);
-        few::fill(b, room, root_, room_, rest_);
+        void* b;
+        if constexpr (Alone) {
+            b = few::allocate_alone(alloc, room);
+            if (now.disturbed()) return few::alone_block(b, room).deallocate(alloc);
+            few::fill_alone(b, room, root_, room_, alone_code<Allocator>::all());
+        } else {
+            const int places = room - room_;
+            b = few::allocate(alloc, room, places);
+            if (now.disturbed()) return few::block(b, room, places).deallocate(alloc);
+            few::fill(b, room, root_, room_, rest_);
+        }
         const int n = static_cast<int>(size_);
         if (root_) {
             few::copy_keys(few::keys(b, room), few::keys(root_, room_), n);
@@ -868,6 +971,183 @@ public:
         room_ = static_cast<std::uint8_t>(room);
         seal();
         if constexpr (!std_allocator<Allocator>) note_change();
+    }
+
+    // The same with every element in memory of its own, for programs that use node handles.
+    // rest_ has free elements. A container decides when it
+    // gets its first memory, and its memory remembers that, so that moving or destroying a
+    // container without any takes no extra step.
+    bool alone() const noexcept requires(pinned) {
+        if (!small()) return rest().more.alone;
+        return root_ && few::alone(root_);
+    }
+    // What else such a container does differently. Its memory refers to this. See nodes::linked.
+    template<class Allocator>
+    struct alignas(8) alone_code {
+        bool (*prepare)(tree&, const Allocator&);
+        void (*expect)(tree&, const Allocator&, int room, std::size_t n);
+        void (*reserve)(tree&, const Allocator&);
+        void (*release)(tree&, const Allocator&, void (*end)(const Allocator&, link*)) noexcept;
+
+        static const alone_code* all() noexcept {
+            static constexpr alone_code code{
+                [](tree& t, const Allocator& alloc) { return t.prepare_alone(alloc, true); },
+                [](tree& t, const Allocator& alloc, int room, std::size_t n) {
+                    t.template grow_few<true>(alloc, room);
+                    t.expect_alone(alloc, n);
+                },
+                [](tree& t, const Allocator& alloc) { t.give_element(lone<typename few::element>::allocate(alloc)); },
+                [](tree& t, const Allocator& alloc, void (*end)(const Allocator&, link*)) noexcept { t.release_alone(alloc, end); }};
+            return &code;
+        }
+    };
+    template<class Allocator>
+    const alone_code<Allocator>* code_for(const Allocator&) const noexcept requires(pinned) {
+        return static_cast<const alone_code<Allocator>*>(small() ? few::code_of(root_) : rest().more.alone);
+    }
+    // Asked when it needs its first memory.
+    template<class Allocator>
+#if defined(__GNUC__)
+    [[gnu::always_inline]] // One load and one test, which take less than a call.
+#endif
+    static const alone_code<Allocator>* starts_alone(const Allocator&) noexcept requires(pinned) {
+        return static_cast<const alone_code<Allocator>*>(nodes::wanted_code<typename Layout::template nodes<Allocator>>());
+    }
+    // Asked when it needs more.
+    template<class Allocator>
+    const alone_code<Allocator>* becomes_alone(const Allocator& alloc) const noexcept requires(pinned) {
+        if (small() && room_ == 0) return starts_alone(alloc);
+        return alone() ? code_for(alloc) : nullptr;
+    }
+    // How many elements the small form has memory for. Whoever brings one or takes one away changes it.
+    int& made() noexcept requires(pinned) { return few::earlier_of(root_, room_).made; }
+    // As prepare_few(). Without fresh the element comes from elsewhere, and only needs a place
+    // in the list.
+    template<class Allocator>
+    VIBES_RARE bool prepare_alone(const Allocator& alloc, bool fresh) requires(pinned) {
+        using memory = lone<typename few::element>;
+        while (small()) {
+            if (rest_) {
+                if (!fresh) drop_spare(alloc);
+                return false;
+            }
+            if (room_ == 0 || made() == room_) {
+                if (few::fits && room_ < few::limit) grow_few<true>(alloc, few::room_after(room_));
+                else plant(alloc);
+            } else if (fresh) {
+                void* p = [&] {
+                    const allocating<Allocator> now(*this);
+                    return memory::allocate(alloc);
+                }();
+                if (small() && (rest_ || room_ == 0 || made() == room_)) memory::deallocate(alloc, p); // The allocator used the container.
+                else {
+                    if (small()) ++made();
+                    give_element(p);
+                }
+            } else return false;
+        }
+        return true;
+    }
+    // One free element fewer for each that comes from elsewhere. Otherwise a container that
+    // gets elements by merge() and erases them would keep the memory of all.
+    template<class Allocator>
+    void drop_spare(const Allocator& alloc) noexcept requires(pinned) {
+        free_place* spare = nullptr;
+        if (!small()) spare = rest().more.elements.one_free();
+        else if (rest_) {
+            spare = static_cast<free_place*>(take_element());
+            --made();
+        }
+        if (spare) lone<typename few::element>::deallocate(alloc, spare);
+    }
+    // Memory for the first n elements, of a container without any.
+    template<class Allocator>
+    VIBES_RARE void expect_alone(const Allocator& alloc, std::size_t n) requires(pinned) {
+        for (; n; --n) {
+            const allocating<Allocator> now(*this);
+            void* p = lone<typename few::element>::allocate(alloc);
+            if (now.disturbed()) return lone<typename few::element>::deallocate(alloc, p);
+            ++made();
+            give_element(p);
+        }
+    }
+    // end destroys an element, if that is still to be done.
+    template<class Allocator>
+    VIBES_RARE void release_alone(const Allocator& alloc, void (*end)(const Allocator&, link*)) noexcept requires(pinned) {
+        const auto free = [&](link* e) {
+            if (end) end(alloc, e);
+            lone<typename few::element>::deallocate(alloc, e);
+        };
+        if (small()) for (std::size_t i = 0; i < size_; ++i) free(list()[i]);
+        else {
+            cursor c;
+            for (bool more = first(c); more; more = next_leaf(c))
+                for (int i = 0; i < at(c.leaf).keys.count; ++i) free(at(c.leaf).items[i]);
+        }
+        remainder* r = small() ? nullptr : &rest();
+        void* blocks = r ? r->more.blocks : root_;
+        int room = r ? r->more.room : room_;
+        auto* spare = r ? r->more.elements.all_free() : static_cast<free_place*>(rest_);
+        forget();
+        lone<typename few::element>::deallocate_all(alloc, spare);
+        if (r) release_rest(alloc, *r);
+        while (blocks) {
+            const auto next = few::earlier_of(blocks, room);
+            few::alone_block(blocks, room).deallocate(alloc);
+            blocks = next.block;
+            room = next.room;
+        }
+    }
+    // Copy a few elements, given with their keys. This has no memory yet, so the places in its
+    // block can be used one after the other. make() puts a copy at a place, and may throw.
+    template<class Allocator, class Make>
+    void copy_few(const Allocator& alloc, link* const* from, const slot* keys, int n, Make make) requires(pinned) {
+        const int room = few::room_for(n);
+        void* b = few::allocate(alloc, room, room);
+        ::new (b) std::uintptr_t(0);
+        struct guard {
+            tree& t;
+            void* b;
+            int room, made = 0;
+            ~guard() { // The other places are free.
+                t.rest_ = nullptr;
+                for (int i = room; i > made; --i) t.rest_ = ::new (few::place(b, room, i - 1)) free_place{static_cast<free_place*>(t.rest_)};
+                t.root_ = b;
+                t.room_ = static_cast<std::uint8_t>(room);
+                t.size_ = static_cast<std::size_t>(made);
+                t.seal();
+            }
+        } done{*this, b, room};
+        void* home = few::tag(b, room);
+        do {
+            const int i = done.made;
+            link* e = make(few::place(b, room, i), from[i]);
+            e->home = home;
+            few::list(b)[i] = e;
+            if constexpr (few::has_keys) ::new (static_cast<void*>(few::keys(b, room) + i)) slot(keys[i]);
+        } while (++done.made < n);
+    }
+    // The same for one element. The compiler knows all places in its block.
+    template<class Allocator, class Make>
+    void copy_one(const Allocator& alloc, link* from, const slot* keys, Make make) requires(pinned) {
+        constexpr int room = few::rooms[0];
+        static_assert(room == 1);
+        struct guard {
+            const Allocator& alloc;
+            void* b;
+            ~guard() { if (b) few::block(b, room, room).deallocate(alloc); }
+        } made{alloc, few::allocate(alloc, room, room)};
+        link* e = make(few::place(made.b, room, 0), from);
+        void* b = std::exchange(made.b, nullptr);
+        ::new (b) std::uintptr_t(0);
+        e->home = few::tag(b, room);
+        few::list(b)[0] = e;
+        if constexpr (few::has_keys) ::new (static_cast<void*>(few::keys(b, room))) slot(*keys);
+        rest_ = nullptr;
+        root_ = b;
+        room_ = room;
+        size_ = 1;
+        seal();
     }
     // To element p. With one more than there are, to where it would go.
     void place(cursor& c, int p) const noexcept {
@@ -908,6 +1188,7 @@ public:
                 nodes.r = nullptr;
                 undo.made = nullptr;
                 link** from = root_ ? list() : nullptr;
+                r->more.alone = becomes_alone(alloc);
                 r->more.blocks = std::exchange(root_, null);
                 r->more.room = std::exchange(room_, std::uint8_t{0});
                 rest_ = r;
@@ -987,6 +1268,20 @@ public:
             ::new (static_cast<void*>(mapped + p)) typename few::Mapped(std::move(m));
         }
     }
+    // The same after start_few().
+    void insert_first(Key&& k, auto&& m) noexcept requires(!pinned) {
+        size_ = 1;
+        if constexpr (few::with_slots) ::new (static_cast<void*>(few::slots_of(nodes_))) typename few::slot(Layout::slot_of(k));
+        ::new (static_cast<void*>(few::keys(nodes_, few::first_room))) Key(std::move(k));
+        if constexpr (few::with_mapped) ::new (static_cast<void*>(few::mapped(nodes_, few::first_room))) typename few::Mapped(std::move(m));
+    }
+    void insert_first(link* e) noexcept requires(pinned) {
+        size_ = 1;
+        list()[0] = e;
+        seal();
+        if constexpr (few::has_keys) ::new (static_cast<void*>(few::keys(root_, few::first_room))) slot(Layout::slot_of(Layout::key_of(e)));
+        e->home = few::tag(root_, few::first_room);
+    }
     void insert_few(int p, link* e) noexcept requires(pinned) {
         const int n = static_cast<int>(size_++);
         // Shift a short numeric tail in one pass. The end marker has no key.
@@ -1028,20 +1323,34 @@ public:
     // After all others. Key and value are built in place. A temporary would be
     // written in parts and then read as a whole, which makes the CPU wait.
     template<class K, class M>
-    void append_few(K&& k, M&& m) requires(!pinned) {
-        const auto n = size_;
-        Key* key = few::keys(nodes_, room_) + n;
+    void append_few(K&& k, M&& m) requires(!pinned) { append_at(size_, room_, std::forward<K>(k), std::forward<M>(m), nullptr); }
+    // known points to the slot of the key, or is a nullptr. Its type isn't named here, since few needs complete elements.
+    template<class K, class M, class Known>
+    [[gnu::always_inline]] void append_at(std::size_t n, int room, K&& k, M&& m, [[maybe_unused]] Known known) {
+        Key* key = few::keys(nodes_, room) + n;
         ::new (static_cast<void*>(key)) Key(std::forward<K>(k));
         if constexpr (few::with_mapped) {
             struct guard {
                 Key* made;
                 ~guard() { if (made) std::destroy_at(made); }
             } undo{key};
-            ::new (static_cast<void*>(few::mapped(nodes_, room_) + n)) typename few::Mapped(std::forward<M>(m));
+            ::new (static_cast<void*>(few::mapped(nodes_, room) + n)) typename few::Mapped(std::forward<M>(m));
             undo.made = nullptr;
         }
-        if constexpr (few::with_slots) ::new (static_cast<void*>(few::slots_of(nodes_) + n)) typename few::slot(Layout::slot_of(*key));
-        ++size_;
+        if constexpr (few::with_slots) {
+            void* at = few::slots_of(nodes_) + n;
+            if constexpr (std::is_null_pointer_v<Known>) ::new (at) typename few::slot(Layout::slot_of(*key));
+            else ::new (at) typename few::slot(*known);
+        }
+        size_ = n + 1;
+    }
+    // The only element of o, into a container without memory. The compiler knows all places in the block.
+    template<class Allocator, class K, class M>
+    void append_one(const Allocator& alloc, const tree& o, K&& k, M&& m) requires(!pinned) {
+        constexpr int room = few::room_for(1);
+        nodes_ = few::allocate(alloc, room);
+        room_ = room; // If the rest throws, release() has to follow.
+        append_at(0, room, std::forward<K>(k), std::forward<M>(m), few::slots_of(o.nodes_));
     }
 #if defined(__clang__)
     // Otherwise even a single erase pays for a call and a variable gap.
@@ -1084,7 +1393,11 @@ public:
 
     // Raw memory for elements, in both forms.
     template<class Allocator>
-    void reserve_element(const Allocator& alloc) requires(pinned) { rest().more.elements.reserve(alloc); }
+    void reserve_element(const Allocator& alloc) requires(pinned) {
+        auto& more = rest().more;
+        if (more.elements.used_up()) [[unlikely]] if (more.alone) [[unlikely]] return code_for(alloc)->reserve(*this, alloc);
+        more.elements.reserve(alloc);
+    }
     void* take_element() noexcept requires(pinned) {
         if (!small()) return rest().more.elements.take();
         auto* place = static_cast<free_place*>(rest_);
@@ -1098,7 +1411,7 @@ public:
     // For n elements that come in order.
     template<class Allocator>
     void reserve_elements(const Allocator& alloc, std::size_t n) requires(pinned) {
-        rest().more.elements.reserve_all(alloc, n);
+        if (!rest().more.alone) [[likely]] rest().more.elements.reserve_all(alloc, n);
         rest().leaves.reserve(alloc, (n + capacity - 1) / capacity); // Ascending input fills them.
     }
 
@@ -1312,35 +1625,37 @@ private:
     // Child c.slot[h] was split. s separates it from right, its second half.
     VIBES_OUT_OF_LINE
     void add_child(const cursor& c, int h, slot s, item e, handle right) noexcept {
-        if (h == height_) {
-            const handle top = rest().inners.take();
-            inner& in = inner_at(top);
-            in.children[0] = root_;
-            set_parent(h, root_, top);
-            ++height_;
-            set_root(top, height_);
-            put_child(top, h, 0, s, e, right);
-            return;
+        // Not recursive, since GCC makes a copy of this for each of the first levels then.
+        for (; h != height_; ++h) {
+            const handle left = c.node[h];
+            inner& l = inner_at(left);
+            const int i = c.slot[h];
+            if (l.keys.count < capacity - 1) return put_child(left, h, i, s, e, right);
+            // 31 children: 16 stay, 15 move, and the separator between them goes up.
+            constexpr int keep = slots / 2, moved = capacity - keep;
+            const handle fresh = rest().inners.take();
+            inner& f = inner_at(fresh);
+            const slot up = l.keys[keep - 1];
+            const item up_item = l.items[keep - 1];
+            f.keys.take(0, l.keys, keep, moved - 1);
+            f.items.take(0, l.items, keep, moved - 1);
+            move_children(f, fresh, 0, l, keep, moved, h);
+            f.keys.count = moved - 1;
+            l.keys.count = keep - 1;
+            l.keys.pad(keep - 1);
+            if (i < keep) put_child(left, h, i, s, e, right);
+            else put_child(fresh, h, i - keep, s, e, right);
+            std::construct_at(&s, up); // Keys needn't be assignable, or do something else then.
+            e = up_item;
+            right = fresh;
         }
-        const handle left = c.node[h];
-        inner& l = inner_at(left);
-        const int i = c.slot[h];
-        if (l.keys.count < capacity - 1) return put_child(left, h, i, s, e, right);
-        // 31 children: 16 stay, 15 move, and the separator between them goes up.
-        constexpr int keep = slots / 2, moved = capacity - keep;
-        const handle fresh = rest().inners.take();
-        inner& f = inner_at(fresh);
-        const slot up = l.keys[keep - 1];
-        const item up_item = l.items[keep - 1];
-        f.keys.take(0, l.keys, keep, moved - 1);
-        f.items.take(0, l.items, keep, moved - 1);
-        move_children(f, fresh, 0, l, keep, moved, h);
-        f.keys.count = moved - 1;
-        l.keys.count = keep - 1;
-        l.keys.pad(keep - 1);
-        if (i < keep) put_child(left, h, i, s, e, right);
-        else put_child(fresh, h, i - keep, s, e, right);
-        add_child(c, h + 1, up, up_item, fresh);
+        const handle top = rest().inners.take();
+        inner& in = inner_at(top);
+        in.children[0] = root_;
+        set_parent(h, root_, top);
+        ++height_;
+        set_root(top, height_);
+        put_child(top, h, 0, s, e, right);
     }
     void put_child(handle n, int h, int i, slot s, item e, handle right) noexcept {
         inner& in = inner_at(n);

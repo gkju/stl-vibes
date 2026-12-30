@@ -10,7 +10,7 @@ ctest --test-dir build/pointers
 build/pointers/element-pointers -p <build folder of your program>
 ```
 
-Building it needs Clang and its development files: `clang-21`, `libclang-21-dev` and `llvm-21-dev` on Ubuntu 26.04. Versions 18 and 21 are tested. The program you check needs a `compile_commands.json`, which CMake writes with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`. For a few files without one, put the compiler's flags after `--`:
+Building it needs Clang and its development files: `clang-21`, `libclang-21-dev` and `llvm-21-dev` on Ubuntu 26.04. Versions 18 and 21 are tested. The program you check needs a `compile_commands.json`, which CMake writes with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`. A C++ command in it without `-std=` is read as C++20, whatever your compiler's default is. For a few files without one, put the compiler's flags after `--`:
 
 ```sh
 element-pointers one.cpp two.cpp -- -std=c++20 -Iinclude
@@ -30,7 +30,7 @@ main.cpp:6:5: note: used again here
 | `can be vibes::fastmap` | Every pointer, reference and iterator to an element was followed, and none is used after the container may have changed | A `fast` type |
 | `needs elements that stay in place` | One is, and the notes show where | `vibes::map`, `vibes::set` or the unordered versions, or change the code shown |
 | `may need elements that stay in place` | It could not be shown either way. The notes say why | The same. If you check the places in the notes, you can overrule it |
-| `has to stay in std` | The program calls `extract` or `merge`, which none of our containers have. Or the constructor or destructor of a value changes the same container while it is being changed | Stay with `std` |
+| `has to stay in std` | The program calls `extract` or `merge`. The `fast` types don't have them. In the others they work, but then every element gets memory of its own, and small containers are slower to build and copy than `std`'s. Or the constructor or destructor of a value changes the same container while it is being changed | Stay with `std` |
 
 "May" is common for containers that several threads use, that code from outside gets, or whose iterators are kept in members.
 
