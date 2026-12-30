@@ -1,6 +1,6 @@
 // The relaxed containers beside std and others. One build times one kind of container, given by TYPE.
 //   bench               every row, as name,nanoseconds
-//   bench ROW           one row
+//   bench ROW,ROW...    only these
 //   bench ROW SECONDS   one row for that long, for perf stat
 #include <algorithm>
 #include <array>
@@ -94,13 +94,17 @@ template<class S> constexpr bool has_order = has_iterators<S> && requires(S s, t
 
 double now() { return std::chrono::duration<double, std::nano>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 u64 sink;
-const char* only = nullptr;
+std::vector<std::string> only; // Empty for every row.
 double seconds = 0;
+// Whether a row that ends like this is wanted. Setting up large sets for nothing would take most of the time.
+bool wanted(const std::string& end) {
+    return only.empty() || std::ranges::any_of(only, [&](const std::string& row) { return row.ends_with(end); });
+}
 
 // f returns the time it took. Setting up isn't part of that.
 template<class F>
 void row(const std::string& name, std::size_t calls, F f) {
-    if (only && name != only) return;
+    if (!only.empty() && std::ranges::find(only, name) == only.end()) return;
     double best = 1e300;
     const double start = now(), enough = seconds ? seconds * 1e9 : 5e7;
     for (int i = 0; i < 3 || now() - start < enough; ++i) best = std::min(best, f());
@@ -121,6 +125,7 @@ void operations() {
     std::mt19937_64 r(7);
     for (const std::size_t n : {8u, 100u, 3000u, 100000u, 1000000u}) {
         const std::string end = "_" + std::to_string(n);
+        if (!wanted(end)) continue;
         const std::size_t sets = std::max<std::size_t>(1, 3000 / n), all = n * sets;
         std::vector<long> in(n), out(n);
         for (long& k : in) k = static_cast<long>(r());
@@ -250,6 +255,7 @@ template<class M, class K>
 void map_operations(const std::string& name, const std::vector<K>& keys, std::size_t n) {
     std::mt19937_64 r(9);
     const std::string end = "_" + std::to_string(n);
+    if (!wanted(end)) return;
     const std::size_t maps = std::max<std::size_t>(1, 3000 / n), all = n * maps;
     const std::vector<K> in(keys.begin(), keys.begin() + static_cast<long>(n)), out(keys.begin() + static_cast<long>(n), keys.begin() + static_cast<long>(2 * n));
     std::vector<K> asked = in, others = out; // Copies, so that strings don't lie in the order they are asked for.
@@ -359,10 +365,11 @@ template<class T>
 void programs() {
     for (const int n : {8, 60, 700}) for (const bool shuffled : {false, true}) {
         if (n == 8 && shuffled) continue;
+        const std::string end = std::string(shuffled ? "_shuffled_" : "_") + std::to_string(n);
+        if (!wanted(end)) continue;
         const mesh m = grid(n, shuffled);
         const int times = n == 8 ? 200 : 1;
         const std::size_t corners = m.triangles.size() * 3 * static_cast<std::size_t>(times);
-        const std::string end = std::string(shuffled ? "_shuffled_" : "_") + std::to_string(n);
         const auto repeat = [&](auto once) {
             return [&, once] {
                 return timed([&] {
@@ -457,7 +464,7 @@ void lives() {
         });
         std::vector<M> all(maps);
         for (M& m : all) for (const int k : keys) m.try_emplace(k, pair_of_doubles{1, 2});
-        row("map_find" + end, n * maps, [&] {
+        row("tiny_map_find" + end, n * maps, [&] {
             return timed([&] {
                 double sum = 0;
                 for (M& m : all) for (const int k : keys) if (const auto at = m.find(k); is_there(m, at)) sum += value_of(at).b;
@@ -483,7 +490,11 @@ void run() {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc > 1) only = argv[1];
+    if (argc > 1) for (const char* p = argv[1]; *p; p += *p == ',') {
+        const char* const end = p + std::strcspn(p, ",");
+        only.emplace_back(p, end);
+        p = end;
+    }
     if (argc > 2) seconds = std::atof(argv[2]);
     std::free(std::malloc(1 << 16)); // Or the first large block pays for tidying the heap.
     run<type>();
