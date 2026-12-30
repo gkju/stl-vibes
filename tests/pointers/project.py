@@ -73,8 +73,8 @@ class small:
     def text(self, file):
         return (self.folder / file).read_text()
 
-    def run(self, *args, cmake=True, start=(SWITCH,)):
-        r = subprocess.run([sys.executable, *start, self.folder, "--tool", o.tool, *args, *(["--", f"-DCMAKE_CXX_COMPILER={self.compiler}"] if cmake else [])], capture_output=True, text=True)
+    def run(self, *args, cmake=True, start=(SWITCH,), **env):
+        r = subprocess.run([sys.executable, *start, self.folder, "--tool", o.tool, *args, *(["--", f"-DCMAKE_CXX_COMPILER={self.compiler}"] if cmake else [])], capture_output=True, text=True, env={**os.environ, **env})
         self.output = r.stdout + r.stderr
         return r.returncode
 
@@ -355,20 +355,27 @@ def without_cmake(tmp):
     s.undo()
 
 
-# Random keys in a map in a class, which a table finds much faster than a tree, and one
-# set with too few calls to matter.
-HOT = """#include <cstdio>
+# A map with many calls in a class, and a set with too few calls to matter. Which type is
+# faster is fixed, because a busy computer can measure anything: VIBES_REPLAY_TIMES has the
+# results of the replay, and the program itself waits when WAITS holds. The switching tool
+# does not see that, because it does not define REAL.
+HOT = """#include <chrono>
+#include <cstdio>
 #include <map>
 #include <set>
+#include <thread>
 struct table { std::map<unsigned, unsigned> hot; };
 int main(int n, char**) {
+#ifdef REAL
+    if (std::is_same<decltype(table::hot), std::map<unsigned, unsigned>>::value == WAITS) std::this_thread::sleep_for(std::chrono::milliseconds(400));
+#endif
     table t;
     auto& hot = t.hot;
     std::set<int> cold;
     unsigned x = 1, sum = 0;
     const auto next = [&] { x ^= x << 13, x ^= x >> 17, x ^= x << 5; return x; };
-    for (int i = 0; i < 200000 / (n * n * n); ++i) hot[next()] = 1;
-    for (int i = 0; i < 2000000 / (n * n * n); ++i) if (const auto it = hot.lower_bound(next()); it != hot.end()) sum += it->first;
+    for (int i = 0; i < 2000 / n; ++i) hot[next()] = 1;
+    for (int i = 0; i < 20000 / n; ++i) if (const auto it = hot.lower_bound(next()); it != hot.end()) sum += it->first;
     for (int i = 0; i < 9; ++i) cold.insert(i);
     for (const auto& e : hot) sum = sum * 31 + e.first;
     std::printf("%u %zu\\n", sum, cold.size());
@@ -376,27 +383,39 @@ int main(int n, char**) {
 """
 
 
+TREES = "std=90,vibes=60,fast=50,"
+
+
 def profile_pays_off(tmp):
-    s = small(tmp, "profile", **{"main.cpp": HOT})
-    if s.run("--profile", "{build}/small") or "Nothing changes" in s.output:
+    s = small(tmp, "profile", **{"main.cpp": HOT.replace("WAITS", "true")})
+    if s.run("--profile", "{build}/small", VIBES_REPLAY_TIMES=TREES + "uniform<>=30,dense<>=46,quantiles<fit>=20") or "Nothing changes" in s.output:
         return s.expect("fails", False)
     s.expect("does not name the map", 'vibes::tuned_map<"table::hot", unsigned, unsigned> hot' in s.text("main.cpp"))
     s.expect("is not compiled with the choice", all(bool(re.search(rb"4dist\d", (s.work / which / "small").read_bytes())) == (which == "switched") for which in ("recording", "switched"))) # In the names of functions.
     s.expect("gives the set a choice", "vibes::fastset<int> cold" in s.text("main.cpp"))
-    s.expect("does not say so", "main.cpp:4: table::hot: vibes::distmap with " in s.output and "CHANGED" not in s.output)
+    s.expect("does not say so", "main.cpp:6: table::hot: vibes::distmap with vibes::dist::quantiles<keys_of_table__hot>, 4.50 times the speed of std" in s.output and "CHANGED" not in s.output)
     s.undo()
 
 
+def profile_is_slower(tmp):
+    s = small(tmp, "profile_slower", **{"main.cpp": HOT.replace("WAITS", "false")})
+    s.expect("does not fail", s.run("--profile", "{build}/small", VIBES_REPLAY_TIMES=TREES + "uniform<>=30") != 0 and "vibes::distmap with vibes::dist::uniform<>, 3.00 times" in s.output)
+    s.expect("does not bring back the same files", s.state() == s.before and "The profile does not pay off" in s.output)
+
+
 def profile_does_not_pay_off(tmp):
-    s = small(tmp, "profile_without_gain", **{"main.cpp": HOT})
-    s.expect("fails", s.run("--profile", "{build}/small 1 2 3 4 5 6 7 8 9 1 2 3 4 5 6 7 8 9") == 0) # Few calls.
-    s.expect("changes something", s.state() == s.before and "Nothing changes" in s.output)
+    s = small(tmp, "profile_without_gain", **{"main.cpp": HOT.replace("WAITS", "false")})
+    few = " 1" * 40 # Arguments, for a run with few calls.
+    for what, command, times in ("few calls", "{build}/small" + few, TREES + "uniform<>=1"), ("a tree that is almost as fast", "{build}/small", TREES + "uniform<>=46"):
+        s.expect(f"fails with {what}", s.run("--profile", command, VIBES_REPLAY_TIMES=times) == 0)
+        s.expect(f"changes something with {what}", s.state() == s.before and "Nothing changes" in s.output)
     s.expect("does not fail with a wrong command", s.run("--profile", "{build}/small && test -z $VIBES_TRACE") != 0 and s.state() == s.before and "while recording" in s.output)
 
 
 def profile(tmp):
     # One after the other, because the first one builds tools/profile.
     profile_pays_off(tmp)
+    profile_is_slower(tmp)
     profile_does_not_pay_off(tmp)
 
 
