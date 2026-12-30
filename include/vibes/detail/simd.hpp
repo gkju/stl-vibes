@@ -78,9 +78,14 @@ constexpr bool use_blocks(I first, I last) {
 
 // Kernels that can finish on a masked vector pay off before a vector is full.
 template<class I>
-constexpr bool use_lanes(I first, I last) {
-    return !std::is_constant_evaluated() && last - first >= 8;
+constexpr bool use_lanes(I first, I last, std::iter_difference_t<I> least = 8) {
+    return !std::is_constant_evaluated() && last - first >= least;
 }
+
+// Loops that write one output per element and have no branch on the data take the host
+// about a cycle per element. A caller who reads the output at once also waits for a masked
+// store. From here on vector code pays for both.
+inline constexpr std::ptrdiff_t output_start = 16;
 
 // Low 'n' bits, with 1 <= n <= 64.
 inline bits active(std::size_t n) { return ~bits{0} >> (64 - n); }

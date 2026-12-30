@@ -38,9 +38,9 @@ constexpr I search_if(I first, I last, P pred) {
             return first + scan<Invert>(std::to_address(first), last - first, pred);
     }
 #endif
-    for (; first != last; ++first)
-        if (static_cast<bool>(pred(*first)) != Invert) break;
-    return first;
+    // The host's loop is unrolled, and up to twice as fast as a plain one.
+    if constexpr (Invert) return std::find_if_not(first, last, std::move(pred));
+    else return std::find_if(first, last, std::move(pred));
 }
 
 } // namespace detail
@@ -401,7 +401,7 @@ constexpr void replace_if(I first, I last, P pred, const T& value) {
 #if VIBES_AVX512
     // Compilers do as well on 32 and 64 bits, and better on short ranges.
     if constexpr (detail::bound_comparison<I, P> && std::same_as<T, std::iter_value_t<I>> && sizeof(T) < 4) {
-        if (detail::use_lanes(first, last) &&
+        if (detail::use_lanes(first, last, detail::output_start) &&
             !detail::aliases(value, std::to_address(first), last - first))
             return detail::replace_matches(std::to_address(first), last - first, pred, value);
     }
@@ -416,7 +416,7 @@ constexpr void replace(I first, I last, const T& before, const T& after) {
     if constexpr (detail::keyed_range<I, T> && !(std::same_as<T, std::iter_value_t<I>> && sizeof(T) >= 4)) {
         // The new value is converted once. Both may live inside the range.
         std::iter_value_t<I> key;
-        if (detail::use_lanes(first, last) &&
+        if (detail::use_lanes(first, last, detail::output_start) &&
             !detail::aliases(before, std::to_address(first), last - first) &&
             !detail::aliases(after, std::to_address(first), last - first)) {
             if (detail::exact_key(before, key))
@@ -437,14 +437,6 @@ constexpr O copy(I first, I last, O out) {
 
 template<class I, class T>
 constexpr void fill(I first, I last, const T& value) {
-#if VIBES_AVX512
-    if constexpr (detail::lane_range<I> && std::same_as<T, std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last)) {
-            detail::generate_blocks<false>(std::to_address(first), last - first, value);
-            return;
-        }
-    }
-#endif
     std::fill(first, last, value);
 }
 
@@ -458,7 +450,7 @@ template<class I, class O, class F>
 constexpr O transform(I first, I last, O out, F f) {
 #if VIBES_AVX512
     if constexpr (detail::same_lanes<I, O> && detail::unary_operation<std::iter_value_t<I>, F>) {
-        if (detail::use_lanes(first, last) &&
+        if (detail::use_lanes(first, last, detail::output_start) &&
             !detail::writes_ahead(std::to_address(first), std::to_address(out), last - first)) {
             detail::transform_blocks<std::iter_value_t<I>, F>(std::to_address(first), std::to_address(out), last - first);
             return out + (last - first);
@@ -474,7 +466,7 @@ constexpr O transform(I first, I last, J second, O out, F f) {
 #if VIBES_AVX512
     if constexpr (detail::same_lanes<I, J> && detail::same_lanes<I, O> &&
                   detail::lane_operation<std::iter_value_t<I>, F>) {
-        if (detail::use_lanes(first, last)) {
+        if (detail::use_lanes(first, last, detail::output_start)) {
             const auto n = last - first;
             auto* p = std::to_address(out);
             if (!detail::writes_ahead(std::to_address(first), p, n) &&
@@ -492,14 +484,7 @@ constexpr O transform(I first, I last, J second, O out, F f) {
 
 template<class O, class Size, class T>
 constexpr O fill_n(O out, Size count, const T& value) {
-    if constexpr (detail::lane_range<O> && std::integral<Size>) {
-        if (count <= 0) return out;
-        const auto end = out + static_cast<std::iter_difference_t<O>>(count);
-        vibes::fill(out, end, value);
-        return end;
-    } else {
-        return std::fill_n(out, count, value);
-    }
+    return std::fill_n(out, count, value);
 }
 
 template<class I>
@@ -566,7 +551,7 @@ constexpr O replace_copy_if(I first, I last, O out, P pred, const T& value) {
 #if VIBES_AVX512
     if constexpr (detail::same_lanes<I, O> && detail::bound_comparison<I, P> &&
                   std::same_as<T, std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last) && !detail::aliases(value, std::to_address(out), last - first)) {
+        if (detail::use_lanes(first, last, detail::output_start) && !detail::aliases(value, std::to_address(out), last - first)) {
             detail::replace_to(std::to_address(first), last - first, std::to_address(out), pred, value);
             return out + (last - first);
         }
@@ -579,7 +564,7 @@ template<class I, class O, class T>
 constexpr O replace_copy(I first, I last, O out, const T& before, const T& after) {
 #if VIBES_AVX512
     if constexpr (detail::same_lanes<I, O> && std::same_as<T, std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last) && !detail::aliases(before, std::to_address(out), last - first))
+        if (detail::use_lanes(first, last, detail::output_start) && !detail::aliases(before, std::to_address(out), last - first))
             return vibes::replace_copy_if(first, last, out, equal_to{before}, after);
     }
 #endif

@@ -109,21 +109,18 @@ void transform_blocks(const T* a, const T* b, T* out, std::size_t n) {
     }
 }
 
-template<bool Increment, class T>
-void generate_blocks(T* out, std::size_t n, T first) {
-    auto x = broadcast(first);
-    if constexpr (Increment) {
-        alignas(64) static constexpr auto offsets = [] {
-            std::array<T, width<T>> v{};
-            for (std::size_t j = 0; j < v.size(); ++j) v[j] = static_cast<T>(j);
-            return v;
-        }();
-        x = add_lanes<T>(x, _mm512_load_si512(offsets.data()));
-    }
+template<class T>
+void count_up(T* out, std::size_t n, T first) {
+    alignas(64) static constexpr auto offsets = [] {
+        std::array<T, width<T>> v{};
+        for (std::size_t j = 0; j < v.size(); ++j) v[j] = static_cast<T>(j);
+        return v;
+    }();
+    auto x = add_lanes<T>(broadcast(first), _mm512_load_si512(offsets.data()));
     std::size_t i = 0;
     for (; n - i >= width<T>; i += width<T>) {
         _mm512_storeu_si512(out + i, x);
-        if constexpr (Increment) x = add_lanes<T>(x, broadcast(static_cast<T>(width<T>)));
+        x = add_lanes<T>(x, broadcast(static_cast<T>(width<T>)));
     }
     if (i != n) masked_store(out + i, active(n - i), x);
 }
