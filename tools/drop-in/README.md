@@ -56,7 +56,7 @@ What no check sees: plugins loaded with `dlopen` that were built without us, a p
 - **Keys that are changed in place.** Our `map` and `set` keep copies of keys for searching. If a program changes a key inside the container, for example with `const_cast`, a search still finds the old one, even if the order stays the same.
 - **Orders that aren't valid**, such as `<=` or `double` keys with NaN. These are errors with `std` too, but the results differ.
 - **`-ffast-math`.** It makes the CPU treat numbers too small for full precision (denormals) as zero. Our sorts and merges move numbers with floating-point instructions, so they can turn them into zeros. `std` usually keeps them.
-- **Elements that insert into their own container** from their constructor, as in `cache.try_emplace(n, n)` whose element calls `cache.try_emplace(n - 1, n - 1)`. With `std` this works. With our `map` and `set` it corrupts memory, so use `--keep=map,set`.
+- **Elements that swap or move the container they are in**, or move elements into it, from their own constructor or destructor. That can corrupt memory. Adding, erasing, clearing and looking up from there works, as in a cache whose elements add the ones they depend on. The [wiki](../../wiki/bminus.md) has the exact rules. Our `fast` types allow none of this, but this command never uses them.
 
 ## How it works
 

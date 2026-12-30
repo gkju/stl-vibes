@@ -980,6 +980,9 @@ private:
 // each one holds a copy of its key. As in std, *it refers to the element, but
 // also only until the next insertion, erasure or reserve(). For a map, *it is a
 // pair of references. So `auto e = *it` is no copy, and value_of(*it) is one.
+//
+// Keys and values must not change the container from their own constructors or
+// destructors. vibes::unordered_set and unordered_map allow that.
 template<class Key, class Hash = std::hash<Key>, class Equal = std::equal_to<Key>, class Allocator = std::allocator<Key>>
 using fast_unordered_set = detail::hashing::fast_table<Key, void, Hash, Equal, Allocator>;
 
