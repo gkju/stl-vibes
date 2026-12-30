@@ -2,14 +2,23 @@
 
 // Makes a command written for GCC work with Clang.
 
+#include <clang/Driver/Driver.h>
 #include <clang/Driver/Options.h>
+#include <clang/Driver/Types.h>
 #include <llvm/Option/ArgList.h>
 #include <llvm/Option/OptTable.h>
 #include <llvm/Support/Path.h>
 #include <llvm/TargetParser/X86TargetParser.h>
 
+#include <algorithm>
 #include <string>
 #include <vector>
+
+// Adds options, before the -- that some commands have in front of the file. Clang's library
+// writes one itself for a file that is not in compile_commands.json, such as a header.
+inline void add(std::vector<std::string>& args, const std::vector<std::string>& more) {
+    args.insert(std::find(args.begin(), args.end(), "--"), more.begin(), more.end());
+}
 
 inline std::vector<std::string> for_clang(const std::vector<std::string>& args) {
     std::vector<std::string> r;
@@ -41,25 +50,30 @@ inline std::vector<std::string> for_clang(const std::vector<std::string>& args) 
         r = std::move(known);
     }
     // Every GCC has this on. Clang does from version 19.
-    r.push_back("-fsized-deallocation");
-    r.push_back("-Qunused-arguments");
+    add(r, {"-fsized-deallocation", "-Qunused-arguments"});
     return r;
 }
 
 // C++20 for a command that leaves the standard to the compiler. CMake writes no -std if that
 // is C++20 already, as in GCC 16, but Clang's own default is older.
 inline std::vector<std::string> with_standard(std::vector<std::string> args, llvm::StringRef file) {
+    namespace options = clang::driver::options;
+    namespace types = clang::driver::types;
     if (args.empty()) return args;
-    // Like the compiler: g++ also reads .c as C++, and -x goes before the name of the file.
-    bool c = file.ends_with(".c") && !llvm::sys::path::filename(args[0]).contains("++");
-    for (std::size_t i = 1; i < args.size(); ++i) {
-        const llvm::StringRef a = args[i];
-        if (a.starts_with("-std=") || a.starts_with("--std") || a == "-ansi") return args;
-        if (a.starts_with("-x")) {
-            const llvm::StringRef language = a.size() > 2 ? a.substr(2) : i + 1 < args.size() ? llvm::StringRef(args[i + 1]) : "";
-            c = !language.starts_with("c++");
-        }
+    std::vector<const char*> list;
+    for (std::size_t i = 1; i < args.size(); ++i) list.push_back(args[i].c_str());
+    unsigned missing = 0, count = 0;
+    const auto parsed = clang::driver::getDriverOptTable().ParseArgs(list, missing, count);
+    if (parsed.hasArg(options::OPT_std_EQ, options::OPT_ansi)) return args;
+    auto named = types::lookupTypeForExtension(llvm::sys::path::extension(file).ltrim('.'));
+    if (clang::driver::getDriverMode(args[0], list) == "g++") named = types::lookupCXXTypeForCType(named); // g++ also reads .c as C++.
+    auto type = named;
+    for (const llvm::opt::Arg* a : parsed.filtered(options::OPT_x, options::OPT_INPUT)) {
+        const llvm::StringRef value = a->getValue();
+        if (a->getOption().matches(options::OPT_x)) type = value == "none" ? named : types::lookupTypeForTypeSpecifier(a->getValue());
+        else if (llvm::sys::path::filename(value) == llvm::sys::path::filename(file)) break; // An -x after the file isn't for it.
     }
-    if (!c) args.push_back("-std=gnu++20");
+    // In front, because the file may come after a --.
+    if (type != types::TY_INVALID && types::isCXX(type)) args.insert(args.begin() + 1, "-std=gnu++20");
     return args;
 }

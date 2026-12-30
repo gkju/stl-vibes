@@ -110,15 +110,23 @@ files = {
     "plain.c": ("cc", [], "int class(int new) { return new; }\n"),
     "forced.cpp": ("c++", ["-x", "c"], "int class(int new) { return new; }\n"),
     "really.c": ("/usr/bin/g++-16", [], "#include <bit>\n#include <set>\nstd::set<std::endian> really;\n"),
+    "mode.c": ("clang", ["--driver-mode=g++"], "#include <bit>\n#include <set>\nstd::set<std::endian> mode;\n"),
+    "none.cpp": ("c++", ["-x", "none"], "#include <bit>\n#include <set>\nstd::set<std::endian> none;\n"),
+    "dashes.cpp": ("c++", [], "#include <bit>\n#include <set>\nstd::set<std::endian> dashes;\n"),
+    "objective.m": ("clang", [], "int class(int new) { return new; }\n"),
 }
 with tempfile.TemporaryDirectory() as tmp:
     for name, (_, _, text) in files.items():
         Path(tmp, name).write_text(text, encoding="utf-8")
-    commands = [{"directory": tmp, "file": f, "arguments": [compiler, *more, *(x for x in flags if not x.startswith("-std=")), "-c", f]} for f, (compiler, more, _) in files.items()]
+    commands = [{"directory": tmp, "file": f, "arguments": [compiler, *more, *(x for x in flags if not x.startswith("-std=")), "-c", *(["--"] if f == "dashes.cpp" else []), f]} for f, (compiler, more, _) in files.items()]
     Path(tmp, "compile_commands.json").write_text(json.dumps(commands), encoding="utf-8")
     got = {c["name"]: c["verdict"] for c in json.loads(run(tmp, "-p", tmp))}
-    check("Commands without a standard", {"s": "fast", "old": "fast", "really": "fast"}, got)
-answers += 3
+    check("Commands without a standard", {"s": "fast", "old": "fast", "really": "fast", "mode": "fast", "none": "fast", "dashes": "fast"}, got)
+    # A header is not in compile_commands.json. Clang's library then writes a command with a --.
+    Path(tmp, "new.hpp").write_text("#include <bit>\n#include <set>\ninline bool f() { std::set<std::endian> inside; return inside.empty(); }\n", encoding="utf-8")
+    got = {c["name"]: c["verdict"] for c in json.loads(run(tmp, "-p", tmp, Path(tmp, "new.hpp")))}
+    check("A header without a command", {"inside": "fast"}, got)
+answers += 7
 
 # Long chains and deep nesting. Each of these took twice as long with every link once.
 library = """
