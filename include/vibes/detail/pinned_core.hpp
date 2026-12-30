@@ -367,7 +367,7 @@ public:
     ~pinned_core() { clear(); }
 
     pinned_core& operator=(const pinned_core& o) {
-        if (this == std::addressof(o)) return *this;
+        if (this == std::addressof(o) || refill(o)) return *this;
         clear();
         if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) alloc_ = o.alloc_;
         comp_ = o.comp_;
@@ -1253,6 +1253,33 @@ protected:
             } else if (o.tree_.small()) for (size_type i = 0; i < o.size(); ++i) add(o.tree_.list()[i]);
             else for (auto it = o.begin(); it != o.end(); ++it) add(it.item_);
         } else append_many(o, value);
+    }
+    // Become a copy of o in the memory that is there, as std does, if that fits.
+    bool refill(const pinned_core& o) {
+        if constexpr (!few::fits || !std::is_nothrow_copy_assignable_v<Compare>) return false;
+        else {
+            if (!tree_.can_refill(o.tree_)) return false;
+            if constexpr (!calm()) if (tree_.restless()) [[unlikely]] return false;
+            if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) {
+                if (!same_alloc(o)) return false;
+                alloc_ = o.alloc_;
+            }
+            const auto end = [&](link* e) { alloc_traits::destroy(alloc_, std::addressof(static_cast<element*>(e)->value)); };
+            comp_ = o.comp_;
+            if constexpr (calm()) {
+                tree_.refill(o.tree_.list(), o.tree_.few_keys(), static_cast<int>(o.size()), [&](void* place, link* e) -> link* {
+                    auto* made = ::new (place) element;
+                    alloc_traits::construct(alloc_, std::addressof(made->value), std::as_const(static_cast<element*>(e)->value));
+                    return made;
+                }, end);
+            } else {
+                for (size_type i = 0, n = size(); i < n; ++i) end(tree_.list()[i]);
+                tree_.keep_block();
+                if (!tree_.can_refill(o.tree_)) [[unlikely]] clear(); // Destroying the elements changed o.
+                append_copy(o);
+            }
+            return true;
+        }
     }
     // Copying these doesn't run the user's code. This container has no memory yet.
     template<class Values>
