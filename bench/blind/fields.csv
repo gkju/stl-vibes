@@ -105,7 +105,7 @@ numeric and scientific,6875,openturns,1.26-4ubuntu1,openturns.github.io,423744,0
 numeric and scientific,6893,labplot,2.12.1-5build1,kde.org,227273,0.96,0.26,no,hardly uses the STL
 numeric and scientific,7020,persalys,19.1+ds-2build1,persalys.fr,95261,0.86,0.86,no,"graphical program, no benchmark"
 numeric and scientific,7066,gromacs,2025.4-1,gromacs,746603,0.96,,no,size or share of C++
-numeric and scientific,7172,llama.cpp,8681+dfsg-1,llama.cpp,313224,0.74,1.79,yes,own benchmark that needs no model
+numeric and scientific,7172,llama.cpp,8681+dfsg-1,llama.cpp,313224,0.74,1.79,no,"no running workload: the package leaves out the kernels that its benchmark times, and inference needs a model"
 numeric and scientific,7223,ubertooth,2018.12.R1-5.2ubuntu2,ubertooth.sourceforge.net,2595,0.09,,no,size or share of C++
 numeric and scientific,7256,condor,25.6.1+dfsg-1,condor,631761,0.85,,no,size or share of C++
 numeric and scientific,7324,rkward,0.8.2-1,rkward,56701,0.88,0.07,no,hardly uses the STL
@@ -133,3 +133,12 @@ graphics and geometry,6182,netgen,6.2.2601+dfsg1-3ubuntu1,github.com/ngsolve,195
 numeric and scientific,9104,gmt,6.6.0+dfsg-1build2,hawaii.edu,0,0.00,,no,size or share of C++
 numeric and scientific,9343,molequeue,0.9.0-3,molequeue,28992,0.98,0.00,no,hardly uses the STL
 numeric and scientific,9380,bamtools,2.5.3+dfsg-1,bamtools,26027,1.00,3.46,yes,sorts and filters BAM files
+numeric and scientific,9581,siril,1.4.0~rc2-1build1,siril.org,15334,0.07,,no,size or share of C++
+numeric and scientific,9661,hdf5-filter-plugin,0.0~git20221111.49e3b65-7,hdf5-filter-plugin,1340,0.06,,no,size or share of C++
+numeric and scientific,9693,hdf5-blosc,1.0.1-2,hdf5-blosc,0,0.00,,no,size or share of C++
+numeric and scientific,9758,rdkit,202503.6-4,rdkit,472063,0.81,3.63,no,"a library whose one benchmark file is not part of its build, and whose timing scripts are in Python"
+numeric and scientific,9834,hyphy,2.5.69+dfsg-2,hyphy,96203,1.00,0.04,no,hardly uses the STL
+numeric and scientific,9856,lxi-tools,2.8-1build1,lxi-tools.github.io,0,0.00,,no,size or share of C++
+numeric and scientific,9985,neuron,8.2.6-3build1,yale.edu,183252,0.59,0.43,no,hardly uses the STL
+numeric and scientific,10039,qmapshack,1.20.0-1,qmapshack,101850,0.37,,no,size or share of C++
+numeric and scientific,10171,getdp,3.5.0+dfsg1-5build3,geuz.org,104033,0.93,1.42,yes,solves the finite element problem that comes with it

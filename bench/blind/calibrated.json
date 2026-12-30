@@ -5249,5 +5249,97 @@
   }
  ],
  "netgen": [],
- "llama.cpp": []
+ "llama.cpp": [],
+ "proj": [
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {
+    "PROJ_DATA": "/study/build/data"
+   },
+   "name": "bench_proj_trans",
+   "commands": [
+    [
+     "/study/build/bin/bench_proj_trans",
+     "-s",
+     "EPSG:4326",
+     "-t",
+     "EPSG:32631",
+     "49",
+     "2"
+    ]
+   ],
+   "repeat": 3
+  }
+ ],
+ "ldc": [
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "ldc2 unicode_tables.d",
+   "commands": [
+    [
+     "/study/build/bin/ldc2",
+     "-conf=",
+     "-O",
+     "-c",
+     "-I/study/src/runtime/druntime/src",
+     "-I/study/src/runtime/phobos",
+     "/study/src/runtime/phobos/std/internal/unicode_tables.d",
+     "-of=/study/scratch/out.o"
+    ]
+   ],
+   "repeat": 15
+  },
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "ldc2 systime.d",
+   "commands": [
+    [
+     "/study/build/bin/ldc2",
+     "-conf=",
+     "-O",
+     "-c",
+     "-I/study/src/runtime/druntime/src",
+     "-I/study/src/runtime/phobos",
+     "/study/src/runtime/phobos/std/datetime/systime.d",
+     "-of=/study/scratch/out.o"
+    ]
+   ]
+  },
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "ldc2 date.d",
+   "commands": [
+    [
+     "/study/build/bin/ldc2",
+     "-conf=",
+     "-O",
+     "-c",
+     "-I/study/src/runtime/druntime/src",
+     "-I/study/src/runtime/phobos",
+     "/study/src/runtime/phobos/std/datetime/date.d",
+     "-of=/study/scratch/out.o"
+    ]
+   ]
+  }
+ ]
 }

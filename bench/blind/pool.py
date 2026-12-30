@@ -33,8 +33,10 @@ def steps(work, package, commit):
     builds, switched = known.get('builds', {}), known.get('switched', {}) if known.get('switched_with') == commit else {}
     if 'outcome' in known or known.get('profile', {}).get('fails'):
         return []
-    if builds.get('original-v3', {}).get('result') != 'ok' or 'dropped' not in known:
+    if builds.get('original-v3', {}).get('result') != 'ok':
         return [('candidate', package)]
+    if 'dropped' not in known:
+        return [('calibrate', package)]
     found = [('profile', package)] if 'profile' not in known else [] if 'tests' in builds['original-v3'] else [('build', package, 'original-v3')]
     found += [('build', package, f'cxx20-{target}') for target in study.TARGETS if f'cxx20-{target}' not in builds]
     if builds.get('cxx20-v3', {}).get('result') == 'ok':
@@ -66,7 +68,8 @@ def main():
     environment = os.environ | {'STUDY_JOBSERVER': str(pipe), 'STUDY_JOBS': '6'}
     running, done, cpus = {}, set(), None
     (work.work / 'pool-runs').touch() # batch.py leaves it a turn between its own.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit('stopped'))
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, lambda *_: sys.exit('stopped'))
     os.nice(19)
 
     def take_back(): # Tokens that nobody uses.
@@ -109,7 +112,7 @@ def main():
             found = [step for package in packages for step in steps(work, package, commit)]
             known = {package for package in packages if 'profile' in work.state(package)}
             ready = [step for step in found if step[0] != 'profile' and step not in done and step not in running.values()]
-            ready.sort(key=lambda step: 0 if step[1] in known else 1 if step[0] == 'candidate' else 2) # Otherwise in the order of the packages.
+            ready.sort(key=lambda step: 0 if step[1] in known or step[0] == 'calibrate' else 1 if step[0] == 'candidate' else 2) # Otherwise in the order of the packages.
             if not running and not ready:
                 study.turn.give()
                 if all(step in done for step in found):

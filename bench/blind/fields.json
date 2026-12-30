@@ -225,7 +225,8 @@
     ],
     "count": 3,
     "environment": {
-     "NETGENDIR": "/study/build/ng"
+     "NETGENDIR": "/study/src/ng",
+     "LD_LIBRARY_PATH": "/study/build"
     }
    }
   ]
@@ -359,18 +360,6 @@
    }
   ]
  },
- "llama.cpp": {
-  "kind": "C",
-  "options": [
-   "-DLLAMA_USE_SYSTEM_GGML=ON"
-  ],
-  "jobs": [
-   {
-    "program": "test-quantize-perf",
-    "args": []
-   }
-  ]
- },
  "bamtools": {
   "kind": "C",
   "setup": [
@@ -399,6 +388,25 @@
      "/study/inputs/big.bam",
      "-out",
      "/study/scratch/out.bam"
+    ]
+   }
+  ]
+ },
+ "getdp": {
+  "kind": "C",
+  "jobs": [
+   {
+    "program": "getdp",
+    "args": [
+     "/study/src/examples/magnet.pro",
+     "-name",
+     "/study/scratch/magnet",
+     "-msh",
+     "/study/src/examples/magnet.msh",
+     "-solve",
+     "#1",
+     "-pos",
+     "#1"
     ]
    }
   ]
