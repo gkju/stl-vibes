@@ -93,7 +93,7 @@ template<class C> void same(const C& a, const C& b) {
         const auto at = b.find(*k);
         CHECK(at != b.end() && *at == v && std::addressof(*at) != std::addressof(v));
     }
-    if (a.size() <= 32) CHECK(std::equal(a.begin(), a.end(), b.begin(), b.end())); // In the same order.
+    CHECK(std::equal(a.begin(), a.end(), b.begin(), b.end())); // In the same order.
 }
 template<class C> void change(C& c) {
     using K = typename C::key_type;
@@ -110,7 +110,7 @@ template<class C> void change(C& c) {
 template<class C> void copies() {
     const long before = in_use;
     for (int round = 0; round < 1500; ++round) {
-        const auto size = [] { return below(3) ? below(12) : below(150); };
+        const auto size = [&] { return below(3) ? below(12) : below(round % 8 ? 150 : 700); };
         C a = some<C>(size());
         const C first = a;
         same(a, first);
@@ -133,8 +133,17 @@ template<class C> void copies() {
         C c = first;
         change(c);
     }
+    for (std::size_t n : {4000, 5000, 9000}) { // Many blocks, some with gaps.
+        const C a = some<C>(n);
+        const C b(a);
+        same(a, b);
+        C c = some<C>(n / 2);
+        c = a;
+        same(a, c);
+        change(c);
+    }
     // Each time one more allocation works, until the whole copy does.
-    for (std::size_t n : {1, 2, 4, 5, 13, 40, 64, 65, 100}) for (int round = 0; round < 12; ++round) {
+    for (std::size_t n : {1, 2, 4, 5, 13, 40, 64, 65, 100, 300}) for (int round = 0; round < 12; ++round) {
         const C a = some<C>(n);
         for (long limit = 0;; ++limit) {
             C b = some<C>(round % 3 ? below(20) : n);

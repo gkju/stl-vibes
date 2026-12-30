@@ -280,6 +280,20 @@ public:
         first_ = last_ = b;
         open_ = live == b->full ? nullptr : b;
     }
+    // For a larger copy: takes out all blocks that have elements and frees the others.
+    template<class A>
+    block* take_blocks(const A& alloc) noexcept {
+        if (spare_) deallocate(alloc, spare_);
+        if (open_ && !open_->live) deallocate(alloc, open_);
+        return std::exchange(*this, arena()).first_;
+    }
+    void add_last(block* b) noexcept {
+        b->next = nullptr;
+        b->prev = last_;
+        (last_ ? last_->next : first_) = b;
+        last_ = b;
+    }
+    void open_all() noexcept { for (block* b = first_; b; b = b->next) if (b->live != b->full) open(b); }
     template<class A>
     static void give_back_block(const A& alloc, block* b) noexcept { deallocate(alloc, b); }
     static constexpr std::size_t most_in_block() noexcept { return most(); }
@@ -611,7 +625,7 @@ public:
     stable_table& operator=(const stable_table& o) {
         if (this == std::addressof(o)) return *this;
         if constexpr (!busy() && std::is_nothrow_copy_assignable_v<Hash> && std::is_nothrow_copy_assignable_v<Equal>) {
-            if (copy_as_it_is(o)) {
+            if (copy_as_it_is(o) || copy_blocks(o)) {
                 hash_ = o.hash_;
                 equal_ = o.equal_;
                 return *this;
@@ -1599,22 +1613,21 @@ private:
     }
 
     void copy_elements(const stable_table& o) {
-        if constexpr (!busy()) if (copy_as_it_is(o)) return;
+        if constexpr (!busy()) if (copy_as_it_is(o) || copy_blocks(o)) return;
         take_elements(o, [](const value_type& v) -> const value_type& { return v; });
     }
+    static std::size_t width(const block* b) noexcept { return static_cast<std::size_t>(std::bit_width(b->live)); }
     // Copies up to 64 elements into one block and leaves each key where it is in the table, so nothing is searched.
     // Uses the memory that is here if it fits. Returns false, and has done nothing, if this is no such case.
     [[gnu::noinline]] bool copy_as_it_is(const stable_table& o) {
         if (o.size() > arena_.most_in_block() || nodes::wanted_code<nodes_kind>() || arena_.alone() || o.arena_.alone()) return false;
         const block* const first = o.arena_.first();
         if (!first) return false;
-        const auto width = [](const block* b) { return static_cast<std::size_t>(std::bit_width(b->live)); };
         std::size_t places = width(first);
         for (const block* b = first->next; b; b = b->next) if ((places += width(b)) > arena_.most_in_block()) return false;
         if (places > 2 * o.size() + 4) return false;
         if (o.index_.groups() > 1 && o.index_.cells() > 2 * index::cells_for(o.size())) return false;
 
-        constexpr bool assigns = keeps_memory<value_type>;
         block* to = arena_.only(places);
         std::uint64_t old = 0; // Elements that are still there.
         if (assigns && to) old = to->live;
@@ -1635,7 +1648,7 @@ private:
         }
         if (!to) now.to = to = arena_.make_block(alloc_, std::min(arena_.most_in_block(), std::max<std::size_t>(places, 4)));
         std::uint64_t live = 0;
-        if constexpr (std::is_trivially_copy_constructible_v<value_type> && std::is_trivially_destructible_v<value_type>) {
+        if constexpr (plain_copies) {
             const auto copy = [&](const block* from, std::size_t at, std::size_t n) {
                 std::memcpy(static_cast<void*>(to->at(at)), const_cast<block*>(from)->at(0), n * sizeof(element));
                 live |= from->live << at;
@@ -1672,12 +1685,111 @@ private:
         else copy_joined(o, to);
         return true;
     }
+    // Whether elements that are still in the memory for a copy take the new values.
+    static constexpr bool assigns = keeps_memory<value_type>;
+    static constexpr bool plain_copies = std::is_trivially_copy_constructible_v<value_type> && std::is_trivially_destructible_v<value_type>;
+    // The values of a block, from a place in another block on. That one has the elements old. All that are there go in made, the new ones in live.
+    // copy_as_it_is has the same loop in place: GCC made small copies up to 18% slower when they shared this one.
+    void copy_values(const block* from, block* to, std::size_t at, [[maybe_unused]] std::uint64_t old, std::uint64_t& made, std::uint64_t& live) {
+        for (std::uint64_t m = from->live; m; m &= m - 1) {
+            const auto i = static_cast<std::size_t>(std::countr_zero(m));
+            const element& x = *const_cast<block*>(from)->at(i);
+            const std::uint64_t bit = std::uint64_t{1} << (at + i);
+            live |= bit;
+            if constexpr (assigns) if (old & bit) {
+                element& e = *to->at(at + i);
+                if constexpr (saves_hash) e.hash = x.hash;
+                e.value = x.value;
+                continue;
+            }
+            element* const e = ::new (static_cast<void*>(to->at(at + i))) element;
+            if constexpr (saves_hash) e->hash = x.hash;
+            alloc_traits::construct(alloc_, std::addressof(e->value), std::as_const(x.value));
+            made |= bit;
+        }
+    }
+    // Finds the way for each block of a table that is copied.
+    class ways {
+        struct entry { const block* from; typename place_of::way way; };
+        entry here_[128];
+        entry* at_ = here_;
+        int shift_ = 64 - 7;
+
+    public:
+        explicit ways(std::size_t blocks) {
+            const std::size_t n = std::max<std::size_t>(std::bit_ceil(4 * blocks), 8);
+            shift_ = 64 - std::countr_zero(n);
+            if (n > std::size(here_)) at_ = static_cast<entry*>(::operator new(n * sizeof(entry)));
+            for (std::size_t i = 0; i < n; ++i) ::new (static_cast<void*>(at_ + i)) entry{nullptr, {}};
+        }
+        ways(const ways&) = delete;
+        ~ways() { if (at_ != here_) ::operator delete(at_); }
+        entry& operator[](const block* b) const noexcept {
+            const std::size_t mask = (std::size_t{1} << (64 - shift_)) - 1;
+            const std::uint64_t at = reinterpret_cast<std::uintptr_t>(b); // Often at equal distances, which need more than the multiplication.
+            std::size_t i = static_cast<std::size_t>((at ^ at >> 9) * 0x9e3779b97f4a7c15u >> shift_);
+            while (at_[i].from && at_[i].from != b) i = (i + 1) & mask;
+            return at_[i];
+        }
+    };
+    // The same for more elements. Each block of the copy takes as many of the other table's as fit.
+    [[gnu::noinline]] bool copy_blocks(const stable_table& o) {
+        if (nodes::wanted_code<nodes_kind>() || arena_.alone() || o.arena_.alone()) return false;
+        if (!o.index_.allocated() || o.index_.cells() > 2 * index::cells_for(o.size())) return false;
+        std::size_t blocks = 0, places = 0;
+        for (const block* b = o.arena_.first(); b; b = b->next) ++blocks, places += width(b);
+        if (places > 2 * o.size()) return false;
+        const ways to_new(blocks); // If that throws, nothing has changed yet.
+        if constexpr (!assigns) destroy_values();
+        struct rest { // Blocks that were here and aren't used again yet.
+            stable_table& t;
+            block* b;
+            void drop() noexcept {
+                block* const gone = std::exchange(b, b->next);
+                if constexpr (assigns) t.destroy_in(gone, gone->live);
+                t.arena_.give_back_block(t.alloc_, gone);
+            }
+            ~rest() { while (b) drop(); }
+        } have{*this, arena_.take_blocks(alloc_)};
+        struct guard { // If something throws, the table is left without elements and memory.
+            stable_table* t;
+            ~guard() { if (t) [[unlikely]] t->destroy_rest(); }
+        } now{this};
+        if (index_.cells() != o.index_.cells()) {
+            index_.release(alloc_);
+            index_.allocate_unset(alloc_, o.index_.cells());
+        }
+        for (const block* b = o.arena_.first(); b;) {
+            std::size_t n = width(b);
+            const block* end = b->next;
+            for (; end && n + width(end) <= arena_.most_in_block(); end = end->next) n += width(end);
+            while (have.b && !(have.b->full >> (n - 1))) have.drop();
+            block* const to = have.b ? std::exchange(have.b, have.b->next) : arena_.make_block(alloc_, arena_.most_in_block());
+            const std::uint64_t old = assigns ? to->live : 0;
+            to->live = old; // While it is filled, the elements that it has.
+            arena_.add_last(to);
+            std::uint64_t live = 0;
+            for (std::size_t at = 0; b != end; at += width(b), b = b->next) {
+                if constexpr (plain_copies) {
+                    std::memcpy(static_cast<void*>(to->at(at)), const_cast<block*>(b)->at(0), width(b) * sizeof(element));
+                    live |= b->live << at;
+                } else copy_values(b, to, at, old, to->live, live);
+                to_new[b] = {b, place_of::between(const_cast<block*>(b)->at(0), to->at(at), at)};
+            }
+            if constexpr (assigns) destroy_in(to, old & ~live);
+            to->live = live;
+        }
+        now.t = nullptr;
+        arena_.open_all();
+        index_.copy_places(o.index_, [&](place_of e) { return e.moved(to_new[block::of(e)].way); });
+        return true;
+    }
     // The table for elements that were in several blocks and are now one after the other in one.
     void copy_joined(const stable_table& o, block* to) noexcept {
         const block* from[64]{};
         typename place_of::way way[64];
         std::size_t n = 0, at = 0;
-        for (const block* b = o.arena_.first(); b; at += static_cast<std::size_t>(std::bit_width(b->live)), b = b->next) {
+        for (const block* b = o.arena_.first(); b; at += width(b), b = b->next) {
             from[n] = b;
             way[n++] = place_of::between(const_cast<block*>(b)->at(0), to->at(at), at);
         }
