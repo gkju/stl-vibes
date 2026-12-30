@@ -1,0 +1,467 @@
+package,program,samples,kind,name,caller,share
+proj,bench_proj_trans,2446,any code,[unknown],,0.3238
+proj,bench_proj_trans,2446,any code,pj_fwd4d,,0.1067
+proj,bench_proj_trans,2446,any code,pj_clenshaw,,0.0818
+proj,bench_proj_trans,2446,any code,fwd_prepare,,0.0793
+proj,bench_proj_trans,2446,any code,asinhf32x,,0.0748
+ceres-solver,bundle_adjuster,1943,group,ordered,,0.0705
+ceres-solver,bundle_adjuster,1943,group,unordered,,0.0386
+ceres-solver,bundle_adjuster,1943,group,sort,,0.0252
+ceres-solver,bundle_adjuster,1943,function,std::unordered_map::find,ceres::internal::BlockRandomAccessSparseMatrix::GetCell,0.034
+ceres-solver,bundle_adjuster,1943,function,std::sort,ceres::internal::BlockJacobianWriter::CreateJacobian,0.0139
+ceres-solver,bundle_adjuster,1943,function,std::map::find,ceres::internal::ProblemImpl::InternalAddParameterBlock,0.0124
+ceres-solver,bundle_adjuster,1943,function,std::map::operator[],ceres::internal::ProblemImpl::AddResidualBlock,0.0103
+ceres-solver,bundle_adjuster,1943,function,std::sort,BuildJacobianLayout,0.0067
+ceres-solver,bundle_adjuster,1943,any code,[unknown],,0.1405
+ceres-solver,bundle_adjuster,1943,any code,_mm_storeu_pd,,0.0546
+ceres-solver,bundle_adjuster,1943,any code,Eigen::internal::add_assign_op::assignCoeff,,0.0494
+ceres-solver,bundle_adjuster,1943,any code,ceres::Jet::operator=,,0.0422
+ceres-solver,bundle_adjuster,1943,any code,std::vector::size,,0.0396
+toulbar2,toulbar2 1CM1.uai.xz,4066,any code,BinaryConstraint::getCost,,0.2757
+toulbar2,toulbar2 1CM1.uai.xz,4066,any code,[unknown],,0.257
+toulbar2,toulbar2 1CM1.uai.xz,4066,any code,BTList::iterator::operator*,,0.0787
+toulbar2,toulbar2 1CM1.uai.xz,4066,any code,BinaryConstraint::findFullSupport,,0.0674
+toulbar2,toulbar2 1CM1.uai.xz,4066,any code,rounding,,0.0315
+toulbar2,toulbar2 CELAR6-SUB1.wcsp,2500,group,ordered,,0.0004
+toulbar2,toulbar2 CELAR6-SUB1.wcsp,2500,function,std::set::insert,EnumeratedVariable::assignLS,0.0004
+toulbar2,toulbar2 CELAR6-SUB1.wcsp,2500,any code,BinaryConstraint::getCost,,0.1616
+toulbar2,toulbar2 CELAR6-SUB1.wcsp,2500,any code,BinaryConstraint::findFullSupport,,0.1228
+toulbar2,toulbar2 CELAR6-SUB1.wcsp,2500,any code,BTList::iterator::operator*,,0.116
+toulbar2,toulbar2 CELAR6-SUB1.wcsp,2500,any code,BTList::iterator::operator++,,0.0588
+toulbar2,toulbar2 CELAR6-SUB1.wcsp,2500,any code,EnumeratedVariable::iterator::operator++,,0.0588
+toulbar2,toulbar2 CELAR7-SUB0.wcsp,2299,group,ordered,,0.0013
+toulbar2,toulbar2 CELAR7-SUB0.wcsp,2299,group,heap,,0.0004
+toulbar2,toulbar2 CELAR7-SUB0.wcsp,2299,function,std::priority_queue::push,Solver::addOpenNode,0.0004
+toulbar2,toulbar2 CELAR7-SUB0.wcsp,2299,function,std::set::~set,Variable::getTrueDegree,0.0004
+toulbar2,toulbar2 CELAR7-SUB0.wcsp,2299,function,std::map::operator[],main,0.0004
+toulbar2,toulbar2 CELAR7-SUB0.wcsp,2299,function,std::map::operator[],BinaryConstraint::isFunctional,0.0004
+toulbar2,toulbar2 CELAR7-SUB0.wcsp,2299,any code,std::num_get::_M_extract_int,,0.2362
+toulbar2,toulbar2 CELAR7-SUB0.wcsp,2299,any code,[unknown],,0.1135
+toulbar2,toulbar2 CELAR7-SUB0.wcsp,2299,any code,BinaryConstraint::getCost,,0.0822
+toulbar2,toulbar2 CELAR7-SUB0.wcsp,2299,any code,rounding,,0.0426
+toulbar2,toulbar2 CELAR7-SUB0.wcsp,2299,any code,BinaryConstraint::findFullSupport,,0.0409
+cryptominisat,cryptominisat5 f400-r425-x000.cnf,3768,group,sort,,0.0138
+cryptominisat,cryptominisat5 f400-r425-x000.cnf,3768,function,std::sort,CMSat::Searcher::analyze_conflict,0.0093
+cryptominisat,cryptominisat5 f400-r425-x000.cnf,3768,function,std::sort,CMSat::ReduceDB::sort_red_cls,0.0021
+cryptominisat,cryptominisat5 f400-r425-x000.cnf,3768,function,std::sort,CMSat::OccSimplifier::link_in_clauses,0.0021
+cryptominisat,cryptominisat5 f400-r425-x000.cnf,3768,function,std::sort,CMSat::SubsumeImplicit::subsume_at_watch,0.0003
+cryptominisat,cryptominisat5 f400-r425-x000.cnf,3768,any code,CMSat::vec::push,,0.4374
+cryptominisat,cryptominisat5 f400-r425-x000.cnf,3768,any code,CMSat::PropEngine::prop_normal_helper,,0.2298
+cryptominisat,cryptominisat5 f400-r425-x000.cnf,3768,any code,CMSat::PropEngine::prop_long_cl_any_order,,0.0377
+cryptominisat,cryptominisat5 f400-r425-x000.cnf,3768,any code,CMSat::Lit::sign,,0.0242
+cryptominisat,cryptominisat5 f400-r425-x000.cnf,3768,any code,CMSat::Watched::get_offset,,0.0236
+cvc4,cvc4 bmc-ibm-1.smtv1.smt2,3205,group,unordered,,0.3551
+cvc4,cvc4 bmc-ibm-1.smtv1.smt2,3205,group,ordered,,0.0209
+cvc4,cvc4 bmc-ibm-1.smtv1.smt2,3205,function,std::unordered_set::find,CVC4::NodeManager::poolLookup,0.0546
+cvc4,cvc4 bmc-ibm-1.smtv1.smt2,3205,function,std::unordered_map::find,CVC4::context::InsertHashMap::find,0.0303
+cvc4,cvc4 bmc-ibm-1.smtv1.smt2,3205,function,std::unordered_map::find,CVC4::expr::attr::HasAttribute::hasAttribute,0.029
+cvc4,cvc4 bmc-ibm-1.smtv1.smt2,3205,function,std::unordered_map::find,CVC4::context::CDHashMap::find,0.0206
+cvc4,cvc4 bmc-ibm-1.smtv1.smt2,3205,function,std::unordered_map::operator[],CVC4::theory::SubstitutionMap::internalSubstitute,0.0203
+cvc4,cvc4 bmc-ibm-1.smtv1.smt2,3205,any code,[unknown],,0.185
+cvc4,cvc4 bmc-ibm-1.smtv1.smt2,3205,any code,std::__detail::_Mod_range_hashing::operatorcall,,0.0696
+cvc4,cvc4 bmc-ibm-1.smtv1.smt2,3205,any code,std::__detail::_Hashtable_base::_M_equals,,0.0612
+cvc4,cvc4 bmc-ibm-1.smtv1.smt2,3205,any code,CVC4::NodeTemplate::~NodeTemplate,,0.0555
+cvc4,cvc4 bmc-ibm-1.smtv1.smt2,3205,any code,CVC4::expr::NodeValue::dec,,0.053
+cvc4,cvc4 friedman_n6_i4.smtv1.smt2,2318,group,unordered,,0.2114
+cvc4,cvc4 friedman_n6_i4.smtv1.smt2,2318,group,ordered,,0.0224
+cvc4,cvc4 friedman_n6_i4.smtv1.smt2,2318,function,std::unordered_map::find,CVC4::context::InsertHashMap::find,0.0306
+cvc4,cvc4 friedman_n6_i4.smtv1.smt2,2318,function,std::unordered_set::find,CVC4::NodeManager::poolLookup,0.0302
+cvc4,cvc4 friedman_n6_i4.smtv1.smt2,2318,function,std::unordered_map::operator[],CVC4::theory::TheoryPreprocessor::theoryPreprocess,0.0168
+cvc4,cvc4 friedman_n6_i4.smtv1.smt2,2318,function,std::unordered_map::operator[],CVC4::expr::attr::AttributeManager::setAttribute,0.0155
+cvc4,cvc4 friedman_n6_i4.smtv1.smt2,2318,function,std::unordered_map::find,CVC4::theory::TheoryPreprocessor::theoryPreprocess,0.0129
+cvc4,cvc4 friedman_n6_i4.smtv1.smt2,2318,any code,[unknown],,0.2606
+cvc4,cvc4 friedman_n6_i4.smtv1.smt2,2318,any code,malloc,,0.0479
+cvc4,cvc4 friedman_n6_i4.smtv1.smt2,2318,any code,__tls_get_addr,,0.0479
+cvc4,cvc4 friedman_n6_i4.smtv1.smt2,2318,any code,std::__detail::_Mod_range_hashing::operatorcall,,0.0371
+cvc4,cvc4 friedman_n6_i4.smtv1.smt2,2318,any code,CVC4::NodeTemplate::~NodeTemplate,,0.0315
+cvc4,cvc4 bmc-ibm-5.smtv1.smt2,1937,group,unordered,,0.2886
+cvc4,cvc4 bmc-ibm-5.smtv1.smt2,1937,group,ordered,,0.0119
+cvc4,cvc4 bmc-ibm-5.smtv1.smt2,1937,function,std::unordered_set::find,CVC4::NodeManager::poolLookup,0.0325
+cvc4,cvc4 bmc-ibm-5.smtv1.smt2,1937,function,std::unordered_map::find,CVC4::context::InsertHashMap::find,0.0253
+cvc4,cvc4 bmc-ibm-5.smtv1.smt2,1937,function,std::unordered_map::find,CVC4::context::CDHashMap::find,0.0237
+cvc4,cvc4 bmc-ibm-5.smtv1.smt2,1937,function,std::unordered_map::find,CVC4::expr::attr::HasAttribute::hasAttribute,0.0222
+cvc4,cvc4 bmc-ibm-5.smtv1.smt2,1937,function,std::unordered_map::operator[],CVC4::expr::attr::AttributeManager::setAttribute,0.0165
+cvc4,cvc4 bmc-ibm-5.smtv1.smt2,1937,any code,[unknown],,0.2272
+cvc4,cvc4 bmc-ibm-5.smtv1.smt2,1937,any code,std::__detail::_Mod_range_hashing::operatorcall,,0.0475
+cvc4,cvc4 bmc-ibm-5.smtv1.smt2,1937,any code,std::__detail::_Hashtable_base::_M_equals,,0.0459
+cvc4,cvc4 bmc-ibm-5.smtv1.smt2,1937,any code,CVC4::expr::NodeValue::dec,,0.0434
+cvc4,cvc4 bmc-ibm-5.smtv1.smt2,1937,any code,malloc,,0.0403
+ldc,ldc2 unicode_tables.d,1762,group,unordered,,0.0028
+ldc,ldc2 unicode_tables.d,1762,group,sort,,0.0017
+ldc,ldc2 unicode_tables.d,1762,group,ordered,,0.0011
+ldc,ldc2 unicode_tables.d,1762,function,std::__detail::_Map_base::operator[],llvm::GlobalDCEPass::ComputeDependencies,0.0028
+ldc,ldc2 unicode_tables.d,1762,function,std::_Rb_tree::_M_insert_unique_,[unknown],0.0006
+ldc,ldc2 unicode_tables.d,1762,function,std::__stable_sort,llvm::SLPVectorizerPass::vectorizeHorReduction,0.0006
+ldc,ldc2 unicode_tables.d,1762,function,std::__final_insertion_sort,llvm::cfg::LegalizeUpdates,0.0006
+ldc,ldc2 unicode_tables.d,1762,function,std::__insertion_sort,llvm::cfg::LegalizeUpdates,0.0006
+ldc,ldc2 unicode_tables.d,1762,any code,[unknown],,0.4484
+ldc,ldc2 unicode_tables.d,1762,any code,_D3dmd5lexer5Lexer4scanMFNbPSQBb6tokens5TokenZv,,0.0187
+ldc,ldc2 unicode_tables.d,1762,any code,OutBuffer::writeByte,,0.0165
+ldc,ldc2 unicode_tables.d,1762,any code,_D3dmd5lexer5Lexer17hexStringConstantMFNbPSQBp6tokens5TokenZEQChQs3TOK,,0.0148
+ldc,ldc2 unicode_tables.d,1762,any code,llvm::SmallPtrSetImplBase::insert_imp_big,,0.0108
+ldc,ldc2 systime.d,862,group,ordered,,0.0035
+ldc,ldc2 systime.d,862,function,std::_Rb_tree::_M_insert_unique,[unknown],0.0012
+ldc,ldc2 systime.d,862,function,std::_Rb_tree::_M_erase,llvm::CalledValuePropagationPass::run,0.0012
+ldc,ldc2 systime.d,862,function,std::_Rb_tree_decrement,?,0.0012
+ldc,ldc2 systime.d,862,any code,[unknown],,0.3202
+ldc,ldc2 systime.d,862,any code,_D3dmd5lexer5Lexer4scanMFNbPSQBb6tokens5TokenZv,,0.0336
+ldc,ldc2 systime.d,862,any code,malloc,,0.0302
+ldc,ldc2 systime.d,862,any code,cfree,,0.0255
+ldc,ldc2 systime.d,862,any code,_D4core8internal2gc4impl12conservativeQw3Gcx10smallAllocMFNbmKmkxC8TypeInfoZPv,,0.0174
+ldc,ldc2 date.d,1011,group,ordered,,0.0049
+ldc,ldc2 date.d,1011,group,sort,,0.001
+ldc,ldc2 date.d,1011,function,std::_Rb_tree::_M_insert_unique,[unknown],0.001
+ldc,ldc2 date.d,1011,function,std::_Rb_tree::_M_erase,llvm::CalledValuePropagationPass::run,0.001
+ldc,ldc2 date.d,1011,function,std::__introsort_loop,[unknown],0.001
+ldc,ldc2 date.d,1011,function,std::_Rb_tree_insert_and_rebalance,?,0.001
+ldc,ldc2 date.d,1011,function,std::_Rb_tree_decrement,?,0.001
+ldc,ldc2 date.d,1011,any code,[unknown],,0.3996
+ldc,ldc2 date.d,1011,any code,_D3dmd5lexer5Lexer4scanMFNbPSQBb6tokens5TokenZv,,0.0237
+ldc,ldc2 date.d,1011,any code,malloc,,0.0227
+ldc,ldc2 date.d,1011,any code,cfree,,0.0168
+ldc,ldc2 date.d,1011,any code,_D4core8internal2gc4impl12conservativeQw3Gcx10smallAllocMFNbmKmkxC8TypeInfoZPv,,0.0109
+mold,mold,3388,group,range,,0.33
+mold,mold,3388,group,sort,,0.0021
+mold,mold,3388,group,unordered,,0.0006
+mold,mold,3388,function,std::ranges::__upper_bound_fn::operatorcall,mold::MergeableSection::get_fragment,0.33
+mold,mold,3388,function,std::sort,mold::ConcurrentMap::get_sorted_entries,0.0015
+mold,mold,3388,function,std::unordered_map::find,mold::create_output_sections,0.0006
+mold,mold,3388,function,std::ranges::__stable_sort_fn::operatorcall,mold::sort_output_sections_regular,0.0003
+mold,mold,3388,function,std::sort,tbb::detail::d1::quick_sort_body::operatorcall,0.0003
+mold,mold,3388,any code,std::ranges::__upper_bound_fn::operatorcall,,0.2338
+mold,mold,3388,any code,[unknown],,0.17
+mold,mold,3388,any code,mold::SectionFragment::get_addr,,0.1021
+mold,mold,3388,any code,__gnu_cxx::__normal_iterator::operator++,,0.0959
+mold,mold,3388,any code,mold::ConcurrentMap::insert,,0.0708
+lib2geom,bezier-utils-test,2393,any code,hypot,,0.2913
+lib2geom,bezier-utils-test,2393,any code,Geom::bezier_pt,,0.1082
+lib2geom,bezier-utils-test,2393,any code,NewtonRaphsonRootFind,,0.0815
+lib2geom,bezier-utils-test,2393,any code,[unknown],,0.0744
+lib2geom,bezier-utils-test,2393,any code,Geom::estimate_lengths,,0.0577
+lib2geom,example-performance-test,1715,group,range,,0.0029
+lib2geom,example-performance-test,1715,function,std::reverse,Geom::PathVector::reversed,0.0029
+lib2geom,example-performance-test,1715,any code,[unknown],,0.3983
+lib2geom,example-performance-test,1715,any code,std::__valarray_get_storage,,0.1224
+lib2geom,example-performance-test,1715,any code,malloc,,0.102
+lib2geom,example-performance-test,1715,any code,std::valarray::resize,,0.0851
+lib2geom,example-performance-test,1715,any code,cfree,,0.0822
+lib2geom,parse-svg-test,2043,any code,Geom::SVGPathParser::_parse,,0.5286
+lib2geom,parse-svg-test,2043,any code,[unknown],,0.3593
+lib2geom,parse-svg-test,2043,any code,malloc,,0.0225
+lib2geom,parse-svg-test,2043,any code,cfree,,0.0201
+lib2geom,parse-svg-test,2043,any code,Geom::BezierCurve::BezierCurve,,0.0073
+lib2geom,path-operations-test,2137,any code,std::valarray::operator[],,0.2597
+lib2geom,path-operations-test,2137,any code,Geom::BezierCurve::operator*=,,0.2078
+lib2geom,path-operations-test,2137,any code,Geom::Point::operator*=,,0.1549
+lib2geom,path-operations-test,2137,any code,[unknown],,0.1474
+lib2geom,path-operations-test,2137,any code,Geom::BezierCurve::setPoint,,0.0463
+lib2geom,bendpath-test,1995,group,ordered,,0.0105
+lib2geom,bendpath-test,1995,group,range,,0.008
+lib2geom,bendpath-test,1995,function,std::upper_bound,upper_level,0.008
+lib2geom,bendpath-test,1995,function,std::map::operator[],Geom::compose_pullback,0.0045
+lib2geom,bendpath-test,1995,function,std::map::~map,Geom::compose,0.003
+lib2geom,bendpath-test,1995,function,std::_Rb_tree_iterator::operator++,Geom::compose,0.0015
+lib2geom,bendpath-test,1995,function,std::map::map,Geom::compose_pullback,0.0005
+lib2geom,bendpath-test,1995,any code,[unknown],,0.2576
+lib2geom,bendpath-test,1995,any code,malloc,,0.1383
+lib2geom,bendpath-test,1995,any code,cfree,,0.0712
+lib2geom,bendpath-test,1995,any code,std::vector::size,,0.0471
+lib2geom,bendpath-test,1995,any code,operator new,,0.0376
+openscad,openscad example017.scad,2364,group,ordered,,0.0148
+openscad,openscad example017.scad,2364,group,unordered,,0.0135
+openscad,openscad example017.scad,2364,group,sort,,0.008
+openscad,openscad example017.scad,2364,group,range,,0.0004
+openscad,openscad example017.scad,2364,function,std::multimap::insert,CGAL::stl_seg_overlay_traits::initialize_structures,0.008
+openscad,openscad example017.scad,2364,function,std::nth_element,CGAL::K3_tree::find_median_point,0.0063
+openscad,openscad example017.scad,2364,function,std::unordered_map::operator[],CGAL::ID_support_handler::initialize_hash,0.003
+openscad,openscad example017.scad,2364,function,std::map::operator[],CGAL::SNC_external_structure::pair_up_halfedges,0.003
+openscad,openscad example017.scad,2364,function,std::unordered_map::find,Grid3d::align,0.0017
+openscad,openscad example017.scad,2364,any code,[unknown],,0.2847
+openscad,openscad example017.scad,2364,any code,malloc,,0.0766
+openscad,openscad example017.scad,2364,any code,cfree,,0.0651
+openscad,openscad example017.scad,2364,any code,__gmpz_mul,,0.0626
+openscad,openscad example017.scad,2364,any code,__gmpq_mul,,0.0245
+openscad,openscad animation.scad,2596,group,ordered,,0.0196
+openscad,openscad animation.scad,2596,group,unordered,,0.0135
+openscad,openscad animation.scad,2596,group,sort,,0.0119
+openscad,openscad animation.scad,2596,group,range,,0.0031
+openscad,openscad animation.scad,2596,function,std::nth_element,CGAL::K3_tree::find_median_point,0.0096
+openscad,openscad animation.scad,2596,function,std::map::erase,GeometryEvaluator::addToParent,0.0073
+openscad,openscad animation.scad,2596,function,std::map::~map,CGAL::SNC_external_structure::categorize_facet_cycles_and_create_facets,0.0031
+openscad,openscad animation.scad,2596,function,std::max_element,CGAL::Convex_hull_3::internal::farthest_outside_point,0.0031
+openscad,openscad animation.scad,2596,function,std::multimap::insert,CGAL::stl_seg_overlay_traits::initialize_structures,0.0031
+openscad,openscad animation.scad,2596,any code,[unknown],,0.2146
+openscad,openscad animation.scad,2596,any code,__gmpz_mul,,0.0551
+openscad,openscad animation.scad,2596,any code,malloc,,0.0532
+openscad,openscad animation.scad,2596,any code,cfree,,0.0524
+openscad,openscad animation.scad,2596,any code,__gmpn_gcd_11,,0.0381
+openscad,openscad example020.scad,2358,group,unordered,,0.0208
+openscad,openscad example020.scad,2358,group,sort,,0.0085
+openscad,openscad example020.scad,2358,group,ordered,,0.0081
+openscad,openscad example020.scad,2358,function,std::nth_element,CGAL::K3_tree::find_median_point,0.0072
+openscad,openscad example020.scad,2358,function,std::map::~map,CGAL::SNC_external_structure::categorize_facet_cycles_and_create_facets,0.0047
+openscad,openscad example020.scad,2358,function,std::unordered_map::operator[],CGAL::ID_support_handler::initialize_hash,0.0042
+openscad,openscad example020.scad,2358,function,std::unordered_map::find,Grid3d::align,0.0038
+openscad,openscad example020.scad,2358,function,std::unordered_map::find,CGAL::internal::get,0.0021
+openscad,openscad example020.scad,2358,any code,[unknown],,0.1679
+openscad,openscad example020.scad,2358,any code,cfree,,0.0568
+openscad,openscad example020.scad,2358,any code,CGAL::internal::chained_map::access,,0.0556
+openscad,openscad example020.scad,2358,any code,__gmpz_mul,,0.0556
+openscad,openscad example020.scad,2358,any code,malloc,,0.0526
+primesieve,primesieve,3614,any code,primesieve::EratBig::crossOff,,0.4242
+primesieve,primesieve,3614,any code,primesieve::EratSmall::crossOff,,0.1035
+primesieve,primesieve,3614,any code,primesieve::SievingPrime::set,,0.0891
+primesieve,primesieve,3614,any code,primesieve::EratMedium::crossOff_17,,0.0426
+primesieve,primesieve,3614,any code,primesieve::EratMedium::crossOff_19,,0.0412
+binaryen,wasm-opt limit-segments_disable-bulk-memory.wast,1673,group,unordered,,0.4094
+binaryen,wasm-opt limit-segments_disable-bulk-memory.wast,1673,group,ordered,,0.0012
+binaryen,wasm-opt limit-segments_disable-bulk-memory.wast,1673,function,std::_Hashtable::insert,wasm::IString::interned,0.2618
+binaryen,wasm-opt limit-segments_disable-bulk-memory.wast,1673,function,std::unordered_set::~unordered_set,__call_tls_dtors,0.043
+binaryen,wasm-opt limit-segments_disable-bulk-memory.wast,1673,function,std::unordered_map::operator[],wasm::addModuleElement,0.0389
+binaryen,wasm-opt limit-segments_disable-bulk-memory.wast,1673,function,std::unordered_set::~unordered_set,__cxa_finalize,0.0359
+binaryen,wasm-opt limit-segments_disable-bulk-memory.wast,1673,function,std::unordered_map::find,wasm::getModuleElementOrNull,0.0143
+binaryen,wasm-opt limit-segments_disable-bulk-memory.wast,1673,any code,[unknown],,0.153
+binaryen,wasm-opt limit-segments_disable-bulk-memory.wast,1673,any code,std::__detail::_Mod_range_hashing::operatorcall,,0.1249
+binaryen,wasm-opt limit-segments_disable-bulk-memory.wast,1673,any code,std::_Hashtable::_M_rehash,,0.0909
+binaryen,wasm-opt limit-segments_disable-bulk-memory.wast,1673,any code,idchar,,0.0424
+binaryen,wasm-opt limit-segments_disable-bulk-memory.wast,1673,any code,std::_Hashtable::_M_find_before_node,,0.0341
+binaryen,wasm-opt inlining-optimizing_optimize-level=3.wast,1977,group,ordered,,0.13
+binaryen,wasm-opt inlining-optimizing_optimize-level=3.wast,1977,group,unordered,,0.128
+binaryen,wasm-opt inlining-optimizing_optimize-level=3.wast,1977,group,range,,0.004
+binaryen,wasm-opt inlining-optimizing_optimize-level=3.wast,1977,group,sort,,0.002
+binaryen,wasm-opt inlining-optimizing_optimize-level=3.wast,1977,function,std::_Rb_tree::_M_insert_unique,wasm::Walker::walk,0.0238
+binaryen,wasm-opt inlining-optimizing_optimize-level=3.wast,1977,function,std::set::~set,wasm::EffectAnalyzer::~EffectAnalyzer,0.0116
+binaryen,wasm-opt inlining-optimizing_optimize-level=3.wast,1977,function,std::map::operator[],wasm::LocalGraphFlower::doVisitLocalGet,0.0116
+binaryen,wasm-opt inlining-optimizing_optimize-level=3.wast,1977,function,std::set::set,wasm::EffectAnalyzer::EffectAnalyzer,0.0091
+binaryen,wasm-opt inlining-optimizing_optimize-level=3.wast,1977,function,std::unordered_map::operator[],wasm::LocalGraphFlower::flowBackFromStartOfBlock,0.0071
+binaryen,wasm-opt inlining-optimizing_optimize-level=3.wast,1977,any code,[unknown],,0.128
+binaryen,wasm-opt inlining-optimizing_optimize-level=3.wast,1977,any code,wasm::PostWalker::scan,,0.1128
+binaryen,wasm-opt inlining-optimizing_optimize-level=3.wast,1977,any code,std::vector::emplace_back,,0.0324
+binaryen,wasm-opt inlining-optimizing_optimize-level=3.wast,1977,any code,wasm::Expression::cast,,0.0324
+binaryen,wasm-opt inlining-optimizing_optimize-level=3.wast,1977,any code,wasm::Walker::pushTask,,0.0283
+binaryen,wasm-opt generated.wasm,1730,group,unordered,,0.0642
+binaryen,wasm-opt generated.wasm,1730,group,ordered,,0.0445
+binaryen,wasm-opt generated.wasm,1730,group,sort,,0.0046
+binaryen,wasm-opt generated.wasm,1730,function,std::map::operator[],wasm::TypeUpdater::visitExpression,0.0092
+binaryen,wasm-opt generated.wasm,1730,function,std::_Hashtable::insert,wasm::IString::interned,0.0046
+binaryen,wasm-opt generated.wasm,1730,function,std::sort,wasm::ReorderLocals::doWalkFunction,0.0046
+binaryen,wasm-opt generated.wasm,1730,function,std::unordered_map::operator[],wasm::Parents::Inner::visitExpression,0.0046
+binaryen,wasm-opt generated.wasm,1730,function,std::unordered_set::count,wasm::PassUtils::FilteredPass::runOnFunction,0.004
+binaryen,wasm-opt generated.wasm,1730,any code,wasm::PostWalker::scan,,0.1462
+binaryen,wasm-opt generated.wasm,1730,any code,[unknown],,0.1075
+binaryen,wasm-opt generated.wasm,1730,any code,wasm::Expression::cast,,0.052
+binaryen,wasm-opt generated.wasm,1730,any code,malloc,,0.0231
+binaryen,wasm-opt generated.wasm,1730,any code,wasm::Walker::popTask,,0.022
+netgen,netgen shaft.geo,2555,group,ordered,,0.0047
+netgen,netgen shaft.geo,2555,function,std::map::count,netgen::LocalH::Copy,0.0027
+netgen,netgen shaft.geo,2555,function,std::map::operator[],netgen::LocalH::Copy,0.002
+netgen,netgen shaft.geo,2555,any code,std::__atomic_base::load,,0.5072
+netgen,netgen shaft.geo,2555,any code,netgen::CalcTetBadnessGrad,,0.0556
+netgen,netgen shaft.geo,2555,any code,netgen::Vec3d::Vec3d,,0.0477
+netgen,netgen shaft.geo,2555,any code,netgen::LocalH::Find,,0.0231
+netgen,netgen shaft.geo,2555,any code,[unknown],,0.0211
+netgen,netgen extrusion.geo,3772,group,ordered,,0.0016
+netgen,netgen extrusion.geo,3772,function,std::map::operator[],netgen::LocalH::Copy,0.0008
+netgen,netgen extrusion.geo,3772,function,std::map::count,netgen::LocalH::Copy,0.0005
+netgen,netgen extrusion.geo,3772,function,std::map::operator[],netgen::UserFormatRegister::Register,0.0003
+netgen,netgen extrusion.geo,3772,any code,std::__atomic_base::load,,0.8404
+netgen,netgen extrusion.geo,3772,any code,netgen::SplineSeg3::Project,,0.0276
+netgen,netgen extrusion.geo,3772,any code,netgen::LocalH::Find,,0.0114
+netgen,netgen extrusion.geo,3772,any code,[unknown],,0.0095
+netgen,netgen extrusion.geo,3772,any code,netgen::Vec3d::Vec3d,,0.0069
+netgen,netgen cubeandring.geo,2938,group,ordered,,0.0027
+netgen,netgen cubeandring.geo,2938,function,std::map::operator[],netgen::LocalH::Copy,0.0027
+netgen,netgen cubeandring.geo,2938,any code,std::__atomic_base::load,,0.5759
+netgen,netgen cubeandring.geo,2938,any code,netgen::CalcTetBadnessGrad,,0.0521
+netgen,netgen cubeandring.geo,2938,any code,netgen::Vec3d::Vec3d,,0.0456
+netgen,netgen cubeandring.geo,2938,any code,netgen::LocalH::Find,,0.0191
+netgen,netgen cubeandring.geo,2938,any code,netgen::SplineSeg3::Project,,0.018
+bamtools,bamtools,3674,group,sort,,0.5338
+bamtools,bamtools,3674,group,ordered,,0.0073
+bamtools,bamtools,3674,function,std::stable_sort,BamTools::SortTool::SortToolPrivate::SortBuffer,0.5338
+bamtools,bamtools,3674,function,std::multiset::erase[abi:cxx11],BamTools::Internal::MultiMerger::TakeFirst,0.0046
+bamtools,bamtools,3674,function,std::multiset::insert,BamTools::Internal::MultiMerger::Add,0.0027
+bamtools,bamtools,3674,any code,[unknown],,0.3326
+bamtools,bamtools,3674,any code,std::char_traits::assign,,0.0939
+bamtools,bamtools,3674,any code,std::__cxx11::basic_string::_M_is_local,,0.0754
+bamtools,bamtools,3674,any code,std::__cxx11::basic_string::operator=,,0.0645
+bamtools,bamtools,3674,any code,std::_Vector_base::_Vector_impl_data::_M_copy_data,,0.0642
+bamtools,bamtools #2,3396,group,ordered,,0.0548
+bamtools,bamtools #2,3396,function,std::map::find,BamTools::FilterEngine::evaluateFilterRules,0.0442
+bamtools,bamtools #2,3396,function,std::multiset::erase[abi:cxx11],BamTools::Internal::MultiMerger::TakeFirst,0.0062
+bamtools,bamtools #2,3396,function,std::multiset::insert,BamTools::Internal::MultiMerger::Add,0.0038
+bamtools,bamtools #2,3396,function,std::_Rb_tree_const_iterator::operator++,BamTools::BamAlignmentChecker::check,0.0003
+bamtools,bamtools #2,3396,function,std::multiset::empty,BamTools::Internal::MultiMerger::IsEmpty,0.0003
+bamtools,bamtools #2,3396,any code,[unknown],,0.5144
+bamtools,bamtools #2,3396,any code,std::__cxx11::basic_string::_M_replace_aux,,0.0557
+bamtools,bamtools #2,3396,any code,BamTools::Internal::BamWriterPrivate::EncodeQuerySequence,,0.0433
+bamtools,bamtools #2,3396,any code,BamTools::BamAlignment::BuildCharData,,0.0356
+bamtools,bamtools #2,3396,any code,malloc,,0.033
+getdp,getdp,1918,group,ordered,,0.0005
+getdp,getdp,1918,function,std::map::operator[],getdp_yyparse,0.0005
+getdp,getdp,1918,any code,[unknown],,0.2158
+getdp,getdp,1918,any code,do_lookup_x,,0.1486
+getdp,getdp,1918,any code,__printf_fp_buffer_1.isra.0,,0.0579
+getdp,getdp,1918,any code,__sched_yield,,0.0558
+getdp,getdp,1918,any code,__vdso_clock_gettime,,0.0448
+solvespace,solvespace-cli normal_v22.slvs,1642,group,range,,0.0396
+solvespace,solvespace-cli normal_v22.slvs,1642,group,unordered,,0.0097
+solvespace,solvespace-cli normal_v22.slvs,1642,group,ordered,,0.003
+solvespace,solvespace-cli normal_v22.slvs,1642,group,sort,,0.0018
+solvespace,solvespace-cli normal_v22.slvs,1642,function,std::lower_bound,SolveSpace::IdList::FindByIdNoOops,0.0384
+solvespace,solvespace-cli normal_v22.slvs,1642,function,std::unordered_map::insert,SolveSpace::SolveSpaceUI::LoadUsingTable,0.003
+solvespace,solvespace-cli normal_v22.slvs,1642,function,std::unordered_map::find,SolveSpace::Group::Remap,0.003
+solvespace,solvespace-cli normal_v22.slvs,1642,function,std::set::find,CheckAndAddTrianglePair,0.0012
+solvespace,solvespace-cli normal_v22.slvs,1642,function,std::lower_bound,SolveSpace::IdList::Add,0.0012
+solvespace,solvespace-cli normal_v22.slvs,1642,any code,[unknown],,0.4135
+solvespace,solvespace-cli normal_v22.slvs,1642,any code,SolveSpace::TextWindow::ClearScreen,,0.0974
+solvespace,solvespace-cli normal_v22.slvs,1642,any code,SolveSpace::SKdNode::FindEdgeOn,,0.0274
+solvespace,solvespace-cli normal_v22.slvs,1642,any code,SolveSpace::Vector::ScaledBy,,0.025
+solvespace,solvespace-cli normal_v22.slvs,1642,any code,SolveSpace::Vector::Minus,,0.0238
+solvespace,solvespace-cli normal.slvs,1648,group,range,,0.0425
+solvespace,solvespace-cli normal.slvs,1648,group,unordered,,0.0103
+solvespace,solvespace-cli normal.slvs,1648,group,ordered,,0.0036
+solvespace,solvespace-cli normal.slvs,1648,group,sort,,0.0006
+solvespace,solvespace-cli normal.slvs,1648,function,std::lower_bound,SolveSpace::IdList::FindByIdNoOops,0.0413
+solvespace,solvespace-cli normal.slvs,1648,function,std::unordered_map::insert,SolveSpace::SolveSpaceUI::LoadUsingTable,0.0049
+solvespace,solvespace-cli normal.slvs,1648,function,std::unordered_map::find,SolveSpace::Group::Remap,0.0036
+solvespace,solvespace-cli normal.slvs,1648,function,std::set::find,CheckAndAddTrianglePair,0.0018
+solvespace,solvespace-cli normal.slvs,1648,function,std::set::emplace,CheckAndAddTrianglePair,0.0018
+solvespace,solvespace-cli normal.slvs,1648,any code,[unknown],,0.412
+solvespace,solvespace-cli normal.slvs,1648,any code,SolveSpace::TextWindow::ClearScreen,,0.0959
+solvespace,solvespace-cli normal.slvs,1648,any code,std::__lower_bound,,0.0291
+solvespace,solvespace-cli normal.slvs,1648,any code,SolveSpace::Vector::Minus,,0.0285
+solvespace,solvespace-cli normal.slvs,1648,any code,SolveSpace::Vector::BoundingBoxIntersectsLine,,0.0243
+solvespace,solvespace-cli normal_v22.slvs #2,1873,group,range,,0.0091
+solvespace,solvespace-cli normal_v22.slvs #2,1873,group,unordered,,0.0048
+solvespace,solvespace-cli normal_v22.slvs #2,1873,group,ordered,,0.0021
+solvespace,solvespace-cli normal_v22.slvs #2,1873,group,sort,,0.0005
+solvespace,solvespace-cli normal_v22.slvs #2,1873,function,std::lower_bound,SolveSpace::IdList::FindByIdNoOops,0.0075
+solvespace,solvespace-cli normal_v22.slvs #2,1873,function,std::unordered_map::find,SolveSpace::Group::Remap,0.0021
+solvespace,solvespace-cli normal_v22.slvs #2,1873,function,std::lower_bound,SolveSpace::IdList::Add,0.0016
+solvespace,solvespace-cli normal_v22.slvs #2,1873,function,std::unordered_map::operator=,SolveSpace::Group::operator=,0.0011
+solvespace,solvespace-cli normal_v22.slvs #2,1873,function,std::map::operator[],SolveSpace::Translation::Translate[abi:cxx11],0.0011
+solvespace,solvespace-cli normal_v22.slvs #2,1873,any code,[unknown],,0.7544
+solvespace,solvespace-cli normal_v22.slvs #2,1873,any code,SolveSpace::TextWindow::ClearScreen,,0.1111
+solvespace,solvespace-cli normal_v22.slvs #2,1873,any code,std::__lower_bound,,0.0064
+solvespace,solvespace-cli normal_v22.slvs #2,1873,any code,_init,,0.0053
+solvespace,solvespace-cli normal_v22.slvs #2,1873,any code,SolveSpace::SKdNode::FindEdgeOn,,0.0037
+lfortran,lfortran intrinsics_179.f90,2788,group,ordered,,0.0136
+lfortran,lfortran intrinsics_179.f90,2788,group,heap,,0.0014
+lfortran,lfortran intrinsics_179.f90,2788,group,unordered,,0.0011
+lfortran,lfortran intrinsics_179.f90,2788,group,sort,,0.0007
+lfortran,lfortran intrinsics_179.f90,2788,function,std::_Rb_tree::_M_insert_unique_,anon::CalcLiveRangeUtilBase::createDeadDef,0.0047
+lfortran,lfortran intrinsics_179.f90,2788,function,std::_Rb_tree_increment,llvm::LiveRange::flushSegmentSet,0.0025
+lfortran,lfortran intrinsics_179.f90,2788,function,std::_Rb_tree::_M_erase,llvm::LiveRange::flushSegmentSet,0.0022
+lfortran,lfortran intrinsics_179.f90,2788,function,std::__adjust_heap,llvm::RAGreedy::dequeue,0.0011
+lfortran,lfortran intrinsics_179.f90,2788,function,std::_Rb_tree_insert_and_rebalance,anon::MachineBlockPlacement::buildLoopChains,0.0007
+lfortran,lfortran intrinsics_179.f90,2788,any code,[unknown],,0.0545
+lfortran,lfortran intrinsics_179.f90,2788,any code,llvm::MachineOperand::isIdenticalTo,,0.0287
+lfortran,lfortran intrinsics_179.f90,2788,any code,llvm::SmallPtrSetImplBase::insert_imp_big,,0.0215
+lfortran,lfortran intrinsics_179.f90,2788,any code,llvm::DenseMapBase::operator[],,0.0194
+lfortran,lfortran intrinsics_179.f90,2788,any code,llvm::hashing::detail::hash_short,,0.0183
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,group,ordered,,0.0417
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,group,unordered,,0.005
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,group,sort,,0.0009
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,group,heap,,0.0005
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,group,range,,0.0005
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,function,std::map::map,LCompilers::LFortran::CommonVisitor::CommonVisitor,0.0063
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,function,std::map::~map,LCompilers::LFortran::CommonVisitor::~CommonVisitor,0.005
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,function,std::_Rb_tree_const_iterator::operator++,LCompilers::ASR::BaseWalkVisitor::visit_Function,0.0027
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,function,std::unordered_map::unordered_map,__static_initialization_and_destruction_0,0.0027
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,function,std::map::map,LCompilers::ASRUtils::IntrinsicElementalFunctionRegistry::get_intrinsic_function,0.0023
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,any code,[unknown],,0.1959
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,any code,__cxa_atexit,,0.0132
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,any code,llvm::SelectionDAGISel::SelectCodeCommon,,0.0127
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,any code,malloc,,0.0118
+lfortran,lfortran lfortran_intrinsic_sin.f90,2205,any code,LCompilers::ASR::visit_expr_t,,0.0118
+lfortran,lfortran modules_15b.f90,2426,group,ordered,,0.0491
+lfortran,lfortran modules_15b.f90,2426,group,unordered,,0.0058
+lfortran,lfortran modules_15b.f90,2426,group,range,,0.0025
+lfortran,lfortran modules_15b.f90,2426,function,std::map::map,LCompilers::LFortran::CommonVisitor::CommonVisitor,0.0165
+lfortran,lfortran modules_15b.f90,2426,function,std::map::~map,LCompilers::LFortran::CommonVisitor::~CommonVisitor,0.007
+lfortran,lfortran modules_15b.f90,2426,function,std::unordered_map::unordered_map,__static_initialization_and_destruction_0,0.0045
+lfortran,lfortran modules_15b.f90,2426,function,std::map::map,LCompilers::ASRUtils::IntrinsicElementalFunctionRegistry::get_intrinsic_function,0.0033
+lfortran,lfortran modules_15b.f90,2426,function,std::map::operator[],llvm::UniqueVector::insert,0.0025
+lfortran,lfortran modules_15b.f90,2426,any code,[unknown],,0.4794
+lfortran,lfortran modules_15b.f90,2426,any code,__cxa_atexit,,0.0301
+lfortran,lfortran modules_15b.f90,2426,any code,llvm::cl::opt::opt,,0.0251
+lfortran,lfortran modules_15b.f90,2426,any code,malloc,,0.021
+lfortran,lfortran modules_15b.f90,2426,any code,llvm::StringMapImpl::LookupBucketFor,,0.0165
+casadi,chain_qp,2649,group,ordered,,0.0242
+casadi,chain_qp,2649,group,unordered,,0.0087
+casadi,chain_qp,2649,group,sort,,0.0023
+casadi,chain_qp,2649,group,range,,0.0008
+casadi,chain_qp,2649,function,std::map::map,__static_initialization_and_destruction_0,0.0113
+casadi,chain_qp,2649,function,std::set::set,__static_initialization_and_destruction_0,0.0042
+casadi,chain_qp,2649,function,std::_Hashtable::_ZNSt13unordered_mapIxPN6casadi9IntegerSXESt4hashIxESt8equal_to,casadi::IntegerSX::create,0.003
+casadi,chain_qp,2649,function,std::unordered_map::find,casadi::RealtypeSX::create,0.0019
+casadi,chain_qp,2649,function,std::unordered_map::find,casadi::IntegerSX::create,0.0015
+casadi,chain_qp,2649,any code,[unknown],,0.5036
+casadi,chain_qp,2649,any code,_init,,0.0351
+casadi,chain_qp,2649,any code,casadi::SXElem::SXElem,,0.0196
+casadi,chain_qp,2649,any code,casadi::SXElem::~SXElem,,0.0174
+casadi,chain_qp,2649,any code,casadi::SXElem::binary,,0.0155
+gatb-core,dbgh5 reads3.fa.gz,616,group,sort,,0.039
+gatb-core,dbgh5 reads3.fa.gz,616,group,range,,0.0097
+gatb-core,dbgh5 reads3.fa.gz,616,group,heap,,0.0032
+gatb-core,dbgh5 reads3.fa.gz,616,function,std::sort,gatb::core::kmer::impl::Repartitor::computeDistrib,0.039
+gatb-core,dbgh5 reads3.fa.gz,616,function,std::upper_bound,gatb::core::kmer::impl::MPHFAlgorithm::populate,0.0097
+gatb-core,dbgh5 reads3.fa.gz,616,function,std::priority_queue::push,gatb::core::kmer::impl::Repartitor::computeDistrib,0.0032
+gatb-core,dbgh5 reads3.fa.gz,616,any code,gatb::core::kmer::impl::Kmer::SuperKmer::reset,,0.3458
+gatb-core,dbgh5 reads3.fa.gz,616,any code,[unknown],,0.1558
+gatb-core,dbgh5 reads3.fa.gz,616,any code,gatb::core::kmer::impl::PartiInfo::incSuperKmer_per_minimBin,,0.0308
+gatb-core,dbgh5 reads3.fa.gz,616,any code,boomphf::mphf::getLevel,,0.0308
+gatb-core,dbgh5 reads3.fa.gz,616,any code,gatb::core::kmer::impl::Kmer::ModelCanonical::next,,0.0292
+gatb-core,dbgh5 reads2.fa,1009,group,sort,,0.0971
+gatb-core,dbgh5 reads2.fa,1009,group,heap,,0.0119
+gatb-core,dbgh5 reads2.fa,1009,group,range,,0.004
+gatb-core,dbgh5 reads2.fa,1009,group,ordered,,0.002
+gatb-core,dbgh5 reads2.fa,1009,group,unordered,,0.001
+gatb-core,dbgh5 reads2.fa,1009,function,std::sort,gatb::core::kmer::impl::Repartitor::computeDistrib,0.0971
+gatb-core,dbgh5 reads2.fa,1009,function,std::priority_queue::push,gatb::core::kmer::impl::Repartitor::computeDistrib,0.0089
+gatb-core,dbgh5 reads2.fa,1009,function,std::upper_bound,gatb::core::kmer::impl::MPHFAlgorithm::populate,0.004
+gatb-core,dbgh5 reads2.fa,1009,function,std::priority_queue::pop,gatb::core::kmer::impl::Repartitor::computeDistrib,0.003
+gatb-core,dbgh5 reads2.fa,1009,function,std::map::operator[],gatb::core::tools::misc::impl::TimeInfo::start,0.002
+gatb-core,dbgh5 reads2.fa,1009,any code,[unknown],,0.1913
+gatb-core,dbgh5 reads2.fa,1009,any code,gatb::core::kmer::impl::Kmer::SuperKmer::reset,,0.114
+gatb-core,dbgh5 reads2.fa,1009,any code,_ZSt4swapImENSt9enable_ifIXsrSt6__and_IJSt6__not_ISt15__is_tuple_likeIT_EESt21is,,0.0723
+gatb-core,dbgh5 reads2.fa,1009,any code,gatb::core::kmer::impl::Kmer::ModelMinimizer::ModelMinimizer,,0.0515
+gatb-core,dbgh5 reads2.fa,1009,any code,std::__new_allocator::construct,,0.0496
+gatb-core,dbgh5 reads1.fa,1482,group,sort,,0.1059
+gatb-core,dbgh5 reads1.fa,1482,group,heap,,0.0088
+gatb-core,dbgh5 reads1.fa,1482,group,ordered,,0.0013
+gatb-core,dbgh5 reads1.fa,1482,group,range,,0.0013
+gatb-core,dbgh5 reads1.fa,1482,function,std::sort,gatb::core::kmer::impl::Repartitor::computeDistrib,0.1059
+gatb-core,dbgh5 reads1.fa,1482,function,std::priority_queue::push,gatb::core::kmer::impl::Repartitor::computeDistrib,0.0081
+gatb-core,dbgh5 reads1.fa,1482,function,std::upper_bound,gatb::core::kmer::impl::MPHFAlgorithm::populate,0.0013
+gatb-core,dbgh5 reads1.fa,1482,function,std::map::operator[],gatb::core::tools::misc::impl::TimeInfo::start,0.0007
+gatb-core,dbgh5 reads1.fa,1482,function,std::priority_queue::pop,gatb::core::kmer::impl::Repartitor::computeDistrib,0.0007
+gatb-core,dbgh5 reads1.fa,1482,any code,[unknown],,0.2389
+gatb-core,dbgh5 reads1.fa,1482,any code,_ZSt4swapImENSt9enable_ifIXsrSt6__and_IJSt6__not_ISt15__is_tuple_likeIT_EESt21is,,0.0904
+gatb-core,dbgh5 reads1.fa,1482,any code,gatb::core::kmer::impl::Kmer::ModelMinimizer::ModelMinimizer,,0.0702
+gatb-core,dbgh5 reads1.fa,1482,any code,std::__new_allocator::construct,,0.052
+gatb-core,dbgh5 reads1.fa,1482,any code,gatb::core::kmer::impl::PartiInfo::mmer_bin_record::operator+=,,0.0513
+libvcflib,vcffilter scaffold612.vcf,2012,group,ordered,,0.2341
+libvcflib,vcffilter scaffold612.vcf,2012,function,std::map::operator[],vcflib::Variant::parse,0.1417
+libvcflib,vcffilter scaffold612.vcf,2012,function,std::map::find,vcflib::operatorX,0.0567
+libvcflib,vcffilter scaffold612.vcf,2012,function,std::map::operator[],vcflib::operatorX,0.0288
+libvcflib,vcffilter scaffold612.vcf,2012,function,std::map::clear,vcflib::Variant::parse,0.0055
+libvcflib,vcffilter scaffold612.vcf,2012,function,std::_Rb_tree_iterator::operator++,vcflib::operatorX,0.0005
+libvcflib,vcffilter scaffold612.vcf,2012,any code,[unknown],,0.3434
+libvcflib,vcffilter scaffold612.vcf,2012,any code,std::__ostream_insert,,0.0661
+libvcflib,vcffilter scaffold612.vcf,2012,any code,std::char_traits::copy,,0.0621
+libvcflib,vcffilter scaffold612.vcf,2012,any code,std::_Rb_tree::_M_lower_bound,,0.0437
+libvcflib,vcffilter scaffold612.vcf,2012,any code,malloc,,0.0408
+libvcflib,vcffilter sample.vcf,3609,group,ordered,,0.0183
+libvcflib,vcffilter sample.vcf,3609,group,range,,0.0003
+libvcflib,vcffilter sample.vcf,3609,function,std::map::operator[],vcflib::Variant::parse,0.0089
+libvcflib,vcffilter sample.vcf,3609,function,std::map::clear,vcflib::Variant::parse,0.0028
+libvcflib,vcffilter sample.vcf,3609,function,std::map::find,vcflib::Variant::getInfoValueFloat,0.0014
+libvcflib,vcffilter sample.vcf,3609,function,std::map::operator[],vcflib::VariantCallFile::parseHeader,0.0011
+libvcflib,vcffilter sample.vcf,3609,function,std::map::~map,vcflib::VariantCallFile::~VariantCallFile,0.0008
+libvcflib,vcffilter sample.vcf,3609,any code,[unknown],,0.87
+libvcflib,vcffilter sample.vcf,3609,any code,.plt,,0.0078
+libvcflib,vcffilter sample.vcf,3609,any code,malloc,,0.0036
+libvcflib,vcffilter sample.vcf,3609,any code,_init,,0.0036
+libvcflib,vcffilter sample.vcf,3609,any code,cfree,,0.0025
