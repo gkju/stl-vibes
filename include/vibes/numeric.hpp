@@ -153,7 +153,7 @@ constexpr O adjacent_difference(I first, I last, O out, Op op = {}) {
 #if VIBES_AVX512
     using T = std::iter_value_t<I>;
     if constexpr (detail::same_lanes<I, O> && detail::standard_op<Op, std::minus, T>) {
-        if (detail::use_lanes(first, last, detail::scan_start<T>) &&
+        if (detail::use_lanes(first, last, detail::output_start) &&
             !detail::writes_ahead(std::to_address(first), std::to_address(out), last - first)) {
             detail::differences(std::to_address(first), std::to_address(out), last - first);
             return out + (last - first);
@@ -170,7 +170,7 @@ constexpr bool try_scan([[maybe_unused]] I first, [[maybe_unused]] I last, [[may
 #if VIBES_AVX512
     if constexpr (same_lanes<I, O> && std::same_as<T, std::iter_value_t<I>> &&
                   unary_operation<T, Unary> && scan_operation<T, Op>) {
-        if (use_lanes(first, last, scan_start<T>) &&
+        if (use_lanes(first, last, output_start) &&
             !writes_ahead(std::to_address(first), std::to_address(out), last - first)) {
             prefix_scan<Exclusive, Op, Unary>(std::to_address(first), std::to_address(out), last - first, init);
             return true;
