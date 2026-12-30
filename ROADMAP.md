@@ -43,8 +43,8 @@ All versions use one B-tree that builds on Sergey Slotin's [B− tree](https://e
 |---|---|---|---|
 | `fastset`, `fastmap` | Inside the tree, so they move | Lazy, not standard iterators | The default |
 | `fastfastset`, `fastfastmap` | Inside the tree, so they move | None | When the caller needs no iterators |
-| `fastwriteset`, `fastwritemap` | Inside the tree, and also moved by walks | None | When changes are far more common than walks in order |
-| `lazyset`, `lazymap` | The same | Lazy. The first walk after a change sorts the leaves it gets to | The same, for code that needs iterators |
+| `lazyset`, `lazymap` | Inside the tree, and also moved by walks | Lazy. The first walk after a change sorts the leaves it gets to | When changes are far more common than walks in order |
+| `fastwritemap` | The same | None | `lazymap` without iterators |
 | `fastbufferset`, `fastbuffermap` | The same, and 16 changes wait outside the tree | None | The same for large sets, when nobody needs to know if a change did anything |
 | `set`, `map`, `multiset`, `multimap` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
 

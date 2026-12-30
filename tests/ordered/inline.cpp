@@ -4,6 +4,7 @@
 #include <vibes/fastset.hpp>
 
 #include "keys.hpp"
+#include "unsorted.hpp"
 
 #include <functional>
 #include <map>
@@ -371,7 +372,7 @@ void assign_lists(const C& by) {
     const std::initializer_list<int> a{5, 6, 1}, b{2, 1, 3};
     assign_list<vibes::fastset<int, C>>(by, a, b);
     assign_list<vibes::fastfastset<int, C>>(by, a, b);
-    assign_list<vibes::fastwriteset<int, C>>(by, a, b);
+    assign_list<unsorted_set<int, C>>(by, a, b);
     assign_list<vibes::fastbufferset<int, C>>(by, a, b);
     using pairs = std::initializer_list<std::pair<int, int>>;
     const pairs c{{5, 0}, {1, 0}}, d{{2, 1}, {1, 1}, {3, 1}};
@@ -429,7 +430,7 @@ static_assert(std::is_same_v<decltype(*vibes::fastset<int>().begin()), int>);
 static_assert(std::bidirectional_iterator<vibes::fastset<int>::iterator> && std::bidirectional_iterator<vibes::fastset<std::string>::iterator>);
 template<class S>
 concept has_iterators = requires(S s) { s.begin(); };
-static_assert(!std::is_same_v<vibes::fastwriteset<int>, vibes::fastwriteset<int, std::greater<>>> && !has_iterators<vibes::fastwriteset<int>>);
+static_assert(!std::is_same_v<unsorted_set<int>, unsorted_set<int, std::greater<>>> && !has_iterators<unsorted_set<int>>);
 static_assert(!has_iterators<vibes::fastfastset<int>> && !has_iterators<vibes::fastfastmap<int, int>>);
 
 // What the searches return can be tested and followed, but it is no pointer into
@@ -502,9 +503,9 @@ int main() {
         loops();
         nearby();
         exceptions();
-        sets<int, std::less<int>, vibes::fastwriteset<int>>(121);
-        sets<double, std::greater<>, vibes::fastwriteset<double, std::greater<>>>(131);
-        sets<std::string, std::less<std::string>, vibes::fastwriteset<std::string>>(141, {}, 10000);
+        sets<int, std::less<int>, unsorted_set<int>>(121);
+        sets<double, std::greater<>, unsorted_set<double, std::greater<>>>(131);
+        sets<std::string, std::less<std::string>, unsorted_set<std::string>>(141, {}, 10000);
         maps<int, std::less<int>, vibes::fastwritemap<int, std::string>>(5);
         assign_lists(directed(-1));
         assign_lists(&downwards);

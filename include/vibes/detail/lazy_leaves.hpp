@@ -2,7 +2,7 @@
 
 #include "inline_core.hpp"
 
-// Leaves for fastwriteset and fastwritemap. New keys go to the end of a leaf, in the
+// Leaves for lazyset, lazymap and fastwritemap. New keys go to the end of a leaf, in the
 // order they come. The first operation that needs a leaf in order sorts it with a
 // network of AVX-512 instructions, and it stays sorted until the next key arrives.
 // See wiki/bminus.md.

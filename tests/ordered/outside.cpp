@@ -8,6 +8,7 @@
 #include <vibes/set.hpp>
 
 #include "keys.hpp"
+#include "unsorted.hpp"
 
 #include <map>
 #include <memory>
@@ -158,7 +159,7 @@ void sets() {
     using model = std::set<K, C>;
     sizes<vibes::fastset<K, C>, model>();
     sizes<vibes::fastfastset<K, C>, model>();
-    sizes<vibes::fastwriteset<K, C>, model>();
+    sizes<unsorted_set<K, C>, model>();
     sizes<vibes::fastbufferset<K, C>, model>();
     sizes<vibes::set<K, C>, model>();
     sizes<vibes::multiset<K, C>, std::multiset<K, C>>();

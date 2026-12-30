@@ -5,6 +5,7 @@
 #include <vibes/set.hpp>
 #include <vibes/unordered.hpp>
 
+#include "../ordered/unsorted.hpp"
 #include "../sequence/check.hpp"
 #include <algorithm>
 #include <array>
@@ -136,7 +137,7 @@ int main() {
     batched_hash_lookup();
     exercise<vibes::fastset<std::uint32_t>, std::uint32_t>();
     exercise<vibes::fastmap<std::uint64_t, std::uint64_t>, std::uint64_t>();
-    unsorted_leaves<vibes::fastwriteset<std::uint32_t>, std::uint32_t>();
+    unsorted_leaves<unsorted_set<std::uint32_t>, std::uint32_t>();
     unsorted_leaves<vibes::fastwritemap<long long, int, std::greater<>>, long long>();
     exercise<vibes::set<int, std::greater<int>>, int>();
     exercise<vibes::map<long long, long long, std::greater<>>, long long>();

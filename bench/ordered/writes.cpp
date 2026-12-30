@@ -243,7 +243,7 @@ int sets(char** argv, bool latency) {
     if (impl == "std") return go<K, std::set<K>>(argv, latency);
     if (impl == "eastl") return go<K, eastl::set<K>>(argv, latency);
     if (impl == "fastfast") return go<K, vibes::fastfastset<K>>(argv, latency);
-    if (impl == "fastwrite") return go<K, vibes::fastwriteset<K>>(argv, latency);
+    if (impl == "lazy") return go<K, vibes::lazyset<K>>(argv, latency);
     if (impl == "fastbuffer") return go<K, vibes::fastbufferset<K>>(argv, latency);
     return 2;
 }
@@ -253,7 +253,7 @@ int maps(char** argv, bool latency) {
     if (impl == "std") return go<K, std::map<K, payload>>(argv, latency);
     if (impl == "eastl") return go<K, eastl::map<K, payload>>(argv, latency);
     if (impl == "fastfast") return go<K, vibes::fastfastmap<K, payload>>(argv, latency);
-    if (impl == "fastwrite") return go<K, vibes::fastwritemap<K, payload>>(argv, latency);
+    if (impl == "lazy") return go<K, vibes::lazymap<K, payload>>(argv, latency);
     if (impl == "fastbuffer") return go<K, vibes::fastbuffermap<K, payload>>(argv, latency);
     return 2;
 }

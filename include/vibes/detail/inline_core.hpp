@@ -13,6 +13,8 @@
 // that points at them survives a change. See wiki/bminus.md.
 namespace vibes::detail::bminus {
 
+template<class> inline constexpr bool removed = false; // For types that are only here to say what to use now.
+
 template<class Key, class Mapped, class Compare> // Mapped is none for sets.
 struct inline_layout {
     static constexpr bool pinned = false;

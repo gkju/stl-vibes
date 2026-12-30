@@ -1,9 +1,10 @@
-// fastwriteset and fastwritemap against std::set and std::map. Walks are rare here, so
+// Leaves that wait to be sorted, against std::set and std::map. Walks are rare here, so
 // that leaves stay out of order for a long time.
 #include <vibes/fastmap.hpp>
 #include <vibes/fastset.hpp>
 
 #include "arguments.hpp"
+#include "unsorted.hpp"
 
 #include <functional>
 #include <map>
@@ -86,7 +87,7 @@ template<class K, class C = std::less<K>>
 void sets(std::uint64_t seed) {
     std::mt19937_64 rng(seed);
     for (int order = 0; order < 4; ++order) for (int n : {1, 2, 31, 63, 64, 65, 1000, 30000}) {
-        vibes::fastwriteset<K, C> f;
+        unsorted_set<K, C> f;
         std::set<K, C> model;
         for (int i = 0; i < n; ++i) {
             const K k = order == 0 ? static_cast<K>(i) : order == 1 ? static_cast<K>(n - i) : order == 2 ? static_cast<K>(rng()) : make_key<K>(rng());
@@ -112,7 +113,7 @@ void sets(std::uint64_t seed) {
 
 // Reads from several threads are fine once the leaves are sorted.
 void threads() {
-    vibes::fastwriteset<int> s;
+    unsorted_set<int> s;
     std::mt19937 rng(1);
     for (int i = 0; i < 50000; ++i) s.insert(static_cast<int>(rng() % 100000));
 #if VIBES_BMINUS_AVX512
@@ -159,8 +160,8 @@ int main() {
         sets<float>(5);
         sets<double, std::greater<>>(6);
 #endif
-        found_keys_as_arguments<vibes::fastwriteset<std::uint32_t>>(1);
-        found_keys_as_arguments<vibes::fastwriteset<double, std::greater<>>>(2);
+        found_keys_as_arguments<unsorted_set<std::uint32_t>>(1);
+        found_keys_as_arguments<unsorted_set<double, std::greater<>>>(2);
         found_keys_as_arguments<vibes::fastfastset<std::int64_t>>(3);
         found_values_as_arguments<vibes::fastwritemap>();
         found_values_as_arguments<vibes::fastfastmap<std::uint32_t, std::uint32_t>>(1, [](std::uint64_t r) { return static_cast<std::uint32_t>(r); });

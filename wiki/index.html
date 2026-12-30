@@ -76,7 +76,7 @@ td:first-child{display:block;font-weight:700}td:first-child::before{content:none
 <a class="top" href="#vector">Vectors</a><ul><li><a href="#stdvector">vector</a></li><li><a href="#stdvectorbool">vector&lt;bool&gt;</a></li><li><a href="#stdinplace_vector">inplace_vector</a></li></ul>
 <a class="top" href="#sequences">Lists, queues and blocks</a><ul><li><a href="#stddeque">deque</a></li><li><a href="#stdlist-and-stdforward_list">list and forward_list</a></li><li><a href="#stdhive">hive</a></li><li><a href="#stdstack-and-stdqueue">stack and queue</a></li><li><a href="#stdpriority_queue">priority_queue</a></li></ul>
 <a class="top" href="#ordered">Sorted containers</a><ul><li><a href="#stdmap-and-stdset">map and set</a></li><li><a href="#stdflat_map-and-stdflat_set">flat_map and flat_set</a></li></ul>
-<a class="top" href="#bminus">Our sets and maps</a><ul><li><a href="#the-tree">The tree</a></li><li><a href="#few-elements">Few elements</a></li><li><a href="#set-and-map">set and map</a></li><li><a href="#multiset-and-multimap">multiset and multimap</a></li><li><a href="#fastset-and-fastmap">fastset and fastmap</a></li><li><a href="#fastfastset-and-fastfastmap">fastfastset and fastfastmap</a></li><li><a href="#fastwriteset-and-fastwritemap">fastwriteset and fastwritemap</a></li><li><a href="#fastbufferset-and-fastbuffermap">fastbufferset and fastbuffermap</a></li><li><a href="#how-fast-they-are">How fast they are</a></li><li><a href="#working-on-it">Working on it</a></li></ul>
+<a class="top" href="#bminus">Our sets and maps</a><ul><li><a href="#the-tree">The tree</a></li><li><a href="#few-elements">Few elements</a></li><li><a href="#set-and-map">set and map</a></li><li><a href="#multiset-and-multimap">multiset and multimap</a></li><li><a href="#fastset-and-fastmap">fastset and fastmap</a></li><li><a href="#fastfastset-and-fastfastmap">fastfastset and fastfastmap</a></li><li><a href="#lazyset-and-lazymap">lazyset and lazymap</a></li><li><a href="#fastbufferset-and-fastbuffermap">fastbufferset and fastbuffermap</a></li><li><a href="#how-fast-they-are">How fast they are</a></li><li><a href="#working-on-it">Working on it</a></li></ul>
 <a class="top" href="#profiled-sets">Sets that know your data</a><ul><li><a href="#the-idea">The idea</a></li><li><a href="#when-keys-dont-follow-the-pattern">When keys don't follow the pattern</a></li><li><a href="#how-to-use-it">How to use it</a></li><li><a href="#how-fast-the-fitted-sets-are">How fast the fitted sets are</a></li><li><a href="#where-the-idea-comes-from">Where the idea comes from</a></li><li><a href="#working-on-the-fitted-sets">Working on the fitted sets</a></li></ul>
 <a class="top" href="#unordered">Hash tables</a><ul><li><a href="#stdunordered_map-and-stdunordered_set">unordered_map and unordered_set</a></li></ul>
 <a class="top" href="#our-hash-tables">Our hash tables</a><ul><li><a href="#which-one-to-use">Which one to use</a></li><li><a href="#how-they-are-laid-out">How they are laid out</a></li><li><a href="#how-a-fast-table-grows">How a fast table grows</a></li><li><a href="#how-a-search-works">How a search works</a></li><li><a href="#how-fast-the-hash-tables-are">How fast the hash tables are</a></li><li><a href="#the-new-table-against-the-first-one-and-boost">The new table against the first one and Boost</a></li><li><a href="#where-unordered-differs-from-the-standard">Where unordered differs from the standard</a></li><li><a href="#working-on-the-code">Working on the code</a></li></ul>
@@ -567,8 +567,8 @@ Type"><code>fastfastset</code>, <code>fastfastmap</code></td>
 <tr>
 <td data-l="
 
-Type"><code>fastwriteset</code>, <code>fastwritemap</code></td>
-<td data-l="Iterators">None</td>
+Type"><code>lazyset</code>, <code>lazymap</code></td>
+<td data-l="Iterators">Lazy ones, which sort a leaf when they reach it</td>
 <td data-l="Follows the standard">No</td>
 </tr>
 <tr>
@@ -637,7 +637,7 @@ Types"><code>vibes::fastfastset</code>, <code>vibes::fastfastmap</code></td>
 <tr>
 <td data-l="
 
-Types"><code>vibes::fastwriteset</code>, <code>vibes::fastwritemap</code></td>
+Types"><code>vibes::lazyset</code>, <code>vibes::lazymap</code></td>
 <td data-l="Header"><code>fastset.hpp</code>, <code>fastmap.hpp</code></td>
 <td data-l="Where keys live">Inside the tree, in any order within a leaf</td>
 <td data-l="What stays valid when the container changes">Nothing, and walking in order moves keys too</td>
@@ -1274,19 +1274,19 @@ You want">Change a mapped value</td>
 </table></div>
 <p>The result of a search has no <code>++</code>, because the next key in memory is often not the next key in order. Use <code>for_each</code> to go on from a key.</p>
 <p>Lookups cost the same as in <code>fastset</code> today. Walking is faster, because one loop knows the whole path. The other point is freedom: with no iterators to keep working, the layout can change later.</p>
-<h2 id="fastwriteset-and-fastwritemap"><code>fastwriteset</code> and <code>fastwritemap</code></h2>
-<p class="short"> <code>fastfastset</code> for sets that change far more often than they are walked in order. New keys go to the end of a leaf, and a leaf is sorted only when something needs its order.</p>
-<pre><code class="language-cpp">vibes::fastwriteset&lt;int&gt; s;
+<h2 id="lazyset-and-lazymap"><code>lazyset</code> and <code>lazymap</code></h2>
+<p class="short"> <code>fastset</code> for sets that change far more often than they are walked in order. New keys go to the end of a leaf, and a leaf is sorted only when something needs its order.</p>
+<pre><code class="language-cpp">vibes::lazyset&lt;int&gt; s;
 for (int k : incoming) s.insert(k);          // nothing is sorted yet
-s.for_each([](int k) { ... });               // sorts each leaf on the way, once
+for (int k : s) { ... }                      // sorts each leaf on the way, once
 </code></pre>
 <ul>
-<li><strong>Adding is one write.</strong> <code>fastfastset</code> moves all larger keys in the leaf along by one. Here the leaf only grows at its end. Removing puts the last key into the gap.</li>
+<li><strong>Adding is one write.</strong> <code>fastset</code> moves all larger keys in the leaf along by one. Here the leaf only grows at its end. Removing puts the last key into the gap.</li>
 <li><strong>Looking up compares with all keys in the leaf at once</strong>, so it doesn't need them in order. Leaves have room for 63 keys instead of 31.</li>
 <li><strong>The first walk that reaches a leaf sorts it</strong>, with a fixed series of compare-and-swap steps on whole vectors (a bitonic sorting network). Sorting 63 keys of 32 bits takes about 30 ns, and the leaf then stays sorted until the next key arrives.</li>
 <li><strong>In a map the values move too.</strong> Sorting a full leaf takes about 40 ns with 32-bit values and 60 ns with 64-bit ones.</li>
 </ul>
-<p>Two rules differ from <code>fastfastset</code>:</p>
+<p>The iterators have the rules of <code>fastset</code>, and changes do nothing for them, so a program without iterators pays nothing. <code>erase(it)</code> returns an iterator that only looks for the next element when it is used. Two more rules differ:</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -1300,7 +1300,7 @@ s.for_each([](int k) { ... });               // sorts each leaf on the way, once
 <td data-l="
 
 Watch out for"><strong>Two threads that only read can clash</strong></td>
-<td data-l="Why"><code>for_each</code>, <code>lower_bound</code>, <code>upper_bound</code>, <code>first</code>, <code>last</code> and <code>==</code> may sort leaves, even in a <code>const</code> set. So can copying a map whose values are not plain data</td>
+<td data-l="Why">Iterators, <code>for_each</code>, <code>lower_bound</code>, <code>upper_bound</code> and <code>==</code> may sort leaves, even in a <code>const</code> set. So can copying a map whose values are not plain data</td>
 <td data-l="What to do">Call <code>sort_leaves()</code> once after the last change. Then any number of threads can read. <code>contains</code> and <code>find</code> never sort, except <code>contains</code> with a key of another type</td>
 </tr>
 <tr>
@@ -1308,11 +1308,12 @@ Watch out for"><strong>Two threads that only read can clash</strong></td>
 
 Watch out for"><strong>Reading can move keys</strong></td>
 <td data-l="Why">The same functions change where keys lie in a leaf</td>
-<td data-l="What to do">Don't keep what <code>find</code> or <code>lower_bound</code> returned across them. Passing it straight on is fine, as in <code>s.upper_bound(*s.find(k))</code></td>
+<td data-l="What to do">In a map, don't keep a reference to a value across them. Iterators find their element again, with the keys that this is made for</td>
 </tr>
 </tbody>
 </table></div>
-<p>It needs AVX-512 and numbers or pointers of 4 or 8 bytes with <code>std::less</code> or <code>std::greater</code>. With other keys, such as strings, it is the same as <code>fastfastset</code>.</p>
+<p>It needs AVX-512 and numbers or pointers of 4 or 8 bytes with <code>std::less</code> or <code>std::greater</code>. With other keys, such as strings, it is the same as <code>fastset</code>.</p>
+<p><code>fastwriteset</code> in the tables is <code>lazyset</code> without iterators. It was a separate type when this was measured. <code>fastwritemap</code> still is one for maps.</p>
 <p>A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there. These are the medians of three rounds in <a href="https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/write-heavy.csv"><code>write-heavy.csv</code></a>, and other work ran on the machine:</p>
 <div class="scroll"><table>
 <thead>
@@ -1549,7 +1550,7 @@ Case">Memory with 16 keys, for each</td>
 </ul>
 </details>
 <h2 id="fastbufferset-and-fastbuffermap"><code>fastbufferset</code> and <code>fastbuffermap</code></h2>
-<p class="short"> <code>fastwriteset</code> with a buffer for 16 changes, for sets too large for the inner caches. Changing such a set mostly means waiting for the memory. Here 16 changes wait for it at the same time.</p>
+<p class="short"> <code>lazyset</code> with a buffer for 16 changes, for sets too large for the inner caches. Changing such a set mostly means waiting for the memory. Here 16 changes wait for it at the same time.</p>
 <pre><code class="language-cpp">vibes::fastbufferset&lt;int&gt; s;
 s.only_insert(3);      // no answer, so it can wait
 s.only_erase(4);
@@ -1598,8 +1599,8 @@ Function"><code>settle</code></td>
 </tbody>
 </table></div>
 <p><code>size()</code> is exact. It can't be counted earlier, because nobody knows yet whether a waiting key is already there. Right after a change it takes about 100 ns, and otherwise it is as cheap as before.</p>
-<p>The two rules of <code>fastwriteset</code> hold here too, and one more: <strong>everything but <code>contains</code> may write to a <code>const</code> set.</strong> So <code>find</code> can end an earlier result as well: before <code>s.for_each(*s.find(a), *s.find(b), f)</code>, call <code>s.settle()</code>. After <code>sort_leaves()</code> nothing waits, and any number of threads can read until the next change. With keys that <code>fastwriteset</code> can't speed up, such as strings, nothing waits and each change is made at once.</p>
-<p>The buffer is part of the type. <code>fastwriteset</code> has no check for it, and compiles to the same machine code as before.</p>
+<p>The two rules of <code>lazyset</code> hold here too, and one more: <strong>everything but <code>contains</code> may write to a <code>const</code> set.</strong> So <code>find</code> can end an earlier result as well: before <code>s.for_each(*s.find(a), *s.find(b), f)</code>, call <code>s.settle()</code>. After <code>sort_leaves()</code> nothing waits, and any number of threads can read until the next change. With keys that <code>fastwriteset</code> can't speed up, such as strings, nothing waits and each change is made at once.</p>
+<p>The buffer is part of the type. <code>lazyset</code> has no check for it, and compiles to the same machine code as before.</p>
 <p>Random 32-bit keys, GCC, nanoseconds for each call. An earlier version of this page gave larger shares of lookups and walks. The times are the same, but each change makes two calls, which the shares did not count:</p>
 <div class="scroll"><table>
 <thead>
@@ -1849,7 +1850,7 @@ Function"><code>settle</code></td>
 <p><strong>From which size is each worth it?</strong></p>
 <ul>
 <li><strong><code>fastbufferset</code>: from about 65,000 keys</strong>, when most calls are changes. There it takes 17 to 36% less time than <code>fastfastset</code>, and the lead grows with the size: about 40% less with a million 32-bit keys, and 3.8 times as fast with 16 million. With 64-bit keys and in the map it is ahead from about 16,000 keys. When 5% of the calls are short walks, it needs a million keys.</li>
-<li><strong><code>fastwriteset</code>: with about 1,000 to 16,000 keys, when nearly all calls are changes.</strong> It then saves up to a third. With a million keys it is about 20%, and beyond that there is little or nothing left. Once 5% of the calls are short walks, <code>fastfastset</code> is about as fast or faster with 32-bit keys.</li>
+<li><strong><code>lazyset</code>, measured as <code>fastwriteset</code>: with about 1,000 to 16,000 keys, when nearly all calls are changes.</strong> It then saves up to a third. With a million keys it is about 20%, and beyond that there is little or nothing left. Once 5% of the calls are short walks, <code>fastfastset</code> is about as fast or faster with 32-bit keys.</li>
 </ul>
 <p>One call at a time, with a million keys. These include the wait for the memory, which calls in a row partly hide:</p>
 <div class="scroll"><table>

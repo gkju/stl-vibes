@@ -9,7 +9,7 @@ The tree builds on Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/d
 | `vibes::set`, `vibes::map`, `vibes::multiset`, `vibes::multimap` | `set.hpp`, `map.hpp` | Each in its own place, which never moves | Pointers, references and iterators, as the standard asks |
 | `vibes::fastset`, `vibes::fastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Iterators, but only for small plain keys, and they search again if the key moved far |
 | `vibes::fastfastset`, `vibes::fastfastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Nothing. There are no iterators |
-| `vibes::fastwriteset`, `vibes::fastwritemap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree, in any order within a leaf | Nothing, and walking in order moves keys too |
+| `vibes::lazyset`, `vibes::lazymap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree, in any order within a leaf | Nothing, and walking in order moves keys too |
 | `vibes::fastbufferset`, `vibes::fastbuffermap` | `fastbuffer.hpp` | The same, and up to 16 changes wait outside the tree | The same |
 
 ## The tree
@@ -260,29 +260,31 @@ The result of a search has no `++`, because the next key in memory is often not 
 
 Lookups cost the same as in `fastset` today. Walking is faster, because one loop knows the whole path. The other point is freedom: with no iterators to keep working, the layout can change later.
 
-## `fastwriteset` and `fastwritemap`
+## `lazyset` and `lazymap`
 
-**In short:** `fastfastset` for sets that change far more often than they are walked in order. New keys go to the end of a leaf, and a leaf is sorted only when something needs its order.
+**In short:** `fastset` for sets that change far more often than they are walked in order. New keys go to the end of a leaf, and a leaf is sorted only when something needs its order.
 
 ```cpp
-vibes::fastwriteset<int> s;
+vibes::lazyset<int> s;
 for (int k : incoming) s.insert(k);          // nothing is sorted yet
-s.for_each([](int k) { ... });               // sorts each leaf on the way, once
+for (int k : s) { ... }                      // sorts each leaf on the way, once
 ```
 
-- **Adding is one write.** `fastfastset` moves all larger keys in the leaf along by one. Here the leaf only grows at its end. Removing puts the last key into the gap.
+- **Adding is one write.** `fastset` moves all larger keys in the leaf along by one. Here the leaf only grows at its end. Removing puts the last key into the gap.
 - **Looking up compares with all keys in the leaf at once**, so it doesn't need them in order. Leaves have room for 63 keys instead of 31.
 - **The first walk that reaches a leaf sorts it**, with a fixed series of compare-and-swap steps on whole vectors (a bitonic sorting network). Sorting 63 keys of 32 bits takes about 30 ns, and the leaf then stays sorted until the next key arrives.
 - **In a map the values move too.** Sorting a full leaf takes about 40 ns with 32-bit values and 60 ns with 64-bit ones.
 
-Two rules differ from `fastfastset`:
+The iterators have the rules of `fastset`, and changes do nothing for them, so a program without iterators pays nothing. `erase(it)` returns an iterator that only looks for the next element when it is used. Two more rules differ:
 
 | Watch out for | Why | What to do |
 |---|---|---|
-| **Two threads that only read can clash** | `for_each`, `lower_bound`, `upper_bound`, `first`, `last` and `==` may sort leaves, even in a `const` set. So can copying a map whose values are not plain data | Call `sort_leaves()` once after the last change. Then any number of threads can read. `contains` and `find` never sort, except `contains` with a key of another type |
-| **Reading can move keys** | The same functions change where keys lie in a leaf | Don't keep what `find` or `lower_bound` returned across them. Passing it straight on is fine, as in `s.upper_bound(*s.find(k))` |
+| **Two threads that only read can clash** | Iterators, `for_each`, `lower_bound`, `upper_bound` and `==` may sort leaves, even in a `const` set. So can copying a map whose values are not plain data | Call `sort_leaves()` once after the last change. Then any number of threads can read. `contains` and `find` never sort, except `contains` with a key of another type |
+| **Reading can move keys** | The same functions change where keys lie in a leaf | In a map, don't keep a reference to a value across them. Iterators find their element again, with the keys that this is made for |
 
-It needs AVX-512 and numbers or pointers of 4 or 8 bytes with `std::less` or `std::greater`. With other keys, such as strings, it is the same as `fastfastset`.
+It needs AVX-512 and numbers or pointers of 4 or 8 bytes with `std::less` or `std::greater`. With other keys, such as strings, it is the same as `fastset`.
+
+`fastwriteset` in the tables is `lazyset` without iterators. It was a separate type when this was measured. `fastwritemap` still is one for maps.
 
 A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there. These are the medians of three rounds in [`write-heavy.csv`](https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/write-heavy.csv), and other work ran on the machine:
 
@@ -349,7 +351,7 @@ GCC, nanoseconds each, `fastfastset` → `fastwriteset`:
 
 ## `fastbufferset` and `fastbuffermap`
 
-**In short:** `fastwriteset` with a buffer for 16 changes, for sets too large for the inner caches. Changing such a set mostly means waiting for the memory. Here 16 changes wait for it at the same time.
+**In short:** `lazyset` with a buffer for 16 changes, for sets too large for the inner caches. Changing such a set mostly means waiting for the memory. Here 16 changes wait for it at the same time.
 
 ```cpp
 vibes::fastbufferset<int> s;
@@ -376,9 +378,9 @@ So each call does the work of one change, and none has to do 16 at once. By then
 
 `size()` is exact. It can't be counted earlier, because nobody knows yet whether a waiting key is already there. Right after a change it takes about 100 ns, and otherwise it is as cheap as before.
 
-The two rules of `fastwriteset` hold here too, and one more: **everything but `contains` may write to a `const` set.** So `find` can end an earlier result as well: before `s.for_each(*s.find(a), *s.find(b), f)`, call `s.settle()`. After `sort_leaves()` nothing waits, and any number of threads can read until the next change. With keys that `fastwriteset` can't speed up, such as strings, nothing waits and each change is made at once.
+The two rules of `lazyset` hold here too, and one more: **everything but `contains` may write to a `const` set.** So `find` can end an earlier result as well: before `s.for_each(*s.find(a), *s.find(b), f)`, call `s.settle()`. After `sort_leaves()` nothing waits, and any number of threads can read until the next change. With keys that `fastwriteset` can't speed up, such as strings, nothing waits and each change is made at once.
 
-The buffer is part of the type. `fastwriteset` has no check for it, and compiles to the same machine code as before.
+The buffer is part of the type. `lazyset` has no check for it, and compiles to the same machine code as before.
 
 Random 32-bit keys, GCC, nanoseconds for each call. An earlier version of this page gave larger shares of lookups and walks. The times are the same, but each change makes two calls, which the shares did not count:
 
@@ -415,7 +417,7 @@ A million other keys, only changes:
 **From which size is each worth it?**
 
 - **`fastbufferset`: from about 65,000 keys**, when most calls are changes. There it takes 17 to 36% less time than `fastfastset`, and the lead grows with the size: about 40% less with a million 32-bit keys, and 3.8 times as fast with 16 million. With 64-bit keys and in the map it is ahead from about 16,000 keys. When 5% of the calls are short walks, it needs a million keys.
-- **`fastwriteset`: with about 1,000 to 16,000 keys, when nearly all calls are changes.** It then saves up to a third. With a million keys it is about 20%, and beyond that there is little or nothing left. Once 5% of the calls are short walks, `fastfastset` is about as fast or faster with 32-bit keys.
+- **`lazyset`, measured as `fastwriteset`: with about 1,000 to 16,000 keys, when nearly all calls are changes.** It then saves up to a third. With a million keys it is about 20%, and beyond that there is little or nothing left. Once 5% of the calls are short walks, `fastfastset` is about as fast or faster with 32-bit keys.
 
 One call at a time, with a million keys. These include the wait for the memory, which calls in a row partly hide:
 

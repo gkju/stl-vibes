@@ -64,7 +64,7 @@ private:
     }
 };
 
-// Base is a fastwriteset or fastwritemap.
+// Base is a fastfastset or fastwritemap with the leaves of lazyset.
 template<class Base, class Key, class Mapped>
 class buffered : private Base {
     using tree = typename Base::tree;
@@ -319,15 +319,15 @@ private:
 
 } // namespace detail::bminus
 
-// fastwriteset with a small buffer, for sets too large for the cache that many keys go
-// into or out of. only_insert and only_erase don't say if they changed anything. That
-// lets the memory find the place for 16 of them at the same time.
+// lazyset with a small buffer and without iterators, for sets too large for the cache
+// that many keys go into or out of. only_insert and only_erase don't say if they changed
+// anything. That lets the memory find the place for 16 of them at the same time.
 //
-// The rules of fastwriteset hold, and one more: any function but contains can make the
+// The rules of lazyset hold, and one more: any function but contains can make the
 // changes that wait, so it writes, also when the set is const. After sort_leaves() none
 // wait. size() is exact, and so has to make them first.
 template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
-using fastbufferset = detail::bminus::buffered<fastwriteset<Key, Compare, Allocator>, Key, detail::bminus::none>;
+using fastbufferset = detail::bminus::buffered<fastfastset<Key, Compare, Allocator, detail::bminus::write_layout<Key, detail::bminus::none, Compare>>, Key, detail::bminus::none>;
 
 // The same for maps. only_insert leaves an old value alone, like try_emplace.
 template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>

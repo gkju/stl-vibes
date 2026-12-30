@@ -13,7 +13,7 @@ from run import Watched, timed
 
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("binaries", nargs="+", metavar="compiler=path")
-p.add_argument("--impls", default="std,eastl,fastfast,fastwrite,fastbuffer")
+p.add_argument("--impls", default="std,eastl,fastfast,lazy,fastbuffer")
 p.add_argument("--types", default="u32,u64,map_u32")
 p.add_argument("--sizes", default="16,1024,65536,1048576")
 p.add_argument("--latency", action="store_true")

@@ -127,29 +127,32 @@ private:
     }
 };
 
-// fastfastset for sets that change far more often than they are walked in order.
-// Leaves keep new keys in the order they come, and are sorted when for_each, a bound,
-// first or last gets to them. That makes two things different:
+// fastset for sets that change far more often than they are walked in order.
+// Leaves keep new keys in the order they come, and are sorted when an iterator, for_each
+// or a bound gets to them. That makes two things different:
 //
 // - Those functions can move keys, so they end the results of earlier lookups.
 // - They also write when the set is const, so they need a lock if other threads read
 //   it too. So do == and copying. After sort_leaves() they don't, until the next change.
 //
+// As in fastset, an iterator finds its element again after a change. Changes do nothing
+// for iterators, so whoever has none pays nothing for them.
+//
 // This needs AVX-512 and integers, pointers or floats of 4 or 8 bytes with std::less
-// or std::greater. With anything else it works like fastfastset.
-template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
-using fastwriteset = fastfastset<Key, Compare, Allocator, detail::bminus::write_layout<Key, detail::bminus::none, Compare>>;
-
-// fastwriteset with the iterators of fastset. Whoever changes the set does nothing for them,
-// so changes cost the same as without. The iterators pay instead: the first walk after a
-// change sorts the leaves it gets to. The two rules above hold here too, and as in fastset,
-// an iterator finds its element again after a change. With keys that lazy leaves can't
-// hold it is the same as fastset.
+// or std::greater. With anything else it is the same as fastset.
 //
 // erase(it) returns an iterator that only looks for the next element when it is used, so a
-// program that drops it pays nothing. An element inserted between the erased one and the next
-// before that is then the next one, while the iterator of a std::set would skip it.
+// program that drops it pays nothing. Until the iterator is moved, it means the first element after
+// the erased one. So an element inserted there becomes the one it points to, also if it was read before.
+// The iterator of a std::set would skip it.
 template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
 using lazyset = fastset<Key, Compare, Allocator, detail::bminus::write_layout<Key, detail::bminus::none, Compare>>;
+
+// An older name, only here to say what to use now.
+template<class Key, class... Rest>
+struct fastwriteset : fastset<Key, Rest...> {
+    static_assert(detail::bminus::removed<Key>, "vibes::fastwriteset is gone. Use vibes::lazyset: insert() returns a pair, find() and the bounds an iterator to compare with end().");
+    using fastset<Key, Rest...>::fastset;
+};
 
 } // namespace vibes

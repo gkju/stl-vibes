@@ -434,7 +434,7 @@ int sets(std::string_view impl, std::string_view type, std::size_t n, std::size_
     else if (impl == "vibes") go<K, vibes::set<K, less>>(impl, type, n, least);
     else if (impl == "fast") go<K, vibes::fastset<K, less>>(impl, type, n, least);
     else if (impl == "fastfast") go<K, vibes::fastfastset<K, less>>(impl, type, n, least);
-    else if (impl == "fastwrite") go<K, vibes::fastwriteset<K, less>>(impl, type, n, least);
+    else if (impl == "lazy") go<K, vibes::lazyset<K, less>>(impl, type, n, least);
     else return 2;
     return 0;
 }
@@ -448,7 +448,7 @@ int maps(std::string_view impl, std::string_view type, std::size_t n, std::size_
     else if (impl == "vibes") go<K, vibes::map<K, payload, less>>(impl, type, n, least);
     else if (impl == "fast") go<K, vibes::fastmap<K, payload, less>>(impl, type, n, least);
     else if (impl == "fastfast") go<K, vibes::fastfastmap<K, payload, less>>(impl, type, n, least);
-    else if (impl == "fastwrite") go<K, vibes::fastwritemap<K, payload, less>>(impl, type, n, least);
+    else if (impl == "lazy") go<K, vibes::lazymap<K, payload, less>>(impl, type, n, least);
     else return 2;
     return 0;
 }

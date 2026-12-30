@@ -76,7 +76,7 @@ struct vibes_unordered { template<class K> using set = vibes::unordered_set<K, u
 struct fast { template<class K> using set = vibes::fastset<K>; template<class K, class V> using map = vibes::fastmap<K, V>; };
 struct fastfast { template<class K> using set = vibes::fastfastset<K>; template<class K, class V> using map = vibes::fastfastmap<K, V>; };
 struct lazy { template<class K> using set = vibes::lazyset<K>; template<class K, class V> using map = vibes::lazymap<K, V>; };
-struct fastwrite { template<class K> using set = vibes::fastwriteset<K>; template<class K, class V> using map = vibes::fastwritemap<K, V>; };
+struct fastwrite { template<class K, class V> using map = vibes::fastwritemap<K, V>; };
 struct fastbuffer { template<class K> using set = buffered<K>; };
 struct fast_unordered { template<class K> using set = vibes::fast_unordered_set<K, usual_hash<K>>; template<class K, class V> using map = vibes::fast_unordered_map<K, V, usual_hash<K>>; };
 struct fastfast_unordered { template<class K> using set = vibes::fastfast_unordered_set<K, usual_hash<K>>; template<class K, class V> using map = vibes::fastfast_unordered_map<K, V, usual_hash<K>>; };

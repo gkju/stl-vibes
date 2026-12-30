@@ -99,7 +99,7 @@ def main():
     p.add_argument("binaries", nargs="+", metavar="compiler=path")
     p.add_argument("--cpu", type=int, default=22)
     p.add_argument("--rounds", type=int, default=3)
-    p.add_argument("--impls", default="std,std_arena,eastl,eastl_vector,vibes,fast,fastfast,fastwrite")
+    p.add_argument("--impls", default="std,std_arena,eastl,eastl_vector,vibes,fast,fastfast,lazy")
     p.add_argument("--types", default=",".join(TYPES))
     p.add_argument("--sizes", default=",".join(map(str, SIZES)))
     p.add_argument("--quiet", type=float, default=2.0, help="other CPUs allowed to be busy")

@@ -221,7 +221,7 @@ private:
 };
 
 // fastfastmap for maps that change far more often than they are walked in order. The
-// rules are those of fastwriteset, for results that refer to values too.
+// rules are those of lazyset, for results that refer to values too.
 template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
 using fastwritemap = fastfastmap<Key, T, Compare, Allocator, detail::bminus::write_layout<Key, T, Compare>>;
 

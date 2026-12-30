@@ -6,6 +6,7 @@
 #include <vibes/set.hpp>
 
 #include "keys.hpp"
+#include "unsorted.hpp"
 
 #include <cstdlib>
 #include <map>
@@ -454,13 +455,13 @@ void all_kinds() {
     equal_keys<K, C>();
     ranges<vibes::fastset<K, C>, C>();
     ranges<vibes::fastfastset<K, C>, C>();
-    ranges<vibes::fastwriteset<K, C>, C>();
+    ranges<unsorted_set<K, C>, C>();
     counters<vibes::map<K, int, C>, K, C>();
     counters<vibes::fastmap<K, int, C>, K, C>();
     sizes<vibes::set<K, C>, K, C>();
     sizes<vibes::fastset<K, C>, K, C>();
     sizes<vibes::fastfastset<K, C>, K, C>();
-    sizes<vibes::fastwriteset<K, C>, K, C>();
+    sizes<unsorted_set<K, C>, K, C>();
     stable<K, C>();
 }
 
