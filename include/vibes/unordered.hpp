@@ -142,7 +142,14 @@ struct lone {
     template<class Handle> static void forget(Handle& h) noexcept { h.forget(); }
 };
 
-template<class Element, class Lone>
+// For nodes::linked. Its name is what files and libraries know such tables by.
+template<class Value, bool SavesHash, class Allocator>
+struct VIBES_SHARED hash_nodes {
+    using element = hashing::element<Value, false, Allocator>; // Where hashes are saved can differ.
+    static const void* code() noexcept;
+};
+
+template<class Element, class Lone, class Nodes>
 class arena {
     using block = hashing::block<Element>;
     static constexpr std::size_t most = std::clamp<std::size_t>(32 * 1024 / sizeof(Element), 1, 64);
@@ -162,10 +169,8 @@ public:
     template<class A, class Size>
     [[gnu::always_inline]] spot<Element> reserve(const A& alloc, Size size) {
         while (!open_) [[unlikely]] {
-            block* own;
-            if constexpr (Element::busy) own = new_block(alloc, size); // Every small map takes one.
-            else own = add_block(alloc, size);
-            if (own) [[unlikely]] return {own, 0};
+            if constexpr (!Element::busy) add_block(alloc, size);
+            else if (block* const own = new_block(alloc, size)) [[unlikely]] return {own, 0}; // Every small map takes one.
         }
         block* const b = open_;
         const auto i = static_cast<std::size_t>(std::countr_zero(~b->used()));
@@ -186,7 +191,7 @@ public:
             b->next = nullptr;
             (last_ ? last_->next : first_) = b;
             last_ = b;
-            if (alone()) {
+            if constexpr (!Element::busy) if (alone()) [[unlikely]] {
                 b->live = 1;
                 open_ = nullptr;
                 return;
@@ -203,19 +208,16 @@ public:
         if (before == b->full) open(b);
         b->live = left;
     }
-    // For busy elements the same in two steps, before and after one is destroyed. Returns
-    // whether it had memory of its own.
-    bool unlist(const spot<Element>& at) noexcept {
+    // For busy elements the same in two steps, before and after one is destroyed.
+    void unlist(const spot<Element>& at) noexcept {
         block* b = at.in;
         b->live &= ~(std::uint64_t{1} << at.place);
-        if (b->live) [[likely]] return false;
-        unlink(b);
-        return alone();
+        if (!b->live) [[unlikely]] unlink(b);
     }
     template<class A>
-    void give_back(const A& alloc, const spot<Element>& at, bool by_itself) noexcept {
-        if (by_itself) [[unlikely]] return drop(alloc, at.in);
+    void give_back(const A& alloc, const spot<Element>& at) noexcept {
         block* b = at.in;
+        if (alone()) [[unlikely]] return code<A>()->drop(alloc, b);
         if (b->taken == b->full) open(b);
         b->taken &= ~(std::uint64_t{1} << at.place);
         if (!b->taken) [[unlikely]] give_up(alloc, b);
@@ -229,20 +231,29 @@ public:
     // Frees the blocks. The values must be gone already.
     template<class A>
     void release(const A& alloc) noexcept {
-        if (spare_) {
-            if (alone()) return release_alone(alloc);
-            deallocate(alloc, spare_);
-        }
-        if (open_ && !open_->used()) deallocate(alloc, open_);
-        for (block* b = first_; b;) deallocate(alloc, std::exchange(b, b->next));
-        *this = arena();
+        if (spare_) return release_spare(alloc);
+        release_blocks(alloc);
     }
 
     // Whether each element has memory of its own. Such an arena has no open blocks, except
-    // for an element that isn't committed yet, and never a spare one.
-    bool alone() const noexcept { return spare_ == mark(); }
-    bool untouched() const noexcept { return !first_ && !open_ && !spare_; }
-    void be_alone() noexcept { spare_ = mark(); }
+    // for an element that isn't committed yet, and never a spare one. Instead spare_ says what
+    // it does differently, with the lowest bit set.
+    bool alone() const noexcept { return reinterpret_cast<std::uintptr_t>(spare_) & 1; }
+    void be_alone(const void* code) noexcept { spare_ = reinterpret_cast<block*>(reinterpret_cast<std::uintptr_t>(code) | 1); }
+    template<class A>
+    struct alignas(8) alone_code {
+        block* (*add)(arena&, const A&);
+        void (*drop)(const A&, block*) noexcept;
+        void (*release)(arena&, const A&) noexcept;
+
+        static const alone_code* all() noexcept {
+            static constexpr alone_code code{
+                [](arena& a, const A& alloc) { return a.add_alone(alloc); },
+                [](const A& alloc, block* b) noexcept { Lone::free(alloc, std::addressof(b->at(0)->value)); },
+                [](arena& a, const A& alloc) noexcept { a.release_alone(alloc); }};
+            return &code;
+        }
+    };
     // Take the block of an element out, or add one that comes from elsewhere.
     void let_go(located<Element> e) noexcept { unlink(block::of(e)); }
     located<Element> take_in(void* v) noexcept { // Its type can be incomplete here.
@@ -272,7 +283,8 @@ private:
         if constexpr (direct<A>) ::operator delete(b);
         else hashing::deallocate(alloc, b);
     }
-    static block* mark() noexcept { return reinterpret_cast<block*>(std::uintptr_t{1}); }
+    template<class A>
+    const alone_code<A>* code() const noexcept { return reinterpret_cast<const alone_code<A>*>(reinterpret_cast<std::uintptr_t>(spare_) - 1); }
     void unlink(block* b) noexcept {
         (b->prev ? b->prev->next : first_) = b->next;
         (b->next ? b->next->prev : last_) = b->prev;
@@ -280,22 +292,19 @@ private:
     template<class A>
     [[gnu::noinline]] void remove_last(const A& alloc, block* b) noexcept {
         unlink(b);
-        if (alone()) return drop(alloc, b);
+        if (alone()) [[unlikely]] return code<A>()->drop(alloc, b);
         if (b->live == b->full) open(b);
         b->live = 0;
         give_up(alloc, b);
     }
     template<class A>
-    [[gnu::noinline, gnu::cold]] void drop(const A& alloc, block* b) noexcept { Lone::free(alloc, std::addressof(b->at(0)->value)); }
-    template<class A>
-    [[gnu::noinline, gnu::cold]] void release_alone(const A& alloc) noexcept {
+    void release_alone(const A& alloc) noexcept {
         if (open_) Lone::free(alloc, std::addressof(open_->at(0)->value));
         for (block* b = first_; b;) Lone::free(alloc, std::addressof(std::exchange(b, b->next)->at(0)->value));
         *this = arena();
     }
     template<class A>
-    [[gnu::noinline, gnu::cold]] block* add_alone(const A& alloc) {
-        be_alone();
+    block* add_alone(const A& alloc) {
         auto* const v = reinterpret_cast<std::byte*>(Lone::allocate(alloc));
         block* b = block::of({::new (static_cast<void*>(v - Element::offset)) Element, 0});
         b->live = 0;
@@ -309,6 +318,19 @@ private:
         if (b == open_ && !b->open_next) return; // Still the block to fill next.
         close(b);
         keep(alloc, b);
+    }
+    template<class A>
+    void release_blocks(const A& alloc) noexcept {
+        if (open_ && !open_->used()) deallocate(alloc, open_);
+        for (block* b = first_; b;) deallocate(alloc, std::exchange(b, b->next));
+        *this = arena();
+    }
+    // A call, because an empty block to spare is rare.
+    template<class A>
+    [[gnu::noinline]] void release_spare(const A& alloc) noexcept {
+        if (alone()) [[unlikely]] return code<A>()->release(*this, alloc);
+        deallocate(alloc, spare_);
+        release_blocks(alloc);
     }
     template<class A>
     void keep(const A& alloc, block* b) noexcept {
@@ -335,7 +357,10 @@ private:
     block* new_block(const A& alloc, Size size) {
         block* b = spare_;
         if (!b) {
-            if (untouched() && nodes::wanted_alone<typename Lone::plain>()) [[unlikely]] return add_alone(alloc);
+            if (!first_) if (const void* c = nodes::wanted_code<Nodes>()) [[unlikely]] {
+                be_alone(c);
+                return code<A>()->add(*this, alloc);
+            }
             const std::size_t n = std::min<std::size_t>(most, size());
             b = static_cast<block*>(allocate_block(alloc, block::header() + n * sizeof(Element)));
             ::new (static_cast<void*>(b)) block; // Whoever links it sets the pointers.
@@ -344,13 +369,18 @@ private:
             b->full = ~std::uint64_t{0} >> (64 - n);
             if (Element::busy && open_) return keep(alloc, b), nullptr; // The allocator has used the container.
         } else {
-            if (alone()) [[unlikely]] return add_alone(alloc);
+            if (alone()) [[unlikely]] return code<A>()->add(*this, alloc);
             spare_ = nullptr;
         }
         open(b);
         return nullptr;
     }
 };
+
+template<class Value, bool SavesHash, class Allocator>
+const void* hash_nodes<Value, SavesHash, Allocator>::code() noexcept {
+    return arena<hashing::element<Value, SavesHash, Allocator>, lone<Value, Allocator>, hash_nodes>::template alone_code<Allocator>::all();
+}
 
 // Reading goes straight to the element, as with a pointer. Only ++ needs the
 // block, and finding it here lets a loop over a block keep it in a register.
@@ -441,6 +471,7 @@ class stable_table : public stable_types<Key, Mapped> {
     using element = hashing::element<value, saves_hash, Allocator>;
     using block = hashing::block<element>;
     using lone = hashing::lone<value, Allocator>;
+    using nodes_kind = hash_nodes<value, saves_hash, Allocator>;
     using place_of = located<element>;
     using spot = hashing::spot<element>;
     using index = table<std::conditional_t<keeps_keys, key_groups<Key, place_of>, tag_groups<place_of>>>;
@@ -521,7 +552,7 @@ public:
     }
 
     ~stable_table() {
-        if constexpr (!busy<>) destroy();
+        if constexpr (std::is_trivially_destructible_v<value_type> && !busy<>) destroy_here();
         else if (empty() && !index_.allocated()) arena_.free_unused(alloc_); // As with many small maps.
         else destroy_rest();
     }
@@ -762,7 +793,7 @@ public:
     // An element leaves with its memory and can go to any container with the same elements
     // and an equal allocator. See nodes.hpp.
     node_type extract(const_iterator pos) {
-        nodes::want<typename lone::plain>();
+        want();
         if (!arena_.alone()) nodes::refuse();
         node_type node = lone::template make<node_type>(std::addressof(pos.at_->value), alloc_);
         detach(pos.get());
@@ -781,7 +812,7 @@ public:
     }
 #endif
     insert_return_type insert(node_type&& node) {
-        nodes::want<typename lone::plain>();
+        want();
         insert_return_type r;
         if (node) {
             std::tie(r.position, r.inserted) = adopt(lone::look(node), [&] { lone::forget(node); });
@@ -793,14 +824,8 @@ public:
 
     template<class H, class E>
     void merge(stable_table<Key, Mapped, H, E, Allocator>& o) {
-        nodes::want<typename lone::plain>();
         if constexpr (std::is_same_v<stable_table<Key, Mapped, H, E, Allocator>, stable_table>) if (this == std::addressof(o)) return;
-        if (o.empty()) return;
-        if (!o.arena_.alone()) nodes::refuse();
-        for (auto it = o.cbegin(); it != o.cend();) {
-            const auto e = (it++).get();
-            adopt(std::addressof(e->value), [&] { o.detach(e); });
-        }
+        take_new(o);
     }
     template<class H, class E>
     void merge(stable_table<Key, Mapped, H, E, Allocator>&& o) { merge(o); }
@@ -1342,9 +1367,9 @@ private:
     }
     [[gnu::noinline]] void drop(place_of e) noexcept {
         alloc_traits::destroy(alloc_, std::addressof(e->value));
-        arena_.give_back(alloc_, spot(e), arena_.alone());
+        arena_.give_back(alloc_, spot(e));
     }
-    [[gnu::noinline, gnu::cold]] void vacate(place_of e) noexcept { arena_.give_back(alloc_, spot(e), arena_.alone()); }
+    [[gnu::noinline, gnu::cold]] void vacate(place_of e) noexcept { arena_.give_back(alloc_, spot(e)); }
     [[gnu::noinline, gnu::cold]] void clear_restless() noexcept {
         while (!empty()) erase(begin());
     }
@@ -1354,7 +1379,7 @@ private:
         return {iterator(e), false};
     }
     iterator insert_kept(node_type& node) {
-        nodes::want<typename lone::plain>();
+        want();
         return node ? adopt(lone::look(node), [&] { lone::forget(node); }).first : end();
     }
     // Add an element that has memory of its own, unless its key is here. Calls leave() once
@@ -1364,7 +1389,7 @@ private:
         if (!arena_.alone()) {
             if (!empty() || restless()) nodes::refuse();
             arena_.release(alloc_);
-            arena_.be_alone();
+            arena_.be_alone(nodes_kind::code());
         }
         const Key& k = types::key_of(*v);
         std::uint64_t h = 0;
@@ -1382,6 +1407,21 @@ private:
         note_change();
         return {iterator(e), true};
     }
+    // What another container has and this one doesn't.
+    template<class Table>
+    void take_new(Table& o) {
+        want();
+        o.want();
+        if (o.empty()) return;
+        if (!o.has_lone_elements()) nodes::refuse();
+        for (auto it = o.cbegin(); it != o.cend();) {
+            const auto at = it++;
+            adopt(const_cast<value_type*>(std::addressof(*at)), [&] { o.let_go(at); });
+        }
+    }
+    static void want() noexcept { nodes::want<nodes_kind>(); }
+    bool has_lone_elements() const noexcept { return arena_.alone(); }
+    void let_go(const_iterator at) noexcept { detach(at.get()); }
     // Take an element out, but leave it as it is.
     void detach(place_of e) noexcept {
         if (most_unplaced && !index_.allocated()) index_.uncount_one();
@@ -1434,9 +1474,9 @@ private:
         if constexpr (busy<>) {
             const unsigned before = index_.state();
             index_.set_state(1);
-            const bool by_itself = arena_.unlist(at);
+            arena_.unlist(at);
             alloc_traits::destroy(alloc_, std::addressof(at.e->value));
-            arena_.give_back(alloc_, at, by_itself);
+            arena_.give_back(alloc_, at);
             index_.set_state(before ? 3 : 0); // Others have to notice this change.
         } else {
             alloc_traits::destroy(alloc_, std::addressof(at.e->value));
@@ -1507,10 +1547,8 @@ private:
         else return alloc_ == o.alloc_;
     }
     void steal(stable_table& o) noexcept {
-        arena_ = o.arena_;
-        index_ = o.index_;
-        o.arena_ = {};
-        o.index_ = {};
+        arena_ = std::exchange(o.arena_, {});
+        index_.steal(o.index_);
     }
     void destroy_values() noexcept {
         constexpr bool by_allocator = requires(Allocator& a, value_type* v) { a.destroy(v); };
@@ -1522,13 +1560,14 @@ private:
     }
     // A call, so that the destructor of an empty map is small enough to inline.
     [[gnu::noinline]] void destroy_rest() noexcept { destroy(); }
-    void destroy() noexcept {
+    void destroy() noexcept { destroy_here(); }
+    [[gnu::always_inline]] void destroy_here() noexcept {
         destroy_values();
         arena_.release(alloc_);
         index_.release(alloc_);
     }
 
-    arena<element, lone> arena_;
+    arena<element, lone, nodes_kind> arena_;
     index index_;
     // Values even for types whose default constructor does nothing, such as pointers to functions.
     [[no_unique_address]] Hash hash_ = Hash();

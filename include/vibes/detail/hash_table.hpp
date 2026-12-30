@@ -470,6 +470,16 @@ public:
         if (allocated()) hashing::deallocate(alloc, this->base());
         *this = table();
     }
+    // Not as a whole, because Clang would copy that in pieces that overlap. When the table is moved on, the CPU
+    // would have to wait before it can read those.
+    void steal(table& o) noexcept {
+        static_cast<Groups&>(*this) = o;
+        mask_ = o.mask_;
+        size_ = o.size_;
+        limit_ = o.limit_;
+        cells_and_state_ = o.cells_and_state_;
+        o = table();
+    }
     void forget_all() noexcept { // Every cell is free again. The memory stays.
         size_ = 0;
         if (!allocated()) return;

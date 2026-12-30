@@ -836,13 +836,8 @@ public:
     template<class A>
     void reserve_all(const A& alloc, std::size_t n) { blocks_.grow(alloc, n); }
     template<class A>
-    void reserve(const A& alloc, bool alone) {
-        if (free_ || blocks_.left()) [[likely]] return;
-        if (alone) [[unlikely]] return give_one(alloc);
-        blocks_.grow(alloc, 1);
-    }
-    template<class A>
-    VIBES_RARE void give_one(const A& alloc) { give(lone<T>::allocate(alloc)); }
+    void reserve(const A& alloc) { if (used_up()) [[unlikely]] blocks_.grow(alloc, 1); }
+    bool used_up() const noexcept { return !free_ && !blocks_.left(); }
     void* take() noexcept { return free_ ? std::exchange(free_, free_->next) : blocks_.take(); }
     void give(void* p) noexcept { free_ = ::new (p) free_slot{free_}; }
     template<class A>
@@ -891,6 +886,20 @@ struct few_layout {
     static std::uintptr_t before(void* b) noexcept { return *static_cast<std::uintptr_t*>(b); }
     static void* block_before(void* b) noexcept { return reinterpret_cast<void*>(before(b) & ~std::uintptr_t{7}); }
     static int room_before(void* b) noexcept { return before(b) ? rooms[before(b) & 7] : 0; }
+    // If every element has memory of its own, see nodes.hpp, blocks have only the lists, and what was before them is
+    // at their end. They start with the address of the functions for that, which the last of the rooms marks, because
+    // it is never the one before.
+    static constexpr std::uintptr_t mark = 7;
+    struct earlier { void* block; int room; };
+    static bool alone(void* b) noexcept { return (before(b) & mark) == mark; }
+    static const void* code_of(void* b) noexcept { return reinterpret_cast<const void*>(before(b) - mark); }
+    static constexpr std::size_t earlier_at(int room) noexcept { return round(places_at(room), alignof(earlier)); }
+    static earlier& earlier_of(void* b, int room) noexcept { return *reinterpret_cast<earlier*>(bytes(b) + earlier_at(room)); }
+    template<class A>
+    static void* allocate_alone(const A& alloc, int room) { return memory::allocate(alloc, earlier_at(room) + sizeof(earlier)).aligned(); }
+    static memory alone_block(void* b, int room) noexcept {
+        return {static_cast<typename memory::unit*>(b), round(earlier_at(room) + sizeof(earlier), align) / align};
+    }
     // What elements remember as their home: the block, and in the low bits that it is
     // one, with the length of its list as far as a search needs it.
     static void* tag(void* b, int room) noexcept { return bytes(b) + 2 + (room < 8 ? 0 : room == 8 ? 1 : room == 16 ? 4 : 5); }
@@ -930,14 +939,15 @@ struct few_layout {
     // Make b a block that follows old. free_places becomes the list of its places.
     static void fill(void* b, int room, void* old, int old_room, void*& free_places) noexcept {
         const int places = room - old_room;
-        follow(b, old, old_room);
+        ::new (b) std::uintptr_t(old ? reinterpret_cast<std::uintptr_t>(old) | static_cast<std::uintptr_t>(code_of_room(old_room)) : 0);
         std::byte* place = bytes(b) + places_at(room);
         free_places = place;
         for (int i = 1; i < places; ++i, place += sizeof(element)) ::new (static_cast<void*>(place)) free_place{reinterpret_cast<free_place*>(place + sizeof(element))};
         ::new (static_cast<void*>(place)) free_place{nullptr};
     }
-    static void follow(void* b, void* old, int old_room) noexcept {
-        ::new (b) std::uintptr_t(old ? reinterpret_cast<std::uintptr_t>(old) | static_cast<std::uintptr_t>(code_of_room(old_room)) : 0);
+    static void fill_alone(void* b, int room, void* old, int old_room, const void* code) noexcept {
+        ::new (b) std::uintptr_t(reinterpret_cast<std::uintptr_t>(code) | mark);
+        ::new (static_cast<void*>(&earlier_of(b, room))) earlier{old, old_room};
     }
 
     static void copy_keys(slot* to, const slot* from, int n) noexcept {

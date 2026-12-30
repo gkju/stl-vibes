@@ -254,11 +254,12 @@ void others_pay_nothing() {
 void strangers() {
 #if defined(__cpp_exceptions) && !VIBES_NODE_SIGNS
     using set = vibes::unordered_set<char>;
-    bool& wanted = vibes::detail::nodes::alone<vibes::detail::hashing::element<char, false, std::allocator<char>>>::wanted;
-    CHECK(wanted);
-    wanted = false;
+    auto& find = vibes::detail::nodes::linked<vibes::detail::hashing::hash_nodes<char, false, std::allocator<char>>>::find;
+    const auto found = find;
+    CHECK(found);
+    find = nullptr;
     set shared{'a', 'b', 'c'};
-    wanted = true;
+    find = found;
     set own{'d'};
     int refused = 0;
     try { (void)shared.extract('b'); } catch (const std::logic_error&) { ++refused; }
