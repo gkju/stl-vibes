@@ -1724,7 +1724,7 @@ private:
         }
         ways(const ways&) = delete;
         ~ways() { if (at_ != here_) ::operator delete(at_); }
-        entry& operator[](const block* b) const noexcept {
+        entry& operator[](const block* b) noexcept {
             const std::size_t mask = (std::size_t{1} << (64 - shift_)) - 1;
             const std::uint64_t at = reinterpret_cast<std::uintptr_t>(b); // Often at equal distances, which need more than the multiplication.
             std::size_t i = static_cast<std::size_t>((at ^ at >> 9) * 0x9e3779b97f4a7c15u >> shift_);
@@ -1735,11 +1735,14 @@ private:
     // The same for more elements. Each block of the copy takes as many of the other table's as fit.
     [[gnu::noinline]] bool copy_blocks(const stable_table& o) {
         if (nodes::wanted_code<nodes_kind>() || arena_.alone() || o.arena_.alone()) return false;
-        if (!o.index_.allocated() || o.index_.cells() > 2 * index::cells_for(o.size())) return false;
+        // A table that lost many elements is copied one by one, or the copy would take as much memory as the table does.
+        // Next to larger elements an index twice as large doesn't matter much.
+        constexpr std::size_t most_cells = sizeof(element) >= 32 ? 2 : 1;
+        if (o.empty() || !o.index_.allocated() || o.index_.cells() > most_cells * index::cells_for(o.size())) return false;
         std::size_t blocks = 0, places = 0;
         for (const block* b = o.arena_.first(); b; b = b->next) ++blocks, places += width(b);
-        if (places > 2 * o.size()) return false;
-        const ways to_new(blocks); // If that throws, nothing has changed yet.
+        if (places > o.size() + o.size() / 4) return false;
+        ways to_new(blocks); // If that throws, nothing has changed yet.
         if constexpr (!assigns) destroy_values();
         struct rest { // Blocks that were here and aren't used again yet.
             stable_table& t;

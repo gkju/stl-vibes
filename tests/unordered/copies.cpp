@@ -127,6 +127,11 @@ template<class C> void copies() {
         same(a, b);
         a.clear();
         inspect::check(a);
+        {
+            const long now = in_use;
+            const C none(a);
+            CHECK(none.empty() && in_use == now); // An empty copy needs no memory.
+        }
         b = a;
         CHECK(b.empty());
         change(b);
