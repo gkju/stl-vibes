@@ -30,7 +30,7 @@ main.cpp:6:5: note: used again here
 | `can be vibes::fastmap` | Every pointer, reference and iterator to an element was followed, and none is used after the container may have changed | A `fast` type |
 | `needs elements that stay in place` | One is, and the notes show where | `vibes::map`, `vibes::set` or the unordered versions, or change the code shown |
 | `may need elements that stay in place` | It could not be shown either way. The notes say why | The same. If you check the places in the notes, you can overrule it |
-| `has to stay in std` | The program calls `extract` or `merge`, which none of our containers have. Or the constructor or destructor of a value changes the same container while it is being changed | Stay with `std` |
+| `has to stay in std` | The program calls `extract` or `merge`. The `fast` types don't have them. In the others they work, but then every element gets memory of its own, and small containers are slower to build and copy than `std`'s. Or the constructor or destructor of a value changes the same container while it is being changed | Stay with `std` |
 
 "May" is common for containers that several threads use, that code from outside gets, or whose iterators are kept in members.
 

@@ -95,6 +95,10 @@ private:
         if constexpr (sanitized) for (int i = n + 1; i <= t.room_; ++i) CHECK(!Layout::is_element(t.list()[i]));
         int places = 0;
         for (auto* p = static_cast<free_place*>(t.rest_); p; p = p->next) ++places;
+        if (few::alone(t.root_)) { // Each element has memory of its own.
+            CHECK(places + n <= few::earlier_of(t.root_, t.room_).made && few::earlier_of(t.root_, t.room_).made <= t.room_);
+            return;
+        }
         CHECK(places == t.room_ - n);
         void* b = few::block_before(t.root_);
         // The same goes for these. They needn't be full, as an element can have a place and

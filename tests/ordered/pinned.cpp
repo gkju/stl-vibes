@@ -534,7 +534,7 @@ static_assert(std::bidirectional_iterator<vibes::set<int>::iterator>);
 static_assert(std::bidirectional_iterator<vibes::map<int, int>::iterator>);
 static_assert(std::is_same_v<decltype(*vibes::set<int>().begin()), const int&>);
 static_assert(std::is_same_v<decltype(*vibes::map<int, int>().begin()), std::pair<const int, int>&>);
-static_assert(!has_nodes<vibes::set<int>>);
+static_assert(has_nodes<vibes::set<int>> && has_nodes<vibes::map<int, int>>);
 static_assert(std::is_nothrow_move_constructible_v<vibes::set<int>> && std::is_nothrow_move_constructible_v<vibes::map<int, int>>);
 static_assert(std::is_convertible_v<vibes::map<int, int>::iterator, vibes::map<int, int>::const_iterator>);
 static_assert(!std::is_convertible_v<vibes::map<int, int>::const_iterator, vibes::map<int, int>::iterator>);
