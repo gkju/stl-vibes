@@ -97,7 +97,7 @@ template<class T>
 void all() {
     std::mt19937_64 rng(11);
     auto sizes = test_sizes<T>();
-    sizes.push_back(20011);
+    for (int n : {1026, 1027, 1028, 1029, 1030, 20011}) sizes.push_back(n); // Some filters start at 1000. Every remainder.
     for (const auto p : {pattern::random, pattern::few, pattern::equal, pattern::sorted, pattern::reversed, pattern::nearly_sorted, pattern::rise_and_fall})
         for (const int n : sizes) {
             const auto v = values<T>(p, static_cast<std::size_t>(n), rng);
@@ -110,6 +110,9 @@ void all() {
             auto once = v;
             once.erase(std::unique(once.begin(), once.end()), once.end());
             exact_output(once, [&](T* out) { return vibes::unique_copy(v.data(), v.data() + v.size(), out); });
+            auto w = v;
+            w.erase(vibes::unique(w.begin(), w.end()), w.end());
+            CHECK(same_bits(w, once));
             CHECK(vibes::adjacent_find(v.begin(), v.end()) == std::adjacent_find(v.begin(), v.end()));
         }
 }

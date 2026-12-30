@@ -60,6 +60,18 @@ Single operations with v3, again averages over all sizes:
 | `find` of an absent `int` / `double` | 1.0 | 1.4 / 1.3 | 1.1 | 2.5 / 2.1 |
 | `lower_bound` in `int` / `double` | 1.0 | 2.7 / 2.4 | 1.0 / 1.1 | 1.5 / 2.7 |
 
+### On a Zen 5
+
+A Ryzen 9 9950X3D with the same compilers and `-march=x86-64-v3`, medians of three rounds. The averages cover finding, growing, replacing and searching in 12 containers of numbers and strings, from 4 to 100,000 elements. "Before" is as above. The filters below were not timed again with their new limits.
+
+| | GCC | Clang |
+| --- | ---: | ---: |
+| Operations on containers, `std` over ours | 2.8 | 2.6 |
+| The same, before | 1.5 | 1.8 |
+| `sort` of random numbers of 4 and 8 bytes, `std` over ours | 4.5 to 23 | 3.5 to 20 |
+| `find` of numbers in `unordered_*`, before over now | 1.8 to 3.8 | 1.6 to 2.5 |
+| Random lookups in `set` and `map` of 8-byte numbers, from 100 elements, before over now | 1.3 to 7.5 | 1.04 to 2.1 |
+
 A `std` that branches is slow on random values. Against a loop without branches the filters and `lower_bound` gain less.
 
 ## What loses
@@ -70,7 +82,16 @@ With v3:
 - **Keys that are already sorted.** Up to about 50 elements of 8 bytes `sort` takes 0.5 to 0.9 of `std`'s speed, at most some 40 ns. `nth_element` does up to about 100 elements, and 0.85 to 1.0 above. Mostly sorted 8-byte keys sort at 0.9 to 1.0.
 - **`lower_bound` in 100,000 bytes with Clang**, 0.7. So many bytes have few distinct values.
 
-No container operation loses with v3. With v2 nothing new loses beyond the noise. Dependent lookups in hash tables with four 64-bit keys, 0.8 to 0.9 before, are at about 0.9.
+On the Zen 5, with v3:
+
+- **Lookups in `set` and `map` in a regular order, each waiting for the one before.** The processor learns the branches of a binary search, and vector code has none to learn. With GCC and 100 keys they take 12.5 ns, 8.4 before, and about 2 with `std`. With 4 keys it is 4.3 ns with both compilers, about 1 before. `std` takes 0.7 there with GCC and 5.2 with Clang. In random order the same lookups gain.
+- **`lower_bound` with GCC on searches that repeat**, up to 3 times the time of `std` (11.3 against 3.8 ns in 1,000 numbers of 8 bytes). On searches that don't repeat it is mostly ahead or level.
+- **`minmax_element` with GCC** on 4 to 24 elements of 8 bytes and 8 to 12 of 4, 1.1 to 3.1 times the time of `std`, up to 3 ns.
+- **`nth_element`** of 12 to 64 elements of 8 bytes, 1.2 to 2.3 times.
+- **`is_sorted` with Clang** on 5 to 8 `float`, 1.4 to 1.5 times the time of `std`, about 1.5 ns.
+- **Four elements with Clang:** replacing in `unordered_map<int64_t, …>` takes 18.7 ns, 15.4 before and 16.3 with `std`. Filling `unordered_set<int>` takes 25.1, 22.8 before and 19.8 with `std`.
+
+With v2 nothing new loses beyond the noise. Dependent lookups in hash tables with four 64-bit keys, 0.8 to 0.9 before, are at about 0.9.
 
 With AVX-512 and GCC those dependent lookups still lose: about 0.8 with 4 keys, and 0.6 to 0.8 with 100,000.
 
