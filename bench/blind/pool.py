@@ -13,8 +13,8 @@ running compilers is halted. When the last one has ended, or after 100 seconds, 
 import array, csv, fcntl, os, pathlib, signal, subprocess, sys, termios, time
 import study
 
-AT_ONCE, JOBS, SWITCHES = 2 # At once, because each takes up to 7 GB, also while it stands still.
-TURN, LATE = 12, 32, 540, 100
+SWITCHES = 2 # At once, because each takes up to 7 GB, also while it stands still.
+AT_ONCE, JOBS, TURN, LATE = 12, 32, 540, 100
 COMPILERS = {'cc1plus', 'cc1', 'as', 'ld', 'ld.bfd', 'ld.gold', 'collect2', 'lto1', 'lto-wrapper', 'g++', 'gcc', 'c++', 'cc', 'ldc2', 'ldmd2', 'ar', 'ranlib', 'sleep'} # The last because cxx.sh waits for memory with it.
 
 
