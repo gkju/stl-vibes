@@ -133,9 +133,12 @@ public:
     fitted(fitted&& o) noexcept : core_(o.core_.allocator()) { take(o); }
     fitted& operator=(const fitted& o) {
         if (this == std::addressof(o)) return *this;
-        clear();
-        if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) core_.set_allocator(o.core_.allocator());
-        VIBES_TRY { core_.copy(o.core_); } VIBES_CATCH(...) {
+        VIBES_TRY {
+            if (refill(o)) return *this;
+            clear();
+            if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) core_.set_allocator(o.core_.allocator());
+            core_.copy(o.core_);
+        } VIBES_CATCH(...) {
             core_.clear(); // What a copy that stopped halfway leaves is no valid container.
             VIBES_THROW_AGAIN;
         }
@@ -281,6 +284,15 @@ private:
     It found(const Key& k) const {
         const bits b = code::to(k);
         return It(this, core_.find(b), b);
+    }
+    // Become a copy of o in the memory that is there, if that is possible.
+    bool refill(const fitted& o) {
+        if constexpr (requires { core_.refill(o.core_); }) {
+            // An allocator that also has to be copied is rare.
+            if constexpr (!alloc_traits::is_always_equal::value || !std::is_empty_v<Allocator>) if (alloc_traits::propagate_on_container_copy_assignment::value || !(core_.allocator() == o.core_.allocator())) return false;
+            ++version_;
+            return core_.refill(o.core_);
+        } else return false;
     }
     void take(fitted& o) noexcept {
         core_.steal(o.core_);
