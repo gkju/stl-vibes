@@ -168,6 +168,10 @@ int same_type() {
     return kept[0] + safe[0];
 }
 
+struct limits { static const int undefined = 3; };
+// Never called, because even std needs the constant's address under sanitizers.
+inline long undefined(const std::vector<int>& v) { return std::count(v.begin(), v.end(), limits::undefined); } // std::count
+
 int main() {
     team t;
     t.of = {{"b", 2}, {"a", 1}};
@@ -181,6 +185,8 @@ int main() {
     printf("%d %d\n", table_reference(), smallest());
     registry r;
     printf("%d %d %d %d %d\n", macro(), r.get(1), on_the_heap(), nested(), same_type());
+    namespace library = std;
+    library::sort(v.begin(), v.end(), std::greater<>()); // vibes::sort
     std::sort(v.begin(), v.end()); // vibes::sort
     for (int x : v) printf("%d ", x);
     std::vector<std::string> words{"b", "a"};

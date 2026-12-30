@@ -92,7 +92,7 @@ All of these must be true. Otherwise it runs a plain loop or the `std::` version
 <details>
 <summary>What was measured so far</summary>
 
-How many times as fast as GCC's `std::` version and as a plain loop, for `uint32_t` on the Ryzen 9 9950X3D. Medians of five repetitions, from the [recorded timings](https://github.com/gkju/stl-vibes/blob/main/bench/sequence/results/9950x3d.csv). They are from before the versions for floats and lambdas:
+How many times as fast as GCC's `std::` version and as a plain loop, for `uint32_t` on the Ryzen 9 9950X3D. Medians of five repetitions, from the [recorded timings](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/sequence/results/9950x3d.csv). They are from before the versions for floats and lambdas:
 
 | | 1,000 elements, against `std` | against a plain loop | 100,000 elements, against `std` | against a plain loop |
 |---|--:|--:|--:|--:|

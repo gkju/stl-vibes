@@ -113,6 +113,15 @@ void all() {
             auto w = v;
             w.erase(vibes::unique(w.begin(), w.end()), w.end());
             CHECK(same_bits(w, once));
+            w = v;
+            auto other = v;
+            vibes::replace_if(w.begin(), w.end(), vibes::less_than<T>{key}, T(3));
+            std::replace_if(other.begin(), other.end(), [key](T x) { return x < key; }, T(3));
+            CHECK(same_bits(w, other));
+            if (std::is_sorted(v.begin(), v.end())) for (const T k : {key, T(7), std::numeric_limits<T>::max(), std::numeric_limits<T>::lowest()})
+                CHECK(vibes::equal_range(v.begin(), v.end(), k) == std::equal_range(v.begin(), v.end(), k));
+            if (p == pattern::reversed)
+                CHECK(vibes::equal_range(v.begin(), v.end(), key, std::greater<>()) == std::equal_range(v.begin(), v.end(), key, std::greater<>()));
             CHECK(vibes::adjacent_find(v.begin(), v.end()) == std::adjacent_find(v.begin(), v.end()));
         }
 }

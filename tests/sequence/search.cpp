@@ -1,11 +1,15 @@
 #include <vibes/algorithm.hpp>
 #include "check.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <forward_list>
+#include <list>
 #include <numeric>
 #include <random>
+#include <string>
+#include <utility>
 #include <vector>
 
 template<class T>
@@ -84,7 +88,53 @@ void sorted_cases(Compare comp) {
     }
 }
 
+// Few and many equal elements, at every distance from the edges of a register.
+template<class T, class Compare>
+void equal_runs(Compare comp) {
+    std::mt19937 rng(77);
+    for (int trial = 0; trial < 3000; ++trial) {
+        std::vector<T> v;
+        const std::size_t n = rng() % (trial % 4 ? 90 : 1500);
+        for (int x = 1; v.size() < n; ++x) v.insert(v.end(), rng() % (trial % 3 ? 9 : 400), static_cast<T>(x % 120));
+        if (std::floating_point<T> && trial % 5 == 0) v.insert(v.end(), rng() % 40, T(0)), v.insert(v.end(), rng() % 40, -T(0));
+        std::sort(v.begin(), v.end(), comp);
+        for (int i = 0; i < 12; ++i) {
+            const T key = v.empty() || i < 2 ? static_cast<T>(i * 121) : v[rng() % v.size()];
+            CHECK(vibes::equal_range(v.begin(), v.end(), key, comp) == std::equal_range(v.begin(), v.end(), key, comp));
+            CHECK(vibes::equal_range(v.begin(), v.end(), static_cast<int>(key), comp) == std::equal_range(v.begin(), v.end(), static_cast<int>(key), comp));
+        }
+        if constexpr (std::floating_point<T>) {
+            const T nan = std::numeric_limits<T>::quiet_NaN();
+            CHECK(vibes::equal_range(v.begin(), v.end(), nan, comp) == std::equal_range(v.begin(), v.end(), nan, comp));
+        }
+    }
+}
+
+// Elements without vector code: the host's answers, with no more comparisons.
+void check_strings() {
+    std::vector<std::string> words;
+    for (int i = 0; i < 300; ++i) words.push_back(std::to_string(i / 3 * 2));
+    std::sort(words.begin(), words.end());
+    const std::list<std::string> linked(words.begin(), words.end());
+    for (int i = -1; i < 202; ++i) {
+        const auto key = std::to_string(i);
+        int calls = 0;
+        const auto counted = [&](const std::string& a, const std::string& b) { ++calls; return a < b; };
+        const auto expected = std::equal_range(words.begin(), words.end(), key, counted);
+        const int allowed = std::exchange(calls, 0);
+        CHECK(vibes::equal_range(words.begin(), words.end(), key, counted) == expected && calls <= allowed);
+        CHECK(vibes::equal_range(linked.begin(), linked.end(), key) == std::equal_range(linked.begin(), linked.end(), key));
+    }
+}
+
 int main() {
+    check_strings();
+    equal_runs<std::uint8_t>(std::less<>{});
+    equal_runs<std::int16_t>(std::greater<>{});
+    equal_runs<std::uint32_t>(std::less<>{});
+    equal_runs<std::int64_t>(std::greater<std::int64_t>{});
+    equal_runs<float>(std::less<float>{});
+    equal_runs<double>(std::greater<>{});
     search_cases<std::uint8_t>();
     search_cases<std::int16_t>();
     search_cases<unsigned>();

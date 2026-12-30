@@ -84,6 +84,8 @@ vibes::distset<double, vibes::dist::quantiles<>> b;             // any shape
 vibes::dense_map<int, float> c;                                 // whole numbers close together
 ```
 
+The values of a `distmap` must not use the map they are in from their constructors, destructors or conversions, as with [`fastmap`](bminus.md#fastset-and-fastmap). A constructor that adds to the same map damages it.
+
 `dense<lo, hi>` sets aside one bit for every number between the two as soon as the first key arrives, so don't give it a huge range.
 
 </details>
@@ -142,7 +144,7 @@ A – marks searches that are not measured yet.
 ### In whole programs
 
 - **bedtools**, a real program that compares pieces of the genome, runs 1.24× as fast as with `std::map` after replacing one map. `fastmap` gives 1.04×. Half of its lookups are for the same 7 keys, and the tool picked a dense map. It never needs the order, so a hash table would do too.
-- **SymEngine, GEOS, Gmsh and Ninja** gain nothing from knowing the keys. With the plain tree they run 1.33×, 1.03×, 1.03× and 1.02× as fast as with std. The [analysis](https://github.com/gkju/stl-vibes/blob/main/bench/distribution/analysis/README.md) shows why, with plots.
+- **SymEngine, GEOS, Gmsh and Ninja** gain nothing from knowing the keys. With the plain tree they run 1.33×, 1.03×, 1.03× and 1.02× as fast as with std. The [analysis](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/distribution/analysis/README.md) shows why, with plots.
 - **Infomap**, a network analysis program, hardly uses ordered containers, so there is nothing to gain.
 - **Textbook algorithms** that keep random numbers in a set gain the most:
 

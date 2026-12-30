@@ -31,6 +31,7 @@ Any insertion or erasure may move elements. So, unlike with `std`:
 4. **Old iterators.** After a change, `fastset` and `fastmap` iterators find their key again if it is at most 16 bytes of plain data. With other keys, such as strings, every change ends them. `fast_unordered` iterators always find their key again. Never go back with `std::prev`, or with `std::advance` and a negative count: it compiles, and then runs off the end. Use `--it` or `std::ranges::prev`.
 5. **Comparisons.** `fastset` and `fastmap` need a comparison that reads nothing but the two keys. If it looks something up in a table, follows a pointer in the key or keeps a state, use `vibes::set` and `vibes::map`.
 6. **Hash tables have another order than `std`'s.** Check that no output depends on it.
+7. **Elements must not change their own container** from a constructor, destructor or conversion, as in a cache whose elements add the ones they depend on. It damages every fast type and `distmap`. `vibes::map`, `set` and `unordered_*` allow it.
 
 `extract` and `merge` exist in none of them. The hash tables have no `bucket(key)`, `bucket_size` or iterators over one bucket. The compiler says so if anything else is missing.
 

@@ -48,6 +48,8 @@ public:
     }
     // The same bits as a tree of the same size.
     void set_as(const bit_tree& o) noexcept { std::memcpy(level_[0], o.level_[0], bytes_for(places_)); }
+    // The same for trees of up to 64 places.
+    void set_first(const bit_tree& o) noexcept { *level_[0] = *o.level_[0]; }
     template<class A>
     void release(const A& alloc) noexcept {
         block_.deallocate(alloc);

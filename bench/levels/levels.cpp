@@ -92,12 +92,23 @@ void row(const std::string& what, std::size_t n, double ops, Std std_run, Ours o
     std::fflush(stdout);
 }
 
+// Distinct for distinct i. Multiples of a constant alone are evenly spaced. The processor learns
+// the branches that std takes on those, and std looks faster than it is.
 template<class K>
 K key(std::uint64_t i) {
-    const std::uint64_t h = (i + 1) * 0x9e3779b97f4a7c15;
+    std::uint64_t h = (i + 1) * 0x9e3779b97f4a7c15;
+    if constexpr (sizeof(K) == 4) {
+        auto x = static_cast<std::uint32_t>(i + 1) * 0x9e3779b9u;
+        x = (x ^ x >> 16) * 0x85ebca6bu;
+        x = (x ^ x >> 13) * 0xc2b2ae35u;
+        return static_cast<K>(x ^ x >> 16);
+    }
+    h = (h ^ h >> 30) * 0xbf58476d1ce4e5b9;
+    h = (h ^ h >> 27) * 0x94d049bb133111eb;
+    h ^= h >> 31;
     if constexpr (std::is_same_v<K, std::string>) return "key" + std::to_string(h >> 24);
     else if constexpr (std::is_floating_point_v<K>) return static_cast<K>(h >> 20) / 1024;
-    else return static_cast<K>(h >> (sizeof(K) == 8 ? 4 : 33));
+    else return static_cast<K>(h >> 4);
 }
 template<class C>
 void put(C& c, const typename C::key_type& k) {
@@ -183,7 +194,8 @@ template<class T>
 void algorithms(const std::string& type) {
     for (std::size_t n : {5, 8, 16, 30, 100, 1000, 100000}) {
         const std::size_t many = std::max<std::size_t>(1, 4000 / n); // Different arrays in a row.
-        std::vector<T> in(n * many), other, work, out(2 * n * many + 64);
+        std::vector<T> in(n * many), other, work, out(2 * n * many + 64), sought(16 * many); // Sixteen keys and one place for each array.
+        std::vector<std::size_t> place(many);
         // Few enough values that some repeat.
         const auto value = [&]() -> T { return static_cast<T>(sizeof(T) == 1 ? rng() % 100 + 1 : rng() % 1000000 + 1); };
         const T middle = static_cast<T>(sizeof(T) == 1 ? 50 : 500000), none = static_cast<T>(sizeof(T) == 1 ? 120 : 2000000);
@@ -191,6 +203,8 @@ void algorithms(const std::string& type) {
             const auto wrap = [&](auto& run) { return [&](bool prepare) {
                 if (prepare) {
                     for (auto& x : in) x = value();
+                    for (auto& x : sought) x = value();
+                    for (auto& x : place) x = rng() % n;
                     if (sorted) for (std::size_t i = 0; i < many; ++i) std::sort(in.begin() + i * n, in.begin() + (i + 1) * n);
                     if (twins) for (std::size_t i = 1; i < in.size(); ++i) if (rng() & 1) in[i] = in[i - 1];
                     other = in;
@@ -209,7 +223,7 @@ void algorithms(const std::string& type) {
         const vibes::less_than<T> low{middle};
         BOTH("find absent", keep(lib::find(at(in, i), at(in, i + n), none)))
         // Somewhere, so that how long to search can't be learnt.
-        BOTH("find present", keep(lib::find(at(in, i), at(in, i + n), other[i + (i / n + 1) * 2654435761u % n])))
+        BOTH("find present", keep(lib::find(at(in, i), at(in, i + n), other[i + place[i / n]])))
         BOTH("find_if", keep(lib::find_if(at(in, i), at(in, i + n), vibes::less_than<T>{static_cast<T>(1)})))
         BOTH("count", keep(lib::count(at(in, i), at(in, i + n), middle)))
         BOTH("count_if", keep(lib::count_if(at(in, i), at(in, i + n), low)))
@@ -228,8 +242,8 @@ void algorithms(const std::string& type) {
 #undef SORTED
 #define SORTED , true
         // Sixteen searches of each array, as a single one would find nothing of it in the caches.
-        BOTH("lower_bound", for (std::size_t j = 1; j <= 16; ++j)
-            keep(lib::lower_bound(at(in, i), at(in, i + n), static_cast<T>(((i / n * 16 + j) * 2654435761u >> 7) % (sizeof(T) == 1 ? 100 : 1000000)))))
+        BOTH("lower_bound", for (std::size_t j = 0; j < 16; ++j)
+            keep(lib::lower_bound(at(in, i), at(in, i + n), sought[i / n * 16 + j])))
         BOTH("is_sorted", keep(lib::is_sorted(at(in, i), at(in, i + n))))
 #undef SORTED
 #define SORTED , false, true

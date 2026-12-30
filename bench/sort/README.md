@@ -18,7 +18,7 @@
 
 [short.cpp](short.cpp) times it against `std::sort` for eight key types, with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. Each array gets new keys, so the branch predictor cannot learn them.
 
-[Every case](9950x3d-short.csv) is recorded for two rounds. Above 1,000 keys these are `i16`, `i32`, `i64` and `f64` only. Keys of 8 bits go to `std::sort`, so they are neither faster nor slower. A random read in 48 MiB took 95 to 101 ns before and after each run, so they ran on the cores with 32 MB of L3. At least 38 GB of memory were free, nothing was swapped, and 3 to 6 other cores were busy.
+[Every case](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/sort/9950x3d-short.csv) is recorded for two rounds. Above 1,000 keys these are `i16`, `i32`, `i64` and `f64` only. Keys of 8 bits go to `std::sort`, so they are neither faster nor slower. A random read in 48 MiB took 95 to 101 ns before and after each run, so they ran on the cores with 32 MB of L3. At least 38 GB of memory were free, nothing was swapped, and 3 to 6 other cores were busy.
 
 Each cell gives the geometric mean speedup over `std::sort`, GCC then Clang:
 
@@ -46,7 +46,7 @@ Nanoseconds per call for 32-bit integers with GCC, for `std::sort`, the version 
 | 3, known when compiling | 7.4 / 0.8 / 0.5 | 1.4 / 0.8 / 0.7 |
 | 6, known when compiling | 27.2 / 1.5 / 1.8 | 3.9 / 1.9 / 1.6 |
 
-Whole runs of the mesh generator Gmsh, which sorts 3 or 4 integers at a time. They are from before the latest change, so "before" is the version from the paper here. Median seconds of 3 to 11 runs with GCC, all with the same mesh. [9950x3d-gmsh.csv](9950x3d-gmsh.csv) also has the fastest and slowest run, but not every single one:
+Whole runs of the mesh generator Gmsh, which sorts 3 or 4 integers at a time. They are from before the latest change, so "before" is the version from the paper here. Median seconds of 3 to 11 runs with GCC, all with the same mesh. [9950x3d-gmsh.csv](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/sort/9950x3d-gmsh.csv) also has the fastest and slowest run, but not every single one:
 
 | Model | `std::sort` | Before | Now | Now against `std::sort` |
 | --- | ---: | ---: | ---: | ---: |
@@ -75,7 +75,7 @@ Whole runs of the mesh generator Gmsh, which sorts 3 or 4 integers at a time. Th
 - **Five to eight keys that are sometimes in order and sometimes not** take 0.4 to 4.3 ns longer than before, for the wrong guess. That is still 1.7 to 3.4 times as fast as `std::sort`.
 - **More than 5% slower than before in both rounds** were 213 cases with GCC and 251 with Clang, against 962 and 948 that were as much faster. Most are the ones above. The largest others are 128 keys written one by one with GCC, by up to 15 of 130 ns, and 257 to 512 descending 16- and 32-bit keys with Clang, by up to 7 of 76 ns. The code for those lengths did not change, only its place in the program.
 
-[sort.cpp](sort.cpp) goes up to 16,777,216 keys. [Its recording](9950x3d-sort.csv) is from before short inputs had their own code.
+[sort.cpp](sort.cpp) goes up to 16,777,216 keys. [Its recording](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/sort/9950x3d-sort.csv) is from before short inputs had their own code.
 
 ## The fallback of `vibes::sort`
 
@@ -100,19 +100,19 @@ With bad enough pivots `vibes::sort` would take quadratic time. So it counts its
 | 16,777,216 × i64, 96 MB L3 | 50.9 | 142 | 37.5 | 16.2 | 15.3 | *4.39* |
 | 16,777,216 × i64, 32 MB L3 | 51.8 | 188 | 61.8 | 23.5 | 16.4 | *4.78* |
 
-The CPU has two groups of cores, one with 96 MB of L3 and one with 32 MB. Windows lets a benchmark choose, WSL does not. Unless the table says otherwise, the rows are from the group with 96 MB. [Every case](9950x3d-fallback.csv) is recorded once, also for `float`, `double` and both compilers under WSL, which ran on the 32 MB group. At least 40 GB of memory were free and swap use stayed below 60 MB. Other cores were busy.
+The CPU has two groups of cores, one with 96 MB of L3 and one with 32 MB. Windows lets a benchmark choose, WSL does not. Unless the table says otherwise, the rows are from the group with 96 MB. [Every case](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/sort/9950x3d-fallback.csv) is recorded once, also for `float`, `double` and both compilers under WSL, which ran on the 32 MB group. At least 40 GB of memory were free and swap use stayed below 60 MB. Other cores were busy.
 
 - **A heap of the whole range is slow beyond the L3**, which is why it is now split first. Sorting 16,777,216 random i64 keys with the heapsort alone fetched 2.7 cache lines from memory per key, about 22 for each trip down the heap. The fallback fetched 0.05. Those counts are from GCC under WSL.
 - **On the inputs built to reach the fallback the whole sort is 1.2 to 3.2× faster** than with the heapsort alone, and 2 to 3.2× faster for 16,777,216 keys. Against the scalar heap it is 5.7 to 35× faster, and against `std::sort` 2.1 to 13×.
 - **With the worst pivots it takes 2.3 to 4.5× as long** as `vibes::sort` on the same random keys, and is still 2.9 to 14× faster than `std::sort`.
 - **It only matters for hostile input.** In 42,390 sorts of random, few distinct, equal, ascending, descending and 1% swapped keys, 300 to 1,000,000 at a time, the fallback never ran.
 - **Ordinary inputs take as long as before**: 0.02% less on average with GCC and 0.4% less with Clang, over 694 cases of [sort.cpp](sort.cpp). About as many cases differed by more than 5% as between two copies of the same program. The compiled code that they run has the same instructions as before. Still, 2 to 4 `int` keys took 0.2 ns more per call in every run with both compilers, 15%, because the loop around the calls starts at another offset in its cache line.
-- **On its own the heapsort is not a replacement for `vibes::sort`.** In [two earlier rounds](9950x3d-heapsort.csv), from before the change to short inputs, it was never more than 5% faster, and it took 5 to 9 times as long for 16,777,216 random keys.
+- **On its own the heapsort is not a replacement for `vibes::sort`.** In [two earlier rounds](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/sort/9950x3d-heapsort.csv), from before the change to short inputs, it was never more than 5% faster, and it took 5 to 9 times as long for 16,777,216 random keys.
 - **The wide heap** in the recordings holds single keys and searches all children of a node with one vector. It exists only in the benchmark.
 
 ## Samplesort and parallel sort
 
-[`vibes::samplesort`](../../include/vibes/detail/samplesort.hpp) and [`vibes::parallel_sort`](../../include/vibes/detail/parallel_sort.hpp) start from IPS4o, the [in-place parallel super scalar samplesort](https://arxiv.org/abs/1705.02257) ([extended version](https://arxiv.org/abs/2009.13569)). The authors' library was not timed. [samplesort.cpp](samplesort.cpp) compares them with `vibes::sort`, `std::sort` and EASTL 3.27.01. [Every case](9950x3d-samplesort.csv) is recorded, for WSL2 with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. Single-threaded parts ran on CPU 14 and parts disturbed by other work were repeated. The keys start on a cache line with initialised padding behind them.
+[`vibes::samplesort`](../../include/vibes/detail/samplesort.hpp) and [`vibes::parallel_sort`](../../include/vibes/detail/parallel_sort.hpp) start from IPS4o, the [in-place parallel super scalar samplesort](https://arxiv.org/abs/1705.02257) ([extended version](https://arxiv.org/abs/2009.13569)). The authors' library was not timed. [samplesort.cpp](samplesort.cpp) compares them with `vibes::sort`, `std::sort` and EASTL 3.27.01. [Every case](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/sort/9950x3d-samplesort.csv) is recorded, for WSL2 with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. Single-threaded parts ran on CPU 14 and parts disturbed by other work were repeated. The keys start on a cache line with initialised padding behind them.
 
 Two things differ from the papers. Keys walk down the splitter tree one vector at a time, and buckets go to `vibes::sort` at up to 4 MiB instead of an insertion sort at 16 keys. Ranges up to 1 MiB are not split at all.
 

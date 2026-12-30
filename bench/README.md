@@ -52,17 +52,17 @@ With only the versions that keep the guarantees of `std`:
 | Clipper2 | 1.00× | one input |
 
 - **Between sessions, a program's result moves by 1 to 2%.** A shorter run of the same library a few hours earlier gave the same speedups within 1%, except for Assimp, which was 2.3% higher.
-- **Largest loss:** `expand7` of SymEngine runs at 0.96×. The other losses are 1% or less.
+- **Largest loss:** `expand7` of SymEngine runs at 0.96×. Over eight link orders it later came out at 0.97 to 0.98, probably because [our code is larger](../handover/gaps.md#code-size). The other losses are 1% or less.
 - **Averages:** the geometric mean over the inputs of a program, then over the programs, so every program counts the same.
 - **Small differences can come from code layout.** Where the linker puts a function can change the time by several percent. So we take the median of three to five link orders for eight of the real programs. fastBPE, OpenFst, Clipper2 and the classic programs have one, so differences of a few percent there may mean nothing.
 - **Machine:** one core of a Ryzen 9 9950X3D with 32 MB of L3 cache, under WSL, with GCC 15.2 and `-O3 -march=znver5`. Gmsh also has `-ffp-contract=off`, in both versions.
 - **The clock wasn't fixed.** The CPU ran with boost on, under the Windows power plan High performance. In every round the versions of a program ran back to back in random order, so slow changes of the clock should affect them about equally.
 - **One at a time.** Each real program ran alone. We planned 11 runs for each input, or 5 where one takes over 10 seconds, and four further link orders with 5 runs each, or 3 for Cppcheck. The time on the machine ran out before that: 27 of the 49 inputs have only 5 to 10 of their 11 runs, and most of the short programs have three or four link orders instead of five. What was cut didn't depend on which version was ahead. We left out runs that were disturbed, and those of an input that got fewer than three in one session. The classic programs, and those that the one command switched, ran up to three at once on cores of their own.
 - **Version:** the library at commit 61e7db0. Changes merged after it are not in these numbers.
-- **Only the types differ between the two builds.** Both use the same source, with small edits in some projects so that it compiles with either library. For example, OpenFst spells out some template parameters, and Assimp is built as C++20. Not every container is switched: a `std::multimap` stays in some files of Assimp and OpenFst, and Gmsh keeps the hash containers of `std`, because its mesh depends on the order in which they are walked.
+- **Only the types differ between the two builds.** Both use the same source, with small edits in some projects so that it compiles with either library. For example, OpenFst spells out some template parameters, and Assimp is built as C++20. Not every container is switched: `std::multimap` stays in Assimp, bedtools, Cppcheck, Gmsh, OpenFst and SymEngine, and Gmsh keeps the hash containers of `std`, because its mesh depends on the order in which they are walked.
 
 </details>
 
 ## The pictures
 
-[images](images) has the pictures of the README. They show the averages and inputs of the row with the best version, at the commit above. The one about pogo++ is from an older run, at commit ff42d03, and compares builds that all use the compiler's PGO. Its pattern of bits is a drawing, not data.
+[images](images) has the pictures of the README. They show the averages and inputs of the row with the best version, at the commit above. The one about pogo++ is from an older run, at commit ff42d03, and compares builds that all use the compiler's PGO. In that run Assimp had one added `reserve(64)`, and OpenFst two changed `throw` statements. The library no longer needs either. Its pattern of bits is a drawing, not data.

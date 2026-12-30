@@ -512,6 +512,77 @@ struct table {
     }
 }
 
+// Small maps assigned to each other, which may keep their memory, while elements change them.
+struct assigned {
+    using map = vibes::map<int, busy<8>>;
+    static inline map *to, *from;
+    static inline int wait, more, last;
+
+    static void fill(map& m, int first, int n) { for (int i = 0; i < n; ++i) m.try_emplace(first + i, i); }
+    static void change_source() {
+        if (--wait) return;
+        hooks = {};
+        if (more) fill(*from, 200, more);
+        else from->erase(from->upper_bound(last), from->end()); // Not the one that is being copied.
+    }
+    static void assign() {
+        hooks = {};
+        *to = *from;
+    }
+    static void check(const map& m) {
+        check_tree(m);
+        for (const auto& [k, v] : m) CHECK(m.contains(k) && v.serial >= 0);
+    }
+    static void run() {
+        for (int n = 1; n < 10; ++n) for (int m = 1; m < 10; ++m) {
+            map a, b;
+            to = &a;
+            from = &b;
+            const auto start = [&] {
+                a.clear();
+                b.clear();
+                fill(a, 0, n);
+                fill(b, 100, m);
+            };
+            const auto finish = [&](std::size_t size) {
+                hooks = {};
+                check(a);
+                check(b);
+                CHECK(a.size() == size && a.contains(100));
+                fill(a, 300, 60);
+                check(a);
+            };
+            for (int at = 1; at <= m; ++at) for (int by : {0, 3, 20, 80}) { // A copy changes b.
+                start();
+                wait = at;
+                last = 99 + at;
+                more = by;
+                hooks.make = change_source;
+                a = b;
+                finish(a.size());
+                CHECK(!a.contains(0));
+            }
+            for (int by : {3, 20, 80}) { // An element that a had changes b.
+                start();
+                wait = n;
+                more = by;
+                hooks.end = [](int) { change_source(); };
+                a = b;
+                finish(static_cast<std::size_t>(m + by));
+            }
+            start(); // a gets b while an element is made, and while one is erased.
+            hooks.make = assign;
+            a.try_emplace(50, 1);
+            finish(static_cast<std::size_t>(m) + 1);
+            start();
+            last = a.at(0).serial;
+            hooks.end = [](int serial) { if (serial == last) assign(); };
+            a.erase(0);
+            finish(static_cast<std::size_t>(m));
+        }
+    }
+};
+
 template<class T>
 using nosy_map = vibes::map<int, T, std::less<int>, nosy<std::pair<const int, T>>>;
 template<class T>
@@ -532,6 +603,7 @@ int main() {
         play<vibes::multiset<busy<4>>>::all(400);
         play<vibes::map<std::string, busy<8>>>::all(500);
         many();
+        assigned::run();
     }
     if constexpr (in_part(2)) {
         play<nosy_map<busy<8>>>::all(600);

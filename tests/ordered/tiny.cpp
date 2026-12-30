@@ -399,6 +399,41 @@ void counters() {
     }
 }
 
+// Every small container assigned to every other, which may have memory that fits.
+template<class C, class K>
+void assignments() {
+    std::vector<int> all(22);
+    for (int n = 0; n < 22; ++n) all[static_cast<std::size_t>(n)] = n;
+    for (int n : {31, 32, 33, 48, 49, 70}) all.push_back(n);
+    const auto add = [](C& c, int i) {
+        if constexpr (requires { typename C::mapped_type; }) c.try_emplace(key<K>(i), i);
+        else c.insert(key<K>(i));
+    };
+    const auto filled = [&](int first, int n) {
+        C c;
+        for (int i = 0; i < n; ++i) add(c, first + (i % 2 ? n - 1 - i / 2 : i / 2)); // From both ends.
+        return c;
+    };
+    for (int n : all) for (int m : all) {
+        const C from = filled(100, n);
+        C to = filled(0, m);
+        if (m % 3 == 1) for (int i = 1; i < m; ++i) to.erase(key<K>(i)); // Its memory is for more.
+        to = from;
+        check_tree(to);
+        CHECK(to == from && to.size() == static_cast<std::size_t>(n) && !to.contains(key<K>(0)));
+        C& same = to;
+        to = same;
+        check_tree(to);
+        CHECK(to == from);
+        for (int i = 0; i < 5; ++i) add(to, i);
+        check_tree(to);
+        CHECK(to.size() == static_cast<std::size_t>(n) + 5);
+        for (int i = 0; i < n; ++i) CHECK(to.erase(key<K>(100 + i)) == 1);
+        check_tree(to);
+        CHECK(to == filled(0, 5) && from == filled(100, n));
+    }
+}
+
 // A map as a member of its own value type, which is incomplete when the map's class is made.
 struct branch {
     vibes::map<char, branch> next;
@@ -462,6 +497,11 @@ void all_kinds() {
     sizes<vibes::fastfastset<K, C>, K, C>();
     sizes<vibes::fastwriteset<K, C>, K, C>();
     stable<K, C>();
+    assignments<vibes::set<K, C>, K>();
+    assignments<vibes::map<K, int, C>, K>();
+    assignments<vibes::fastset<K, C>, K>();
+    assignments<vibes::fastmap<K, int, C>, K>();
+    assignments<vibes::fastfastset<K, C>, K>();
 }
 
 // Memory runs out at each allocation of a copy in turn. What was assigned to stays usable.
@@ -476,13 +516,13 @@ void copies_without_memory() {
         if constexpr (requires { typename C::mapped_type; }) c.try_emplace(k(i), std::string(40, 'v'));
         else c.insert(k(i));
     };
-    for (int n : {1, 2, 3, 4, 7, 8, 16, 20, 31, 48, 60}) {
+    for (int had : {1, 2, 5}) for (int n : {1, 2, 3, 4, 7, 8, 16, 20, 31, 48, 60}) {
         C from;
         for (int i = 0; i < n; ++i) add(from, i);
         bool complete = false;
         for (long allowed = 0; !complete; ++allowed) {
             C to;
-            add(to, 500);
+            for (int i = 0; i < had; ++i) add(to, 500 + i);
             allowed_news = allowed;
             try {
                 to = from;
@@ -492,9 +532,9 @@ void copies_without_memory() {
             check_tree(to);
             CHECK(complete ? to == from : to.size() <= from.size());
             for (int i = 0; i < static_cast<int>(to.size()); ++i) CHECK(to.contains(k(i)));
-            add(to, 501);
+            add(to, 600);
             check_tree(to);
-            CHECK(to.contains(k(501)));
+            CHECK(to.contains(k(600)));
             allowed_news = allowed;
             try {
                 const C copy(from);

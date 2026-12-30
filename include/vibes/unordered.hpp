@@ -51,6 +51,10 @@ public:
     located(Element* e, std::size_t place) noexcept : bits_(reinterpret_cast<std::uintptr_t>(e) | std::uint64_t{place} << low) {}
     Element* get() const noexcept { return reinterpret_cast<Element*>(bits_ & ((std::uint64_t{1} << low) - 1)); }
     std::size_t place() const noexcept { return static_cast<std::size_t>(bits_ >> low); }
+    // From place 0 of one block to a place of another, for all elements of the first one.
+    using way = std::uint64_t;
+    static way between(Element* from, Element* to, std::size_t place) noexcept { return located(to, place).bits_ - located(from, 0).bits_; }
+    located moved(way w) const noexcept { located e; e.bits_ = bits_ + w; return e; }
 #else
     Element* e_ = nullptr;
     std::size_t place_ = 0;
@@ -60,8 +64,12 @@ public:
     located(Element* e, std::size_t place) noexcept : e_(e), place_(place) {}
     Element* get() const noexcept { return e_; }
     std::size_t place() const noexcept { return place_; }
+    struct way { std::uintptr_t bytes; std::size_t places; };
+    static way between(Element* from, Element* to, std::size_t place) noexcept { return {reinterpret_cast<std::uintptr_t>(to) - reinterpret_cast<std::uintptr_t>(from), place}; }
+    located moved(way w) const noexcept { return {reinterpret_cast<Element*>(reinterpret_cast<std::uintptr_t>(e_) + w.bytes), place_ + w.places}; }
 #endif
     Element* operator->() const noexcept { return get(); }
+    static constexpr bool busy() noexcept { return Element::busy; } // A function, because Element is complete only later.
     friend bool operator==(const located&, const located&) = default;
 };
 
@@ -237,6 +245,60 @@ public:
         release_blocks(alloc);
     }
 
+    // The same, but keeps the oldest block, which is filled next.
+    template<class A>
+    void release_but_one(const A& alloc) noexcept {
+        block* const b = first_;
+        if (!b || alone()) return release(alloc);
+        first_ = b->next;
+        if (open_ == b) open_ = b->open_next; // release() only looks at whether the first one is empty.
+        release(alloc);
+        b->live = 0;
+        if constexpr (Element::busy) b->taken = 0;
+        b->open_next = b->open_prev = nullptr;
+        open_ = b;
+    }
+
+    // The only block if it has room for n elements, else null.
+    block* only(std::size_t n) const noexcept {
+        block* const b = first_;
+        return b && b == last_ && !spare_ && (!open_ || (open_ == b && !b->open_next)) && b->full >> (n - 1) ? b : nullptr;
+    }
+    bool has_memory() const noexcept { return first_ || open_ || spare_; }
+    // Fills an arena without blocks with one that has n places.
+    template<class A>
+    static block* make_block(const A& alloc, std::size_t n) {
+        block* const b = static_cast<block*>(allocate_block(alloc, block::header() + n * sizeof(Element)));
+        ::new (static_cast<void*>(b)) block;
+        if constexpr (Element::busy) b->taken = 0;
+        b->live = 0;
+        b->full = ~std::uint64_t{0} >> (64 - n);
+        return b;
+    }
+    void use_only(block* b, std::uint64_t live) noexcept {
+        b->live = live;
+        b->next = b->prev = b->open_next = b->open_prev = nullptr;
+        first_ = last_ = b;
+        open_ = live == b->full ? nullptr : b;
+    }
+    // For a larger copy: takes out all blocks that have elements and frees the others.
+    template<class A>
+    block* take_blocks(const A& alloc) noexcept {
+        if (spare_) deallocate(alloc, spare_);
+        if (open_ && !open_->live) deallocate(alloc, open_);
+        return std::exchange(*this, arena()).first_;
+    }
+    void add_last(block* b) noexcept {
+        b->next = nullptr;
+        b->prev = last_;
+        (last_ ? last_->next : first_) = b;
+        last_ = b;
+    }
+    void open_all() noexcept { for (block* b = first_; b; b = b->next) if (b->live != b->full) open(b); }
+    template<class A>
+    static void give_back_block(const A& alloc, block* b) noexcept { deallocate(alloc, b); }
+    static constexpr std::size_t most_in_block() noexcept { return most(); }
+
     // Whether each element has memory of its own. Such an arena has no open blocks, except
     // for an element that isn't committed yet, and never a spare one. Instead spare_ says what
     // it does differently, with the lowest bit set.
@@ -363,11 +425,7 @@ private:
                 return code<A>()->add(*this, alloc);
             }
             const std::size_t n = std::min<std::size_t>(most(), size());
-            b = static_cast<block*>(allocate_block(alloc, block::header() + n * sizeof(Element)));
-            ::new (static_cast<void*>(b)) block; // Whoever links it sets the pointers.
-            if constexpr (Element::busy) b->taken = 0;
-            b->live = 0;
-            b->full = ~std::uint64_t{0} >> (64 - n);
+            b = make_block(alloc, n); // Whoever links it sets the pointers.
             if (Element::busy && open_) return keep(alloc, b), nullptr; // The allocator has used the container.
         } else {
             if (alone()) [[unlikely]] return code<A>()->add(*this, alloc);
@@ -470,7 +528,8 @@ class stable_table : public stable_types<Key, Mapped> {
     static constexpr bool keeps_keys = plain_key<Key, Hash, Equal>;
     static constexpr std::size_t most_few = VIBES_MOST_WITHOUT_HASH;
     // Up to so many elements need no table either, only their block. index_ then has no memory and just counts them.
-    static constexpr std::size_t most_unplaced = keeps_keys ? 0 : most_few;
+    // With integer keys a table compares many at once, so only a single one does better without.
+    static constexpr std::size_t most_unplaced = keeps_keys ? 1 : most_few;
     // Otherwise a few elements are compared by hash as well.
     static constexpr bool only_keys = keys_suffice<Key, Hash, Equal>;
     static constexpr bool saves_hash = hashing::saves_hash<Key, Hash, Equal>;
@@ -481,7 +540,7 @@ class stable_table : public stable_types<Key, Mapped> {
     using nodes_kind = hash_nodes<value, saves_hash, Allocator>;
     using place_of = located<element>;
     using spot = hashing::spot<element>;
-    using index = table<std::conditional_t<keeps_keys, key_groups<Key, place_of>, tag_groups<place_of>>>;
+    using index = table<std::conditional_t<keeps_keys, key_groups<Key, place_of>, tag_groups<place_of>>, keeps_keys>;
     using alloc_traits = std::allocator_traits<Allocator>;
 
     template<class Q>
@@ -567,7 +626,17 @@ public:
 
     stable_table& operator=(const stable_table& o) {
         if (this == std::addressof(o)) return *this;
+        if constexpr (!busy() && std::is_nothrow_copy_assignable_v<Hash> && std::is_nothrow_copy_assignable_v<Equal>) {
+            if (copy_as_it_is(o) || copy_blocks(o)) {
+                hash_ = o.hash_;
+                equal_ = o.equal_;
+                return *this;
+            }
+        }
+        bool keeps_memory = true;
+        if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) keeps_memory = same_alloc(o);
         if (restless()) clear();
+        else if (keeps_memory) empty_out(o);
         else destroy();
         if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) alloc_ = o.alloc_;
         hash_ = o.hash_;
@@ -627,8 +696,10 @@ public:
     [[gnu::always_inline]] iterator find(const Key& k) { return find_here<iterator>(k); }
     [[gnu::always_inline]] const_iterator find(const Key& k) const { return find_here<const_iterator>(k); }
     bool contains(const Key& k) const {
-        if constexpr (keeps_keys) return index_.template lookup_key<false>(hash_with(hash_, k), k);
-        else return find_key<const_iterator>(k) != const_iterator();
+        if constexpr (keeps_keys) {
+            if (!index_.allocated()) [[unlikely]] return is_lone(k);
+            return index_.template lookup_key<false>(hash_with(hash_, k), k);
+        } else return find_key<const_iterator>(k) != const_iterator();
     }
     // Count each query that is present, including repeated keys.
     size_type count_present(std::span<const Key> keys) const {
@@ -768,9 +839,16 @@ public:
     }
     size_type erase(const Key& k) {
         if constexpr (keeps_keys) {
-            auto* cell = index_.remove_key(hash_with(std::as_const(hash_), k), k);
-            if (!cell) return 0;
-            const place_of e = *cell; // By value, as a destructor may change the table.
+            place_of e; // By value, as a destructor may change the table.
+            if (!index_.allocated()) [[unlikely]] {
+                e = look_at_lone(k);
+                if (!e.get()) return 0;
+                index_.uncount_one();
+            } else {
+                auto* cell = index_.remove_key(hash_with(std::as_const(hash_), k), k);
+                if (!cell) return 0;
+                e = *cell;
+            }
             destroy_element(spot(e));
         } else if (index_.allocated() && standard_text_hash<Hash> ? size() <= 20 && long_text(k) : few()) {
             // Not look_up(), because after an erasure the elements are rarely side by side.
@@ -1038,6 +1116,7 @@ private:
             if constexpr (busy()) this->table.drop(std::exchange(this->at, {}).packed());
             else alloc_traits::destroy(this->table.alloc_, std::addressof(this->at.get()->value));
         }
+        place_of release() noexcept { return std::exchange(this->at, {}); }
     };
 
     // While one exists, the container notes changes, and clear() keeps the blocks. They nest.
@@ -1074,7 +1153,7 @@ private:
     place_of look_up(const Q& q) const {
         if (only_keys && standard_text_hash<Hash> && size() < 2) {
             const auto [b, i] = single();
-            return b && equal_(q, types::key_of(b->at(i)->value)) ? place_of(b->at(i), i) : place_of();
+            return b && branch_on(equal_(q, types::key_of(b->at(i)->value))) ? place_of(b->at(i), i) : place_of();
         }
         if (only_keys && standard_text_hash<Hash> ? size() <= most_few : few()) return look_for(q);
         if (size() <= 20 && long_text(q)) return look_by_key(q); // As std does. The hash alone would take longer.
@@ -1129,6 +1208,19 @@ private:
         if (b && !(b->live & 1)) [[unlikely]] i = static_cast<std::size_t>(std::countr_zero(b->live));
         return {b, i};
     }
+    // An integer key, while there is no table for it.
+    place_of look_at_lone(const Key& k) const {
+        const auto [b, i] = single();
+        return b && types::key_of(b->at(i)->value) == k ? place_of(b->at(i), i) : place_of();
+    }
+    // Whether it is that key. Without a branch on the answer, which would be hard to guess.
+    bool is_lone(const Key& k) const {
+        const auto [b, i] = single();
+        return b && types::key_of(b->at(i)->value) == k;
+    }
+    // The same search in a function of its own, for callers that add elements. They have to stay small, or Clang calls each step.
+    // As it writes nothing, a loop that searches can keep the address of the table in a register.
+    [[gnu::noinline, gnu::pure]] place_of ask_lone(const Key& k) const { return look_at_lone(k); }
     // Comparing long texts mostly ends at the length or the first bytes. Hashing reads all of them.
     template<class Q>
     static bool long_text([[maybe_unused]] const Q& q) noexcept {
@@ -1178,6 +1270,7 @@ private:
     place_of look_before_adding(const Key& k, std::uint64_t& h) const {
         if constexpr (keeps_keys) {
             h = hash_with(hash_, k);
+            if (!index_.allocated()) [[unlikely]] return look_at_lone(k);
             auto* const p = index_.template lookup_key<true>(h, k);
             return p ? *p : place_of();
         }
@@ -1227,8 +1320,27 @@ private:
     }
     template<class It>
     [[gnu::always_inline]] It find_here(const Key& k) const {
-        if constexpr (!only_keys && saves_hash) return find_own<It>(k); // Clang would call find_key() for it.
+        if constexpr (keeps_keys) return find_number<It>(k);
+        else if constexpr (!only_keys && saves_hash) return find_own<It>(k); // Clang would call find_key() for it.
         else return find_key<It>(k);
+    }
+    template<class It>
+    [[gnu::always_inline]] It find_number(const Key& k) const requires(keeps_keys) {
+        place_of e;
+        if (!index_.allocated()) [[unlikely]] {
+            e = ask_lone(k);
+            if (!e.get()) return It();
+        } else {
+            auto* const p = index_.template lookup_key<true>(hash_with(hash_, k), k);
+            if (!p) return It();
+#if (VIBES_HASH_AVX512 && defined(__GNUC__)) || (VIBES_NARROW == 32 && defined(__clang__))
+            // A cell in use is never null. Knowing that, find(k) != end() doesn't wait for it.
+            // With AVX2, GCC then guesses in hash joins too, where that loses.
+            if (!p->get()) __builtin_unreachable();
+#endif
+            e = *p;
+        }
+        return It(e);
     }
 #if defined(__clang__)
     // Clang inlines this well by itself, and makes slower code if it is split.
@@ -1246,7 +1358,7 @@ private:
         if constexpr (!keeps_keys && only_keys && standard_text_hash<Hash>) {
             if (size() < 2) {
                 const auto [b, i] = single();
-                return b && same_text(k, types::key_of(b->at(i)->value)) ? It(b, i) : It();
+                return b && branch_on(same_text(k, types::key_of(b->at(i)->value))) ? It(b, i) : It();
             }
             const place_of e = size() <= most_few ? look_among_few(k) : look_up(k);
             return e.get() ? It(e) : It();
@@ -1263,13 +1375,7 @@ private:
     It find_other(const Key& k) const {
 #endif
         if constexpr (keeps_keys) {
-            auto* p = index_.template lookup_key<true>(hash_with(hash_, k), k);
-#if (VIBES_HASH_AVX512 && defined(__GNUC__)) || (VIBES_NARROW == 32 && defined(__clang__))
-            // A cell in use is never null. Knowing that, find(k) != end() doesn't wait for it.
-            // With AVX2, GCC then guesses in hash joins too, where that loses.
-            if (p && !p->get()) __builtin_unreachable();
-#endif
-            return p ? It(*p) : It();
+            return find_number<It>(k);
         } else {
             if (only_keys && size() < 2) {
                 const auto [b, i] = single();
@@ -1315,13 +1421,32 @@ private:
     template<class... Args>
     std::pair<iterator, bool> insert_with(const Key& k, Args&&... args) {
         std::uint64_t h = 0;
-        if constexpr (keeps_keys) {
-            h = hash_with(hash_, k);
-            if (auto* const p = index_.template lookup_key<true>(h, k)) return {iterator(*p), false};
-        } else if (const place_of e = look_before_first(k, h); e.get()) return {iterator(e), false};
+        if (const place_of e = look_before_first(k, h); e.get()) return {iterator(e), false};
         if constexpr (!busy() && (quiet<Args> && ...)) { // What add() does. GCC makes slower code from a call.
             pending made(*this, std::forward<Args>(args)...);
             return {link(made, h), true};
+        } else return add<false>(h, std::forward<Args>(args)...);
+    }
+    // For integer keys. Adding is a function of its own, or compilers call both parts where a program adds in many places,
+    // and the iterator comes back through memory. GCC doesn't inline the search by itself. Clang does, and if it has to,
+    // it makes slower code from it.
+    template<class... Args>
+#if defined(__GNUC__) && !defined(__clang__)
+    [[gnu::always_inline]]
+#endif
+    std::pair<iterator, bool> insert_with(const Key& k, Args&&... args) requires(keeps_keys) {
+        const std::uint64_t h = hash_with(hash_, k);
+        if (!index_.allocated()) [[unlikely]] {
+            if (const place_of e = ask_lone(k); e.get()) return {iterator(e), false};
+        } else if (auto* const p = index_.template lookup_key<true>(h, k)) return {iterator(*p), false};
+        return add_number(h, std::forward<Args>(args)...);
+    }
+    template<class... Args>
+    std::pair<iterator, bool> add_number(std::uint64_t h, Args&&... args) {
+        if constexpr (!busy() && (quiet<Args> && ...)) { // First the room, then nothing is left that could fail.
+            const bool placed = size() < index_.limit() || find_room();
+            const place_of at = pending(*this, std::forward<Args>(args)...).release();
+            return {link_number(at, h, placed), true};
         } else return add<false>(h, std::forward<Args>(args)...);
     }
     // Adds an element whose key isn't there. Making it can change that, if its types or the
@@ -1374,7 +1499,7 @@ private:
             if (!has_room()) {
                 const bool no_table = most_unplaced && !index_.allocated();
                 rebuild(no_table ? std::max(index::cells_for(size() + 1), index::width) : index_.cells_for_one_more());
-                if (no_table) h = hash_with(hash_, k); // Nobody needed it so far.
+                if constexpr (!saves_hash) if (no_table) h = hash_with(hash_, k); // Nobody needed it so far.
             }
             if (std_allocator<Allocator> || !(index_.state() & 2)) return {place_of(), h};
             index_.set_state(1); // The allocator may have changed the container.
@@ -1450,20 +1575,51 @@ private:
     // The same, always inlined. GCC would call it from the loop that copies a table.
     template<bool Copying>
     [[gnu::always_inline]] iterator link_here(pending& made, std::uint64_t h) {
-        const bool no_table = most_unplaced && !index_.allocated(), unplaced = no_table && size() < most_unplaced, first_table = no_table && !unplaced;
-        if (first_table) index_.allocate(alloc_, std::max(index::cells_for(size() + 1), index::width));
-        else if (!unplaced && index_.size() >= index_.limit()) [[unlikely]] rebuild(index_.cells_for_one_more());
-        const spot at(std::exchange(made.at, {}));
-        if constexpr (saves_hash) at.e->hash = h;
-        arena_.template commit<Copying>(at);
-        if (unplaced) index_.count_one();
-        else if (!first_table) place(index_, at.packed(), h, types::key_of(at.e->value));
-        else if constexpr (most_unplaced != 0) {
-            if (index_.groups() == 1) index_.fill([&](auto put) { for_each([&](place_of x) { put(hash_of(x.get()), x); }); });
+        if constexpr (keeps_keys) {
+            const bool placed = size() < index_.limit() || find_room<Copying>();
+            return link_now<Copying>(std::exchange(made.at, {}), h, placed);
+        } else {
+            const bool no_table = !index_.allocated(), unplaced = no_table && size() < most_unplaced, first_table = no_table && !unplaced;
+            if (first_table) index_.allocate(alloc_, std::max(index::cells_for(size() + 1), index::width));
+            else if (!unplaced && index_.size() >= index_.limit()) [[unlikely]] rebuild(index_.cells_for_one_more());
+            const spot at(std::exchange(made.at, {}));
+            if constexpr (saves_hash) at.e->hash = h;
+            arena_.template commit<Copying>(at);
+            if (unplaced) index_.count_one();
+            else if (!first_table) place(index_, at.packed(), h, types::key_of(at.e->value));
+            else if (index_.groups() == 1) index_.fill([&](auto put) { for_each([&](place_of x) { put(hash_of(x.get()), x); }); });
             else for_each([&](place_of x) { place(index_, x, hash_of(x.get()), types::key_of(x->value)); });
+            note_change();
+            return iterator(at);
         }
+    }
+    // An integer key that has its place in the table, or is the only one and needs none.
+    template<bool Copying>
+    [[gnu::always_inline]] iterator link_now(place_of made, std::uint64_t h, bool placed) {
+        const spot at(made);
+        if constexpr (saves_hash) at.e->hash = h; // A hash function that may throw.
+        arena_.template commit<Copying>(at);
+        if (placed) [[likely]] place(index_, at.packed(), h, types::key_of(at.e->value));
+        else index_.count_one();
         note_change();
         return iterator(at);
+    }
+    // A function of its own, because Clang inlines two of middle size but not a large one.
+    iterator link_number(place_of made, std::uint64_t h, bool placed) noexcept { return link_now<false>(made, h, placed); }
+    // For an integer key when the table is full, or there is none yet. Returns whether the key goes into the table.
+    template<bool Copying = false>
+    [[gnu::noinline]] bool find_room() {
+        if (Copying || index_.allocated()) rebuild(index_.cells_for_one_more()); // take_elements() has made a table.
+        else if (empty()) return false;
+        else place_lone();
+        return true;
+    }
+    // The second integer key gets the first table, and the one that is there goes into it.
+    [[gnu::noinline]] void place_lone() {
+        const auto [b, i] = single();
+        const place_of e(b->at(i), i);
+        index_.allocate(alloc_, index::width);
+        place(index_, e, hash_of(e.get()), types::key_of(e->value));
     }
     static void place(index& in, place_of e, std::uint64_t h, const Key& k) noexcept {
         in.place(h, k, e);
@@ -1514,10 +1670,14 @@ private:
             fresh.table.set_state(index_.state());
         }
         if constexpr (keeps_keys) {
-            index_.for_each([&](std::size_t pos) {
+            if (!index_.allocated()) for_each([&](place_of e) { place(fresh.table, e, hash_of(e.get()), types::key_of(e->value)); });
+            else index_.for_each([&](std::size_t pos) {
                 const Key& k = index_.key(pos);
-                place(fresh.table, *index_.cell(pos), hash_with(hash_, k), k);
+                fresh.table.place_here(hash_with(hash_, k), k, *index_.cell(pos));
             });
+        } else if (most_unplaced && !index_.allocated() && fresh.table.groups() == 1) {
+            // The first few elements get their table. No key is there yet, so nothing has to be searched.
+            fresh.table.fill([&](auto put) { for_each([&](place_of e) { put(hash_of(e.get()), e); }); });
         } else {
             for_each_hashed(fresh.table, [&](place_of e, std::uint64_t h) { place(fresh.table, e, h, types::key_of(e->value)); });
         }
@@ -1545,14 +1705,229 @@ private:
         }
     }
 
-    void copy_elements(const stable_table& o) { take_elements(o, [](const value_type& v) -> const value_type& { return v; }); }
+    void copy_elements(const stable_table& o) {
+        if constexpr (!busy()) if (copy_as_it_is(o) || copy_blocks(o)) return;
+        take_elements(o, [](const value_type& v) -> const value_type& { return v; });
+    }
+    static std::size_t width(const block* b) noexcept { return static_cast<std::size_t>(std::bit_width(b->live)); }
+    // Copies up to 64 elements into one block and leaves each key where it is in the table, so nothing is searched.
+    // Uses the memory that is here if it fits. Returns false, and has done nothing, if this is no such case.
+    [[gnu::noinline]] bool copy_as_it_is(const stable_table& o) {
+        if (o.size() > arena_.most_in_block() || nodes::wanted_code<nodes_kind>() || arena_.alone() || o.arena_.alone()) return false;
+        const block* const first = o.arena_.first();
+        if (!first) return false;
+        std::size_t places = width(first);
+        for (const block* b = first->next; b; b = b->next) if ((places += width(b)) > arena_.most_in_block()) return false;
+        if (places > 2 * o.size() + 4) return false;
+        if (o.index_.groups() > 1 && o.index_.cells() > 2 * index::cells_for(o.size())) return false;
+
+        block* to = arena_.only(places);
+        std::uint64_t old = 0; // Elements that are still there.
+        if (assigns() && to) old = to->live;
+        else destroy_values();
+        if (to) arena_ = arena<element, lone, nodes_kind>();
+        else if (arena_.has_memory()) arena_.release(alloc_);
+        struct guard { // If something throws, the table is left without elements and memory.
+            stable_table* t;
+            block* to;
+            std::uint64_t made;
+            ~guard() { if (t) [[unlikely]] t->drop_copies(to, made); }
+        } now{this, to, old};
+        // The table first, as when elements are inserted. The other way round, glibc takes up to 1.8 times as long to
+        // free small copies.
+        if (index_.cells() != o.index_.cells()) {
+            index_.release(alloc_);
+            if (o.index_.allocated()) index_.allocate_unset(alloc_, o.index_.cells());
+        }
+        if (!to) now.to = to = arena_.make_block(alloc_, std::min(arena_.most_in_block(), std::max<std::size_t>(places, 4)));
+        std::uint64_t live = 0;
+        if constexpr (plain_copies()) {
+            const auto copy = [&](const block* from, std::size_t at, std::size_t n) {
+                std::memcpy(static_cast<void*>(to->at(at)), const_cast<block*>(from)->at(0), n * sizeof(element));
+                live |= from->live << at;
+            };
+            if (sizeof(element) <= 16 && places <= 4 && !first->next && first->full & to->full & 8) copy(first, 0, 4); // Without a call.
+            else {
+                std::size_t at = 0;
+                for (const block* b = first; b; at += width(b), b = b->next) copy(b, at, width(b));
+            }
+        } else {
+            std::size_t at = 0;
+            for (const block* b = first; b; at += width(b), b = b->next) for (std::uint64_t m = b->live; m; m &= m - 1) {
+                const auto i = static_cast<std::size_t>(std::countr_zero(m));
+                const element& x = *const_cast<block*>(b)->at(i);
+                const std::uint64_t bit = std::uint64_t{1} << (at + i);
+                live |= bit;
+                if constexpr (assigns()) if (old & bit) {
+                    element& e = *to->at(at + i);
+                    if constexpr (saves_hash) e.hash = x.hash;
+                    e.value = x.value;
+                    continue;
+                }
+                element* const e = ::new (static_cast<void*>(to->at(at + i))) element;
+                if constexpr (saves_hash) e->hash = x.hash;
+                alloc_traits::construct(alloc_, std::addressof(e->value), std::as_const(x.value));
+                now.made |= bit;
+            }
+            if constexpr (assigns()) destroy_in(to, old & ~live);
+        }
+        now.t = nullptr;
+        arena_.use_only(to, live);
+        if (!index_.allocated()) index_.count_as(o.size());
+        else if (!first->next) index_.copy_places(o.index_, [w = place_of::between(const_cast<block*>(first)->at(0), to->at(0), 0)](place_of e) { return e.moved(w); });
+        else copy_joined(o, to);
+        return true;
+    }
+    // Whether elements that are still in the memory for a copy take the new values. Functions, because a value may be a class that holds this table.
+    static constexpr bool assigns() noexcept { return keeps_memory<value_type>; }
+    static constexpr bool plain_copies() noexcept { return std::is_trivially_copy_constructible_v<value_type> && std::is_trivially_destructible_v<value_type>; }
+    // The values of a block, from a place in another block on. That one has the elements old. All that are there go in made, the new ones in live.
+    // copy_as_it_is has the same loop in place: GCC made small copies up to 18% slower when they shared this one.
+    void copy_values(const block* from, block* to, std::size_t at, [[maybe_unused]] std::uint64_t old, std::uint64_t& made, std::uint64_t& live) {
+        for (std::uint64_t m = from->live; m; m &= m - 1) {
+            const auto i = static_cast<std::size_t>(std::countr_zero(m));
+            const element& x = *const_cast<block*>(from)->at(i);
+            const std::uint64_t bit = std::uint64_t{1} << (at + i);
+            live |= bit;
+            if constexpr (assigns()) if (old & bit) {
+                element& e = *to->at(at + i);
+                if constexpr (saves_hash) e.hash = x.hash;
+                e.value = x.value;
+                continue;
+            }
+            element* const e = ::new (static_cast<void*>(to->at(at + i))) element;
+            if constexpr (saves_hash) e->hash = x.hash;
+            alloc_traits::construct(alloc_, std::addressof(e->value), std::as_const(x.value));
+            made |= bit;
+        }
+    }
+    // Finds the way for each block of a table that is copied.
+    class ways {
+        struct entry { const block* from; typename place_of::way way; };
+        entry here_[128];
+        entry* at_ = here_;
+        int shift_ = 64 - 7;
+
+    public:
+        explicit ways(std::size_t blocks) {
+            const std::size_t n = std::max<std::size_t>(std::bit_ceil(4 * blocks), 8);
+            shift_ = 64 - std::countr_zero(n);
+            if (n > std::size(here_)) at_ = static_cast<entry*>(::operator new(n * sizeof(entry)));
+            for (std::size_t i = 0; i < n; ++i) ::new (static_cast<void*>(at_ + i)) entry{nullptr, {}};
+        }
+        ways(const ways&) = delete;
+        ~ways() { if (at_ != here_) ::operator delete(at_); }
+        entry& operator[](const block* b) noexcept {
+            const std::size_t mask = (std::size_t{1} << (64 - shift_)) - 1;
+            const std::uint64_t at = reinterpret_cast<std::uintptr_t>(b); // Often at equal distances, which need more than the multiplication.
+            std::size_t i = static_cast<std::size_t>((at ^ at >> 9) * 0x9e3779b97f4a7c15u >> shift_);
+            while (at_[i].from && at_[i].from != b) i = (i + 1) & mask;
+            return at_[i];
+        }
+    };
+    // The same for more elements. Each block of the copy takes as many of the other table's as fit.
+    [[gnu::noinline]] bool copy_blocks(const stable_table& o) {
+        if (nodes::wanted_code<nodes_kind>() || arena_.alone() || o.arena_.alone()) return false;
+        // A table that lost many elements is copied one by one, or the copy would take as much memory as the table does.
+        // Next to larger elements an index twice as large doesn't matter much.
+        constexpr std::size_t most_cells = sizeof(element) >= 32 ? 2 : 1;
+        if (o.empty() || !o.index_.allocated() || o.index_.cells() > most_cells * index::cells_for(o.size())) return false;
+        std::size_t blocks = 0, places = 0;
+        for (const block* b = o.arena_.first(); b; b = b->next) ++blocks, places += width(b);
+        if (places > o.size() + o.size() / 4) return false;
+        ways to_new(blocks); // If that throws, nothing has changed yet.
+        if constexpr (!assigns()) destroy_values();
+        struct rest { // Blocks that were here and aren't used again yet.
+            stable_table& t;
+            block* b;
+            void drop() noexcept {
+                block* const gone = std::exchange(b, b->next);
+                if constexpr (assigns()) t.destroy_in(gone, gone->live);
+                t.arena_.give_back_block(t.alloc_, gone);
+            }
+            ~rest() { while (b) drop(); }
+        } have{*this, arena_.take_blocks(alloc_)};
+        struct guard { // If something throws, the table is left without elements and memory.
+            stable_table* t;
+            ~guard() { if (t) [[unlikely]] t->destroy_rest(); }
+        } now{this};
+        if (index_.cells() != o.index_.cells()) {
+            index_.release(alloc_);
+            index_.allocate_unset(alloc_, o.index_.cells());
+        }
+        for (const block* b = o.arena_.first(); b;) {
+            std::size_t n = width(b);
+            const block* end = b->next;
+            for (; end && n + width(end) <= arena_.most_in_block(); end = end->next) n += width(end);
+            while (have.b && !(have.b->full >> (n - 1))) have.drop();
+            block* const to = have.b ? std::exchange(have.b, have.b->next) : arena_.make_block(alloc_, arena_.most_in_block());
+            const std::uint64_t old = assigns() ? to->live : 0;
+            to->live = old; // While it is filled, the elements that it has.
+            arena_.add_last(to);
+            std::uint64_t live = 0;
+            for (std::size_t at = 0; b != end; at += width(b), b = b->next) {
+                if constexpr (plain_copies()) {
+                    std::memcpy(static_cast<void*>(to->at(at)), const_cast<block*>(b)->at(0), width(b) * sizeof(element));
+                    live |= b->live << at;
+                } else copy_values(b, to, at, old, to->live, live);
+                to_new[b] = {b, place_of::between(const_cast<block*>(b)->at(0), to->at(at), at)};
+            }
+            if constexpr (assigns()) destroy_in(to, old & ~live);
+            to->live = live;
+        }
+        now.t = nullptr;
+        arena_.open_all();
+        index_.copy_places(o.index_, [&](place_of e) { return e.moved(to_new[block::of(e)].way); });
+        return true;
+    }
+    // The table for elements that were in several blocks and are now one after the other in one.
+    void copy_joined(const stable_table& o, block* to) noexcept {
+        const block* from[64]{};
+        typename place_of::way way[64];
+        std::size_t n = 0, at = 0;
+        for (const block* b = o.arena_.first(); b; at += width(b), b = b->next) {
+            from[n] = b;
+            way[n++] = place_of::between(const_cast<block*>(b)->at(0), to->at(at), at);
+        }
+        // Which of many an element is in can't be guessed, so all are compared. Their number is fixed for the compiler.
+        constexpr std::size_t few = 8;
+        if (n > 4 && n <= few) index_.copy_places(o.index_, [&](place_of e) {
+            const block* const b = block::of(e);
+            std::size_t p = 0;
+            for (std::size_t i = 1; i < few; ++i) p |= from[i] == b ? i : 0;
+            return e.moved(way[p]);
+        });
+        else index_.copy_places(o.index_, [&](place_of e) {
+            const block* const b = block::of(e);
+            std::size_t p = 0;
+            while (from[p] != b) ++p;
+            return e.moved(way[p]);
+        });
+    }
+    [[gnu::noinline, gnu::cold]] void drop_copies(block* to, std::uint64_t made) noexcept {
+        destroy_in(to, made);
+        if (to) arena_.give_back_block(alloc_, to);
+        index_.release(alloc_);
+    }
     void move_elements(stable_table& o) {
         take_elements(o, [](const value_type& v) -> value_type&& { return std::move(const_cast<value_type&>(v)); });
         o.clear();
     }
     template<class Pass>
+    void take_lone(const stable_table& o, Pass pass) {
+        o.for_each([&](place_of e) { // At most one.
+            pending made(*this, pass(e->value));
+            link(made, hash_of(e.get()));
+        });
+    }
+    template<class Pass>
     void take_elements(const stable_table& o, Pass pass) {
-        reserve(o.size());
+        if constexpr (busy()) {
+            if constexpr (keeps_keys) if (!index_.allocated() && o.size() <= most_unplaced) return take_lone(o, pass);
+            reserve(o.size());
+        } else if (index_.allocated()) reserve(o.size());
+        else if (o.size() > most_unplaced) index_.allocate(alloc_, index::cells_for(o.size())); // Without the copies that rebuild() makes.
+        else if constexpr (keeps_keys) return take_lone(o, pass);
         o.for_each_hashed(index_, [&](place_of e, std::uint64_t h) {
             pending made(*this, pass(e->value));
             link_here<true>(made, h);
@@ -1570,10 +1945,18 @@ private:
     void destroy_values() noexcept {
         constexpr bool by_allocator = requires(Allocator& a, value_type* v) { a.destroy(v); };
         if constexpr (!std::is_trivially_destructible_v<value_type> || by_allocator) {
-            for (block* b = arena_.first(); b; b = b->next)
-                for (std::uint64_t m = b->live; m; m &= m - 1)
-                    alloc_traits::destroy(alloc_, std::addressof(b->at(static_cast<std::size_t>(std::countr_zero(m)))->value));
+            for (block* b = arena_.first(); b; b = b->next) destroy_in(b, b->live);
         }
+    }
+    void destroy_in(block* b, std::uint64_t which) noexcept {
+        for (; which; which &= which - 1) alloc_traits::destroy(alloc_, std::addressof(b->at(static_cast<std::size_t>(std::countr_zero(which)))->value));
+    }
+    // Before a copy of o. Keeps memory that it can use, unless it is far too much.
+    void empty_out(const stable_table& o) noexcept {
+        destroy_values();
+        arena_.release_but_one(alloc_);
+        if (!o.index_.allocated() || index_.cells() > 8 * o.size() + 64) index_.release(alloc_);
+        else index_.forget_all();
     }
     // A call, so that the destructor of an empty map is small enough to inline.
     [[gnu::noinline]] void destroy_rest() noexcept { destroy(); }

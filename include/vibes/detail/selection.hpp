@@ -226,7 +226,7 @@ constexpr void nth_element(I first, I nth, I last, C comp = {}) {
 #elif VIBES_NARROW == 32
     using T = std::iter_value_t<I>;
     if constexpr (detail::narrow::sortable<I> && (detail::sorting::sorts_up<C, T> || detail::sorting::sorts_down<C, T>)) {
-        if (!std::is_constant_evaluated())
+        if (!std::is_constant_evaluated() && last - first > 1)
             return detail::narrow::select_nth<detail::narrow::order<T, detail::sorting::sorts_down<C, T>>>(
                 std::to_address(first), static_cast<std::size_t>(last - first), static_cast<std::size_t>(nth - first));
     }

@@ -43,14 +43,14 @@ The table describes AVX-512 builds. With AVX2 only, [fewer have vector code](../
 
 ### Dispatch and remaining work
 
-- `vibes::ranges` accepts both range and iterator calls. Common contiguous ranges can reuse the kernels. The host handles projections, non-common sentinels, borrowed results that need `dangling`, and algorithms without a specialisation. Result types come from `std::ranges`.
+- `vibes::ranges` accepts both range and iterator calls. Common contiguous ranges can reuse the kernels. `std::less` and `std::greater` work as in the classic sorts, searches and extremes. The host handles projections, other orders, non-common sentinels, borrowed results that need `dangling`, and algorithms without a specialisation. Result types come from `std::ranges`.
 - Explicit execution policies use the host scheduler when available. The two shifts run sequentially if the library supplies only that form. Include `<vibes/algorithm.hpp>` for the policy overload of `sort`. A libstdc++ installation using TBB may need the TBB library at link time.
 - The [C++23 test](../../tests/sequence/newer.cpp) covers 16 new names. Folds, last-match searches, containment and ranges iota follow the host feature macros. Prefix, suffix and ranges shifts have local fallbacks on C++23 hosts that lack them.
 - A predicate runs exactly once on every element, in order except for `partition`. Its answers go to an array of flags that the compiler can fill with vector code, and the filter then has no branch on them. A predicate the compiler cannot vectorise still avoids those branches, except that GCC keeps them for floating point.
 - `find_if` and the other searches that stop at a match take only the known predicates, because a lambda may not be safe to call on elements after the match. Any other predicate goes to the host's loop.
 - Replacing a known value uses a kernel on 8/16-bit elements only. On wider ones a plain loop is as fast.
 - The compilers already vectorise `transform`, `replace_if`, `clamp`, `reverse`, `count_if` on 32/64-bit elements and integer sums, so any lambda there runs in a plain loop.
-- General iterators, most user operations, very small sizes and constant evaluation take scalar or standard-library paths. Kernels that can end on a masked vector start at eight elements if the host's loop branches on the data, as filters do, and at 16 if it only writes one output per element, as `transform` and scans do. `stable_partition` of fewer than 8 elements, and `partition` of fewer than 8 elements of 32 or 64 bits, run a loop without branches. Binary search starts at one. Bulk copies, sampling, shuffling, heap mutation and permutations use the host. Floating-point `accumulate` and `inner_product` keep the ordered recurrence. Use strict floating-point compilation when testing those semantics.
+- General iterators, most user operations, very small sizes and constant evaluation take scalar or standard-library paths. Kernels that can end on a masked vector start at eight elements if the host's loop mispredicts branches on random data, as `remove_if` does, and at 16 if it only writes one output per element, as `transform` and scans do. `stable_partition` of fewer than 8 elements, and `partition` of fewer than 8 elements of 32 or 64 bits, run a loop without branches. Binary search starts at one, `equal_range` at four. The others start at 16 to 32, because a wide load of elements stored one by one just before waits for all of the stores. The constants are in [simd.hpp](../../include/vibes/detail/simd.hpp), and [below](#elements-written-just-before) is how to measure them. Bulk copies, sampling, shuffling, heap mutation and permutations use the host. Floating-point `accumulate` and `inner_product` keep the ordered recurrence. Use strict floating-point compilation when testing those semantics.
 - C++26 parallel ranges algorithms remain future work.
 
 ## Lambdas, floating point and short inputs
@@ -95,6 +95,23 @@ The large factors for filters and `lower_bound` come from branches that a predic
 - **Filters on floating point with a predicate that does not vectorise** are no faster than `std` with GCC 15.2.
 - **`set_difference`** takes the standard path when compiled for Zen 4, so the GCC 13.2 build gains nothing.
 
+## Elements written just before
+
+A program that stores a few elements one by one and calls an algorithm at once makes a wide load wait until all of those stores are done, about 5 ns. A plain loop reads each element from its own store. So most calls use vector code only from the size at which the plain loop takes about as long. Filters with their own predicate, `minmax_element` and `lower_bound` start earlier, because random values cost the plain loop more in wrong guesses than the wait costs.
+
+**The sizes were read from a Ryzen 9950X3D (Zen 5) and a cloud Xeon (Ice Lake).** Nobody has measured them on laptop processors. They change the speed only, never an answer. [written.cpp](written.cpp) measures them again:
+
+```sh
+g++ -std=c++20 -O3 -march=native -falign-loops=64 -Iinclude -o written bench/sequence/written.cpp
+flock /tmp/stl-vibes-bench.lock taskset -c 8 ./written ,unique,remove_none, 8,12,16,20,24,32,48 ,u32,f64, > written.csv
+```
+
+1. Set the constant to a low number, such as 8. They end on `_start` and are in [simd.hpp](../../include/vibes/detail/simd.hpp) for AVX-512 and in [narrow_algorithms.hpp](../../include/vibes/detail/narrow_algorithms.hpp) for AVX2. Below the constant both columns are the same plain loop.
+2. Compare `ours` with `std` for each size. `again` and `new` are written just before, on inputs that repeat or don't. `old` and `old_new` are the same without the writing.
+3. Take the size from which the four together gain and the first two lose little.
+
+Without aligned loops single rows move by several nanoseconds with the place of a loop alone.
+
 ## Reproduce
 
 From the repository root, with Google Benchmark 1.9.1 available to CMake, build once outside the timed interval.
@@ -112,7 +129,7 @@ flock /tmp/stl-vibes-bench.lock python3 bench/sequence/run.py --built --build-di
 python3 bench/sequence/table.py runs/seq/summary.csv --n 4096
 ```
 
-[Timings from this runner](results/9950x3d.csv) cover 1 to 100,000 integers with known predicates, from before the lambda and floating-point paths. They are medians of five repetitions with GCC 15.2 and Clang 21.1.8. Their filters were compared only with loops that branch on every element, so don't read the large gains on random input as gains over the best simple code.
+[Timings from this runner](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/sequence/results/9950x3d.csv) cover 1 to 100,000 integers with known predicates, from before the lambda and floating-point paths. They are medians of five repetitions with GCC 15.2 and Clang 21.1.8. Their filters were compared only with loops that branch on every element, so don't read the large gains on random input as gains over the best simple code.
 
 The runner can also configure and build both compilers if `--built` is omitted. On Windows, use an x64 Visual Studio developer environment with Ninja, Python and clang-cl. For a shared WSL host, invoke the native Python runner from WSL under the same lock. Use `--list` to see the physical L3 groups. WSL guest CPU numbers alone cannot select a physical CCD reliably.
 
