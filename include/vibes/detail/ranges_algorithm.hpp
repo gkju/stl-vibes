@@ -34,7 +34,15 @@ private:
         return Kernel(std::ranges::begin(r), std::ranges::end(r), std::forward<A>(args)...);
     }
 
-#if VIBES_BIT_VECTOR
+#ifdef _LIBCPP_VERSION
+    // Its own versions take 2 for true, see find.
+    template<class First, detail::bit_range I, class... A>
+        requires Bits && std::same_as<std::remove_cvref_t<First>, I> && std::invocable<decltype(Kernel), I, I, A...>
+    static constexpr auto run(First&& a, I b, A&&... args) {
+        return Kernel(a, b, std::forward<A>(args)...);
+    }
+#endif
+#if VIBES_BIT_VECTOR || defined(_LIBCPP_VERSION)
     template<class R, class... A>
         requires Bits && std::ranges::common_range<R> && detail::bit_range<std::ranges::iterator_t<R>>
     static constexpr auto run(R&& r, A&&... args) {
@@ -284,7 +292,34 @@ inline constexpr impl::algorithm<std::ranges::find_end, impl::two_inputs<
         [](auto a, auto ae, auto b, auto be) { return vibes::name(a, ae, b, be); }>{}> name{};
 
 VIBES_RANGE_BINARY(find_first_of)
+#if VIBES_WRONG_BIT_EQUAL
+namespace impl {
+struct standard_equal {
+    template<class... A>
+        requires std::invocable<decltype(std::ranges::equal), A...>
+    constexpr bool operator()(A&&... args) const {
+        if constexpr (requires { bits(std::forward<A>(args)...); }) return bits(std::forward<A>(args)...);
+        else return std::ranges::equal(std::forward<A>(args)...);
+    }
+
+private:
+    template<detail::bit_range I, detail::bit_range J, class P = std::ranges::equal_to, class F = std::identity, class G = std::identity>
+    static constexpr bool bits(I a, I ae, J b, J be, P pred = {}, F f = {}, G g = {}) {
+        return std::ranges::equal(a, ae, b, be, detail::other_type(pred), std::ref(f), std::ref(g));
+    }
+    template<std::ranges::input_range R, std::ranges::input_range S, class P = std::ranges::equal_to, class F = std::identity, class G = std::identity>
+        requires detail::bit_range<std::ranges::iterator_t<R>> && detail::bit_range<std::ranges::iterator_t<S>>
+    static constexpr bool bits(R&& r, S&& s, P pred = {}, F f = {}, G g = {}) {
+        return std::ranges::equal(r, s, detail::other_type(pred), std::ref(f), std::ref(g));
+    }
+};
+inline constexpr standard_equal equal_with_right_bits{};
+} // namespace impl
+inline constexpr impl::algorithm<impl::equal_with_right_bits, impl::two_inputs<
+    [](auto a, auto ae, auto b, auto be) { return vibes::equal(a, ae, b, be); }>{}> equal{};
+#else
 VIBES_RANGE_BINARY(equal)
+#endif
 VIBES_RANGE_BINARY(includes)
 VIBES_RANGE_BINARY(lexicographical_compare)
 #undef VIBES_RANGE_BINARY

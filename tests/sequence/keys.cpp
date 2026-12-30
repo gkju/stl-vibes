@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <limits>
 #include <random>
+#include <ranges>
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic ignored "-Wsign-compare"
@@ -117,14 +118,25 @@ void packed() {
                     }
                     CHECK(vibes::count(v.begin() + i, v.begin() + j, 1) == std::count(v.begin() + i, v.begin() + j, 1));
                     CHECK(vibes::find(v.begin() + i, v.begin() + j, 2) == v.begin() + j);
+                    CHECK(vibes::ranges::find(v.begin() + i, v.begin() + j, 2) == v.begin() + j);
+                    CHECK(vibes::count(v.begin() + i, v.begin() + j, 2) == 0 && vibes::ranges::count(v, 2) == 0);
                     // The same bits at another offset, then with one of them changed.
                     std::vector<bool> w(rng() % 70);
                     const auto at = static_cast<std::ptrdiff_t>(w.size());
                     w.insert(w.end(), v.begin() + i, v.begin() + j);
-                    CHECK(vibes::equal(v.begin() + i, v.begin() + j, w.cbegin() + at));
+                    const auto same = [&](auto first) {
+                        const auto a = v.begin() + i, b = v.begin() + j;
+                        const auto last = first + (j - i);
+                        const bool r = vibes::equal(a, b, first);
+                        CHECK(vibes::equal(a, b, first, last) == r && vibes::equal(a, b, first, std::equal_to<>()) == r);
+                        CHECK(vibes::equal(a, b, first, last, std::equal_to<bool>()) == r && vibes::ranges::equal(a, b, first, last) == r);
+                        CHECK(vibes::ranges::equal(std::ranges::subrange(a, b), std::ranges::subrange(first, last)) == r);
+                        return r;
+                    };
+                    CHECK(same(w.cbegin() + at));
                     if (i == j) continue;
                     w[at + static_cast<int>(rng() % (j - i))].flip();
-                    CHECK(!vibes::equal(v.begin() + i, v.begin() + j, w.begin() + at));
+                    CHECK(!same(w.begin() + at) && !same(w.cbegin() + at));
                 }
             }
         }

@@ -4,8 +4,10 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iterator>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 // std::vector<bool> packs its elements, but libstdc++ still counts and searches
@@ -21,6 +23,20 @@ namespace vibes::detail {
 template<class I>
 concept bit_range = std::same_as<I, std::vector<bool>::iterator> ||
                     std::same_as<I, std::vector<bool>::const_iterator>;
+
+// libc++ compares bits wrongly if the ranges start at different places in a word. Versions 21 and 22
+// do, and 20 doesn't. It only takes that path for std::equal_to, so any other type avoids it.
+#if defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 210000
+#define VIBES_WRONG_BIT_EQUAL 1
+template<class P>
+constexpr auto other_type(P& pred) {
+    return [&pred](auto&& x, auto&& y) -> bool {
+        return std::invoke(pred, std::forward<decltype(x)>(x), std::forward<decltype(y)>(y));
+    };
+}
+#else
+#define VIBES_WRONG_BIT_EQUAL 0
+#endif
 } // namespace vibes::detail
 
 #if VIBES_BIT_VECTOR

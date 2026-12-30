@@ -83,7 +83,7 @@ constexpr I find(I first, I last, const T& value) {
     }
 #endif
     if constexpr (detail::bit_range<I> && std::integral<T>) {
-        if (value != false && value != true) return last; // The search of libc++ turns 2 into true.
+        if (value != false && value != true) return last; // libc++ would search for true.
 #if VIBES_BIT_VECTOR
         if (!std::is_constant_evaluated()) return detail::find_bit(first, last, value != false);
 #endif
@@ -210,8 +210,7 @@ constexpr bool equal(I first, I last, J second) {
         if (!std::is_constant_evaluated()) return detail::same_bits(first, last, second);
     }
 #endif
-#if defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 210000
-    // Its std::equal for bits is wrong if the ranges start at different places in a word. With a predicate it is a plain loop.
+#if VIBES_WRONG_BIT_EQUAL
     if constexpr (detail::bit_range<I> && detail::bit_range<J>)
         return std::equal(first, last, second, [](bool a, bool b) { return a == b; });
 #endif
@@ -227,11 +226,17 @@ constexpr bool equal(I first, I last, J second, J end) {
 
 template<class I, class J, class P>
 constexpr bool equal(I a, I b, J c, P pred) {
+#if VIBES_WRONG_BIT_EQUAL
+    if constexpr (detail::bit_range<I> && detail::bit_range<J>) return std::equal(a, b, c, detail::other_type(pred));
+#endif
     return std::equal(a, b, c, pred);
 }
 
 template<class I, class J, class P>
 constexpr bool equal(I a, I b, J c, J d, P pred) {
+#if VIBES_WRONG_BIT_EQUAL
+    if constexpr (detail::bit_range<I> && detail::bit_range<J>) return std::equal(a, b, c, d, detail::other_type(pred));
+#endif
     return std::equal(a, b, c, d, pred);
 }
 
