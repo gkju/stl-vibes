@@ -259,8 +259,7 @@ public:
     void let_go(located<Element> e) noexcept { unlink(block::of(e)); }
     located<Element> take_in(void* v) noexcept { // Its type can be incomplete here.
         const located<Element> e(reinterpret_cast<Element*>(static_cast<std::byte*>(v) - Element::offset), 0);
-        ::new (static_cast<void*>(e.get())) Element; // Leaves the value alone.
-        block* b = block::of(e);
+        block* b = block::of(e); // Nothing is made with new, or GCC drops what was just written to the value.
         b->live = 1;
         b->prev = last_;
         b->next = nullptr;

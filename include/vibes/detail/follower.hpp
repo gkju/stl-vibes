@@ -6,8 +6,12 @@
 #include <cstring>
 #include <memory>
 #include <optional>
-#include <thread>
 #include <type_traits>
+#if defined(__unix__) || defined(__APPLE__)
+#include <sched.h> // <thread> would take every program with a hash table longer to compile.
+#else
+#include <thread>
+#endif
 
 namespace vibes::detail {
 
@@ -24,9 +28,16 @@ struct alignas(64) follower_list {
 // empty pointer when a table is rebuilt, and has none of this code.
 class follower {
     using list = follower_list;
+    static void yield() noexcept {
+#if defined(__unix__) || defined(__APPLE__)
+        ::sched_yield();
+#else
+        std::this_thread::yield();
+#endif
+    }
     struct turn {
         list& in;
-        explicit turn(list& l) noexcept : in(l) { while (in.taken.exchange(true, std::memory_order_acquire)) std::this_thread::yield(); }
+        explicit turn(list& l) noexcept : in(l) { while (in.taken.exchange(true, std::memory_order_acquire)) yield(); }
         turn(const turn&) = delete;
         ~turn() { in.taken.store(false, std::memory_order_release); }
     };

@@ -324,7 +324,7 @@ public:
     iterator insert(const_iterator hint, P&& p) { return emplace_hint(hint, std::forward<P>(p)); }
     template<input_iterator I>
     void insert(I first, I last) {
-        if constexpr (std::forward_iterator<I>) reserve(size() + static_cast<size_type>(std::distance(first, last)));
+        if constexpr (std::forward_iterator<I>) make_room_for(static_cast<size_type>(std::distance(first, last)));
         for (; first != last; ++first) emplace(*first);
     }
     void insert(std::initializer_list<value_type> values) { insert(values.begin(), values.end()); }
@@ -428,7 +428,7 @@ public:
 
 private:
     // As in stable_table, but f(first, hash) gets the first element of each key.
-    bucket_shape shape_now() const noexcept { return index_.shape(most_unplaced); }
+    bucket_shape shape_now() const noexcept { return index_.shape(std::max<size_type>(most_unplaced, 1)); }
     template<class H> // Hash, or no_hash if the elements know theirs.
     static std::uint64_t hash_by(const H& hash, const element* e) noexcept(saves_hash || std::is_nothrow_invocable_v<const Hash&, const Key&>) {
         if constexpr (saves_hash) return e->hash;
@@ -685,6 +685,13 @@ private:
         do rebuild(index_.allocated() ? index_.cells_for_one_more() : std::max(index::cells_for(size() + 1), index::width));
         while (!has_room());
     }
+    // For n more. If a table is almost full and erasures have lowered its limit, reserve() would rebuild it with the
+    // same size, and again after a few more erasures. So this grows it as insertions one by one do.
+    void make_room_for(size_type n) {
+        const size_type all = size() + n;
+        if (index_.allocated() && all > index_.limit() && all <= max_size()) rebuild(std::max(index::cells_for(all), index_.cells_for_one_more()));
+        else reserve(all);
+    }
     // Nothing can fail from here on.
     element* link(element* e, std::uint64_t h, const found& same) noexcept {
         if constexpr (saves_hash) e->hash = h;
@@ -787,7 +794,7 @@ private:
         if (hint && !same_key(hint, k, h)) hint = nullptr;
         const found same = hint ? found() : look_for(k, h);
         leave();
-        element* const e = ::new (static_cast<void*>(element::of(v))) element; // Leaves the value alone.
+        element* const e = element::of(v); // Not made with new, or GCC drops what was just written to the value.
         return iterator(hint ? link_after(hint, e, h) : link(e, h, same));
     }
     template<class Table>

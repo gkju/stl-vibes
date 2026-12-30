@@ -685,6 +685,54 @@ void in_a_buffer() {
     CHECK(t.count("a key that needs memory of its own 7") == 10);
 }
 
+// What is written through a node handle must arrive, also where the compiler sees the whole way of the element.
+// GCC once dropped it, because the element was made anew around its value.
+struct several { long a, b, c; };
+template<class Table>
+#if defined(__GNUC__)
+[[gnu::noinline]]
+#endif
+Table changed_on_the_way(Table& from, int key, long v) {
+    auto node = from.extract(from.begin());
+    node.key() = key;
+    node.mapped() = several{v, v, v};
+    Table to;
+    to.insert(std::move(node));
+    return to;
+}
+template<class Table>
+void change_in_a_handle() {
+    Table t;
+    for (int i = 0; i < 40; ++i) t.insert({i, several{}});
+    for (int i = 0; i < 40; ++i) {
+        const Table one = changed_on_the_way(t, 100 + i, 7 + i);
+        const auto at = one.find(100 + i);
+        CHECK(at != one.end() && at->first == 100 + i && at->second.a == 7 + i && at->second.c == 7 + i);
+    }
+}
+// Erasing one and inserting a range of one, again and again, must not rebuild a full table each time.
+void short_ranges_into_a_full_table() {
+    struct counting : std::pmr::memory_resource {
+        int calls = 0;
+        void* do_allocate(std::size_t n, std::size_t align) override {
+            ++calls;
+            return std::pmr::new_delete_resource()->allocate(n, align);
+        }
+        void do_deallocate(void* p, std::size_t n, std::size_t align) override { std::pmr::new_delete_resource()->deallocate(p, n, align); }
+        bool do_is_equal(const std::pmr::memory_resource& o) const noexcept override { return this == &o; }
+    } memory;
+    vibes::pmr::unordered_multiset<int> t(&memory);
+    t.reserve(2000);
+    int n = 0;
+    while (t.size() < t.bucket_count()) t.insert(n++);
+    memory.calls = 0;
+    for (int i = 0; i < 1000; ++i, ++n) {
+        t.erase(i);
+        t.insert(&n, &n + 1);
+    }
+    CHECK(memory.calls < 10 && t.size() == static_cast<std::size_t>(n - 1000));
+}
+
 struct any_case { // Compares and hashes texts without regard to upper case.
     using is_transparent = void;
     static char low(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
@@ -747,6 +795,9 @@ int main() {
         allocators<true>();
         allocators<false>();
         in_a_buffer();
+        change_in_a_handle<vibes::unordered_multimap<int, several>>();
+        change_in_a_handle<vibes::unordered_map<int, several>>();
+        short_ranges_into_a_full_table();
         other_key_types();
         guides();
     }
