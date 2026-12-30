@@ -39,12 +39,6 @@ map,map::merge,api,,"can run out of memory for its lists, which the standard rul
 map,multimap::merge,api,,"can run out of memory for its lists, which the standard rules out"
 set,set::merge,api,,"can run out of memory for its lists, which the standard rules out"
 set,multiset::merge,api,,"can run out of memory for its lists, which the standard rules out"
-unordered_map,,wip,tests/standard and include/vibes/unordered.hpp,no unordered_multimap yet
-unordered_map,unordered_map,done,tests/standard,
-unordered_map,pmr::unordered_map,done,tests/standard,
+unordered_map,,done,tests/standard,
 unordered_map,unordered_map::lookup,todo,,C++29
-unordered_map,unordered_map::merge,wip,,cannot take from unordered_multimap
-unordered_set,,wip,tests/standard and include/vibes/unordered.hpp,no unordered_multiset yet
-unordered_set,unordered_set,done,tests/standard,
-unordered_set,pmr::unordered_set,done,tests/standard,
-unordered_set,unordered_set::merge,wip,,cannot take from unordered_multiset
+unordered_set,,done,tests/standard,

@@ -528,6 +528,8 @@ public:
     template<class Each>
     void fill(Each each) noexcept { size_ = this->fill_group(each); }
     void uncount_one() noexcept { --size_; }
+    // Tables with equal keys count all elements, but have a cell only for the first of each key.
+    void count_as(std::size_t n) noexcept { size_ = n; }
     // Byte for byte, from a table with as many cells. For trivially copyable cells.
     void copy_bytes(const table& o) noexcept {
         std::memcpy(this->base(), o.base(), Groups::bytes(groups(), cells()));

@@ -26,9 +26,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "stl-vibes" / "standard-tests"
 
-CONTAINERS = ["set", "map", "multiset", "multimap", "unordered_set", "unordered_map"]
-# Tests of these are counted as missing. Where a test of another container also uses one, it stays that of std.
-MISSING = {"unordered_multiset": r"unord\.multiset|unordered_multiset", "unordered_multimap": r"unord\.multimap|unordered_multimap"}
+CONTAINERS = ["set", "map", "multiset", "multimap", "unordered_set", "unordered_map", "unordered_multiset", "unordered_multimap"]
 # Names of the headers below that a test may mean in another way: std::move(x) and std::swap(a, b) are from <utility>.
 SHARED = {"move", "swap", "iter_swap"}
 
@@ -38,7 +36,7 @@ FOLDERS = {
         "algorithms": ["algorithms", "numerics/numeric.ops", "utilities/memory/specialized.algorithms"],
     },
     "libstdcxx": {
-        "containers": ["23_containers/" + c for c in (*CONTAINERS, *MISSING)] + ["23_containers/node_handle"],
+        "containers": ["23_containers/" + c for c in CONTAINERS] + ["23_containers/node_handle"],
         "algorithms": ["25_algorithms", "20_util/specialized_algorithms", "26_numerics/pstl"] + ["26_numerics/" + n for n in (
             "accumulate adjacent_difference exclusive_scan gcd inclusive_scan inner_product iota lcm midpoint "
             "partial_sum reduce transform_exclusive_scan transform_inclusive_scan transform_reduce").split()],
@@ -74,7 +72,7 @@ class Rewriter:
         free = self.free
         if self.part == "algorithms" and path and path.parent.name in ("move", "alg.move"):
             free = free | {"move"}
-        text = re.sub(r"(?<![\w:])(?:::)?std::" + alternatives(free) + r"\b(?!::)", r"vibes::\1", text)
+        text = re.sub(r"(?<![\w:])(?:::)?std::\s*" + alternatives(free) + r"\b(?!::)", r"vibes::\1", text)
         if self.part == "containers":
             text = re.sub(r"(?<![\w:])(?:::)?std::pmr::" + alternatives(CONTAINERS) + r"\b", r"vibes::pmr::\1", text)
         if self.ranges:
@@ -293,9 +291,6 @@ class Runner:
         path, part = job
         text = path.read_text(encoding="utf-8", errors="surrogateescape")
         name = str(path.relative_to(self.suite.top))
-        for c, folder in MISSING.items():
-            if re.search(folder, str(path.parent.relative_to(self.suite.top))):
-                return {"test": name, "result": "missing", "why": f"We have no {c}"}
         kind, flags = self.suite.describe(path, text)
         if kind is None:
             return {"test": name, "result": "skip", "why": flags}
@@ -361,7 +356,7 @@ def main():
                 print(f"FAIL {r['test']} ({r['stage']})\n     {first_error(r['why'])}", flush=True)
     count = Counter(r["result"] for r in results)
     print(f"\n{options.suite}, C++{options.std}, {version.splitlines()[0]}, {options.host}: {count['pass']} pass, {count['fail']} fail, "
-          f"{count['missing']} for types we don't have, {count['host']} fail with std too, {count['skip']} skipped")
+          f"{count['host']} fail with std too, {count['skip']} skipped")
     if options.json:
         options.json.write_text(json.dumps({"suite": options.suite, "std": options.std, "compiler": version.splitlines()[0],
                                             "host": options.host, "results": results}, indent=1))

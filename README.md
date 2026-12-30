@@ -190,7 +190,7 @@ The [roadmap](ROADMAP.md) has the details.
 | --- | --- |
 | [set.hpp](include/vibes/set.hpp), [map.hpp](include/vibes/map.hpp) | `vibes::set`, `multiset`, `map` and `multimap`, following C++23 |
 | [fastset.hpp](include/vibes/fastset.hpp), [fastmap.hpp](include/vibes/fastmap.hpp), [fastbuffer.hpp](include/vibes/fastbuffer.hpp) | `fastset` and `fastfastset`, their maps, and [versions for sets that mostly change](wiki/bminus.md) |
-| [unordered.hpp](include/vibes/unordered.hpp) | `vibes::unordered_set` and `unordered_map`, following C++23. No `unordered_multiset` or `unordered_multimap` yet |
+| [unordered.hpp](include/vibes/unordered.hpp) | `vibes::unordered_set`, `unordered_multiset`, `unordered_map` and `unordered_multimap`, following C++23 |
 | [fast_unordered.hpp](include/vibes/fast_unordered.hpp) | `fast_unordered_*` and `fastfast_unordered_*`. They grow piece by piece, without long pauses. [Where they are slower than `std`](bench/unordered/README.md) |
 | [distset.hpp](include/vibes/distset.hpp), [distmap.hpp](include/vibes/distmap.hpp) | Sorted containers for numbers that follow a pattern. Keys that don't follow it go to a tree inside. [Measurements](bench/distribution/README.md) |
 | [record.hpp](include/vibes/record.hpp), [tuned.hpp](include/vibes/tuned.hpp) | A recorder for the calls a program makes, and `tuned_set` and `tuned_map`, whose type [pogo++](tools/profile/profile.cpp) picks from the recording |

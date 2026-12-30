@@ -108,14 +108,14 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<unordered_map>`: 3 names
 
-- Free names: ☐ `erase_if`
+- Free names: ☑ `erase_if`
 - **unordered_map**: ☑ `contains`
-- **unordered_multimap**: ☐ `contains`
+- **unordered_multimap**: ☑ `contains`
 
 ### `<unordered_set>`: 3 names
 
-- Free names: ☐ `erase_if`
-- **unordered_multiset**: ☐ `contains`
+- Free names: ☑ `erase_if`
+- **unordered_multiset**: ☑ `contains`
 - **unordered_set**: ☑ `contains`
 
 ## Names decided per component

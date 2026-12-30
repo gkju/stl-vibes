@@ -452,6 +452,12 @@ struct stable_types<Key, void> {
 template<class I>
 concept input_iterator = requires { typename std::iterator_traits<I>::iterator_category; };
 
+template<class Key, class Mapped, class Hash, class Equal, class Allocator>
+class multi_table; // With equal keys, see multi_table.hpp.
+
+template<class Key, class Hash, class Equal>
+inline constexpr bool saves_hash = !std::is_nothrow_invocable_v<const Hash&, const Key&> || !(plain_key<Key, Hash, Equal> || std::is_scalar_v<Key>);
+
 // Elements in an arena, and a table of pointers to them. Integer keys are also
 // copied into the table, so that a search touches an element only to return it.
 template<class Key, class Mapped, class Hash, class Equal, class Allocator>
@@ -467,7 +473,7 @@ class stable_table : public stable_types<Key, Mapped> {
     static constexpr std::size_t most_unplaced = keeps_keys ? 0 : most_few;
     // Otherwise a few elements are compared by hash as well.
     static constexpr bool only_keys = keys_suffice<Key, Hash, Equal>;
-    static constexpr bool saves_hash = !std::is_nothrow_invocable_v<const Hash&, const Key&> || !(keeps_keys || std::is_scalar_v<Key>);
+    static constexpr bool saves_hash = hashing::saves_hash<Key, Hash, Equal>;
 
     using element = hashing::element<value, saves_hash, Allocator>;
     using block = hashing::block<element>;
@@ -483,6 +489,7 @@ class stable_table : public stable_types<Key, Mapped> {
 
     friend struct inspect;
     template<class, class, class, class, class> friend class stable_table; // To merge.
+    template<class, class, class, class, class> friend class multi_table;
 
 public:
     using key_type = Key;
@@ -830,6 +837,10 @@ public:
     }
     template<class H, class E>
     void merge(stable_table<Key, Mapped, H, E, Allocator>&& o) { merge(o); }
+    template<class H, class E>
+    void merge(multi_table<Key, Mapped, H, E, Allocator>& o) { take_new(o); }
+    template<class H, class E>
+    void merge(multi_table<Key, Mapped, H, E, Allocator>&& o) { take_new(o); }
 
     // Destructors must not use the container here, as with std.
     void clear() noexcept {
@@ -1596,6 +1607,7 @@ std::size_t erase_where(T& t, Pred& pred) {
 // Unlike in std, that includes iterators across a rehash. Local iterators
 // survive every insertion too, but not a rehash(0) that makes the table smaller.
 // Iteration follows the arena, which is insertion order until something is erased.
+// unordered_multiset and unordered_multimap are in detail/multi_table.hpp.
 //
 // Elements may use the table they are in from their constructors, copies and destructors,
 // except while it is being cleared or assigned to. std::unordered_map only allows some
@@ -1609,6 +1621,7 @@ class unordered_set : public detail::hashing::stable_table<Key, void, Hash, Equa
 public:
     using core::core;
     unordered_set() = default;
+    unordered_set(std::initializer_list<typename core::value_type> values) : core(values) {} // GCC 12 deduces nothing from a list without it.
     unordered_set(const unordered_set&) = default;
     unordered_set(unordered_set&&) = default;
     unordered_set(const unordered_set& o, const std::type_identity_t<Allocator>& alloc) : core(o, alloc) {}
@@ -1658,6 +1671,7 @@ class unordered_map : public detail::hashing::stable_table<Key, Mapped, Hash, Eq
 public:
     using core::core;
     unordered_map() = default;
+    unordered_map(std::initializer_list<typename core::value_type> values) : core(values) {} // GCC 12 deduces nothing from a list without it.
     unordered_map(const unordered_map&) = default;
     unordered_map(unordered_map&&) = default;
     unordered_map(const unordered_map& o, const std::type_identity_t<Allocator>& alloc) : core(o, alloc) {}
@@ -1713,3 +1727,5 @@ using unordered_map = vibes::unordered_map<Key, Mapped, Hash, Equal, std::pmr::p
 } // namespace pmr
 
 } // namespace vibes
+
+#include "detail/multi_table.hpp"

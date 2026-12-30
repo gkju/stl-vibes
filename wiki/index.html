@@ -3558,6 +3558,166 @@ Container and keys"><code>map</code>, 29 characters</td>
 </ul>
 </details>
 <p>These were measured on one Ryzen 9 9950X3D under WSL. The <a href="https://github.com/gkju/stl-vibes/blob/main/bench/unordered/README.md">benchmark notes</a> have the method, some timings in nanoseconds and the raw data.</p>
+<details>
+<summary>With equal keys: <code>unordered_multiset</code> and <code>unordered_multimap</code></summary>
+<p>Time against <code>std</code>, below 1 is faster. Averages over 1 to 60,000 elements with integers, strings and an own type as keys, on a cloud Xeon.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th></th>
+<th>GCC 15, 1 to 3 equal</th>
+<th>GCC 15, 30 to 1,000 equal</th>
+<th>Clang 21, 1 to 3 equal</th>
+<th>Clang 21, 30 to 1,000 equal</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td data-l="
+
+">Insert one by one</td>
+<td data-l="GCC 15, 1 to 3 equal">0.52×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.32×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.57×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.38×</td>
+</tr>
+<tr>
+<td data-l="
+
+">Build from a range</td>
+<td data-l="GCC 15, 1 to 3 equal">0.46×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.28×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.51×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.34×</td>
+</tr>
+<tr>
+<td data-l="
+
+">Find</td>
+<td data-l="GCC 15, 1 to 3 equal">0.98×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">1.09×</td>
+<td data-l="Clang 21, 1 to 3 equal">1.00×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">1.20×</td>
+</tr>
+<tr>
+<td data-l="
+
+">Find a missing key</td>
+<td data-l="GCC 15, 1 to 3 equal">0.74×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">1.15×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.73×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">1.21×</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>count</code></td>
+<td data-l="GCC 15, 1 to 3 equal">1.08×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.86×</td>
+<td data-l="Clang 21, 1 to 3 equal">1.09×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.82×</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>equal_range</code>, and walk it</td>
+<td data-l="GCC 15, 1 to 3 equal">1.04×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.86×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.96×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.81×</td>
+</tr>
+<tr>
+<td data-l="
+
+">Iterate</td>
+<td data-l="GCC 15, 1 to 3 equal">0.79×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.78×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.79×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.79×</td>
+</tr>
+<tr>
+<td data-l="
+
+">Copy</td>
+<td data-l="GCC 15, 1 to 3 equal">0.51×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.42×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.51×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.42×</td>
+</tr>
+<tr>
+<td data-l="
+
+">Erase one, insert one</td>
+<td data-l="GCC 15, 1 to 3 equal">0.70×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.71×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.77×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.82×</td>
+</tr>
+<tr>
+<td data-l="
+
+">Erase a key, insert again</td>
+<td data-l="GCC 15, 1 to 3 equal">0.67×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.63×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.64×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.60×</td>
+</tr>
+<tr>
+<td data-l="
+
+">Copy, then erase from the front</td>
+<td data-l="GCC 15, 1 to 3 equal">0.72×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.56×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.71×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.56×</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>clear</code> and fill</td>
+<td data-l="GCC 15, 1 to 3 equal">0.57×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.44×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.61×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.52×</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>==</code></td>
+<td data-l="GCC 15, 1 to 3 equal">1.04×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.87×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.79×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.87×</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>rehash</code> up and down</td>
+<td data-l="GCC 15, 1 to 3 equal">0.93×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.35×</td>
+<td data-l="Clang 21, 1 to 3 equal">1.05×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.41×</td>
+</tr>
+<tr>
+<td data-l="
+
+"><strong>All</strong>, with moves and more</td>
+<td data-l="GCC 15, 1 to 3 equal">0.75×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.63×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.76×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.67×</td>
+</tr>
+</tbody>
+</table></div>
+<p>Not everything is faster. Clearly slower than <code>std</code> are:</p>
+<ul>
+<li>finding keys whose hash function and comparison are very cheap, 12 to 17 cycles against 8</li>
+<li>an explicit <code>rehash</code> of up to 2,000 elements with few equal keys, up to 2.2 times the time</li>
+<li><code>==</code> on small containers, up to 2.2 times the time</li>
+<li>looking for missing integers with Clang in very small tables or among many equal keys, 8 cycles against 5</li>
+<li>erasing and inserting integers one by one in small tables, up to 1.7 times the time</li>
+</ul>
+</details>
 <h2 id="the-new-table-against-the-first-one-and-boost">The new table against the first one and Boost</h2>
 <p class="short"> It fills maps 1.2 times as fast, no insertion waits long, and finds of keys that are there are faster too. Missing keys cost 2% more, and finds that wait for each other 5% more. Finds take 4 to 19% longer than in Boost, and for missing keys among millions of elements more than twice as long.</p>
 <p>These are times of <code>fastfast_unordered_map</code>, relative to its first version and to <code>boost::unordered_flat_map</code> 1.86. As above, more than 1 means that the new table is faster, or needs less memory. Each number averages three bands of sizes, around 1,000, 30,000 and 300,000 elements, with GCC.</p>
@@ -3917,10 +4077,10 @@ Against Boost">Memory after replacing everything</td>
 <h2 id="where-unordered-differs-from-the-standard">Where <code>unordered</code> differs from the standard</h2>
 <ul>
 <li><strong><code>extract</code> and <code>merge</code> have a price.</strong> Elements usually share blocks, so a single one can't be handed over. If a program uses node handles with some type, the tables of that type allocate every element by itself, as <code>std</code> does. Small tables are then slower to build and copy than <code>std</code>'s. Other programs lose nothing. Two kinds of programs have to be built with <code>-DVIBES_NODE_HANDLES=1</code>, or <code>extract</code> and <code>merge</code> can throw <code>std::logic_error</code>: those that load plugins at run time, and on macOS and Windows those with global containers that are filled before <code>main()</code>.</li>
-<li><strong>There is no <code>unordered_multiset</code> or <code>unordered_multimap</code></strong> yet.</li>
 <li><strong>Buckets are made up.</strong> The table has no chains, so <code>bucket</code>, <code>bucket_size</code> and <code>begin(n)</code> work out which keys would share a bucket. The answers are consistent, but slower to get than in <code>std</code>. There are always exactly as many buckets as the table takes elements before it grows.</li>
 <li><strong><code>max_load_factor(x)</code> does nothing.</strong> The standard allows that. There is never more than one element per bucket on average.</li>
 <li><strong><code>begin(n)</code> and <code>end(n)</code></strong>, which walk through a single bucket, give large and slow iterators. Each step searches the bucket again. They survive a <code>swap</code>, a move and every insertion, even one that makes the table grow, which is more than the standard asks.</li>
+<li><strong><code>unordered_multimap</code> with many equal keys</strong> still takes one step per element to <code>count</code> them or to compare two containers, like <code>std</code>.</li>
 <li><strong>Memory comes in blocks.</strong> An allocator sees one request for many elements, and erasing an element does not always give memory back.</li>
 <li><strong><code>vibes::unordered_set s{1, 2, 3}</code></strong> without <code>&lt;int&gt;</code> doesn't compile, and the types can't be forward-declared like classes. They are aliases.</li>
 </ul>
@@ -3983,6 +4143,12 @@ File"><code>include/vibes/unordered.hpp</code></td>
 <tr>
 <td data-l="
 
+File"><code>include/vibes/detail/multi_table.hpp</code></td>
+<td data-l="What is in it"><code>unordered_multiset</code> and <code>unordered_multimap</code></td>
+</tr>
+<tr>
+<td data-l="
+
 File"><code>include/vibes/detail/follower.hpp</code></td>
 <td data-l="What is in it">How iterators over one bucket learn that the table has grown</td>
 </tr>
@@ -3997,6 +4163,18 @@ File"><code>include/vibes/fast_unordered.hpp</code></td>
 
 File"><code>tests/unordered/unordered.cpp</code></td>
 <td data-l="What is in it">Random operations replayed against <code>std</code>, plus exceptions, allocators and the rules below</td>
+</tr>
+<tr>
+<td data-l="
+
+File"><code>tests/unordered/multi.cpp</code></td>
+<td data-l="What is in it">The same for the containers with equal keys, and iterators over one bucket</td>
+</tr>
+<tr>
+<td data-l="
+
+File"><code>tests/unordered/nodes.cpp</code>, <code>tests/unordered/plugin.cpp</code></td>
+<td data-l="What is in it"><code>extract</code> and <code>merge</code>, and tables shared with a plugin</td>
 </tr>
 <tr>
 <td data-l="
@@ -4048,6 +4226,13 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 <li>A pointer in the table also holds the element's number in its block, in its top 6 bits, which x86-64 doesn't use for addresses. The two together give the address of the block. So erasing changes the block without reading the element first, and elements need no room for the number. On other processors, the number is stored next to the pointer.</li>
 <li>Erasing through an iterator must not throw. So the hash is stored with the element, unless the key is a plain number and hashing it can't throw.</li>
 </ul>
+<p><strong><code>unordered_multiset</code> and <code>unordered_multimap</code></strong></p>
+<ul>
+<li>All elements are in one linked list, with equal keys side by side. The table points at the first element of each key, so an insertion takes one search however many equal keys there are.</li>
+<li>A new element goes in front of those with its key, as in libstdc++. If there are none, it goes to the end of the list.</li>
+<li>The pointer to the element before has a mark if the element is the first with its key. So a loop over equal keys never compares keys to find the end.</li>
+<li>Memory comes in blocks, each larger than the one before, up to 32 KB. Places of erased elements are used again, but the blocks go back only with <code>clear()</code> or the container.</li>
+</ul>
 <p><strong>Iterators over one bucket</strong></p>
 <ul>
 <li>They look into the memory of the table and not at the container, so <code>swap</code> and moves need no work.</li>
@@ -4076,7 +4261,7 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 <summary>What is left to do</summary>
 <ul>
 <li>A comparison with a tree that orders its elements by hash.</li>
-<li><code>unordered_multiset</code> and <code>unordered_multimap</code>.</li>
+<li>Fast versions of <code>unordered_multiset</code> and <code>unordered_multimap</code>.</li>
 <li>Looking up many keys in one call, so that the CPU can fetch several groups at once. This should help large tables most.</li>
 <li>Huge pages for large tables. In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.</li>
 <li><code>unordered</code> still has the older table. It could get the new one too.</li>

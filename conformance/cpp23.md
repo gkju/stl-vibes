@@ -97,11 +97,11 @@ A name can exist and still be wrong. These rules need tests of their own.
 ### `<unordered_map>`: 2 names
 
 - **unordered_map**: ☑ `insert_range`
-- **unordered_multimap**: ☐ `insert_range`
+- **unordered_multimap**: ☑ `insert_range`
 
 ### `<unordered_set>`: 2 names
 
-- **unordered_multiset**: ☐ `insert_range`
+- **unordered_multiset**: ☑ `insert_range`
 - **unordered_set**: ☑ `insert_range`
 
 ### `<flat_map>`: 109 names

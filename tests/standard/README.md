@@ -16,14 +16,13 @@ A whole suite takes 10 to 25 minutes on four cores. With `--known`, only failure
 
 With GCC 15.2 on libstdc++:
 
-| Tests | C++ | Pass | Fail | Fail with `std` too | Missing | Skipped |
-|---|---|---|---|---|---|---|
-| libstdc++ 15.2 | 23 | 963 | 39 | 2 | 189 | 531 |
-| libstdc++ 15.2 | 20 | 943 | 39 | 2 | 189 | 551 |
-| libc++ 21.1 | 23 | 832 | 27 | 39 | 202 | 71 |
-| libc++ 21.1 | 20 | 724 | 27 | 30 | 202 | 85 |
+| Tests | C++ | Pass | Fail | Fail with `std` too | Skipped |
+|---|---|---|---|---|---|
+| libstdc++ 15.2 | 23 | 1086 | 37 | 2 | 599 |
+| libstdc++ 15.2 | 20 | 1062 | 37 | 2 | 623 |
+| libc++ 21.1 | 23 | 1017 | 35 | 40 | 79 |
+| libc++ 21.1 | 20 | 992 | 35 | 39 | 105 |
 
-- **Missing** are the tests of `unordered_multiset` and `unordered_multimap`.
 - **Skipped** are tests for another version of C++, tests of the wording of error messages, of special modes such as `_GLIBCXX_DEBUG`, and tests that use none of our names. `--json FILE` writes the reason for each.
 - **Fail with `std` too** are tests that also fail when nothing is replaced, for example because libstdc++ has not implemented something that libc++ tests. They say nothing about our types.
 

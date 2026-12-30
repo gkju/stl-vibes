@@ -12,14 +12,14 @@ Names in the headers we build, counted in the standard that introduced them.
 | Standard | Names | API complete | Conforming | Of which tuned |
 |---|---|---|---|---|
 | [C++98/03](cpp98.md) | 547 | 17 | 210 | 0 |
-| [C++11](cpp11.md) | 338 | 0 | 140 | 0 |
+| [C++11](cpp11.md) | 338 | 0 | 237 | 0 |
 | [C++14](cpp14.md) | 3 | 0 | 0 | 0 |
-| [C++17](cpp17.md) | 71 | 4 | 37 | 0 |
-| [C++20](cpp20.md) | 185 | 0 | 159 | 0 |
-| [C++23](cpp23.md) | 265 | 2 | 31 | 0 |
+| [C++17](cpp17.md) | 71 | 4 | 47 | 0 |
+| [C++20](cpp20.md) | 185 | 0 | 163 | 0 |
+| [C++23](cpp23.md) | 265 | 2 | 33 | 0 |
 | [C++26](cpp26.md) | 122 | 0 | 0 | 0 |
 | [C++29](cpp29.md) | 9 | 0 | 0 | 0 |
-| **Total** | 1540 | 23 | 577 | 0 |
+| **Total** | 1540 | 23 | 690 | 0 |
 
 ### By header
 
@@ -37,8 +37,8 @@ Names in the headers we build, counted in the standard that introduced them.
 | `<queue>` | C++98/03 | 40 | 0 | 0 | 0 |  |
 | `<stack>` | C++98/03 | 23 | 0 | 0 | 0 |  |
 | `<forward_list>` | C++11 | 50 | 0 | 0 | 0 |  |
-| `<unordered_map>` | C++11 | 115 | 0 | 57 | 0 | tests/standard and include/vibes/unordered.hpp (no unordered_multimap yet) |
-| `<unordered_set>` | C++11 | 108 | 0 | 52 | 0 | tests/standard and include/vibes/unordered.hpp (no unordered_multiset yet) |
+| `<unordered_map>` | C++11 | 115 | 0 | 114 | 0 | tests/standard |
+| `<unordered_set>` | C++11 | 108 | 0 | 108 | 0 | tests/standard |
 | `<flat_map>` | C++23 | 110 | 0 | 0 | 0 |  |
 | `<flat_set>` | C++23 | 95 | 0 | 0 | 0 |  |
 | `<inplace_vector>` | C++26 | 53 | 0 | 0 | 0 |  |

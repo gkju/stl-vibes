@@ -86,15 +86,15 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<unordered_map>`: 11 names
 
-- Free names: ☑ `pmr::unordered_map`, ☐ `pmr::unordered_multimap`
-- **unordered_map**: ☑ `extract`, ☑ `insert_or_assign`, ☑ `insert_return_type`, ◐ `merge`, ☑ `node_type`, ☑ `try_emplace`
-- **unordered_multimap**: ☐ `extract`, ☐ `merge`, ☐ `node_type`
+- Free names: ☑ `pmr::unordered_map`, ☑ `pmr::unordered_multimap`
+- **unordered_map**: ☑ `extract`, ☑ `insert_or_assign`, ☑ `insert_return_type`, ☑ `merge`, ☑ `node_type`, ☑ `try_emplace`
+- **unordered_multimap**: ☑ `extract`, ☑ `merge`, ☑ `node_type`
 
 ### `<unordered_set>`: 9 names
 
-- Free names: ☐ `pmr::unordered_multiset`, ☑ `pmr::unordered_set`
-- **unordered_multiset**: ☐ `extract`, ☐ `merge`, ☐ `node_type`
-- **unordered_set**: ☑ `extract`, ☑ `insert_return_type`, ◐ `merge`, ☑ `node_type`
+- Free names: ☑ `pmr::unordered_multiset`, ☑ `pmr::unordered_set`
+- **unordered_multiset**: ☑ `extract`, ☑ `merge`, ☑ `node_type`
+- **unordered_set**: ☑ `extract`, ☑ `insert_return_type`, ☑ `merge`, ☑ `node_type`
 
 ### `<charconv>`: 9 names
 
