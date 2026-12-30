@@ -20,8 +20,8 @@ private:
     }
 
     // partial_sort and nth_element put the middle before the sentinel.
-    template<class First, detail::lane_range I, class... A>
-        requires Middle && std::same_as<std::remove_cvref_t<First>, I> &&
+    template<class First, class I, class... A>
+        requires Middle && (detail::lane_range<I> || (Bits && detail::bit_range<I>)) && std::same_as<std::remove_cvref_t<First>, I> &&
                  std::invocable<decltype(Kernel), I, I, I, A...>
     static constexpr auto run(First&& a, I middle, I b, A&&... args) {
         return Kernel(a, b, middle, std::forward<A>(args)...);
@@ -213,7 +213,8 @@ inline constexpr impl::algorithm<std::ranges::reverse_copy,
 inline constexpr impl::algorithm<std::ranges::inplace_merge,
     []<class I>(I a, I b, I m) { vibes::inplace_merge(a, m, b); return b; }, true> inplace_merge{};
 inline constexpr impl::algorithm<std::ranges::rotate,
-    []<class I>(I a, I b, I m) { return std::ranges::subrange(vibes::rotate(a, m, b), b); }, true> rotate{};
+    []<class I>(I a, I b, I m) { return std::ranges::subrange(vibes::rotate(a, m, b), b); },
+    true, VIBES_BIT_VECTOR> rotate{}; // That of libstdc++ loses a bit when it rotates by one.
 inline constexpr impl::algorithm<std::ranges::rotate_copy,
     []<class I, class O>(I a, I b, I m, O out) requires detail::same_lanes<I, O> {
         return std::ranges::rotate_copy_result<I, O>{b, vibes::rotate_copy(a, m, b, out)};

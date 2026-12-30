@@ -116,6 +116,15 @@ void packed() {
             std::vector<bool, A> v(n);
             for (int i = 0; i < n; ++i) v[i] = static_cast<int>(rng() % 100) < density;
             const auto& c = v;
+#if __cplusplus > 202002L
+            for (int by : {0, 1, 2, n / 2, n - 1, n}) {
+                if (by < 0 || by > n) continue;
+                auto x = v, y = v, z = v;
+                const auto at = std::rotate(x.begin(), x.begin() + by, x.end()) - x.begin();
+                CHECK(vibes::ranges::rotate(y, y.begin() + by).begin() - y.begin() == at && x == y);
+                CHECK(vibes::ranges::rotate(z.begin(), z.begin() + by, z.end()).begin() - z.begin() == at && x == z);
+            }
+#endif
             CHECK(vibes::ranges::count(v, true) == std::count(v.begin(), v.end(), true));
             CHECK(vibes::ranges::find(c, true) == std::find(c.begin(), c.end(), true));
             for (int i = 0; i <= n; i += 1 + static_cast<int>(rng() % 7)) {
