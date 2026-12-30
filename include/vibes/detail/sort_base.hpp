@@ -185,8 +185,9 @@ __m512i exchange_lanes(__m512i v) {
         for (std::size_t i = 0; i < O::lanes; ++i) m |= bits{(i & High) != 0} << i;
         return m;
     }();
-    using mask_type = std::conditional_t<sizeof(T) == 2, __mmask32, __mmask16>;
-    auto mask = static_cast<mask_type>(pattern);
+    // 32 bits also for fewer lanes: writing a 16-bit constant to a register keeps its
+    // upper half, so in a loop each step would wait for the one before.
+    auto mask = static_cast<__mmask32>(pattern);
 #if defined(__clang__) && defined(__GNUC__)
     // A visible constant lets Clang fold the blend into the next shuffle,
     // keeping both min and max live and often adding a cross-lane permute.
