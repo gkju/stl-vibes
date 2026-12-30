@@ -12,7 +12,8 @@
 namespace vibes::detail::narrow {
 
 // Hides from the compiler that x can only be one of two values, or it may make a branch.
-inline int no_branch(int x) noexcept {
+template<class I>
+I no_branch(I x) noexcept {
 #if defined(__GNUC__)
     asm("" : "+r"(x));
 #endif
@@ -29,10 +30,11 @@ std::uint32_t match_cells(const T* a, T q) noexcept {
 
 // Where the block of 8 among 32 sorted cells starts that q belongs in. Its last cell is not
 // before q, unless it is the 32nd. The three cells load at the same time, so this takes no
-// longer than one step of a binary search.
+// longer than one step of a binary search. As wide as a pointer, or each step of a search
+// spends a cycle or two on widening it.
 template<bool Inclusive, bool Up, class T>
-int block_of(const T* a, T q) noexcept {
-    const auto before = [&](T x) { return no_branch(Up ? (Inclusive ? x <= q : x < q) : (Inclusive ? x >= q : x > q)); };
+std::size_t block_of(const T* a, T q) noexcept {
+    const auto before = [&](T x) { return no_branch(std::size_t{Up ? (Inclusive ? x <= q : x < q) : (Inclusive ? x >= q : x > q)}); };
     return 8 * (before(a[7]) + before(a[15]) + before(a[23]));
 }
 
@@ -43,11 +45,11 @@ int block_of(const T* a, T q) noexcept {
 template<bool Inclusive, bool Up, class T>
 int rank_node(const T* a, T q) noexcept {
     constexpr int block = sizeof(T) == 8 && VIBES_NARROW == 32 ? 8 : sizeof(T) == 4 && VIBES_NARROW == 16 ? 16 : 32;
-    int from = 0;
+    std::size_t from = 0;
     if constexpr (block == 8) from = block_of<Inclusive, Up>(a, q);
     if constexpr (block == 16) {
         const T x = a[15];
-        from = 16 & -no_branch(Up ? (Inclusive ? x <= q : x < q) : (Inclusive ? x >= q : x > q));
+        from = 16 & -no_branch(std::size_t{Up ? (Inclusive ? x <= q : x < q) : (Inclusive ? x >= q : x > q)});
     }
     using order = before<T, Inclusive, Up>;
     const reg v = comparable<T>(splat(q));
@@ -55,14 +57,18 @@ int rank_node(const T* a, T q) noexcept {
     // The last cell is the 32nd, or was compared above and is not before q.
     constexpr std::uint32_t all = ~std::uint32_t{0} >> (33 - block);
     if constexpr (order::inverts) mask = ~mask;
-    return from + std::popcount(mask & all);
+    const std::size_t n = from + static_cast<std::size_t>(std::popcount(mask & all));
+#if defined(__GNUC__)
+    if (n > 31) __builtin_unreachable(); // So a caller need not widen it again either.
+#endif
+    return static_cast<int>(n);
 }
 
 // One bit for each of 32 such cells that equals q.
 template<bool Up, class T>
 std::uint32_t match_node(const T* a, T q) noexcept {
     if constexpr (sizeof(T) == 8 && VIBES_NARROW == 32) {
-        const int from = block_of<false, Up>(a, q);
+        const std::size_t from = block_of<false, Up>(a, q);
         return match_cells<8>(a + from, q) << from;
     } else return match_cells<32>(a, q);
 }
