@@ -718,7 +718,7 @@ def change(p, tool, commands, which, leave=(), more=()):
             return files, text, leave
         say(f"    {summary(text)}")
         if unread := re.search(r"^(\d+) of \d+ files had errors", text, re.M):
-            say(f"    Clang cannot compile {unread[1]} of the files. They stay as they are, and containers that they may use don't get a fast type")
+            say(f"    Clang cannot compile {unread[1]} of the files. Containers that they may use don't get a fast type")
         step(f"Building the {which} version")
         ok, log = p.build(which)
         if ok:
