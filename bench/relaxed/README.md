@@ -17,7 +17,7 @@
 ## What the benchmark does
 
 - **Operations** on sets of 8 to 1,000,000 random 64-bit keys. `fill` starts from empty sets, and `dependent` makes each lookup wait for the one before. The others may overlap. `first_walk` comes right after filling, and `change_range10` walks ten elements after each change.
-- **The same on maps** from numbers and from long strings to an `int`, rows `map_` and `string_map_`, for the types that differ only in whether they have iterators: `fastfastmap` and `fastmap`, `fastwritemap` and `lazymap`, `fastfast_unordered_map` and `fast_unordered_map`. `find` reads the value through whatever `find()` returns.
+- **The same on maps** from numbers and from long strings to an `int`, rows `map_` and `string_map_`, for `fastmap`, `lazymap`, and `fast_unordered_map` beside `fastfast_unordered_map`, which differs only in having no iterators. `find` reads the value through whatever `find()` returns.
 - **Programs**: numbering edges, merging equal points, assembling a sparse matrix and marking vertices, on triangle meshes in order and shuffled, then the neighbours of each vertex and sums of sparse rows.
 - **Lives** of maps with 1, 2, 3 and 8 elements, from making to destroying, and `tiny_map_find` in many of them.
 

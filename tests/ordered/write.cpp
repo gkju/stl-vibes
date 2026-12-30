@@ -1,10 +1,8 @@
 // Leaves that wait to be sorted, against std::set and std::map. Walks are rare here, so
 // that leaves stay out of order for a long time.
-#include <vibes/fastmap.hpp>
-#include <vibes/fastset.hpp>
 
 #include "arguments.hpp"
-#include "unsorted.hpp"
+#include "bare.hpp"
 
 #include <functional>
 #include <map>
@@ -29,7 +27,7 @@ bool alike(const std::unique_ptr<int>& a, const std::unique_ptr<int>& b) { retur
 // Every value must stay with its key, however the leaves are sorted.
 template<class K, class V, class C = std::less<K>>
 void maps(std::uint64_t seed, int steps = 120000) {
-    vibes::fastwritemap<K, V, C> f;
+    unsorted_map<K, V, C> f;
     std::map<K, V, C> model;
     std::mt19937_64 rng(seed);
     const auto random_key = [&] { return rng() % 4 ? make_key<K>(rng()) : static_cast<K>(rng() % 100000); };
@@ -162,9 +160,9 @@ int main() {
 #endif
         found_keys_as_arguments<unsorted_set<std::uint32_t>>(1);
         found_keys_as_arguments<unsorted_set<double, std::greater<>>>(2);
-        found_keys_as_arguments<vibes::fastfastset<std::int64_t>>(3);
-        found_values_as_arguments<vibes::fastwritemap>();
-        found_values_as_arguments<vibes::fastfastmap<std::uint32_t, std::uint32_t>>(1, [](std::uint64_t r) { return static_cast<std::uint32_t>(r); });
+        found_keys_as_arguments<bare_set<std::int64_t>>(3);
+        found_values_as_arguments<unsorted_map>();
+        found_values_as_arguments<bare_map<std::uint32_t, std::uint32_t>>(1, [](std::uint64_t r) { return static_cast<std::uint32_t>(r); });
         threads();
     }
 }

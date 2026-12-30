@@ -48,7 +48,7 @@ Speed relative to std, large inputs first, then small. Above 1 is faster. Each c
 - **`fast` is slower than std in some programs.** `window_median` runs at 0.67 to 0.75 of std's speed and small `intervals` at 0.72 to 0.82. Small `anagrams`, and `closest_pair` with Clang, lose 2 to 3%.
 - **`sparse_poly` is not sparse for long.** In the large input, 97% of the exponents between the smallest and the largest occur in the product. A `std::vector` indexed by the exponent suits that better than any map, but it is another program.
 - **EASTL's sort beats ours** in `suffix_array` and small `kruskal`, where ours hands the work to `std::sort`.
-- `fastfast` runs only `discrete_log` (2.5 to 2.6 small, 1.5 to 1.6 large). It cannot run `closest_pair`, which steps from the element that `lower_bound` finds to the next one. That needs an iterator.
+- `fastfast` was measured when it also had sets and maps without iterators. It ran only `discrete_log` (2.5 to 2.6 small, 1.5 to 1.6 large), whose hash table is still the same.
 
 All libraries and both compilers printed the same answers. [results/9950x3d.csv](results/9950x3d.csv) has every median with its 95% interval.
 

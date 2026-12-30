@@ -4,7 +4,7 @@
 //   0 std        1 EASTL
 //   2 vibes      containers that follow the standard, and vibes::sort
 //   3 fast       lazy iterators, and vibes::sort
-//   4 fastfast   no iterators, and vibes::sort
+//   4 fastfast   hash tables without iterators, and otherwise the same as 3
 //   5 sort only  std containers and vibes::sort
 //   6 recorded   std containers that write a trace for tools/profile, and vibes::sort
 //   7 fitted     distset and distmap with the distribution DISTRIBUTION, and vibes::sort
@@ -72,8 +72,8 @@ template<class K, class T, class C = std::less<K>> using map = vibes::fastmap<K,
 template<class K, class H = std::hash<K>> using unordered_set = vibes::fast_unordered_set<K, H>;
 template<class K, class T, class H = std::hash<K>> using unordered_map = vibes::fast_unordered_map<K, T, H>;
 #elif LIBRARY == 4
-template<class K, class C = std::less<K>> using set = vibes::fastfastset<K, C>;
-template<class K, class T, class C = std::less<K>> using map = vibes::fastfastmap<K, T, C>;
+template<class K, class C = std::less<K>> using set = vibes::fastset<K, C>;
+template<class K, class T, class C = std::less<K>> using map = vibes::fastmap<K, T, C>;
 template<class K, class H = std::hash<K>> using unordered_set = vibes::fastfast_unordered_set<K, H>;
 template<class K, class T, class H = std::hash<K>> using unordered_map = vibes::fastfast_unordered_map<K, T, H>;
 #elif LIBRARY == 6

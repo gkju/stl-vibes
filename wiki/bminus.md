@@ -1,6 +1,6 @@
 # Our sets and maps
 
-**In short:** One B-tree with wide nodes, in three versions. The first keeps every promise `std::set` made in C++11. The other two give up promises that few programs use, and get faster for it. A variant of the last one is made for sets that mostly change.
+**In short:** One B-tree with wide nodes, in two versions. The first keeps every promise `std::set` made in C++11. The other gives up promises that few programs use, and gets faster for it. Two variants of it are made for sets that mostly change.
 
 The tree builds on Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/data-structures/b-tree/) ("B minus tree"), from his book on fast algorithms. It is the default layout for now. Other layouts and cache tuning come later.
 
@@ -8,9 +8,8 @@ The tree builds on Sergey Slotin's [B− tree](https://en.algorithmica.org/hpc/d
 |---|---|---|---|
 | `vibes::set`, `vibes::map`, `vibes::multiset`, `vibes::multimap` | `set.hpp`, `map.hpp` | Each in its own place, which never moves | Pointers, references and iterators, as the standard asks |
 | `vibes::fastset`, `vibes::fastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Iterators, but only for small plain keys, and they search again if the key moved far |
-| `vibes::fastfastset`, `vibes::fastfastmap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree | Nothing. There are no iterators |
-| `vibes::lazyset`, `vibes::lazymap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree, in any order within a leaf | Nothing, and walking in order moves keys too |
-| `vibes::fastbufferset`, `vibes::fastbuffermap` | `fastbuffer.hpp` | The same, and up to 16 changes wait outside the tree | The same |
+| `vibes::lazyset`, `vibes::lazymap` | `fastset.hpp`, `fastmap.hpp` | Inside the tree, in any order within a leaf | The same as in `fastset`. Walking in order moves keys too |
+| `vibes::fastbufferset`, `vibes::fastbuffermap` | `fastbuffer.hpp` | The same, and up to 16 changes wait outside the tree | Nothing. There are no iterators |
 
 ## The tree
 
@@ -219,8 +218,8 @@ The price is paid by a long run that grows while there are larger keys. Its leav
 
 `fastset` and its relatives have no addresses to go by: when something changes, they look for a key again. Among equal keys that doesn't say which one was meant.
 
-- **`fastfastset`** needs little. Adding, counting and `for_each` need no second search. `erase_if` does, when it empties a leaf in the middle of a run, so it would have to find its way back without the key.
-- **`fastset`** also needs a new promise for its iterators. They could count how many equal keys come before theirs, which goes wrong when one of those is erased, or give up after every change, as they do for strings.
+- **Without iterators** it needs little. Adding, counting and `for_each` need no second search. `erase_if` does, when it empties a leaf in the middle of a run, so it would have to find its way back without the key.
+- **The iterators** need a new promise. They could count how many equal keys come before theirs, which goes wrong when one of those is erased, or give up after every change, as they do for strings.
 
 </details>
 
@@ -243,9 +242,9 @@ for (auto it = s.begin(); it != s.end(); ++it)
 - **Keys and values must be movable without exceptions**, since the tree moves them around.
 - **Keys and values must not use the container they are in** from their constructors, destructors or conversions. A constructor that inserts into the same `fastmap` damages it. This holds for all the fast versions. `vibes::set` and `vibes::map` allow it.
 
-## `fastfastset` and `fastfastmap`
+### Without iterators
 
-**In short:** The same tree with no iterators at all.
+`fastset` and `fastmap` can also be used without iterators, and then none of their rules matter:
 
 | You want | You write |
 |---|---|
@@ -253,12 +252,9 @@ for (auto it = s.begin(); it != s.end(); ++it)
 | Every key in order | `s.for_each([](int k) { ... })` |
 | Keys from `lo` up to, but not including, `hi` | `s.for_each(lo, hi, [](int k) { ... })` |
 | Stop early | Return `false` from the function |
-| One key | `find`, `lower_bound`, `upper_bound`, `first` and `last`. Test the result with `if (auto p = s.find(k))` and read it with `*p` |
-| Change a mapped value | `m[k] = v`, `*m.find(k) = v`, or take `T&` in `for_each` |
+| Change a mapped value | `m[k] = v`, or take `T&` in `for_each` |
 
-The result of a search has no `++`, because the next key in memory is often not the next key in order. Use `for_each` to go on from a key.
-
-Lookups cost the same as in `fastset` today. Walking is faster, because one loop knows the whole path. The other point is freedom: with no iterators to keep working, the layout can change later.
+`for_each` is also the faster way to walk, because one loop knows the whole path. There used to be separate types without iterators, `fastfastset` and `fastfastmap`. They were no faster at anything else, so they are gone.
 
 ## `lazyset` and `lazymap`
 
@@ -284,7 +280,7 @@ The iterators have the rules of `fastset`, and changes do nothing for them, so a
 
 It needs AVX-512 and numbers or pointers of 4 or 8 bytes with `std::less` or `std::greater`. With other keys, such as strings, it is the same as `fastset`.
 
-`fastwriteset` in the tables is `lazyset` without iterators. It was a separate type when this was measured. `fastwritemap` still is one for maps.
+`fastfastset` and `fastwriteset` in the tables are `fastset` and `lazyset` without iterators. Both were separate types when this was measured. [Another benchmark](https://github.com/gkju/stl-vibes/blob/main/bench/relaxed/README.md) times `lazyset` itself.
 
 A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there. These are the medians of three rounds in [`write-heavy.csv`](https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/write-heavy.csv), and other work ran on the machine:
 
@@ -351,7 +347,7 @@ GCC, nanoseconds each, `fastfastset` → `fastwriteset`:
 
 ## `fastbufferset` and `fastbuffermap`
 
-**In short:** `lazyset` with a buffer for 16 changes, for sets too large for the inner caches. Changing such a set mostly means waiting for the memory. Here 16 changes wait for it at the same time.
+**In short:** `lazyset` with a buffer for 16 changes and without iterators, for sets too large for the inner caches. Changing such a set mostly means waiting for the memory. Here 16 changes wait for it at the same time.
 
 ```cpp
 vibes::fastbufferset<int> s;
@@ -378,9 +374,11 @@ So each call does the work of one change, and none has to do 16 at once. By then
 
 `size()` is exact. It can't be counted earlier, because nobody knows yet whether a waiting key is already there. Right after a change it takes about 100 ns, and otherwise it is as cheap as before.
 
-The two rules of `lazyset` hold here too, and one more: **everything but `contains` may write to a `const` set.** So `find` can end an earlier result as well: before `s.for_each(*s.find(a), *s.find(b), f)`, call `s.settle()`. After `sort_leaves()` nothing waits, and any number of threads can read until the next change. With keys that `fastwriteset` can't speed up, such as strings, nothing waits and each change is made at once.
+The two rules of `lazyset` hold here too, and one more: **everything but `contains` may write to a `const` set.** `find`, the bounds, `first` and `last` return something to test and follow with `*p`, which has no `++` and ends when keys move. So `find` can end an earlier result as well: before `s.for_each(*s.find(a), *s.find(b), f)`, call `s.settle()`. After `sort_leaves()` nothing waits, and any number of threads can read until the next change. With keys that `lazyset` can't speed up, such as strings, nothing waits and each change is made at once.
 
-The buffer is part of the type. `lazyset` has no check for it, and compiles to the same machine code as before.
+The buffer is part of the type. `lazyset` has no check for it.
+
+`fastfastset` and `fastwriteset` in the tables are `fastset` and `lazyset` without iterators. Both were separate types when this was measured.
 
 Random 32-bit keys, GCC, nanoseconds for each call. An earlier version of this page gave larger shares of lookups and walks. The times are the same, but each change makes two calls, which the shares did not count:
 

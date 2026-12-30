@@ -9,7 +9,7 @@ take it from running at the same time.
 """
 import argparse, collections, csv, fcntl, os, statistics, subprocess, sys, time
 
-TYPES = "std,eastl,vibes,fast,fastfast,hash,uniform,uniform_fit,quantiles,quantiles_fit,dense"
+TYPES = "std,eastl,vibes,fast,hash,uniform,uniform_fit,quantiles,quantiles_fit,dense"
 SHAPES = "uniform,dense,ascending,bell,skewed,clustered,drifting,moved"
 
 

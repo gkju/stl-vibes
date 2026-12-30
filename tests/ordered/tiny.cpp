@@ -5,8 +5,8 @@
 #include <vibes/map.hpp>
 #include <vibes/set.hpp>
 
+#include "bare.hpp"
 #include "keys.hpp"
-#include "unsorted.hpp"
 
 #include <cstdlib>
 #include <map>
@@ -140,8 +140,7 @@ void sizes() {
         CHECK(moved.size() == 1);
         moved = s;
         equal(moved, m);
-        Set all(m.begin(), m.end());
-        equal(all, m);
+        if constexpr (std::is_constructible_v<Set, typename std::set<K, C>::iterator, typename std::set<K, C>::iterator>) equal(Set(m.begin(), m.end()), m);
         std::vector<K> order(m.begin(), m.end());
         for (int way = 0; way < 3; ++way) {
             if (way == 1) std::reverse(order.begin(), order.end());
@@ -451,16 +450,16 @@ template<class K, class C = std::less<K>>
 void all_kinds() {
     counts<vibes::set<K, C>>();
     counts<vibes::fastset<K, C>>();
-    counts<vibes::fastfastset<K, C>>();
+    counts<bare_set<K, C>>();
     equal_keys<K, C>();
     ranges<vibes::fastset<K, C>, C>();
-    ranges<vibes::fastfastset<K, C>, C>();
+    ranges<bare_set<K, C>, C>();
     ranges<unsorted_set<K, C>, C>();
     counters<vibes::map<K, int, C>, K, C>();
     counters<vibes::fastmap<K, int, C>, K, C>();
     sizes<vibes::set<K, C>, K, C>();
     sizes<vibes::fastset<K, C>, K, C>();
-    sizes<vibes::fastfastset<K, C>, K, C>();
+    sizes<bare_set<K, C>, K, C>();
     sizes<unsorted_set<K, C>, K, C>();
     stable<K, C>();
 }
@@ -527,14 +526,14 @@ int main() {
         lazy();
         maps<vibes::map<std::string, std::unique_ptr<int>>>();
         maps<vibes::fastmap<std::string, std::unique_ptr<int>>>();
-        maps<vibes::fastfastmap<std::string, std::unique_ptr<int>>>();
+        maps<bare_map<std::string, std::unique_ptr<int>>>();
     }
     if (in_part(3)) {
         refused<vibes::set<int, std::less<int>, counting<int>>>();
         refused<vibes::fastset<int, std::less<int>, counting<int>>>();
-        refused<vibes::fastfastset<int, std::less<int>, counting<int>>>();
+        refused<bare_set<int, std::less<int>, counting<int>>>();
         refused<vibes::set<std::string, std::less<std::string>, counting<std::string>>>();
-        refused<vibes::fastfastset<std::string, std::less<std::string>, counting<std::string>>>();
+        refused<bare_set<std::string, std::less<std::string>, counting<std::string>>>();
         refused<vibes::set<wide, std::less<wide>, counting<wide>>>();
         refused<vibes::fastset<wide, std::less<wide>, counting<wide>>>();
         copies_without_memory<vibes::set<std::string>>();
@@ -543,6 +542,6 @@ int main() {
         copies_without_memory<vibes::fastset<std::string>>();
         copies_without_memory<vibes::fastmap<int, std::string>>();
         throwing<vibes::set<moody>>();
-        throwing<vibes::fastfastset<moody>>();
+        throwing<bare_set<moody>>();
     }
 }

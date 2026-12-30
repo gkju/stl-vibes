@@ -1,6 +1,6 @@
 #pragma once
 
-#include "fastmap.hpp"
+#include "detail/bare.hpp"
 #include "fastset.hpp"
 
 namespace vibes {
@@ -64,7 +64,7 @@ private:
     }
 };
 
-// Base is a fastfastset or fastwritemap with the leaves of lazyset.
+// Base is a bare_set or bare_map with the leaves of lazyset.
 template<class Base, class Key, class Mapped>
 class buffered : private Base {
     using tree = typename Base::tree;
@@ -327,10 +327,10 @@ private:
 // changes that wait, so it writes, also when the set is const. After sort_leaves() none
 // wait. size() is exact, and so has to make them first.
 template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
-using fastbufferset = detail::bminus::buffered<fastfastset<Key, Compare, Allocator, detail::bminus::write_layout<Key, detail::bminus::none, Compare>>, Key, detail::bminus::none>;
+using fastbufferset = detail::bminus::buffered<detail::bminus::bare_set<Key, Compare, Allocator, detail::bminus::write_layout<Key, detail::bminus::none, Compare>>, Key, detail::bminus::none>;
 
 // The same for maps. only_insert leaves an old value alone, like try_emplace.
 template<class Key, class T, class Compare = std::less<Key>, class Allocator = std::allocator<std::pair<const Key, T>>>
-using fastbuffermap = detail::bminus::buffered<fastwritemap<Key, T, Compare, Allocator>, Key, T>;
+using fastbuffermap = detail::bminus::buffered<detail::bminus::bare_map<Key, T, Compare, Allocator, detail::bminus::write_layout<Key, T, Compare>>, Key, T>;
 
 } // namespace vibes

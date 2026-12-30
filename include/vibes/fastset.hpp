@@ -1,6 +1,5 @@
 #pragma once
 
-#include "detail/found.hpp"
 #include "detail/lazy_leaves.hpp"
 
 namespace vibes {
@@ -66,67 +65,6 @@ public:
     friend void swap(fastset& a, fastset& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 };
 
-// fastset without iterators. Lookups return a pointer to the key, or null, which
-// is valid until the next change.
-template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>, class Layout = detail::bminus::inline_layout<Key, detail::bminus::none, Compare>>
-class fastfastset : public detail::bminus::inline_core<Key, detail::bminus::none, Compare, Allocator, Layout> {
-    using core = detail::bminus::inline_core<Key, detail::bminus::none, Compare, Allocator, Layout>;
-    using typename core::cursor;
-
-public:
-    using value_type = Key;
-
-    using core::core;
-    fastfastset() = default;
-    template<detail::bminus::input_iterator I>
-    fastfastset(I first, I last, const Compare& comp = Compare(), const Allocator& alloc = Allocator()) : core(comp, alloc) { insert(first, last); }
-    fastfastset(std::initializer_list<Key> keys, const Compare& comp = Compare(), const Allocator& alloc = Allocator())
-        : fastfastset(keys.begin(), keys.end(), comp, alloc) {}
-    // Keeps the comparator. Without it, a new container with a default one would be assigned.
-    fastfastset& operator=(std::initializer_list<Key> keys) {
-        this->clear();
-        insert(keys.begin(), keys.end());
-        return *this;
-    }
-
-    // Whether k was added.
-    bool insert(const Key& k) { cursor c; return this->add(c, k); }
-    bool insert(Key&& k) { cursor c; return this->add(c, std::move(k)); }
-    template<detail::bminus::input_iterator I>
-    void insert(I first, I last) { for (; first != last; ++first) insert(*first); }
-    void insert(std::initializer_list<Key> keys) { insert(keys.begin(), keys.end()); }
-    // Whether k was there.
-    bool erase(const Key& k) { return this->remove(k) != 0; }
-
-    // The searches return something to test and follow, which has no ++.
-    [[gnu::always_inline]] found<const Key> find(const Key& k) const {
-        int p;
-        const auto l = this->locate(k, p);
-        if (l == detail::bminus::nowhere) return {};
-        const Key* const at = this->tree_.keys(l) + p;
-#if defined(__clang__)
-        // Without this, Clang tests the address again after an inlined search. Whatever uses
-        // the result then waits for the search, and not for a branch that the CPU can guess.
-        __builtin_assume(at != nullptr);
-#endif
-        return found<const Key>(*at);
-    }
-    [[gnu::always_inline]] found<const Key> lower_bound(const Key& k) const { return at(this->template bound<false>(k)); }
-    [[gnu::always_inline]] found<const Key> upper_bound(const Key& k) const { return at(this->template bound<true>(k)); }
-    found<const Key> first() const { cursor c; this->tree_.first(c); return at(c); }
-    found<const Key> last() const { cursor c; this->tree_.last(c); return at(c); }
-
-    template<class P>
-    friend std::size_t erase_if(fastfastset& s, P pred) { return s.remove_if([&](const auto& c) { return pred(s.tree_.key(c)); }); }
-    friend void swap(fastfastset& a, fastfastset& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
-
-private:
-    [[gnu::always_inline]] found<const Key> at(const cursor& c) const {
-        if (c.leaf == detail::bminus::nowhere) return {};
-        return found<const Key>(this->tree_.key(c));
-    }
-};
-
 // fastset for sets that change far more often than they are walked in order.
 // Leaves keep new keys in the order they come, and are sorted when an iterator, for_each
 // or a bound gets to them. That makes two things different:
@@ -148,7 +86,12 @@ private:
 template<class Key, class Compare = std::less<Key>, class Allocator = std::allocator<Key>>
 using lazyset = fastset<Key, Compare, Allocator, detail::bminus::write_layout<Key, detail::bminus::none, Compare>>;
 
-// An older name, only here to say what to use now.
+// Older names, only here to say what to use now.
+template<class Key, class... Rest>
+struct fastfastset : fastset<Key, Rest...> {
+    static_assert(detail::bminus::removed<Key>, "vibes::fastfastset is gone. Use vibes::fastset: insert() returns a pair, find() and the bounds an iterator to compare with end().");
+    using fastset<Key, Rest...>::fastset;
+};
 template<class Key, class... Rest>
 struct fastwriteset : fastset<Key, Rest...> {
     static_assert(detail::bminus::removed<Key>, "vibes::fastwriteset is gone. Use vibes::lazyset: insert() returns a pair, find() and the bounds an iterator to compare with end().");

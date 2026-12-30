@@ -5,7 +5,6 @@
 #include <vibes/set.hpp>
 #include <vibes/unordered.hpp>
 
-#include "../ordered/unsorted.hpp"
 #include "../sequence/check.hpp"
 #include <algorithm>
 #include <array>
@@ -72,7 +71,7 @@ void exercise() {
     verify();
 }
 
-// Leaves with up to 63 keys in any order, and no iterators.
+// Leaves with up to 63 keys in any order.
 template<class Table, class K>
 void unsorted_leaves() {
     Table table;
@@ -137,8 +136,8 @@ int main() {
     batched_hash_lookup();
     exercise<vibes::fastset<std::uint32_t>, std::uint32_t>();
     exercise<vibes::fastmap<std::uint64_t, std::uint64_t>, std::uint64_t>();
-    unsorted_leaves<unsorted_set<std::uint32_t>, std::uint32_t>();
-    unsorted_leaves<vibes::fastwritemap<long long, int, std::greater<>>, long long>();
+    unsorted_leaves<vibes::lazyset<std::uint32_t>, std::uint32_t>();
+    unsorted_leaves<vibes::lazymap<long long, int, std::greater<>>, long long>();
     exercise<vibes::set<int, std::greater<int>>, int>();
     exercise<vibes::map<long long, long long, std::greater<>>, long long>();
     exercise<vibes::fast_unordered_set<int, collide>, int>();

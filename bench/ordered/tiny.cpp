@@ -154,8 +154,6 @@ void table(const char* kind, bool rest, const std::vector<int>& sizes) {
         run<vibes::map<K, int, C>>(map.c_str(), "vibes", n, keys, gone);
         run<vibes::fastset<K, C>>(set.c_str(), "fast", n, keys, gone);
         run<vibes::fastmap<K, int, C>>(map.c_str(), "fast", n, keys, gone);
-        run<vibes::fastfastset<K, C>>(set.c_str(), "fastfast", n, keys, gone);
-        run<vibes::fastfastmap<K, int, C>>(map.c_str(), "fastfast", n, keys, gone);
     }
 }
 

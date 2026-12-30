@@ -34,9 +34,8 @@ struct chromosomes { static constexpr const char* name = "chr1"; using key = std
 struct words { static constexpr const char* name = "12 letters"; using key = std::string; static key make(int i) { return std::to_string(100000 + i * 7919 % 900000) + "abcdef"; } };
 struct paths { static constexpr const char* name = "same start"; using key = std::string; static key make(int i) { return "chromosome_" + std::to_string(i + 1); } };
 
-// Column 3 is the fastfast containers, whose functions return something else.
 template<class Set, class Map, class Keys, int Column>
-void run(double (&out)[6][4], int n, const std::vector<typename Keys::key>& q, const std::vector<typename Keys::key>& gone) {
+void run(double (&out)[6][3], int n, const std::vector<typename Keys::key>& q, const std::vector<typename Keys::key>& gone) {
     Set s;
     Map m;
     for (int i = 0; i < n; ++i) {
@@ -46,12 +45,12 @@ void run(double (&out)[6][4], int n, const std::vector<typename Keys::key>& q, c
     const auto count = q.size();
     out[0][Column] = ns(count, [&] { long sum = 0; for (const auto& k : q) sum += s.contains(k); keep(sum); });
     out[1][Column] = ns(count, [&] { long sum = 0; for (const auto& k : gone) sum += s.contains(k); keep(sum); });
-    out[2][Column] = ns(count, [&] { long sum = 0; for (const auto& k : q) { if constexpr (Column < 3) sum += m.find(k)->second; else sum += *m.find(k); } keep(sum); });
-    out[3][Column] = ns(count, [&] { long sum = 0; for (const auto& k : q) { auto p = s.lower_bound(k); if constexpr (Column < 3) sum += p != s.end(); else sum += p != nullptr; } keep(sum); });
-    out[4][Column] = ns(count, [&] { long sum = 0; for (const auto& k : q) { if constexpr (Column < 3) sum += s.insert(k).second; else sum += s.insert(k); } keep(sum); });
+    out[2][Column] = ns(count, [&] { long sum = 0; for (const auto& k : q) sum += m.find(k)->second; keep(sum); });
+    out[3][Column] = ns(count, [&] { long sum = 0; for (const auto& k : q) sum += s.lower_bound(k) != s.end(); keep(sum); });
+    out[4][Column] = ns(count, [&] { long sum = 0; for (const auto& k : q) sum += s.insert(k).second; keep(sum); });
     // The same with a key that was written just before, as when reading a file.
     typename Keys::key now{};
-    out[5][Column] = ns(count, [&] { long sum = 0; for (const auto& k : q) { now = k; keep(&now); if constexpr (Column < 3) sum += s.insert(now).second; else sum += s.insert(now); } keep(sum); });
+    out[5][Column] = ns(count, [&] { long sum = 0; for (const auto& k : q) { now = k; keep(&now); sum += s.insert(now).second; } keep(sum); });
 }
 template<class Keys>
 void table() {
@@ -66,17 +65,16 @@ void table() {
             q.push_back(Keys::make(2 * k));
             gone.push_back(Keys::make(2 * k + 1));
         }
-        double t[6][4] = {};
+        double t[6][3] = {};
         run<std::set<K>, std::map<K, int>, Keys, 0>(t, n, q, gone);
         run<vibes::set<K>, vibes::map<K, int>, Keys, 1>(t, n, q, gone);
         run<vibes::fastset<K>, vibes::fastmap<K, int>, Keys, 2>(t, n, q, gone);
-        run<vibes::fastfastset<K>, vibes::fastfastmap<K, int>, Keys, 3>(t, n, q, gone);
         constexpr const char* ops[] = {"contains_hit", "contains_miss", "map_find", "lower_bound", "insert_present", "insert_fresh"};
-        for (int o = 0; o < 6; ++o) std::printf("%s,%d,%s,%s,%.2f,%.2f,%.2f,%.2f\n", Keys::name, n, runs ? "runs" : "random", ops[o], t[o][0], t[o][1], t[o][2], t[o][3]);
+        for (int o = 0; o < 6; ++o) std::printf("%s,%d,%s,%s,%.2f,%.2f,%.2f\n", Keys::name, n, runs ? "runs" : "random", ops[o], t[o][0], t[o][1], t[o][2]);
     }
 }
 int main() {
-    std::puts("key,n,order,operation,std,vibes,fast,fastfast");
+    std::puts("key,n,order,operation,std,vibes,fast");
     table<ints>();
     table<u64s>();
     table<chromosomes>();

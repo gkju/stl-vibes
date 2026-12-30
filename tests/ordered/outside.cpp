@@ -7,8 +7,8 @@
 #include <vibes/map.hpp>
 #include <vibes/set.hpp>
 
+#include "bare.hpp"
 #include "keys.hpp"
-#include "unsorted.hpp"
 
 #include <map>
 #include <memory>
@@ -158,7 +158,7 @@ template<class K, class C>
 void sets() {
     using model = std::set<K, C>;
     sizes<vibes::fastset<K, C>, model>();
-    sizes<vibes::fastfastset<K, C>, model>();
+    sizes<bare_set<K, C>, model>();
     sizes<unsorted_set<K, C>, model>();
     sizes<vibes::fastbufferset<K, C>, model>();
     sizes<vibes::set<K, C>, model>();
@@ -168,8 +168,8 @@ template<class K, class C>
 void maps() {
     using model = std::map<K, int, C>;
     sizes<vibes::fastmap<K, int, C>, model>();
-    sizes<vibes::fastfastmap<K, int, C>, model>();
-    sizes<vibes::fastwritemap<K, int, C>, model>();
+    sizes<bare_map<K, int, C>, model>();
+    sizes<unsorted_map<K, int, C>, model>();
     sizes<vibes::fastbuffermap<K, int, C>, model>();
     sizes<vibes::map<K, int, C>, model>();
     sizes<vibes::multimap<K, int, C>, std::multimap<K, int, C>>();
@@ -222,6 +222,6 @@ int main() {
         maps<vertex, std::less<>>();
         targets<vibes::set>();
         targets<vibes::fastset>();
-        targets<vibes::fastfastset>();
+        targets<bare_set>();
     }
 }

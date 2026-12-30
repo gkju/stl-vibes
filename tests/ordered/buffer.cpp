@@ -3,7 +3,7 @@
 #include <vibes/fastbuffer.hpp>
 
 #include "arguments.hpp"
-#include "unsorted.hpp"
+#include "bare.hpp"
 
 #include <functional>
 #include <map>
@@ -251,7 +251,7 @@ void small_things() {
 
 #if VIBES_BMINUS_AVX512
     // The buffer is a compile-time choice, and the other types know nothing of it.
-    static_assert(sizeof(unsorted_set<int>) == sizeof(vibes::fastfastset<int>));
+    static_assert(sizeof(unsorted_set<int>) == sizeof(bare_set<int>));
     static_assert(sizeof(vibes::fastbufferset<int>) > sizeof(unsorted_set<int>));
 #endif
 #if !defined(_MSC_VER) || defined(__clang__) // MSVC ignores [[no_unique_address]].

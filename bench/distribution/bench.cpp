@@ -243,7 +243,6 @@ bool pick(std::string_view type, const char* key, std::string_view shape, std::s
 #endif
     else if (type == "vibes") run<vibes::set<K>, K>(t, key, shape, n, recorded);
     else if (type == "fast") run<vibes::fastset<K>, K>(t, key, shape, n, recorded);
-    else if (type == "fastfast") run<vibes::fastfastset<K>, K>(t, key, shape, n, recorded);
     else if (type == "hash") run<vibes::fastfast_unordered_set<K>, K>(t, key, shape, n, recorded);
     else if (type == "uniform") run<vibes::distset<K>, K>(t, key, shape, n, recorded);
     else if (type == "uniform_fit") run<vibes::distset<K, profile::measured_uniform>, K>(t, key, shape, n, recorded);

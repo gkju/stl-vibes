@@ -42,13 +42,11 @@ All versions use one B-tree that builds on Sergey Slotin's [B− tree](https://e
 | Types | Elements | Iterators | Role |
 |---|---|---|---|
 | `fastset`, `fastmap` | Inside the tree, so they move | Lazy, not standard iterators | The default |
-| `fastfastset`, `fastfastmap` | Inside the tree, so they move | None | When the caller needs no iterators |
 | `lazyset`, `lazymap` | Inside the tree, and also moved by walks | Lazy. The first walk after a change sorts the leaves it gets to | When changes are far more common than walks in order |
-| `fastwritemap` | The same | None | `lazymap` without iterators |
 | `fastbufferset`, `fastbuffermap` | The same, and 16 changes wait outside the tree | None | The same for large sets, when nobody needs to know if a change did anything |
 | `set`, `map`, `multiset`, `multimap` | Stored separately and never move | Standard | For code that needs the C++11 guarantees |
 
-`fastset`, `fastfastset` and their map versions are not drop-in replacements and must not be documented as if they were. Pointers and references to their elements may break on any insert or erase, and they have no node handles (`extract`, or `merge` by node).
+`fastset`, `lazyset` and their map versions are not drop-in replacements and must not be documented as if they were. Pointers and references to their elements may break on any insert or erase, and they have no node handles (`extract`, or `merge` by node).
 
 ### Lazy iterators
 
@@ -62,7 +60,7 @@ The code does all three. This needs the iterator to remember its key, which for 
 
 ### Without iterators
 
-`fastfastset` offers `contains` and a `for_each` that covers everything or a range of keys. It has no range-`for` and does not work with `std::` algorithms.
+`fastset` and `lazyset` have a `for_each` that covers everything or a range of keys, and changes cost nothing for iterators that nobody has. So there are no separate types without iterators, except those that need it: `fastbufferset`, whose changes wait, and `fastfast_unordered_set`, because the iterators of `fast_unordered_set` copy long keys.
 
 A plain loop is not a useful baseline for a tree. These types are compared with `std::set` and with other libraries' sets.
 
@@ -96,7 +94,7 @@ The baseline is the compiler's own auto-vectorised code. An algorithm is `tuned`
 | 1. Core | `<vector>` and `<algorithm>`, in progress. [Sequence kernels](bench/sequence/README.md) and [vectorised sort](bench/sort/README.md) are available | Most used, and contiguous data suits SIMD | C++20 names are `done`, hot ones `tuned` |
 | 2. Numeric | `<numeric>` and the [raw storage algorithms](include/vibes/memory.hpp) in progress, then `<bitset>` | Small and regular; `reduce` and the scans allow reordering | C++20 names are `done` |
 | 3. Text | `<string>`, `<charconv>` | Search and number parsing are hard for compilers to vectorise | C++20 names are `done` |
-| 4. Lookup | Ordered and unordered sets and maps, each in a conforming, a fast and a `fastfast` version. The ordered ones and a first version of the unordered ones are in the repository. Then `<flat_map>` and `<flat_set>` | Best fit for the profile-guided and distribution-aware work | The fast types beat their `std::` counterparts, and the C++23 names in these headers are `done` |
+| 4. Lookup | Ordered and unordered sets and maps, each in a conforming and a fast version, and the unordered ones also in a `fastfast` version without iterators. The ordered ones and a first version of the unordered ones are in the repository. Then `<flat_map>` and `<flat_set>` | Best fit for the profile-guided and distribution-aware work | The fast types beat their `std::` counterparts, and the C++23 names in these headers are `done` |
 | 5. Other containers | `<deque>`, `<list>`, `<forward_list>`, `<queue>`, `<stack>` | Mostly conformance work with little to gain from SIMD. The exception is `priority_queue`, and a vectorised one is in progress | C++20 names are `done` |
 | 6. Newer standards | Remaining C++23 names, then `<inplace_vector>`, `<hive>`, parallel `ranges::` algorithms and other C++26 names | Wait for C++26 to be published | Each version page has no `todo` left |
 

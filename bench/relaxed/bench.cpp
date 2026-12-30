@@ -74,9 +74,7 @@ struct std_unordered { template<class K> using set = std::unordered_set<K, usual
 struct vibes_ordered { template<class K> using set = vibes::set<K>; template<class K, class V> using map = vibes::map<K, V>; };
 struct vibes_unordered { template<class K> using set = vibes::unordered_set<K, usual_hash<K>>; template<class K, class V> using map = vibes::unordered_map<K, V, usual_hash<K>>; };
 struct fast { template<class K> using set = vibes::fastset<K>; template<class K, class V> using map = vibes::fastmap<K, V>; };
-struct fastfast { template<class K> using set = vibes::fastfastset<K>; template<class K, class V> using map = vibes::fastfastmap<K, V>; };
 struct lazy { template<class K> using set = vibes::lazyset<K>; template<class K, class V> using map = vibes::lazymap<K, V>; };
-struct fastwrite { template<class K, class V> using map = vibes::fastwritemap<K, V>; };
 struct fastbuffer { template<class K> using set = buffered<K>; };
 struct fast_unordered { template<class K> using set = vibes::fast_unordered_set<K, usual_hash<K>>; template<class K, class V> using map = vibes::fast_unordered_map<K, V, usual_hash<K>>; };
 struct fastfast_unordered { template<class K> using set = vibes::fastfast_unordered_set<K, usual_hash<K>>; template<class K, class V> using map = vibes::fastfast_unordered_map<K, V, usual_hash<K>>; };
@@ -483,7 +481,7 @@ void run() {
     if constexpr (sets<T, long> && maps<T, long, int>) {
         if constexpr (has_iterators<typename T::template map<long, int>>) programs<T>(); // They use the iterator that try_emplace returns.
     }
-    if constexpr (any_of<T, fast, fastfast, lazy, fastwrite, fast_unordered, fastfast_unordered>) on_maps<T>();
+    if constexpr (any_of<T, fast, lazy, fast_unordered, fastfast_unordered>) on_maps<T>();
     if constexpr (maps<T, int, pair_of_doubles>) lives<typename T::template map<int, pair_of_doubles>>();
 }
 

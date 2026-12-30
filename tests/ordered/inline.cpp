@@ -1,10 +1,10 @@
-// fastset, fastmap, fastfastset and fastfastmap against std::set and std::map.
+// fastset, fastmap, and the set and map without iterators in bare.hpp against std::set and std::map.
 #include <vibes/fastbuffer.hpp>
 #include <vibes/fastmap.hpp>
 #include <vibes/fastset.hpp>
 
+#include "bare.hpp"
 #include "keys.hpp"
-#include "unsorted.hpp"
 
 #include <functional>
 #include <map>
@@ -35,7 +35,7 @@ void follow(const It& it, const It& end, const typename Model::key_type& key, co
     }
 }
 
-template<class K, class C, class Bare = vibes::fastfastset<K, C>>
+template<class K, class C, class Bare = bare_set<K, C>>
 void sets(std::uint64_t seed, C comp = {}, int steps = 40000) {
     using fast = vibes::fastset<K, C>;
     fast s(comp);
@@ -124,7 +124,7 @@ void sets(std::uint64_t seed, C comp = {}, int steps = 40000) {
     check_tree(s);
 }
 
-template<class K, class C, class Bare = vibes::fastfastmap<K, std::string, C>>
+template<class K, class C, class Bare = bare_map<K, std::string, C>>
 void maps(std::uint64_t seed, C comp = {}, int steps = 20000) {
     vibes::fastmap<K, std::string, C> s(comp);
     Bare f(comp);
@@ -371,19 +371,17 @@ template<class C>
 void assign_lists(const C& by) {
     const std::initializer_list<int> a{5, 6, 1}, b{2, 1, 3};
     assign_list<vibes::fastset<int, C>>(by, a, b);
-    assign_list<vibes::fastfastset<int, C>>(by, a, b);
-    assign_list<unsorted_set<int, C>>(by, a, b);
+    assign_list<vibes::lazyset<int, C>>(by, a, b);
     assign_list<vibes::fastbufferset<int, C>>(by, a, b);
     using pairs = std::initializer_list<std::pair<int, int>>;
     const pairs c{{5, 0}, {1, 0}}, d{{2, 1}, {1, 1}, {3, 1}};
     assign_list<vibes::fastmap<int, int, C>>(by, c, d);
-    assign_list<vibes::fastfastmap<int, int, C>>(by, c, d);
-    assign_list<vibes::fastwritemap<int, int, C>>(by, c, d);
+    assign_list<vibes::lazymap<int, int, C>>(by, c, d);
     assign_list<vibes::fastbuffermap<int, int, C>>(by, c, d);
 }
 
 void element_requirements() {
-    vibes::fastfastmap<int, std::unique_ptr<int>> m;
+    bare_map<int, std::unique_ptr<int>> m;
     for (int i = 0; i < 1000; ++i) CHECK(m.try_emplace(i * 7 % 1000, std::make_unique<int>(i)));
     CHECK(**m.find(7) == 1);
     auto owned = std::make_unique<int>(1);
@@ -395,15 +393,9 @@ void element_requirements() {
     // Lists of elements, and not one string made from two pointers.
     t.insert({"c", "d"});
     CHECK(t.size() == 4 && t.contains("d"));
-    vibes::fastfastset<std::string> bare;
-    bare.insert({"c", "d"});
-    CHECK(bare.size() == 2);
     vibes::fastmap<std::string, std::string> words;
     words.insert({{"a", "b"}, {"c", "d"}}), words.insert({"e", "f"});
     CHECK(words.size() == 3 && words.at("c") == "d");
-    vibes::fastfastmap<std::string, std::string> bare_words;
-    bare_words.insert({{"a", "b"}, {"c", "d"}});
-    CHECK(bare_words.size() == 2);
     std::vector<int> v{3, 1, 2, 3};
     vibes::fastset<int> d(v.begin(), v.end());
     CHECK(d.size() == 3 && *d.begin() == 1 && d.begin().operator->().value == 1);
@@ -431,7 +423,7 @@ static_assert(std::bidirectional_iterator<vibes::fastset<int>::iterator> && std:
 template<class S>
 concept has_iterators = requires(S s) { s.begin(); };
 static_assert(!std::is_same_v<unsorted_set<int>, unsorted_set<int, std::greater<>>> && !has_iterators<unsorted_set<int>>);
-static_assert(!has_iterators<vibes::fastfastset<int>> && !has_iterators<vibes::fastfastmap<int, int>>);
+static_assert(!has_iterators<bare_set<int>> && !has_iterators<bare_map<int, int>>);
 
 // What the searches return can be tested and followed, but it is no pointer into
 // a sorted array: the next key may be in another leaf.
@@ -446,17 +438,17 @@ template<class S>
 constexpr bool set_results = only_points<decltype(std::declval<S&>().find(1))> && only_points<decltype(std::declval<S&>().lower_bound(1))> &&
                              only_points<decltype(std::declval<S&>().upper_bound(1))> && only_points<decltype(std::declval<S&>().first())> &&
                              only_points<decltype(std::declval<S&>().last())>;
-static_assert(set_results<vibes::fastfastset<int>> && set_results<const vibes::fastfastset<int>>);
+static_assert(set_results<bare_set<int>> && set_results<const bare_set<int>>);
 template<class E>
 constexpr bool entry_points = !steps<E> && only_points<decltype(E::key)> && only_points<decltype(E::value)>;
 template<class M>
 constexpr bool map_results = only_points<decltype(std::declval<M&>().find(1))> && entry_points<decltype(std::declval<M&>().lower_bound(1))> &&
                              entry_points<decltype(std::declval<M&>().upper_bound(1))> && entry_points<decltype(std::declval<M&>().first())> &&
                              entry_points<decltype(std::declval<M&>().last())>;
-static_assert(map_results<vibes::fastfastmap<int, int>> && map_results<const vibes::fastfastmap<int, int>>);
-static_assert(std::is_same_v<decltype(*std::declval<vibes::fastfastmap<int, int>&>().find(1)), int&>);
-static_assert(std::is_same_v<decltype(*std::declval<const vibes::fastfastmap<int, int>&>().find(1)), const int&>);
-static_assert(std::is_same_v<decltype(*std::declval<vibes::fastfastset<int>&>().find(1)), const int&>);
+static_assert(map_results<bare_map<int, int>> && map_results<const bare_map<int, int>>);
+static_assert(std::is_same_v<decltype(*std::declval<bare_map<int, int>&>().find(1)), int&>);
+static_assert(std::is_same_v<decltype(*std::declval<const bare_map<int, int>&>().find(1)), const int&>);
+static_assert(std::is_same_v<decltype(*std::declval<bare_set<int>&>().find(1)), const int&>);
 static_assert(std::is_convertible_v<vibes::found<int>, vibes::found<const int>> && !std::is_convertible_v<vibes::found<const int>, vibes::found<int>>);
 
 } // namespace
@@ -506,7 +498,7 @@ int main() {
         sets<int, std::less<int>, unsorted_set<int>>(121);
         sets<double, std::greater<>, unsorted_set<double, std::greater<>>>(131);
         sets<std::string, std::less<std::string>, unsorted_set<std::string>>(141, {}, 10000);
-        maps<int, std::less<int>, vibes::fastwritemap<int, std::string>>(5);
+        maps<int, std::less<int>, unsorted_map<int, std::string>>(5);
         assign_lists(directed(-1));
         assign_lists(&downwards);
         element_requirements();

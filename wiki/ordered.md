@@ -27,7 +27,7 @@ A B-tree keeps many elements in each node, which causes far fewer cache misses. 
 
 </details>
 
-**Ours:** Three versions, all on the same [B-tree](bminus.md), and two variants of the third for sets that mostly change. One keeps the promise about pointers by storing each element in its own fixed place and sorting pointers to them. The other two keep elements inside wide nodes and drop the promise, because we think few programs need it.
+**Ours:** Two versions on the same [B-tree](bminus.md), and two variants of the second for sets that mostly change. One keeps the promise about pointers by storing each element in its own fixed place and sorting pointers to them. The other keeps elements inside wide nodes and drops the promise, because we think few programs need it.
 
 ![A red-black tree with one value per node compared with wide nodes](diagrams/wide.svg)
 
@@ -35,8 +35,7 @@ A B-tree keeps many elements in each node, which causes far fewer cache misses. 
 |---|---|---|
 | `vibes::set`, `vibes::map`, `vibes::multiset`, `vibes::multimap` | The usual ones | Yes, with the rules of C++11 |
 | `fastset`, `fastmap` | Lazy ones, with looser rules than the standard's | No |
-| `fastfastset`, `fastfastmap` | None | No |
-| `lazyset`, `lazymap` | Lazy ones, which sort a leaf when they reach it | No |
+| `lazyset`, `lazymap` | The same. The first walk after a change sorts what it gets to | No |
 | `fastbufferset`, `fastbuffermap` | None | No |
 
 [Our sets and maps](bminus.md) explains how they work, how fast they are and what is missing.

@@ -24,9 +24,8 @@ python3 bench/ordered/run.py gcc=./build-bench --out results.csv
 | `eastl_vector` | `eastl::vector_set` or `eastl::vector_map`, a sorted array. Its references and iterators do not survive changes |
 | `vibes` | `vibes::set` or `vibes::map` |
 | `fast` | `vibes::fastset` or `vibes::fastmap` |
-| `fastfast` | `vibes::fastfastset` or `vibes::fastfastmap` |
 | `lazy` | `vibes::lazyset` or `vibes::lazymap` |
-| `fastwrite` | Only in the results: `lazy` without iterators |
+| `fastfast`, `fastwrite` | Only in the results: `fast` and `lazy` without iterators, when those were separate types |
 
 Times are nanoseconds per element or per lookup, except `range_of_100`, which is per range. `iterate_first` walks a set that nothing has read in order yet. `change_with_10%_walks` is the mean over random calls to one set. Some search for a key and walk 10 keys from there, and the others add or remove one. **The names overstate the share of walks**, because each change is counted once and timed as two calls. For 1, 10, 50 and 90% it is really 0.5, 5.3, 33 and 82%. `bytes` is heap memory per element with `malloc`'s own overhead, plus the container object. **In the current files the object is counted twice**, which adds 3 bytes per element to `std::set` with 16 elements and next to nothing from 1,024 on. Small sizes use many containers with 65,536 elements in total, so they also measure cache misses between containers.
 

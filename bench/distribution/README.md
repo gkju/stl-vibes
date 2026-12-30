@@ -14,7 +14,7 @@ How fast are `distset` and `distmap` when the keys follow a known pattern, and w
 
 | Name | Container |
 |---|---|
-| `std`, `eastl`, `vibes`, `fast`, `fastfast` | `std::set`, `eastl::set`, `vibes::set`, `fastset`, `fastfastset` |
+| `std`, `eastl`, `vibes`, `fast` | `std::set`, `eastl::set`, `vibes::set`, `fastset` |
 | `hash` | `fastfast_unordered_set`, which has no order |
 | `uniform`, `quantiles`, `dense` | `distset`, which finds the numbers from its own keys |
 | `uniform_fit`, `quantiles_fit` | `distset` with the numbers known from the start |

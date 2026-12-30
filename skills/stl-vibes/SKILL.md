@@ -13,7 +13,7 @@ stl-vibes is a header-only C++20 library in `include/vibes`, with faster version
 | --- | --- | --- |
 | Replace `std` without thinking | `vibes::set`, `map`, `unordered_set`, `unordered_map` | `set.hpp`, `map.hpp`, `unordered.hpp` |
 | More speed, elements may move | `vibes::fastset`, `fastmap`, `fast_unordered_set`, `fast_unordered_map` | `fastset.hpp`, `fastmap.hpp`, `fast_unordered.hpp` |
-| New code that needs no iterators | `vibes::fastfastset`, `fastfastmap`, `fastfast_unordered_set`, `fastfast_unordered_map` | the same |
+| A hash table with long strings as keys, in new code that needs no iterators | `vibes::fastfast_unordered_set`, `fastfast_unordered_map` | `fast_unordered.hpp` |
 | Sort numbers | `vibes::sort(first, last)`, also with `std::less` or `std::greater` | `sort.hpp` |
 | Sort millions of numbers on many threads | `vibes::parallel_sort` | `parallel_sort.hpp` |
 

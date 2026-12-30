@@ -8,7 +8,7 @@
 #include <cstdlib>
 #include <initializer_list>
 
-// What fastset, fastmap, fastfastset and fastfastmap share. Keys and mapped
+// What fastset, fastmap and those without iterators in bare.hpp share. Keys and mapped
 // values lie inside the leaves and move whenever the tree changes, so nothing
 // that points at them survives a change. See wiki/bminus.md.
 namespace vibes::detail::bminus {

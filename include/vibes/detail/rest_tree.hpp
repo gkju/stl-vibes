@@ -3,7 +3,7 @@
 #include "inline_core.hpp"
 
 // Where a distribution-aware container keeps the keys that its distribution did not
-// expect: the B- tree of fastfastset, with the few extra calls that a container
+// expect: the B- tree of fastset, with the few extra calls that a container
 // around it needs.
 namespace vibes::detail {
 

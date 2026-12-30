@@ -116,13 +116,13 @@ What has no fast version, such as `vibes::sort` with your own comparison, goes t
 
 ### Three levels of speed
 
-Sets, maps and hash tables come in three versions, so you decide what to give up:
+Sets and maps come in two versions and hash tables in three, so you decide what to give up:
 
 | | Pointers and references to elements | Iterators |
 | --- | --- | --- |
 | `vibes::set`, `map`, `unordered_*` | Valid until the element is erased, as in `std` | As in `std` |
 | `fastset`, `fastmap`, `fast_unordered_*` | Valid only until the container next changes, because elements move | Find their element again after a change. Not in `fastset` and `fastmap` with keys that aren't plain data of up to 16 bytes, such as strings |
-| `fastfastset`, `fastfastmap`, `fastfast_unordered_*` | Valid only until the container next changes | None. `for_each` visits the elements |
+| `fastfast_unordered_*` | Valid only until the container next changes | None. `for_each` visits the elements. Faster than `fast_unordered_*` with long strings as keys, which its iterators copy |
 
 Three more types give up something else, and win only where that fits. Their names are the opt-in, and [the benchmark page](bench/relaxed/README.md) says when to use which:
 
@@ -198,7 +198,7 @@ The [roadmap](ROADMAP.md) has the details.
 | Header | Contents |
 | --- | --- |
 | [set.hpp](include/vibes/set.hpp), [map.hpp](include/vibes/map.hpp) | `vibes::set`, `multiset`, `map` and `multimap`, following C++23 |
-| [fastset.hpp](include/vibes/fastset.hpp), [fastmap.hpp](include/vibes/fastmap.hpp), [fastbuffer.hpp](include/vibes/fastbuffer.hpp) | `fastset` and `fastfastset`, their maps, and [versions for sets that mostly change](wiki/bminus.md), such as `lazyset` |
+| [fastset.hpp](include/vibes/fastset.hpp), [fastmap.hpp](include/vibes/fastmap.hpp), [fastbuffer.hpp](include/vibes/fastbuffer.hpp) | `fastset` and `fastmap`, and [versions for sets that mostly change](wiki/bminus.md), such as `lazyset` |
 | [unordered.hpp](include/vibes/unordered.hpp) | `vibes::unordered_set`, `unordered_multiset`, `unordered_map` and `unordered_multimap`, following C++23 |
 | [fast_unordered.hpp](include/vibes/fast_unordered.hpp) | `fast_unordered_*` and `fastfast_unordered_*`. They grow piece by piece, without long pauses. [Where they are slower than `std`](bench/unordered/README.md) |
 | [grow.hpp](include/vibes/grow.hpp), [small.hpp](include/vibes/small.hpp) | `growset` and `growmap`, which only grow, and `smallmap` for very many tiny maps. [When to use them](bench/relaxed/README.md) |

@@ -76,7 +76,7 @@ td:first-child{display:block;font-weight:700}td:first-child::before{content:none
 <a class="top" href="#vector">Vectors</a><ul><li><a href="#stdvector">vector</a></li><li><a href="#stdvectorbool">vector&lt;bool&gt;</a></li><li><a href="#stdinplace_vector">inplace_vector</a></li></ul>
 <a class="top" href="#sequences">Lists, queues and blocks</a><ul><li><a href="#stddeque">deque</a></li><li><a href="#stdlist-and-stdforward_list">list and forward_list</a></li><li><a href="#stdhive">hive</a></li><li><a href="#stdstack-and-stdqueue">stack and queue</a></li><li><a href="#stdpriority_queue">priority_queue</a></li></ul>
 <a class="top" href="#ordered">Sorted containers</a><ul><li><a href="#stdmap-and-stdset">map and set</a></li><li><a href="#stdflat_map-and-stdflat_set">flat_map and flat_set</a></li></ul>
-<a class="top" href="#bminus">Our sets and maps</a><ul><li><a href="#the-tree">The tree</a></li><li><a href="#few-elements">Few elements</a></li><li><a href="#set-and-map">set and map</a></li><li><a href="#multiset-and-multimap">multiset and multimap</a></li><li><a href="#fastset-and-fastmap">fastset and fastmap</a></li><li><a href="#fastfastset-and-fastfastmap">fastfastset and fastfastmap</a></li><li><a href="#lazyset-and-lazymap">lazyset and lazymap</a></li><li><a href="#fastbufferset-and-fastbuffermap">fastbufferset and fastbuffermap</a></li><li><a href="#how-fast-they-are">How fast they are</a></li><li><a href="#working-on-it">Working on it</a></li></ul>
+<a class="top" href="#bminus">Our sets and maps</a><ul><li><a href="#the-tree">The tree</a></li><li><a href="#few-elements">Few elements</a></li><li><a href="#set-and-map">set and map</a></li><li><a href="#multiset-and-multimap">multiset and multimap</a></li><li><a href="#fastset-and-fastmap">fastset and fastmap</a></li><li><a href="#lazyset-and-lazymap">lazyset and lazymap</a></li><li><a href="#fastbufferset-and-fastbuffermap">fastbufferset and fastbuffermap</a></li><li><a href="#how-fast-they-are">How fast they are</a></li><li><a href="#working-on-it">Working on it</a></li></ul>
 <a class="top" href="#profiled-sets">Sets that know your data</a><ul><li><a href="#the-idea">The idea</a></li><li><a href="#when-keys-dont-follow-the-pattern">When keys don't follow the pattern</a></li><li><a href="#how-to-use-it">How to use it</a></li><li><a href="#how-fast-the-fitted-sets-are">How fast the fitted sets are</a></li><li><a href="#where-the-idea-comes-from">Where the idea comes from</a></li><li><a href="#working-on-the-fitted-sets">Working on the fitted sets</a></li></ul>
 <a class="top" href="#unordered">Hash tables</a><ul><li><a href="#stdunordered_map-and-stdunordered_set">unordered_map and unordered_set</a></li></ul>
 <a class="top" href="#our-hash-tables">Our hash tables</a><ul><li><a href="#which-one-to-use">Which one to use</a></li><li><a href="#how-they-are-laid-out">How they are laid out</a></li><li><a href="#how-a-fast-table-grows">How a fast table grows</a></li><li><a href="#how-a-search-works">How a search works</a></li><li><a href="#how-fast-the-hash-tables-are">How fast the hash tables are</a></li><li><a href="#the-new-table-against-the-first-one-and-boost">The new table against the first one and Boost</a></li><li><a href="#where-unordered-differs-from-the-standard">Where unordered differs from the standard</a></li><li><a href="#working-on-the-code">Working on the code</a></li></ul>
@@ -169,7 +169,7 @@ Type"><a href="#stdpriority_queue"><code>priority_queue</code></a></td>
 
 Type"><a href="#ordered"><code>map</code>, <code>set</code></a></td>
 <td data-l="How it usually works">A red-black tree, one heap node per element</td>
-<td data-l="Ours">Written, three versions on one <a href="#bminus">B-tree</a></td>
+<td data-l="Ours">Written, two versions on one <a href="#bminus">B-tree</a></td>
 </tr>
 <tr>
 <td data-l="
@@ -532,7 +532,7 @@ Queue">Adaptive window</td>
 <summary>Why not a B-tree?</summary>
 <p>A B-tree keeps many elements in each node, which causes far fewer cache misses. But inserting shifts neighbours around, and the standard promises that pointers to map elements stay valid. A conforming <code>std::map</code> can't keep its elements directly in such nodes.</p>
 </details>
-<p class="ours"><strong>Ours</strong> Three versions, all on the same <a href="#bminus">B-tree</a>, and two variants of the third for sets that mostly change. One keeps the promise about pointers by storing each element in its own fixed place and sorting pointers to them. The other two keep elements inside wide nodes and drop the promise, because we think few programs need it.</p>
+<p class="ours"><strong>Ours</strong> Two versions on the same <a href="#bminus">B-tree</a>, and two variants of the second for sets that mostly change. One keeps the promise about pointers by storing each element in its own fixed place and sorting pointers to them. The other keeps elements inside wide nodes and drops the promise, because we think few programs need it.</p>
 <figure><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 268" role="img" aria-label="Finding 11 visits four scattered nodes in a red-black tree and two wide nodes in a B-tree"><text x="0" y="14" class="title" text-anchor="start">std::set: one value per node</text><path d="M160 48 L80 106" class="line"/><path d="M160 48 L240 106" class="line"/><path d="M80 106 L40 164" class="line"/><path d="M80 106 L120 164" class="line"/><path d="M240 106 L200 164" class="line"/><path d="M240 106 L280 164" class="line"/><path d="M200 164 L180 222" class="line"/><path d="M200 164 L220 222" class="line"/><circle cx="160" cy="48" r="18" class="hot"/><text x="160" y="53" class="on-hot" text-anchor="middle">8</text><circle cx="80" cy="106" r="18" class="meta"/><text x="80" y="111" class="on-meta" text-anchor="middle">4</text><circle cx="240" cy="106" r="18" class="hot"/><text x="240" y="111" class="on-hot" text-anchor="middle">12</text><circle cx="40" cy="164" r="18" class="meta"/><text x="40" y="169" class="on-meta" text-anchor="middle">2</text><circle cx="120" cy="164" r="18" class="meta"/><text x="120" y="169" class="on-meta" text-anchor="middle">6</text><circle cx="200" cy="164" r="18" class="hot"/><text x="200" y="169" class="on-hot" text-anchor="middle">10</text><circle cx="280" cy="164" r="18" class="meta"/><text x="280" y="169" class="on-meta" text-anchor="middle">14</text><circle cx="180" cy="222" r="18" class="meta"/><text x="180" y="227" class="on-meta" text-anchor="middle">9</text><circle cx="220" cy="222" r="18" class="hot"/><text x="220" y="227" class="on-hot" text-anchor="middle">11</text><text x="0" y="262" class="note" text-anchor="start">Finding 11 visits four nodes.</text><text x="360" y="14" class="title" text-anchor="start">fastset: many values per node</text><rect x="464" y="40" width="36" height="34" rx="4" class="hot"/><text x="482.0" y="62.0" class="on-hot" text-anchor="middle">6</text><rect x="502" y="40" width="36" height="34" rx="4" class="hot"/><text x="520.0" y="62.0" class="on-hot" text-anchor="middle">10</text><rect x="360" y="134" width="36" height="34" rx="4" class="meta"/><text x="378.0" y="156.0" class="on-meta" text-anchor="middle">2</text><rect x="398" y="134" width="36" height="34" rx="4" class="meta"/><text x="416.0" y="156.0" class="on-meta" text-anchor="middle">4</text><path d="M464 74 L464 100 L397 100 L397 130" class="link"/><polygon points="397.0,130.0 392.0,121.0 402.0,121.0" class="head-link"/><rect x="472" y="134" width="36" height="34" rx="4" class="meta"/><text x="490.0" y="156.0" class="on-meta" text-anchor="middle">8</text><rect x="510" y="134" width="36" height="34" rx="4" class="meta"/><text x="528.0" y="156.0" class="on-meta" text-anchor="middle">9</text><path d="M501 74 L501 100 L509 100 L509 130" class="link"/><polygon points="509.0,130.0 504.0,121.0 514.0,121.0" class="head-link"/><rect x="584" y="134" width="36" height="34" rx="4" class="hot"/><text x="602.0" y="156.0" class="on-hot" text-anchor="middle">11</text><rect x="622" y="134" width="36" height="34" rx="4" class="hot"/><text x="640.0" y="156.0" class="on-hot" text-anchor="middle">12</text><rect x="660" y="134" width="36" height="34" rx="4" class="hot"/><text x="678.0" y="156.0" class="on-hot" text-anchor="middle">14</text><path d="M538 74 L538 100 L621 100 L621 130" class="link"/><polygon points="621.0,130.0 616.0,121.0 626.0,121.0" class="head-link"/><text x="360" y="200" class="note" text-anchor="start">Finding 11 visits two nodes. Real nodes would</text><text x="360" y="218" class="note" text-anchor="start">hold far more values, side by side in memory.</text></svg></figure>
 <div class="scroll"><table>
 <thead>
@@ -560,15 +560,8 @@ Type"><code>fastset</code>, <code>fastmap</code></td>
 <tr>
 <td data-l="
 
-Type"><code>fastfastset</code>, <code>fastfastmap</code></td>
-<td data-l="Iterators">None</td>
-<td data-l="Follows the standard">No</td>
-</tr>
-<tr>
-<td data-l="
-
 Type"><code>lazyset</code>, <code>lazymap</code></td>
-<td data-l="Iterators">Lazy ones, which sort a leaf when they reach it</td>
+<td data-l="Iterators">The same. The first walk after a change sorts what it gets to</td>
 <td data-l="Follows the standard">No</td>
 </tr>
 <tr>
@@ -598,7 +591,7 @@ Type"><code>fastbufferset</code>, <code>fastbuffermap</code></td>
 </article>
 <article id="bminus">
 <h1>Our sets and maps</h1>
-<p class="short"> One B-tree with wide nodes, in three versions. The first keeps every promise <code>std::set</code> made in C++11. The other two give up promises that few programs use, and get faster for it. A variant of the last one is made for sets that mostly change.</p>
+<p class="short"> One B-tree with wide nodes, in two versions. The first keeps every promise <code>std::set</code> made in C++11. The other gives up promises that few programs use, and gets faster for it. Two variants of it are made for sets that mostly change.</p>
 <p>The tree builds on Sergey Slotin's <a href="https://en.algorithmica.org/hpc/data-structures/b-tree/">B− tree</a> (&quot;B minus tree&quot;), from his book on fast algorithms. It is the default layout for now. Other layouts and cache tuning come later.</p>
 <div class="scroll"><table>
 <thead>
@@ -629,18 +622,10 @@ Types"><code>vibes::fastset</code>, <code>vibes::fastmap</code></td>
 <tr>
 <td data-l="
 
-Types"><code>vibes::fastfastset</code>, <code>vibes::fastfastmap</code></td>
-<td data-l="Header"><code>fastset.hpp</code>, <code>fastmap.hpp</code></td>
-<td data-l="Where keys live">Inside the tree</td>
-<td data-l="What stays valid when the container changes">Nothing. There are no iterators</td>
-</tr>
-<tr>
-<td data-l="
-
 Types"><code>vibes::lazyset</code>, <code>vibes::lazymap</code></td>
 <td data-l="Header"><code>fastset.hpp</code>, <code>fastmap.hpp</code></td>
 <td data-l="Where keys live">Inside the tree, in any order within a leaf</td>
-<td data-l="What stays valid when the container changes">Nothing, and walking in order moves keys too</td>
+<td data-l="What stays valid when the container changes">The same as in <code>fastset</code>. Walking in order moves keys too</td>
 </tr>
 <tr>
 <td data-l="
@@ -648,7 +633,7 @@ Types"><code>vibes::lazyset</code>, <code>vibes::lazymap</code></td>
 Types"><code>vibes::fastbufferset</code>, <code>vibes::fastbuffermap</code></td>
 <td data-l="Header"><code>fastbuffer.hpp</code></td>
 <td data-l="Where keys live">The same, and up to 16 changes wait outside the tree</td>
-<td data-l="What stays valid when the container changes">The same</td>
+<td data-l="What stays valid when the container changes">Nothing. There are no iterators</td>
 </tr>
 </tbody>
 </table></div>
@@ -1204,8 +1189,8 @@ Idea">Keep equal keys in one leaf, with overflow leaves behind it</td>
 <summary>Why there is no fast version yet</summary>
 <p><code>fastset</code> and its relatives have no addresses to go by: when something changes, they look for a key again. Among equal keys that doesn't say which one was meant.</p>
 <ul>
-<li><strong><code>fastfastset</code></strong> needs little. Adding, counting and <code>for_each</code> need no second search. <code>erase_if</code> does, when it empties a leaf in the middle of a run, so it would have to find its way back without the key.</li>
-<li><strong><code>fastset</code></strong> also needs a new promise for its iterators. They could count how many equal keys come before theirs, which goes wrong when one of those is erased, or give up after every change, as they do for strings.</li>
+<li><strong>Without iterators</strong> it needs little. Adding, counting and <code>for_each</code> need no second search. <code>erase_if</code> does, when it empties a leaf in the middle of a run, so it would have to find its way back without the key.</li>
+<li><strong>The iterators</strong> need a new promise. They could count how many equal keys come before theirs, which goes wrong when one of those is erased, or give up after every change, as they do for strings.</li>
 </ul>
 </details>
 <h2 id="fastset-and-fastmap"><code>fastset</code> and <code>fastmap</code></h2>
@@ -1224,8 +1209,8 @@ Idea">Keep equal keys in one leaf, with overflow leaves behind it</td>
 <li><strong>Keys and values must be movable without exceptions</strong>, since the tree moves them around.</li>
 <li><strong>Keys and values must not use the container they are in</strong> from their constructors, destructors or conversions. A constructor that inserts into the same <code>fastmap</code> damages it. This holds for all the fast versions. <code>vibes::set</code> and <code>vibes::map</code> allow it.</li>
 </ul>
-<h2 id="fastfastset-and-fastfastmap"><code>fastfastset</code> and <code>fastfastmap</code></h2>
-<p class="short"> The same tree with no iterators at all.</p>
+<h3>Without iterators</h3>
+<p><code>fastset</code> and <code>fastmap</code> can also be used without iterators, and then none of their rules matter:</p>
 <div class="scroll"><table>
 <thead>
 <tr>
@@ -1261,19 +1246,12 @@ You want">Stop early</td>
 <tr>
 <td data-l="
 
-You want">One key</td>
-<td data-l="You write"><code>find</code>, <code>lower_bound</code>, <code>upper_bound</code>, <code>first</code> and <code>last</code>. Test the result with <code>if (auto p = s.find(k))</code> and read it with <code>*p</code></td>
-</tr>
-<tr>
-<td data-l="
-
 You want">Change a mapped value</td>
-<td data-l="You write"><code>m[k] = v</code>, <code>*m.find(k) = v</code>, or take <code>T&amp;</code> in <code>for_each</code></td>
+<td data-l="You write"><code>m[k] = v</code>, or take <code>T&amp;</code> in <code>for_each</code></td>
 </tr>
 </tbody>
 </table></div>
-<p>The result of a search has no <code>++</code>, because the next key in memory is often not the next key in order. Use <code>for_each</code> to go on from a key.</p>
-<p>Lookups cost the same as in <code>fastset</code> today. Walking is faster, because one loop knows the whole path. The other point is freedom: with no iterators to keep working, the layout can change later.</p>
+<p><code>for_each</code> is also the faster way to walk, because one loop knows the whole path. There used to be separate types without iterators, <code>fastfastset</code> and <code>fastfastmap</code>. They were no faster at anything else, so they are gone.</p>
 <h2 id="lazyset-and-lazymap"><code>lazyset</code> and <code>lazymap</code></h2>
 <p class="short"> <code>fastset</code> for sets that change far more often than they are walked in order. New keys go to the end of a leaf, and a leaf is sorted only when something needs its order.</p>
 <pre><code class="language-cpp">vibes::lazyset&lt;int&gt; s;
@@ -1313,7 +1291,7 @@ Watch out for"><strong>Reading can move keys</strong></td>
 </tbody>
 </table></div>
 <p>It needs AVX-512 and numbers or pointers of 4 or 8 bytes with <code>std::less</code> or <code>std::greater</code>. With other keys, such as strings, it is the same as <code>fastset</code>.</p>
-<p><code>fastwriteset</code> in the tables is <code>lazyset</code> without iterators. It was a separate type when this was measured. <code>fastwritemap</code> still is one for maps.</p>
+<p><code>fastfastset</code> and <code>fastwriteset</code> in the tables are <code>fastset</code> and <code>lazyset</code> without iterators. Both were separate types when this was measured. <a href="https://github.com/gkju/stl-vibes/blob/main/bench/relaxed/README.md">Another benchmark</a> times <code>lazyset</code> itself.</p>
 <p>A million random 32-bit keys, GCC, nanoseconds each. A short walk searches for a key and reads 10 keys from there. These are the medians of three rounds in <a href="https://github.com/gkju/stl-vibes/blob/main/bench/ordered/results/write-heavy.csv"><code>write-heavy.csv</code></a>, and other work ran on the machine:</p>
 <div class="scroll"><table>
 <thead>
@@ -1550,7 +1528,7 @@ Case">Memory with 16 keys, for each</td>
 </ul>
 </details>
 <h2 id="fastbufferset-and-fastbuffermap"><code>fastbufferset</code> and <code>fastbuffermap</code></h2>
-<p class="short"> <code>lazyset</code> with a buffer for 16 changes, for sets too large for the inner caches. Changing such a set mostly means waiting for the memory. Here 16 changes wait for it at the same time.</p>
+<p class="short"> <code>lazyset</code> with a buffer for 16 changes and without iterators, for sets too large for the inner caches. Changing such a set mostly means waiting for the memory. Here 16 changes wait for it at the same time.</p>
 <pre><code class="language-cpp">vibes::fastbufferset&lt;int&gt; s;
 s.only_insert(3);      // no answer, so it can wait
 s.only_erase(4);
@@ -1599,8 +1577,9 @@ Function"><code>settle</code></td>
 </tbody>
 </table></div>
 <p><code>size()</code> is exact. It can't be counted earlier, because nobody knows yet whether a waiting key is already there. Right after a change it takes about 100 ns, and otherwise it is as cheap as before.</p>
-<p>The two rules of <code>lazyset</code> hold here too, and one more: <strong>everything but <code>contains</code> may write to a <code>const</code> set.</strong> So <code>find</code> can end an earlier result as well: before <code>s.for_each(*s.find(a), *s.find(b), f)</code>, call <code>s.settle()</code>. After <code>sort_leaves()</code> nothing waits, and any number of threads can read until the next change. With keys that <code>fastwriteset</code> can't speed up, such as strings, nothing waits and each change is made at once.</p>
-<p>The buffer is part of the type. <code>lazyset</code> has no check for it, and compiles to the same machine code as before.</p>
+<p>The two rules of <code>lazyset</code> hold here too, and one more: <strong>everything but <code>contains</code> may write to a <code>const</code> set.</strong> <code>find</code>, the bounds, <code>first</code> and <code>last</code> return something to test and follow with <code>*p</code>, which has no <code>++</code> and ends when keys move. So <code>find</code> can end an earlier result as well: before <code>s.for_each(*s.find(a), *s.find(b), f)</code>, call <code>s.settle()</code>. After <code>sort_leaves()</code> nothing waits, and any number of threads can read until the next change. With keys that <code>lazyset</code> can't speed up, such as strings, nothing waits and each change is made at once.</p>
+<p>The buffer is part of the type. <code>lazyset</code> has no check for it.</p>
+<p><code>fastfastset</code> and <code>fastwriteset</code> in the tables are <code>fastset</code> and <code>lazyset</code> without iterators. Both were separate types when this was measured.</p>
 <p>Random 32-bit keys, GCC, nanoseconds for each call. An earlier version of this page gave larger shares of lookups and walks. The times are the same, but each change makes two calls, which the shares did not count:</p>
 <div class="scroll"><table>
 <thead>
