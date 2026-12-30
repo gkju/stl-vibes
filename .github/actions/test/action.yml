@@ -6,7 +6,7 @@ inputs:
     description: The name of the job, for the cache
     required: true
   tests:
-    description: distribution, ordered, or others for all the rest
+    description: distribution, ordered, others for all the rest, or all
     required: true
   arch:
     description: The CPU to build for
@@ -72,6 +72,7 @@ runs:
       run: |
         shopt -s extglob
         case "$TESTS" in
+          all) folders=(tests/*/CMakeLists.txt) ;;
           others) folders=(tests/!(distribution|ordered)/CMakeLists.txt) ;;
           *) folders=("tests/$TESTS/CMakeLists.txt") ;;
         esac
@@ -83,7 +84,7 @@ runs:
           cmake -S "$folder" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DVIBES_ARCH="$ARCH" -DVIBES_CHECK_SPEED=OFF -DCMAKE_TEST_LAUNCHER="$LAUNCHER" &&
           time cmake --build "$build" -- -k 0 &&
-          time ctest --test-dir "$build" -j "$(nproc)" --output-on-failure --timeout 2800 || failed="$failed $folder"
+          time ctest --test-dir "$build" -j "$(nproc 2>/dev/null || sysctl -n hw.ncpu)" --output-on-failure --timeout 2800 || failed="$failed $folder"
           echo "::endgroup::"
         done
         if [ "$RUNNER_OS" = Linux ]; then ccache --show-stats; fi

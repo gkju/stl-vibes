@@ -30,11 +30,11 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<algorithm>`: 19 names
 
-- Free names: ☐ `all_of`, ☐ `any_of`, ☐ `copy_if`, ☐ `copy_n`, ☐ `find_if_not`, ☐ `is_heap`, ☐ `is_heap_until`, ☐ `is_partitioned`, ☐ `is_permutation`, ☐ `is_sorted`, ☐ `is_sorted_until`, ☐ `minmax`, ☐ `minmax_element`, ☐ `move`, ☐ `move_backward`, ☐ `none_of`, ☐ `partition_copy`, ☐ `partition_point`, ☐ `shuffle`
+- Free names: ☑ `all_of`, ☑ `any_of`, ☑ `copy_if`, ☑ `copy_n`, ☑ `find_if_not`, ☑ `is_heap`, ☑ `is_heap_until`, ☑ `is_partitioned`, ☑ `is_permutation`, ☑ `is_sorted`, ☑ `is_sorted_until`, ☑ `minmax`, ☑ `minmax_element`, ☑ `move`, ☑ `move_backward`, ☑ `none_of`, ☑ `partition_copy`, ☑ `partition_point`, ☑ `shuffle`
 
 ### `<numeric>`: 1 name
 
-- Free names: ☐ `iota`
+- Free names: ☑ `iota`
 
 ### `<vector>`: 13 names
 
@@ -60,13 +60,13 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<map>`: 13 names
 
-- **map**: ☐ `at`, ☐ `cbegin`, ☐ `cend`, ☐ `crbegin`, ☐ `crend`, ☐ `emplace`, ☐ `emplace_hint`
-- **multimap**: ☐ `cbegin`, ☐ `cend`, ☐ `crbegin`, ☐ `crend`, ☐ `emplace`, ☐ `emplace_hint`
+- **map**: ☑ `at`, ☑ `cbegin`, ☑ `cend`, ☑ `crbegin`, ☑ `crend`, ☑ `emplace`, ☑ `emplace_hint`
+- **multimap**: ☑ `cbegin`, ☑ `cend`, ☑ `crbegin`, ☑ `crend`, ☑ `emplace`, ☑ `emplace_hint`
 
 ### `<set>`: 12 names
 
-- **multiset**: ☐ `cbegin`, ☐ `cend`, ☐ `crbegin`, ☐ `crend`, ☐ `emplace`, ☐ `emplace_hint`
-- **set**: ☐ `cbegin`, ☐ `cend`, ☐ `crbegin`, ☐ `crend`, ☐ `emplace`, ☐ `emplace_hint`
+- **multiset**: ☑ `cbegin`, ☑ `cend`, ☑ `crbegin`, ☑ `crend`, ☑ `emplace`, ☑ `emplace_hint`
+- **set**: ☑ `cbegin`, ☑ `cend`, ☑ `crbegin`, ☑ `crend`, ☑ `emplace`, ☑ `emplace_hint`
 
 ### `<queue>`: 5 names
 
@@ -86,15 +86,15 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<unordered_map>`: 98 names
 
-- Free names: ☐ `operator==`, ☐ `swap`
-- **unordered_map** (new): ☐ `(constructor)`, ☐ `(destructor)`, ☐ `allocator_type`, ☐ `at`, ☐ `begin`, ☐ `bucket`, ☐ `bucket_count`, ☐ `bucket_size`, ☐ `cbegin`, ☐ `cend`, ☐ `clear`, ☐ `const_iterator`, ☐ `const_local_iterator`, ☐ `const_pointer`, ☐ `const_reference`, ☐ `count`, ☐ `difference_type`, ☐ `emplace`, ☐ `emplace_hint`, ☐ `empty`, ☐ `end`, ☐ `equal_range`, ☐ `erase`, ☐ `find`, ☐ `get_allocator`, ☐ `hash_function`, ☐ `hasher`, ☐ `insert`, ☐ `iterator`, ☐ `key_eq`, ☐ `key_equal`, ☐ `key_type`, ☐ `load_factor`, ☐ `local_iterator`, ☐ `mapped_type`, ☐ `max_bucket_count`, ☐ `max_load_factor`, ☐ `max_size`, ☐ `operator=`, ☐ `operator[]`, ☐ `pointer`, ☐ `reference`, ☐ `rehash`, ☐ `reserve`, ☐ `size`, ☐ `size_type`, ☐ `swap`, ☐ `value_type`
-- **unordered_multimap** (new): ☐ `(constructor)`, ☐ `(destructor)`, ☐ `allocator_type`, ☐ `begin`, ☐ `bucket`, ☐ `bucket_count`, ☐ `bucket_size`, ☐ `cbegin`, ☐ `cend`, ☐ `clear`, ☐ `const_iterator`, ☐ `const_local_iterator`, ☐ `const_pointer`, ☐ `const_reference`, ☐ `count`, ☐ `difference_type`, ☐ `emplace`, ☐ `emplace_hint`, ☐ `empty`, ☐ `end`, ☐ `equal_range`, ☐ `erase`, ☐ `find`, ☐ `get_allocator`, ☐ `hash_function`, ☐ `hasher`, ☐ `insert`, ☐ `iterator`, ☐ `key_eq`, ☐ `key_equal`, ☐ `key_type`, ☐ `load_factor`, ☐ `local_iterator`, ☐ `mapped_type`, ☐ `max_bucket_count`, ☐ `max_load_factor`, ☐ `max_size`, ☐ `operator=`, ☐ `pointer`, ☐ `reference`, ☐ `rehash`, ☐ `reserve`, ☐ `size`, ☐ `size_type`, ☐ `swap`, ☐ `value_type`
+- Free names: ☑ `operator==`, ☑ `swap`
+- **unordered_map** (new): ☑ `(constructor)`, ☑ `(destructor)`, ☑ `allocator_type`, ☑ `at`, ☑ `begin`, ☑ `bucket`, ☑ `bucket_count`, ☑ `bucket_size`, ☑ `cbegin`, ☑ `cend`, ☑ `clear`, ☑ `const_iterator`, ☑ `const_local_iterator`, ☑ `const_pointer`, ☑ `const_reference`, ☑ `count`, ☑ `difference_type`, ☑ `emplace`, ☑ `emplace_hint`, ☑ `empty`, ☑ `end`, ☑ `equal_range`, ☑ `erase`, ☑ `find`, ☑ `get_allocator`, ☑ `hash_function`, ☑ `hasher`, ☑ `insert`, ☑ `iterator`, ☑ `key_eq`, ☑ `key_equal`, ☑ `key_type`, ☑ `load_factor`, ☑ `local_iterator`, ☑ `mapped_type`, ☑ `max_bucket_count`, ☑ `max_load_factor`, ☑ `max_size`, ☑ `operator=`, ☑ `operator[]`, ☑ `pointer`, ☑ `reference`, ☑ `rehash`, ☑ `reserve`, ☑ `size`, ☑ `size_type`, ☑ `swap`, ☑ `value_type`
+- **unordered_multimap** (new): ☑ `(constructor)`, ☑ `(destructor)`, ☑ `allocator_type`, ☑ `begin`, ☑ `bucket`, ☑ `bucket_count`, ☑ `bucket_size`, ☑ `cbegin`, ☑ `cend`, ☑ `clear`, ☑ `const_iterator`, ☑ `const_local_iterator`, ☑ `const_pointer`, ☑ `const_reference`, ☑ `count`, ☑ `difference_type`, ☑ `emplace`, ☑ `emplace_hint`, ☑ `empty`, ☑ `end`, ☑ `equal_range`, ☑ `erase`, ☑ `find`, ☑ `get_allocator`, ☑ `hash_function`, ☑ `hasher`, ☑ `insert`, ☑ `iterator`, ☑ `key_eq`, ☑ `key_equal`, ☑ `key_type`, ☑ `load_factor`, ☑ `local_iterator`, ☑ `mapped_type`, ☑ `max_bucket_count`, ☑ `max_load_factor`, ☑ `max_size`, ☑ `operator=`, ☑ `pointer`, ☑ `reference`, ☑ `rehash`, ☑ `reserve`, ☑ `size`, ☑ `size_type`, ☑ `swap`, ☑ `value_type`
 
 ### `<unordered_set>`: 94 names
 
-- Free names: ☐ `operator==`, ☐ `swap`
-- **unordered_multiset** (new): ☐ `(constructor)`, ☐ `(destructor)`, ☐ `allocator_type`, ☐ `begin`, ☐ `bucket`, ☐ `bucket_count`, ☐ `bucket_size`, ☐ `cbegin`, ☐ `cend`, ☐ `clear`, ☐ `const_iterator`, ☐ `const_local_iterator`, ☐ `const_pointer`, ☐ `const_reference`, ☐ `count`, ☐ `difference_type`, ☐ `emplace`, ☐ `emplace_hint`, ☐ `empty`, ☐ `end`, ☐ `equal_range`, ☐ `erase`, ☐ `find`, ☐ `get_allocator`, ☐ `hash_function`, ☐ `hasher`, ☐ `insert`, ☐ `iterator`, ☐ `key_eq`, ☐ `key_equal`, ☐ `key_type`, ☐ `load_factor`, ☐ `local_iterator`, ☐ `max_bucket_count`, ☐ `max_load_factor`, ☐ `max_size`, ☐ `operator=`, ☐ `pointer`, ☐ `reference`, ☐ `rehash`, ☐ `reserve`, ☐ `size`, ☐ `size_type`, ☐ `swap`, ☐ `value_type`
-- **unordered_set** (new): ☐ `(constructor)`, ☐ `(destructor)`, ☐ `allocator_type`, ☐ `begin`, ☐ `bucket`, ☐ `bucket_count`, ☐ `bucket_size`, ☐ `cbegin`, ☐ `cend`, ☐ `clear`, ☐ `const_iterator`, ☐ `const_local_iterator`, ☐ `const_pointer`, ☐ `const_reference`, ☐ `count`, ☐ `difference_type`, ☐ `emplace`, ☐ `emplace_hint`, ☐ `empty`, ☐ `end`, ☐ `equal_range`, ☐ `erase`, ☐ `find`, ☐ `get_allocator`, ☐ `hash_function`, ☐ `hasher`, ☐ `insert`, ☐ `iterator`, ☐ `key_eq`, ☐ `key_equal`, ☐ `key_type`, ☐ `load_factor`, ☐ `local_iterator`, ☐ `max_bucket_count`, ☐ `max_load_factor`, ☐ `max_size`, ☐ `operator=`, ☐ `pointer`, ☐ `reference`, ☐ `rehash`, ☐ `reserve`, ☐ `size`, ☐ `size_type`, ☐ `swap`, ☐ `value_type`
+- Free names: ☑ `operator==`, ☑ `swap`
+- **unordered_multiset** (new): ☑ `(constructor)`, ☑ `(destructor)`, ☑ `allocator_type`, ☑ `begin`, ☑ `bucket`, ☑ `bucket_count`, ☑ `bucket_size`, ☑ `cbegin`, ☑ `cend`, ☑ `clear`, ☑ `const_iterator`, ☑ `const_local_iterator`, ☑ `const_pointer`, ☑ `const_reference`, ☑ `count`, ☑ `difference_type`, ☑ `emplace`, ☑ `emplace_hint`, ☑ `empty`, ☑ `end`, ☑ `equal_range`, ☑ `erase`, ☑ `find`, ☑ `get_allocator`, ☑ `hash_function`, ☑ `hasher`, ☑ `insert`, ☑ `iterator`, ☑ `key_eq`, ☑ `key_equal`, ☑ `key_type`, ☑ `load_factor`, ☑ `local_iterator`, ☑ `max_bucket_count`, ☑ `max_load_factor`, ☑ `max_size`, ☑ `operator=`, ☑ `pointer`, ☑ `reference`, ☑ `rehash`, ☑ `reserve`, ☑ `size`, ☑ `size_type`, ☑ `swap`, ☑ `value_type`
+- **unordered_set** (new): ☑ `(constructor)`, ☑ `(destructor)`, ☑ `allocator_type`, ☑ `begin`, ☑ `bucket`, ☑ `bucket_count`, ☑ `bucket_size`, ☑ `cbegin`, ☑ `cend`, ☑ `clear`, ☑ `const_iterator`, ☑ `const_local_iterator`, ☑ `const_pointer`, ☑ `const_reference`, ☑ `count`, ☑ `difference_type`, ☑ `emplace`, ☑ `emplace_hint`, ☑ `empty`, ☑ `end`, ☑ `equal_range`, ☑ `erase`, ☑ `find`, ☑ `get_allocator`, ☑ `hash_function`, ☑ `hasher`, ☑ `insert`, ☑ `iterator`, ☑ `key_eq`, ☑ `key_equal`, ☑ `key_type`, ☑ `load_factor`, ☑ `local_iterator`, ☑ `max_bucket_count`, ☑ `max_load_factor`, ☑ `max_size`, ☑ `operator=`, ☑ `pointer`, ☑ `reference`, ☑ `rehash`, ☑ `reserve`, ☑ `size`, ☑ `size_type`, ☑ `swap`, ☑ `value_type`
 
 ## Names decided per component
 

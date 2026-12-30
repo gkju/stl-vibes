@@ -91,6 +91,35 @@ std::size_t heap_prefix(const T* p, std::size_t n) {
     }
     return i;
 }
+
+// Vector code wants an aligned frame and saved registers. In a function of its own
+// it leaves short ranges, which go to the host, without that cost.
+template<class I, class P>
+VIBES_SORT_APART std::size_t partition_any(I first, std::size_t n, P pred) {
+    return n <= 2 * width<std::iter_value_t<I>> ? partition_short(first, n, pred) : partition_blocks(first, n, pred);
+}
+
+template<class P, class T>
+VIBES_SORT_APART std::size_t partition_around(T* p, std::size_t n, T value) {
+    alignas(64) T buffer[sorting::buffer_size<T>];
+    return sorting::partition<split_order<T, P>>(p, n, value, buffer);
+}
+
+template<class I, class P>
+VIBES_SORT_APART I stable_partition_any(I first, I last, P pred) {
+    using T = std::iter_value_t<I>;
+    const auto n = static_cast<std::size_t>(last - first);
+    if (n <= 2 * width<T>) return first + partition_short(first, n, pred);
+    std::unique_ptr<T[]> rejected(new (std::nothrow) T[n]);
+    if (!rejected) return std::stable_partition(first, last, pred);
+    T* p = std::to_address(first);
+    // The accepted stream never overwrites a future input.
+    std::size_t k;
+    if constexpr (bound_comparison<I, P>) k = split_copy(p, n, p, rejected.get(), pred);
+    else k = split_blocks(first, n, p, rejected.get(), pred);
+    std::copy_n(rejected.get(), n - k, p + k);
+    return first + k;
+}
 #endif
 } // namespace vibes::detail
 
@@ -103,16 +132,11 @@ constexpr I partition(I first, I last, P pred) {
     if constexpr (detail::bound_comparison<I, P> && sizeof(T) >= 2 && detail::can_compress<T>) {
         if (!std::is_constant_evaluated() && last - first >
             static_cast<std::iter_difference_t<I>>(detail::sorting::base_size<T>)) {
-            alignas(64) T buffer[detail::sorting::buffer_size<T>];
-            return first + detail::sorting::partition<detail::split_order<T, P>>(
-                std::to_address(first), last - first, pred.value, buffer);
+            return first + detail::partition_around<P>(std::to_address(first), last - first, pred.value);
         }
     } else if constexpr (detail::block_predicate<I, P> && detail::can_compress<T>) {
-        if (detail::use_lanes(first, last)) {
-            const auto n = static_cast<std::size_t>(last - first);
-            return first + (n <= 2 * detail::width<T> ? detail::partition_short(first, n, pred)
-                                                      : detail::partition_blocks(first, n, pred));
-        }
+        if (detail::use_lanes(first, last))
+            return first + detail::partition_any(first, static_cast<std::size_t>(last - first), std::move(pred));
     }
 #endif
     return std::partition(first, last, pred);
@@ -123,20 +147,7 @@ I stable_partition(I first, I last, P pred) {
 #if VIBES_AVX512
     using T = std::iter_value_t<I>;
     if constexpr (detail::block_predicate<I, P> && detail::can_compress<T>) {
-        if (detail::use_lanes(first, last)) {
-            const auto n = static_cast<std::size_t>(last - first);
-            if (n <= 2 * detail::width<T>) return first + detail::partition_short(first, n, pred);
-            std::unique_ptr<T[]> rejected(new (std::nothrow) T[n]);
-            if (rejected) {
-                T* p = std::to_address(first);
-                // The accepted stream never overwrites a future input.
-                std::size_t k;
-                if constexpr (detail::bound_comparison<I, P>) k = detail::split_copy(p, n, p, rejected.get(), pred);
-                else k = detail::split_blocks(first, n, p, rejected.get(), pred);
-                std::copy_n(rejected.get(), n - k, p + k);
-                return first + k;
-            }
-        }
+        if (detail::use_lanes(first, last)) return detail::stable_partition_any(first, last, std::move(pred));
     }
 #endif
     return std::stable_partition(first, last, pred);

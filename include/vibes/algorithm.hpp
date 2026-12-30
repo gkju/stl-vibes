@@ -6,6 +6,7 @@
 #include "detail/selection.hpp"
 #include "detail/bit_vector.hpp"
 #include "detail/extremes.hpp"
+#include "detail/failure.hpp"
 #include "detail/keys.hpp"
 #include "detail/predicate.hpp"
 
@@ -28,23 +29,6 @@ bool aliases(const K& value, T* dest, std::size_t n) {
                         reinterpret_cast<std::uintptr_t>(dest);
     return offset / sizeof(T) < n;
 }
-
-template<class T>
-std::size_t last_equal(const T* p, std::size_t n, T value) {
-    const auto needle = broadcast(value);
-    std::size_t i = n;
-    while (i >= width<T>) {
-        i -= width<T>;
-        const bits hits = matches<T>(_mm512_loadu_si512(p + i), needle);
-        if (hits) return i + 63 - std::countl_zero(hits);
-    }
-    if (i) {
-        const auto live = active(i);
-        const bits hits = live & matches<T>(load_tail(p, live), needle);
-        if (hits) return 63 - std::countl_zero(hits);
-    }
-    return n;
-}
 #endif
 
 template<bool Invert, class I, class P>
@@ -55,9 +39,9 @@ constexpr I search_if(I first, I last, P pred) {
             return first + scan<Invert>(std::to_address(first), last - first, pred);
     }
 #endif
-    for (; first != last; ++first)
-        if (static_cast<bool>(pred(*first)) != Invert) break;
-    return first;
+    // The host's loop is unrolled, and up to twice as fast as a plain one.
+    if constexpr (Invert) return std::find_if_not(first, last, std::move(pred));
+    else return std::find_if(first, last, std::move(pred));
 }
 
 } // namespace detail
@@ -82,13 +66,15 @@ constexpr I find(I first, I last, const T& value) {
         }
     }
 #endif
+    if constexpr (detail::bit_range<I> && std::is_arithmetic_v<T>) {
+        if (value != false && value != true) return last; // libc++ would search for true.
 #if VIBES_BIT_VECTOR
-    if constexpr (detail::bit_range<I> && std::integral<T>) {
-        if (!std::is_constant_evaluated()) {
-            if (value != false && value != true) return last;
-            return detail::find_bit(first, last, value != false);
-        }
+        if (!std::is_constant_evaluated()) return detail::find_bit(first, last, value != false);
+#endif
     }
+#ifdef _LIBCPP_VERSION
+    else if constexpr (detail::value_beside_bits<I, T>)
+        return std::find_if(first, last, [&value](const auto& x) -> bool { return x == value; });
 #endif
     return std::find(first, last, value);
 }
@@ -147,14 +133,18 @@ constexpr std::iter_difference_t<I> count(I first, I last, const T& value) {
         }
     }
 #endif
+    if constexpr (detail::bit_range<I> && std::is_arithmetic_v<T>) {
+        if (value != false && value != true) return 0;
 #if VIBES_BIT_VECTOR
-    if constexpr (detail::bit_range<I> && std::integral<T>) {
         if (!std::is_constant_evaluated()) {
-            if (value != false && value != true) return 0;
             const auto ones = detail::count_ones(first, last);
             return value ? ones : (last - first) - ones;
         }
+#endif
     }
+#ifdef _LIBCPP_VERSION
+    else if constexpr (detail::value_beside_bits<I, T>)
+        return std::count_if(first, last, [&value](const auto& x) -> bool { return x == value; });
 #endif
     return std::count(first, last, value);
 }
@@ -212,6 +202,10 @@ constexpr bool equal(I first, I last, J second) {
         if (!std::is_constant_evaluated()) return detail::same_bits(first, last, second);
     }
 #endif
+#if VIBES_WRONG_BIT_EQUAL
+    if constexpr (detail::bit_range<I> && detail::bit_range<J>)
+        return std::equal(first, last, second, [](bool a, bool b) { return a == b; });
+#endif
     return std::equal(first, last, second);
 }
 
@@ -224,11 +218,17 @@ constexpr bool equal(I first, I last, J second, J end) {
 
 template<class I, class J, class P>
 constexpr bool equal(I a, I b, J c, P pred) {
+#if VIBES_WRONG_BIT_EQUAL
+    if constexpr (detail::bit_range<I> && detail::bit_range<J>) return std::equal(a, b, c, detail::other_type(pred));
+#endif
     return std::equal(a, b, c, pred);
 }
 
 template<class I, class J, class P>
 constexpr bool equal(I a, I b, J c, J d, P pred) {
+#if VIBES_WRONG_BIT_EQUAL
+    if constexpr (detail::bit_range<I> && detail::bit_range<J>) return std::equal(a, b, c, d, detail::other_type(pred));
+#endif
     return std::equal(a, b, c, d, pred);
 }
 
@@ -288,15 +288,9 @@ constexpr std::pair<I, I> minmax_element(I first, I last, C comp = {}) {
             using T = std::iter_value_t<I>;
             constexpr bool down = detail::sorting::sorts_down<C, T>;
             const auto p = std::to_address(first);
-            const auto n = static_cast<std::size_t>(last - first);
             if (detail::is_number(*p)) {
-                if (n <= 64) {
-                    const auto [i, j] = detail::extreme_indices_short<down>(p, n);
-                    return {first + static_cast<std::iter_difference_t<I>>(i), first + static_cast<std::iter_difference_t<I>>(j)};
-                }
-                // The first smallest and the last largest, as the standard asks.
-                const auto [lo, hi] = detail::extreme_values<down>(p, n);
-                return {vibes::find(first, last, lo), first + detail::last_equal(p, n, hi)};
+                const auto [i, j] = detail::extreme_indices<down>(p, static_cast<std::size_t>(last - first));
+                return {first + static_cast<std::iter_difference_t<I>>(i), first + static_cast<std::iter_difference_t<I>>(j)};
             }
         }
     }
@@ -384,6 +378,10 @@ constexpr I remove(I first, I last, const T& value) {
         }
     }
 #endif
+#ifdef _LIBCPP_VERSION
+    if constexpr (detail::value_beside_bits<I, T>)
+        return std::remove_if(first, last, [&value](const auto& x) -> bool { return x == value; });
+#endif
     return std::remove(first, last, value);
 }
 
@@ -424,7 +422,7 @@ constexpr void replace_if(I first, I last, P pred, const T& value) {
 #if VIBES_AVX512
     // Compilers do as well on 32 and 64 bits, and better on short ranges.
     if constexpr (detail::bound_comparison<I, P> && std::same_as<T, std::iter_value_t<I>> && sizeof(T) < 4) {
-        if (detail::use_lanes(first, last) &&
+        if (detail::use_lanes(first, last, detail::output_start) &&
             !detail::aliases(value, std::to_address(first), last - first))
             return detail::replace_matches(std::to_address(first), last - first, pred, value);
     }
@@ -439,7 +437,7 @@ constexpr void replace(I first, I last, const T& before, const T& after) {
     if constexpr (detail::keyed_range<I, T> && !(std::same_as<T, std::iter_value_t<I>> && sizeof(T) >= 4)) {
         // The new value is converted once. Both may live inside the range.
         std::iter_value_t<I> key;
-        if (detail::use_lanes(first, last) &&
+        if (detail::use_lanes(first, last, detail::output_start) &&
             !detail::aliases(before, std::to_address(first), last - first) &&
             !detail::aliases(after, std::to_address(first), last - first)) {
             if (detail::exact_key(before, key))
@@ -461,11 +459,10 @@ constexpr O copy(I first, I last, O out) {
 template<class I, class T>
 constexpr void fill(I first, I last, const T& value) {
 #if VIBES_AVX512
-    if constexpr (detail::lane_range<I> && std::same_as<T, std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last)) {
-            detail::generate_blocks<false>(std::to_address(first), last - first, value);
-            return;
-        }
+    // Compilers use half as wide vectors unless told not to. Bytes go to memset().
+    if constexpr (detail::lane_range<I> && std::same_as<T, std::iter_value_t<I>> && sizeof(T) > 1) {
+        if (detail::use_lanes(first, last, detail::fill_start<T>))
+            return detail::fill_blocks(std::to_address(first), last - first, value);
     }
 #endif
     std::fill(first, last, value);
@@ -481,14 +478,14 @@ template<class I, class O, class F>
 constexpr O transform(I first, I last, O out, F f) {
 #if VIBES_AVX512
     if constexpr (detail::same_lanes<I, O> && detail::unary_operation<std::iter_value_t<I>, F>) {
-        if (detail::use_lanes(first, last) &&
+        if (detail::use_lanes(first, last, detail::output_start) &&
             !detail::writes_ahead(std::to_address(first), std::to_address(out), last - first)) {
             detail::transform_blocks<std::iter_value_t<I>, F>(std::to_address(first), std::to_address(out), last - first);
             return out + (last - first);
         }
     }
 #endif
-    for (; first != last; ++first, ++out) *out = f(*first);
+    for (; first != last; ++first, (void)++out) *out = f(*first);
     return out;
 }
 
@@ -497,7 +494,7 @@ constexpr O transform(I first, I last, J second, O out, F f) {
 #if VIBES_AVX512
     if constexpr (detail::same_lanes<I, J> && detail::same_lanes<I, O> &&
                   detail::lane_operation<std::iter_value_t<I>, F>) {
-        if (detail::use_lanes(first, last)) {
+        if (detail::use_lanes(first, last, detail::output_start)) {
             const auto n = last - first;
             auto* p = std::to_address(out);
             if (!detail::writes_ahead(std::to_address(first), p, n) &&
@@ -509,7 +506,7 @@ constexpr O transform(I first, I last, J second, O out, F f) {
         }
     }
 #endif
-    for (; first != last; ++first, ++second, ++out) *out = f(*first, *second);
+    for (; first != last; ++first, (void)++second, (void)++out) *out = f(*first, *second);
     return out;
 }
 
@@ -589,7 +586,7 @@ constexpr O replace_copy_if(I first, I last, O out, P pred, const T& value) {
 #if VIBES_AVX512
     if constexpr (detail::same_lanes<I, O> && detail::bound_comparison<I, P> &&
                   std::same_as<T, std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last) && !detail::aliases(value, std::to_address(out), last - first)) {
+        if (detail::use_lanes(first, last, detail::output_start) && !detail::aliases(value, std::to_address(out), last - first)) {
             detail::replace_to(std::to_address(first), last - first, std::to_address(out), pred, value);
             return out + (last - first);
         }
@@ -602,7 +599,7 @@ template<class I, class O, class T>
 constexpr O replace_copy(I first, I last, O out, const T& before, const T& after) {
 #if VIBES_AVX512
     if constexpr (detail::same_lanes<I, O> && std::same_as<T, std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last) && !detail::aliases(before, std::to_address(out), last - first))
+        if (detail::use_lanes(first, last, detail::output_start) && !detail::aliases(before, std::to_address(out), last - first))
             return vibes::replace_copy_if(first, last, out, equal_to{before}, after);
     }
 #endif
@@ -723,7 +720,7 @@ constexpr O rotate_copy(I first, I middle, I last, O out) {
 }
 
 template<class I, class J, class C = std::compare_three_way>
-constexpr auto lexicographical_compare_three_way(I a, I ae, J b, J be, C comp = {}) {
+constexpr auto lexicographical_compare_three_way(I a, I ae, J b, J be, C comp = {}) -> decltype(comp(*a, *b)) {
     if constexpr (detail::same_lanes<I, J> && std::same_as<C, std::compare_three_way>) {
         // An unordered pair differs from an equal one, so here NaN does decide.
         using result = decltype(comp(*a, *b));
@@ -779,7 +776,7 @@ constexpr I shift_right(I first, I last, std::iter_difference_t<I> n) {
     return std::shift_right(first, last, n);
 }
 
-// Delegate the host's scheduling and exception rules for explicit policies.
+// The host does the scheduling for explicit policies.
 // Constrain the leading argument so the iterator overloads remain unambiguous.
 #if defined(__cpp_lib_execution)
 #define VIBES_POLICY_OVERLOAD(name) \
@@ -787,7 +784,7 @@ constexpr I shift_right(I first, I last, std::iter_difference_t<I> n) {
         requires std::is_execution_policy_v<std::remove_cvref_t<Policy>> \
     auto name(Policy&& policy, Args&&... args) \
         -> decltype(std::name(std::forward<Policy>(policy), std::forward<Args>(args)...)) { \
-        return std::name(std::forward<Policy>(policy), std::forward<Args>(args)...); \
+        return detail::or_terminate([&]() -> decltype(auto) { return std::name(std::forward<Policy>(policy), std::forward<Args>(args)...); }); \
     }
 
 VIBES_POLICY_OVERLOAD(adjacent_find)

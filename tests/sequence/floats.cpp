@@ -44,6 +44,14 @@ void extremes(const std::vector<T>& v, bool numbers, C comp) {
     if (numbers) CHECK(vibes::minmax_element(a, b, comp) == std::minmax_element(a, b, comp));
 }
 
+// Compare a set operation or merge on a and b with std, bit by bit.
+#define CHECK_SET(name) do { \
+        std::vector<T> got(a.size() + b.size() + 16, T{7}), want(got); \
+        const auto x = vibes::name(a.begin(), a.end(), b.begin(), b.end(), got.begin(), comp); \
+        const auto y = std::name(a.begin(), a.end(), b.begin(), b.end(), want.begin(), comp); \
+        CHECK(x - got.begin() == y - want.begin() && same_bits(got, want)); \
+    } while (false)
+
 template<class T, class C>
 void sorted(std::mt19937& rng, int n, kind k, C comp) {
     auto a = values<T>(rng, n, k), b = values<T>(rng, static_cast<int>(rng() % (n + 9)), k);
@@ -59,18 +67,11 @@ void sorted(std::mt19937& rng, int n, kind k, C comp) {
         b.erase(std::unique(b.begin(), b.end()), b.end());
     }
     const auto i = a.begin(), e = a.end(), j = b.begin(), f = b.end();
-#define CHECK_SET(name) do { \
-        std::vector<T> got(a.size() + b.size(), T{7}), want(got); \
-        const auto x = vibes::name(i, e, j, f, got.begin(), comp); \
-        const auto y = std::name(i, e, j, f, want.begin(), comp); \
-        CHECK(x - got.begin() == y - want.begin() && same_bits(got, want)); \
-    } while (false)
     CHECK_SET(merge);
     CHECK_SET(set_union);
     CHECK_SET(set_intersection);
     CHECK_SET(set_difference);
     CHECK_SET(set_symmetric_difference);
-#undef CHECK_SET
     CHECK(vibes::includes(i, e, j, f, comp) == std::includes(i, e, j, f, comp));
     std::vector<T> part;
     for (auto x : a) if (rng() % 3) part.push_back(rng() % 2 ? x : x + T{0});
@@ -176,6 +177,52 @@ void sums(std::mt19937& rng, int n) {
 }
 
 #if VIBES_SORT_AVX512
+// NaN put into sorted ranges. The standard promises nothing for them, but std goes through
+// both ranges in a fixed way, and programs shouldn't get another answer from us.
+template<class T, class C>
+void sets_with_nan(std::mt19937& rng, C comp) {
+    const auto nan = std::numeric_limits<T>::quiet_NaN(), infinity = std::numeric_limits<T>::infinity();
+    const auto keys = [&](std::size_t most) {
+        std::vector<T> v(rng() % most);
+        // Few different values bring repeated keys and ranges without zeros or of one sign.
+        const int span = rng() % 3 ? 100'000 : 1 + static_cast<int>(rng() % 40);
+        const int least = rng() % 3 ? -span / 2 : rng() % 2 ? 1 : -span;
+        for (T& x : v) {
+            x = static_cast<T>(least + static_cast<int>(rng() % span)) / 4;
+            if (least < 0 && rng() % 50 == 0) x = rng() % 2 ? T{0} : -T{0};
+            if (rng() % 100 == 0) x = rng() % 2 ? infinity : -infinity;
+        }
+        std::sort(v.begin(), v.end(), comp);
+        return v;
+    };
+    const auto add_nan = [&](std::vector<T>& v) {
+        const auto one_in = rng() % 8 == 0 ? 1 : rng() % 2 ? 1 + rng() % 30 : 1 + rng() % (v.size() + 1);
+        for (T& x : v) if (rng() % one_in == 0) x = rng() % 2 ? nan : -nan;
+    };
+    for (int i = 0; i < 6000; ++i) {
+        const std::size_t most = i % 20 ? 200 : 5000;
+        auto a = keys(most), b = keys(most);
+        if (rng() % 4 == 0) {
+            b.clear();
+            for (T x : a) if (rng() % 3) b.push_back(x);
+        }
+        if (rng() % 4) add_nan(a);
+        if (rng() % 4) add_nan(b);
+        CHECK_SET(set_union);
+#ifdef _LIBCPP_VERSION
+        // libc++ jumps ahead in this one, so what it finds past a NaN depends on where it starts. We start it
+        // at the first NaN.
+        const auto is_nan = [](T x) { return x != x; };
+        if (std::none_of(a.begin(), a.end(), is_nan) && std::none_of(b.begin(), b.end(), is_nan))
+#endif
+        CHECK_SET(set_intersection);
+        CHECK_SET(set_difference);
+        CHECK_SET(set_symmetric_difference);
+        CHECK(vibes::includes(a.begin(), a.end(), b.begin(), b.end(), comp) ==
+              std::includes(a.begin(), a.end(), b.begin(), b.end(), comp));
+    }
+}
+
 template<class T>
 void nan_loses_no_keys() {
     std::mt19937_64 rng(78);
@@ -195,10 +242,12 @@ void nan_loses_no_keys() {
 
 template<class T>
 void check() {
+    std::mt19937 rng(77);
 #if VIBES_SORT_AVX512
     nan_loses_no_keys<T>();
+    sets_with_nan<T>(rng, std::less<>{});
+    sets_with_nan<T>(rng, std::greater<>{});
 #endif
-    std::mt19937 rng(77);
     auto sizes = test_sizes<T>();
     for (int n : {4095, 4096, 4097, 9001}) sizes.push_back(n);
     for (int n : sizes) {

@@ -2,6 +2,7 @@
 
 #include "checked.hpp"
 #include "failure.hpp"
+#include "nodes.hpp"
 #include "quiet.hpp"
 
 #include <algorithm>
@@ -74,8 +75,8 @@ enum class direction { unknown, up, down };
 
 template<class C, class K>
 constexpr direction direction_of =
-    std::is_same_v<C, std::less<K>> || std::is_same_v<C, std::less<>> || std::is_same_v<C, std::ranges::less> ? direction::up
-    : std::is_same_v<C, std::greater<K>> || std::is_same_v<C, std::greater<>> || std::is_same_v<C, std::ranges::greater> ? direction::down
+    std::is_same_v<C, std::less<K>> || std::is_same_v<C, std::less<const K>> || std::is_same_v<C, std::less<>> || std::is_same_v<C, std::ranges::less> ? direction::up
+    : std::is_same_v<C, std::greater<K>> || std::is_same_v<C, std::greater<const K>> || std::is_same_v<C, std::greater<>> || std::is_same_v<C, std::ranges::greater> ? direction::down
     : direction::unknown;
 
 template<class K> constexpr bool is_text = false;
@@ -293,11 +294,11 @@ struct cells {
             return;
         }
 #endif
-        if constexpr (std::is_trivially_copyable_v<S>) std::memmove(at + from + d, at + from, bytes(last - from));
+        if constexpr (std::is_trivially_copyable_v<S>) std::memmove(static_cast<void*>(at + from + d), at + from, bytes(last - from));
         else for (int i = last - 1; i >= from; --i) relocate(at + i + d, at + i);
     }
     void move_down(int from, int last, int d) noexcept {
-        if constexpr (std::is_trivially_copyable_v<S>) std::memmove(at + from - d, at + from, bytes(last - from));
+        if constexpr (std::is_trivially_copyable_v<S>) std::memmove(static_cast<void*>(at + from - d), at + from, bytes(last - from));
         else for (int i = from; i < last; ++i) relocate(at + i - d, at + i);
     }
     // The same as move_down(). It is faster if from changes from call to call,
@@ -312,7 +313,7 @@ struct cells {
         move_down(from, last, d);
     }
     void take(int to, cells& o, int from, int n) noexcept {
-        if constexpr (std::is_trivially_copyable_v<S>) std::memcpy(at + to, o.at + from, bytes(n));
+        if constexpr (std::is_trivially_copyable_v<S>) std::memcpy(static_cast<void*>(at + to), o.at + from, bytes(n));
         else for (int i = 0; i < n; ++i) relocate(at + to + i, o.at + from + i);
     }
     void take_one(int to, cells& o, int from) noexcept { relocate(at + to, o.at + from); }
@@ -801,6 +802,27 @@ public:
 
 struct free_place { free_place* next; };
 
+// Memory for one element that can move to another container, see nodes.hpp.
+template<class T>
+struct lone {
+    template<class A> using rebound = typename std::allocator_traits<A>::template rebind_alloc<T>;
+    template<class A>
+    static void* allocate(const A& alloc) {
+        rebound<A> a(alloc);
+        return std::to_address(std::allocator_traits<rebound<A>>::allocate(a, 1));
+    }
+    template<class A>
+    static void deallocate(const A& alloc, void* p) noexcept {
+        rebound<A> a(alloc);
+        using traits = std::allocator_traits<rebound<A>>;
+        traits::deallocate(a, std::pointer_traits<typename traits::pointer>::pointer_to(*static_cast<T*>(p)), 1);
+    }
+    template<class A>
+    VIBES_RARE static void deallocate_all(const A& alloc, free_place* list) noexcept {
+        while (list) deallocate(alloc, std::exchange(list, list->next));
+    }
+};
+
 // Raw memory for elements that must never move.
 template<class T>
 class element_pool {
@@ -814,7 +836,8 @@ public:
     template<class A>
     void reserve_all(const A& alloc, std::size_t n) { blocks_.grow(alloc, n); }
     template<class A>
-    void reserve(const A& alloc) { if (!free_ && !blocks_.left()) [[unlikely]] blocks_.grow(alloc, 1); }
+    void reserve(const A& alloc) { if (used_up()) [[unlikely]] blocks_.grow(alloc, 1); }
+    bool used_up() const noexcept { return !free_ && !blocks_.left(); }
     void* take() noexcept { return free_ ? std::exchange(free_, free_->next) : blocks_.take(); }
     void give(void* p) noexcept { free_ = ::new (p) free_slot{free_}; }
     template<class A>
@@ -822,6 +845,9 @@ public:
         blocks_.release(alloc);
         free_ = nullptr;
     }
+    // For elements that were allocated one by one.
+    free_place* all_free() noexcept { return std::exchange(free_, nullptr); }
+    free_place* one_free() noexcept { return free_ ? std::exchange(free_, free_->next) : nullptr; }
 };
 
 // The blocks of a pinned container without a tree. Each has, in this order, the
@@ -860,6 +886,22 @@ struct few_layout {
     static std::uintptr_t before(void* b) noexcept { return *static_cast<std::uintptr_t*>(b); }
     static void* block_before(void* b) noexcept { return reinterpret_cast<void*>(before(b) & ~std::uintptr_t{7}); }
     static int room_before(void* b) noexcept { return before(b) ? rooms[before(b) & 7] : 0; }
+    // If every element has memory of its own, see nodes.hpp, blocks have only the lists, and what was before them is
+    // at their end. They start with the address of the functions for that, which the last of the rooms marks, because
+    // it is never the one before.
+    static constexpr std::uintptr_t mark = 7;
+    // made counts the elements that have memory: those in the list, the free ones, and those that are being made
+    // or destroyed meanwhile. There are never more than cells, so each of them can be listed.
+    struct earlier { void* block; int room, made; };
+    static bool alone(void* b) noexcept { return (before(b) & mark) == mark; }
+    static const void* code_of(void* b) noexcept { return reinterpret_cast<const void*>(before(b) - mark); }
+    static constexpr std::size_t earlier_at(int room) noexcept { return round(places_at(room), alignof(earlier)); }
+    static earlier& earlier_of(void* b, int room) noexcept { return *reinterpret_cast<earlier*>(bytes(b) + earlier_at(room)); }
+    template<class A>
+    static void* allocate_alone(const A& alloc, int room) { return memory::allocate(alloc, earlier_at(room) + sizeof(earlier)).aligned(); }
+    static memory alone_block(void* b, int room) noexcept {
+        return {static_cast<typename memory::unit*>(b), round(earlier_at(room) + sizeof(earlier), align) / align};
+    }
     // What elements remember as their home: the block, and in the low bits that it is
     // one, with the length of its list as far as a search needs it.
     static void* tag(void* b, int room) noexcept { return bytes(b) + 2 + (room < 8 ? 0 : room == 8 ? 1 : room == 16 ? 4 : 5); }
@@ -905,6 +947,12 @@ struct few_layout {
         for (int i = 1; i < places; ++i, place += sizeof(element)) ::new (static_cast<void*>(place)) free_place{reinterpret_cast<free_place*>(place + sizeof(element))};
         ::new (static_cast<void*>(place)) free_place{nullptr};
     }
+    static void fill_alone(void* b, int room, void* old, int old_room, const void* code) noexcept {
+        ::new (b) std::uintptr_t(reinterpret_cast<std::uintptr_t>(code) | mark);
+        ::new (static_cast<void*>(&earlier_of(b, room))) earlier{old, old_room, old ? earlier_of(old, old_room).made : 0};
+    }
+
+    static void* place(void* b, int room, int i) noexcept { return bytes(b) + places_at(room) + sizeof(element) * static_cast<std::size_t>(i); }
 
     static void copy_keys(slot* to, const slot* from, int n) noexcept {
         if constexpr (has_keys) std::uninitialized_copy_n(from, n, to);
@@ -940,11 +988,18 @@ struct row_layout {
     static constexpr std::size_t size(int room) noexcept { return round(mapped_at(room) + (with_mapped ? sizeof(Mapped) * static_cast<std::size_t>(room) : 0), align); }
 
     // At least n, and what else fits in the block malloc() uses for that many.
-    static constexpr int room_for(int n) noexcept {
+    static constexpr int room_for(int n) noexcept { return rooms.of[n]; }
+    static constexpr int fitting(int n) noexcept {
         const std::size_t usable = std::max<std::size_t>(24, round(size(n) + 8, 16) - 8);
         while (n < limit && size(n + 1) <= usable) ++n;
         return n;
     }
+    struct table { std::uint8_t of[limit + 1]; };
+    static constexpr table rooms = [] {
+        table t{};
+        for (int n = 1; n <= limit; ++n) t.of[n] = static_cast<std::uint8_t>(fitting(n));
+        return t;
+    }();
     static constexpr int first_room = room_for(size(1) > 64 ? 1 : 2);
     static int room_after(int n) noexcept { return n == 0 ? first_room : n >= limit * 3 / 4 ? limit : room_for(std::min(2 * n, limit)); }
 

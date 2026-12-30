@@ -169,6 +169,32 @@ std::pair<std::size_t, std::size_t> extreme_indices_short(const T* p, std::size_
     return {std::countr_zero(lo), 63 - std::countl_zero(hi)};
 }
 
+template<class T>
+std::size_t last_equal(const T* p, std::size_t n, T value) {
+    const auto needle = broadcast(value);
+    std::size_t i = n;
+    while (i >= width<T>) {
+        i -= width<T>;
+        const bits hits = matches<T>(_mm512_loadu_si512(p + i), needle);
+        if (hits) return i + 63 - std::countl_zero(hits);
+    }
+    if (i) {
+        const auto live = active(i);
+        const bits hits = live & matches<T>(load_tail(p, live), needle);
+        if (hits) return 63 - std::countl_zero(hits);
+    }
+    return n;
+}
+
+// First smallest and last largest, as the standard asks. In a function of its own, so
+// that ranges too short for it don't pay for its frame.
+template<bool Down, class T>
+VIBES_SORT_APART std::pair<std::size_t, std::size_t> extreme_indices(const T* p, std::size_t n) {
+    if (n <= 64) return extreme_indices_short<Down>(p, n);
+    const auto [lo, hi] = extreme_values<Down>(p, n);
+    return {scan<false>(p, n, equal_to{lo}), last_equal(p, n, hi)};
+}
+
 // Lanes that compare unequal and are not NaN.
 template<class T>
 bits ordered_unequal(__m512i a, __m512i b) {

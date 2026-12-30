@@ -410,6 +410,7 @@ void element_requirements() {
     vibes::fastmap<std::string, std::unique_ptr<int>> n; // Neither keys nor values are copied here.
     CHECK(n.emplace("a", std::make_unique<int>(1)).second && n.emplace(std::pair(std::string("b"), std::make_unique<int>(2))).second);
     CHECK(!n.emplace("b", nullptr).second && *n.at("b") == 2 && n.rbegin()->first == "b");
+    CHECK(std::as_const(n).rbegin()->first == "b" && std::as_const(n).crend() == n.crend());
     std::map<int, int> from{{1, 2}, {3, 4}};
     vibes::fastmap<int, int> to;
     std::copy(from.begin(), from.end(), std::inserter(to, to.end()));
@@ -459,6 +460,19 @@ static_assert(std::is_convertible_v<vibes::found<int>, vibes::found<const int>> 
 
 } // namespace
 
+// Splitting nodes copies keys, but must not assign them.
+struct fixed_key {
+    const int v;
+    friend bool operator<(const fixed_key& a, const fixed_key& b) { return a.v < b.v; }
+};
+void fixed_keys() {
+    vibes::fastset<fixed_key> s;
+    for (int i = 0; i < 20000; ++i) s.insert(fixed_key{i * 7919 % 20000});
+    int next = 0;
+    for (const fixed_key& k : s) CHECK(k.v == next++);
+    CHECK(next == 20000);
+}
+
 int main() {
     if constexpr (in_part(0)) {
         sets<int, std::less<int>>(1);
@@ -484,6 +498,7 @@ int main() {
         maps<pair_key, by_b_then_a>(4);
     }
     if constexpr (in_part(3)) {
+        fixed_keys();
         loops();
         nearby();
         exceptions();

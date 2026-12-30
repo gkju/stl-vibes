@@ -19,9 +19,9 @@ It needs Python 3, and GCC 13 or later or Clang 18 or later, with GCC's standard
 | --- | --- | --- |
 | `map`, `multimap`, `set`, `multiset` | [`vibes::map`](../../include/vibes/map.hpp) and so on | Elements stay where they are, and the order is the same |
 | `sort`, `find`, `count`, `min_element`, `accumulate` and [some others](../../shim/README.md#what-it-replaces) | Our kernels | For numbers in contiguous memory. Only on a CPU with AVX-512, checked when the program starts |
-| `unordered_map`, `unordered_set` | [`vibes::unordered_map`](../../include/vibes/unordered.hpp) and so on | Only with `--unordered`, as programs that walk through one see another order |
+| `unordered_map`, `unordered_multimap`, `unordered_set`, `unordered_multiset` | [`vibes::unordered_map`](../../include/vibes/unordered.hpp) and so on | Only with `--unordered`, as programs that walk through one see another order |
 
-Containers with an allocator of their own stay as they are, because ours ask an allocator for more than one node at a time. So do `unordered_multimap` and `unordered_multiset`, which we don't have. It never uses our `fast` types, whose elements may move. [`switch.py`](../README.md) does that where it can prove that it's safe, but it edits the code.
+Containers with an allocator of their own stay as they are, because ours ask an allocator for more than one node at a time. It never uses our `fast` types, whose elements may move. [`switch.py`](../README.md) does that where it can prove that it's safe, but it edits the code.
 
 ## Options
 
@@ -45,7 +45,6 @@ If one part of a program thinks `std::map` is ours and another thinks it's the o
 
 A program may also use something that ours don't have. That is a compile error, and the message names the option to use:
 
-- `extract`, `merge` and node handles
 - a `set` whose element type is still incomplete, as in `struct Node { std::set<Node> children; };`
 - code that isn't valid C++20, since every file is compiled as at least that
 
@@ -56,6 +55,7 @@ What no check sees: plugins loaded with `dlopen` that were built without us, a p
 - **C++20.** Files written for an older standard are compiled as C++20, and a few things mean something else there. `a == b` may call the operator with its sides swapped, `u8"x"` has another type, and code that checks `__cplusplus` takes another path. Build and test the project with `-std=c++20` first, without this command.
 - **Keys that are changed in place.** Our `map` and `set` keep copies of keys for searching. If a program changes a key inside the container, for example with `const_cast`, a search still finds the old one, even if the order stays the same.
 - **Orders that aren't valid**, such as `<=` or `double` keys with NaN. These are errors with `std` too, but the results differ.
+- **`-ffast-math`.** It makes the CPU treat numbers too small for full precision (denormals) as zero. Our sorts and merges move numbers with floating-point instructions, so they can turn them into zeros. `std` usually keeps them.
 - **Elements that insert into their own container** from their constructor, as in `cache.try_emplace(n, n)` whose element calls `cache.try_emplace(n - 1, n - 1)`. With `std` this works. With our `map` and `set` it corrupts memory, so use `--keep=map,set`.
 
 ## How it works

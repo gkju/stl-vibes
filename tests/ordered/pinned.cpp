@@ -202,6 +202,25 @@ void element_requirements() {
     CHECK(taken.size() == 1);
 }
 
+// Assigning a pair with a reference writes to what it refers to, and none can be made without
+// a value. Nodes copy such small keys. std copies elements, but never assigns them.
+template<class S>
+void keys_with_references() {
+    std::vector<int> cells(20000);
+    for (int i = 0; i < 20000; ++i) cells[i] = i;
+    const auto same = [&] { for (int i = 0; i < 20000; ++i) if (cells[i] != i) return false; return true; };
+    S s;
+    for (int i = 0; i < 20000; ++i) s.insert({cells[i * 7919 % 20000], i});
+    CHECK(s.size() == 20000 && same());
+    CHECK(S(s).size() == 20000);
+    for (int i = 0; i < 19990; ++i) s.erase(s.begin());
+    const S few = s; // From a tree.
+    const S again = few; // From the small form.
+    int next = 19990;
+    for (const auto& k : again) CHECK(&k.first == &cells[next++]);
+    CHECK(next == 20000 && same());
+}
+
 struct decade {
     using is_transparent = void;
     static int of(int k) { return k / 10; }
@@ -515,7 +534,7 @@ static_assert(std::bidirectional_iterator<vibes::set<int>::iterator>);
 static_assert(std::bidirectional_iterator<vibes::map<int, int>::iterator>);
 static_assert(std::is_same_v<decltype(*vibes::set<int>().begin()), const int&>);
 static_assert(std::is_same_v<decltype(*vibes::map<int, int>().begin()), std::pair<const int, int>&>);
-static_assert(!has_nodes<vibes::set<int>>);
+static_assert(has_nodes<vibes::set<int>> && has_nodes<vibes::map<int, int>>);
 static_assert(std::is_nothrow_move_constructible_v<vibes::set<int>> && std::is_nothrow_move_constructible_v<vibes::map<int, int>>);
 static_assert(std::is_convertible_v<vibes::map<int, int>::iterator, vibes::map<int, int>::const_iterator>);
 static_assert(!std::is_convertible_v<vibes::map<int, int>::const_iterator, vibes::map<int, int>::iterator>);
@@ -550,6 +569,8 @@ int main() {
         drains();
         lifetimes();
         element_requirements();
+        keys_with_references<vibes::set<std::pair<int&, int>>>();
+        keys_with_references<vibes::multiset<std::pair<int&, int>>>();
         transparent();
         exceptions();
         allocators();

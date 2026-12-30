@@ -6,12 +6,16 @@
 namespace vibes::ranges {
 namespace impl {
 
-// Check the host constraints and result type for every call. Use a classic
-// kernel only for a common contiguous range with the same result, or with Bits for
-// a whole vector<bool>. Projections,
-// non-common sentinels, and temporary ranges needing dangling stay with the host.
+// Use a classic kernel only for a common contiguous range with the same result, or with
+// Bits for a whole vector<bool>. Projections, non-common sentinels, and temporary ranges
+// needing dangling stay with the host.
+//
+// The host's own overloads are inherited, so that braces work as in sort(v, {}, &T::name).
+// They are const and ours is not. The objects below aren't either, so ours is the better
+// match wherever it applies. That holds in constant expressions too, since nothing is read.
+// GCC would warn about each one that a program does not use.
 template<auto& Standard, auto Kernel, bool Middle = false, bool Bits = false>
-struct algorithm {
+struct algorithm : std::remove_cvref_t<decltype(Standard)> {
 private:
     template<class First, detail::lane_range I, class... A>
         requires std::same_as<std::remove_cvref_t<First>, I> && (!Middle && std::invocable<decltype(Kernel), I, I, A...>)
@@ -20,8 +24,8 @@ private:
     }
 
     // partial_sort and nth_element put the middle before the sentinel.
-    template<class First, detail::lane_range I, class... A>
-        requires Middle && std::same_as<std::remove_cvref_t<First>, I> &&
+    template<class First, class I, class... A>
+        requires Middle && (detail::lane_range<I> || (Bits && detail::bit_range<I>)) && std::same_as<std::remove_cvref_t<First>, I> &&
                  std::invocable<decltype(Kernel), I, I, I, A...>
     static constexpr auto run(First&& a, I middle, I b, A&&... args) {
         return Kernel(a, b, middle, std::forward<A>(args)...);
@@ -34,34 +38,44 @@ private:
         return Kernel(std::ranges::begin(r), std::ranges::end(r), std::forward<A>(args)...);
     }
 
-#if VIBES_BIT_VECTOR
+#ifdef _LIBCPP_VERSION
+    // Its own versions take 2 for true, see find. With any projection but std::identity they use a plain loop.
+    template<class First, class S, class T, class P = std::identity>
+        requires Bits && detail::bit_range<std::remove_cvref_t<First>>
+    static constexpr auto run(First&& a, S b, const T& x, P p = {}) {
+        if constexpr (std::same_as<std::remove_cvref_t<First>, S> && std::same_as<P, std::identity>) return Kernel(a, b, x);
+        else return Standard(a, b, x, std::ref(p));
+    }
+    template<std::ranges::range R, class T, class P = std::identity>
+        requires Bits && detail::bit_range<std::ranges::iterator_t<R>>
+    static constexpr auto run(R&& r, const T& x, P p = {}) {
+        return run(std::ranges::begin(r), std::ranges::end(r), x, std::move(p));
+    }
+#elif VIBES_BIT_VECTOR
     template<class R, class... A>
-        requires Bits && std::ranges::common_range<R> && detail::bit_range<std::ranges::iterator_t<R>>
+        requires Bits && std::ranges::common_range<R> && detail::bit_range<std::ranges::iterator_t<R>> &&
+                 std::invocable<decltype(Kernel), std::ranges::iterator_t<R>, std::ranges::iterator_t<R>, A...>
     static constexpr auto run(R&& r, A&&... args) {
         return Kernel(std::ranges::begin(r), std::ranges::end(r), std::forward<A>(args)...);
     }
 #endif
 
 public:
+    using std::remove_cvref_t<decltype(Standard)>::operator();
     template<class... A>
-        requires std::invocable<decltype(Standard), A...>
-    constexpr auto operator()(A&&... args) const -> std::invoke_result_t<decltype(Standard), A...> {
-        using result = std::invoke_result_t<decltype(Standard), A...>;
-        if constexpr (requires { { run(std::forward<A>(args)...) } -> std::same_as<result>; })
-            return run(std::forward<A>(args)...);
-        else
-            return Standard(std::forward<A>(args)...);
-    }
+        requires requires(A&&... args) { Standard(std::forward<A>(args)...); } &&
+                 requires(A&&... args) { { run(std::forward<A>(args)...) } -> std::same_as<std::invoke_result_t<decltype(Standard), A...>>; }
+    constexpr auto operator()(A&&... args) { return run(std::forward<A>(args)...); }
 };
 } // namespace impl
 
-inline constexpr impl::algorithm<std::ranges::find,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::find,
     [](auto a, auto b, const auto& x) { return vibes::find(a, b, x); }, false, true> find{};
-inline constexpr impl::algorithm<std::ranges::count,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::count,
     [](auto a, auto b, const auto& x) { return vibes::count(a, b, x); }, false, true> count{};
 
 #define VIBES_RANGE_PREDICATE(name, supported) \
-    inline constexpr impl::algorithm<std::ranges::name, \
+    [[maybe_unused]] inline constinit impl::algorithm<std::ranges::name, \
         []<class I, class P>(I a, I b, P p) requires detail::supported<I, P> { \
             return vibes::name(a, b, p); \
         }> name{};
@@ -77,7 +91,7 @@ VIBES_RANGE_PREDICATE(partition_point, bound_comparison)
 #undef VIBES_RANGE_PREDICATE
 
 #define VIBES_RANGE_DEFAULT(name) \
-    inline constexpr impl::algorithm<std::ranges::name, \
+    [[maybe_unused]] inline constinit impl::algorithm<std::ranges::name, \
         [](auto a, auto b) { return vibes::name(a, b); }> name{};
 
 VIBES_RANGE_DEFAULT(min_element)
@@ -89,7 +103,7 @@ VIBES_RANGE_DEFAULT(is_heap)
 VIBES_RANGE_DEFAULT(is_heap_until)
 #undef VIBES_RANGE_DEFAULT
 
-inline constexpr impl::algorithm<std::ranges::minmax_element,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::minmax_element,
     []<class I>(I a, I b) {
         auto [lo, hi] = vibes::minmax_element(a, b);
         return std::ranges::minmax_element_result<I>{lo, hi};
@@ -124,89 +138,92 @@ constexpr auto extremes(I a, I b) {
     }
 }
 
-// Braces do not deduce a forwarding reference.
-template<auto& Standard, class Base>
-struct takes_list : Base {
-    using Base::operator();
-    template<class T, class... A> requires std::invocable<decltype(Standard), std::initializer_list<T>, A...>
-    constexpr auto operator()(std::initializer_list<T> list, A... args) const {
-        return Base::operator()(list, std::move(args)...);
+// Braces do not deduce a forwarding reference. This calls Kernel itself, because calling the operator()
+// of its base crashes MSVC 19.52.
+template<auto& Standard, auto Kernel>
+struct takes_list : algorithm<Standard, Kernel> {
+    using algorithm<Standard, Kernel>::operator();
+    template<class T> requires std::invocable<decltype(Standard), std::initializer_list<T>>
+    constexpr auto operator()(std::initializer_list<T> list) {
+        if constexpr (detail::lane_range<const T*>) return Kernel(list.begin(), list.end());
+        else return Standard(list);
     }
 };
 } // namespace impl
 #define VIBES_RANGE_VALUE(name, part) \
-    inline constexpr impl::takes_list<std::ranges::name, impl::algorithm<std::ranges::name, \
-        [](auto a, auto b) { return impl::extremes<part>(a, b); }>> name{};
+    [[maybe_unused]] inline constinit impl::takes_list<std::ranges::name, \
+        [](auto a, auto b) { return impl::extremes<part>(a, b); }> name{};
 VIBES_RANGE_VALUE(min, 0)
 VIBES_RANGE_VALUE(max, 1)
 VIBES_RANGE_VALUE(minmax, 2)
 #undef VIBES_RANGE_VALUE
 
-inline constexpr impl::algorithm<std::ranges::lower_bound,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::lower_bound,
     [](auto a, auto b, const auto& key) { return vibes::lower_bound(a, b, key); }> lower_bound{};
-inline constexpr impl::algorithm<std::ranges::upper_bound,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::upper_bound,
     [](auto a, auto b, const auto& key) { return vibes::upper_bound(a, b, key); }> upper_bound{};
-inline constexpr impl::algorithm<std::ranges::equal_range,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::equal_range,
     [](auto a, auto b, const auto& key) {
         const auto [lo, hi] = vibes::equal_range(a, b, key);
         return std::ranges::subrange(lo, hi);
     }> equal_range{};
-inline constexpr impl::algorithm<std::ranges::binary_search,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::binary_search,
     [](auto a, auto b, const auto& key) { return vibes::binary_search(a, b, key); }> binary_search{};
 
-inline constexpr impl::algorithm<std::ranges::copy_if,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::copy_if,
     []<class I, class O, class P>(I a, I b, O out, P p)
         requires detail::block_predicate<I, P> && detail::same_lanes<I, O> {
         return std::ranges::copy_if_result<I, O>{b, vibes::copy_if(a, b, out, p)};
     }> copy_if{};
 
-inline constexpr impl::algorithm<std::ranges::remove_copy_if,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::remove_copy_if,
     []<class I, class O, class P>(I a, I b, O out, P p)
         requires detail::block_predicate<I, P> && detail::same_lanes<I, O> {
         return std::ranges::remove_copy_if_result<I, O>{b, vibes::remove_copy_if(a, b, out, p)};
     }> remove_copy_if{};
-inline constexpr impl::algorithm<std::ranges::remove_copy,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::remove_copy,
     []<class I, class O>(I a, I b, O out, const auto& x) requires detail::same_lanes<I, O> {
         return std::ranges::remove_copy_result<I, O>{b, vibes::remove_copy(a, b, out, x)};
     }> remove_copy{};
 
-inline constexpr impl::algorithm<std::ranges::replace,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::replace,
     []<class I, class T>(I a, I b, const T& x, const T& y) {
         vibes::replace(a, b, x, y);
         return b;
     }> replace{};
-inline constexpr impl::algorithm<std::ranges::replace_if,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::replace_if,
     []<class I, class P>(I a, I b, P p, const auto& x) requires detail::bound_comparison<I, P> {
         vibes::replace_if(a, b, p, x);
         return b;
     }> replace_if{};
-inline constexpr impl::algorithm<std::ranges::replace_copy,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::replace_copy,
     []<class I, class O, class T>(I a, I b, O out, const T& x, const T& y) requires detail::same_lanes<I, O> {
         return std::ranges::replace_copy_result<I, O>{b, vibes::replace_copy(a, b, out, x, y)};
     }> replace_copy{};
-inline constexpr impl::algorithm<std::ranges::replace_copy_if,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::replace_copy_if,
     []<class I, class O, class P>(I a, I b, O out, P p, const auto& x)
         requires detail::same_lanes<I, O> && detail::bound_comparison<I, P> {
         return std::ranges::replace_copy_if_result<I, O>{b, vibes::replace_copy_if(a, b, out, p, x)};
     }> replace_copy_if{};
-inline constexpr impl::algorithm<std::ranges::unique_copy,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::unique_copy,
     []<class I, class O>(I a, I b, O out) requires detail::same_lanes<I, O> {
         return std::ranges::unique_copy_result<I, O>{b, vibes::unique_copy(a, b, out)};
     }> unique_copy{};
-inline constexpr impl::algorithm<std::ranges::reverse_copy,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::reverse_copy,
     []<class I, class O>(I a, I b, O out) requires detail::same_lanes<I, O> {
         return std::ranges::reverse_copy_result<I, O>{b, vibes::reverse_copy(a, b, out)};
     }> reverse_copy{};
-inline constexpr impl::algorithm<std::ranges::inplace_merge,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::inplace_merge,
     []<class I>(I a, I b, I m) { vibes::inplace_merge(a, m, b); return b; }, true> inplace_merge{};
-inline constexpr impl::algorithm<std::ranges::rotate,
-    []<class I>(I a, I b, I m) { return std::ranges::subrange(vibes::rotate(a, m, b), b); }, true> rotate{};
-inline constexpr impl::algorithm<std::ranges::rotate_copy,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::rotate,
+    []<class I>(I a, I b, I m) { return std::ranges::subrange(vibes::rotate(a, m, b), b); },
+    true, VIBES_BIT_VECTOR> rotate{}; // That of libstdc++ loses a bit when it rotates by one.
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::rotate_copy,
     []<class I, class O>(I a, I b, I m, O out) requires detail::same_lanes<I, O> {
         return std::ranges::rotate_copy_result<I, O>{b, vibes::rotate_copy(a, m, b, out)};
     }, true> rotate_copy{};
 
-inline constexpr impl::algorithm<std::ranges::partition_copy,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::partition_copy,
     []<class I, class O, class J, class P>(I a, I b, O yes, J no, P p)
         requires detail::block_predicate<I, P> && detail::same_lanes<I, O> && detail::same_lanes<I, J> {
         auto [y, n] = vibes::partition_copy(a, b, yes, no, p);
@@ -214,7 +231,7 @@ inline constexpr impl::algorithm<std::ranges::partition_copy,
     }> partition_copy{};
 
 #define VIBES_RANGE_SPLIT(name) \
-    inline constexpr impl::algorithm<std::ranges::name, \
+    [[maybe_unused]] inline constinit impl::algorithm<std::ranges::name, \
         []<class I, class P>(I a, I b, P p) requires detail::block_predicate<I, P> { \
             return std::ranges::subrange(vibes::name(a, b, p), b); \
         }> name{};
@@ -224,26 +241,26 @@ VIBES_RANGE_SPLIT(stable_partition)
 VIBES_RANGE_SPLIT(remove_if)
 #undef VIBES_RANGE_SPLIT
 
-inline constexpr impl::algorithm<std::ranges::remove,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::remove,
     [](auto a, auto b, const auto& x) {
         return std::ranges::subrange(vibes::remove(a, b, x), b);
     }> remove{};
-inline constexpr impl::algorithm<std::ranges::unique,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::unique,
     [](auto a, auto b) { return std::ranges::subrange(vibes::unique(a, b), b); }> unique{};
-inline constexpr impl::algorithm<std::ranges::reverse,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::reverse,
     [](auto a, auto b) { vibes::reverse(a, b); return b; }> reverse{};
-inline constexpr impl::algorithm<std::ranges::fill,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::fill,
     [](auto a, auto b, const auto& x) { vibes::fill(a, b, x); return b; }> fill{};
-inline constexpr impl::algorithm<std::ranges::sort,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::sort,
     [](auto a, auto b) { vibes::sort(a, b); return b; }> sort{};
-inline constexpr impl::algorithm<std::ranges::stable_sort,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::stable_sort,
     [](auto a, auto b) { vibes::stable_sort(a, b); return b; }> stable_sort{};
-inline constexpr impl::algorithm<std::ranges::partial_sort,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::partial_sort,
     []<class I>(I a, I b, I middle) { vibes::partial_sort(a, middle, b); return b; }, true> partial_sort{};
-inline constexpr impl::algorithm<std::ranges::nth_element,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::nth_element,
     []<class I>(I a, I b, I nth) { vibes::nth_element(a, nth, b); return b; }, true> nth_element{};
 
-inline constexpr impl::algorithm<std::ranges::search_n,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::search_n,
     []<class I>(I a, I b, std::iter_difference_t<I> n, const auto& key) {
         auto i = vibes::search_n(a, b, n, key);
         return std::ranges::subrange(i, i == b || n <= 0 ? i : i + n);
@@ -268,35 +285,62 @@ struct two_inputs {
 };
 } // namespace impl
 
-inline constexpr impl::algorithm<std::ranges::search, impl::two_inputs<
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::search, impl::two_inputs<
     [](auto a, auto ae, auto b, auto be) {
         auto i = vibes::search(a, ae, b, be);
         return std::ranges::subrange(i, i == ae ? i : i + (be - b));
     }>{}> search{};
-inline constexpr impl::algorithm<std::ranges::find_end, impl::two_inputs<
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::find_end, impl::two_inputs<
     [](auto a, auto ae, auto b, auto be) {
         auto i = vibes::find_end(a, ae, b, be);
         return std::ranges::subrange(i, i == ae ? i : i + (be - b));
     }>{}> find_end{};
 
 #define VIBES_RANGE_BINARY(name) \
-    inline constexpr impl::algorithm<std::ranges::name, impl::two_inputs< \
+    [[maybe_unused]] inline constinit impl::algorithm<std::ranges::name, impl::two_inputs< \
         [](auto a, auto ae, auto b, auto be) { return vibes::name(a, ae, b, be); }>{}> name{};
 
 VIBES_RANGE_BINARY(find_first_of)
+#if VIBES_WRONG_BIT_EQUAL
+namespace impl {
+struct standard_equal {
+    template<class... A>
+        requires std::invocable<decltype(std::ranges::equal), A...>
+    constexpr bool operator()(A&&... args) const {
+        if constexpr (requires { bits(std::forward<A>(args)...); }) return bits(std::forward<A>(args)...);
+        else return std::ranges::equal(std::forward<A>(args)...);
+    }
+
+private:
+    template<detail::bit_range I, detail::bit_range J, class P = std::ranges::equal_to, class F = std::identity, class G = std::identity>
+    static constexpr bool bits(I a, I ae, J b, J be, P pred = {}, F f = {}, G g = {}) {
+        return std::ranges::equal(a, ae, b, be, detail::other_type(pred), std::ref(f), std::ref(g));
+    }
+    template<std::ranges::input_range R, std::ranges::input_range S, class P = std::ranges::equal_to, class F = std::identity, class G = std::identity>
+        requires detail::bit_range<std::ranges::iterator_t<R>> && detail::bit_range<std::ranges::iterator_t<S>>
+    static constexpr bool bits(R&& r, S&& s, P pred = {}, F f = {}, G g = {}) {
+        return std::ranges::equal(r, s, detail::other_type(pred), std::ref(f), std::ref(g));
+    }
+};
+inline constexpr standard_equal equal_with_right_bits{};
+} // namespace impl
+[[maybe_unused]] inline constinit impl::algorithm<impl::equal_with_right_bits, impl::two_inputs<
+    [](auto a, auto ae, auto b, auto be) { return vibes::equal(a, ae, b, be); }>{}> equal{};
+#else
 VIBES_RANGE_BINARY(equal)
+#endif
 VIBES_RANGE_BINARY(includes)
 VIBES_RANGE_BINARY(lexicographical_compare)
 #undef VIBES_RANGE_BINARY
 
-inline constexpr impl::algorithm<std::ranges::mismatch, impl::two_inputs<
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::mismatch, impl::two_inputs<
     []<class I, class J>(I a, I ae, J b, J be) {
         auto [x, y] = vibes::mismatch(a, ae, b, be);
         return std::ranges::mismatch_result<I, J>{x, y};
     }>{}> mismatch{};
 
 #define VIBES_RANGE_MERGE(name) \
-    inline constexpr impl::algorithm<std::ranges::name, impl::two_inputs< \
+    [[maybe_unused]] inline constinit impl::algorithm<std::ranges::name, impl::two_inputs< \
         []<class I, class J, class O>(I a, I ae, J b, J be, O out) requires detail::same_lanes<I, O> { \
             return std::ranges::name##_result<I, J, O>{ae, be, vibes::name(a, ae, b, be, out)}; \
         }>{}> name{};
@@ -307,17 +351,17 @@ VIBES_RANGE_MERGE(set_intersection)
 VIBES_RANGE_MERGE(set_symmetric_difference)
 #undef VIBES_RANGE_MERGE
 
-inline constexpr impl::algorithm<std::ranges::set_difference, impl::two_inputs<
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::set_difference, impl::two_inputs<
     []<class I, class J, class O>(I a, I ae, J b, J be, O out) requires detail::same_lanes<I, O> {
         return std::ranges::set_difference_result<I, O>{ae, vibes::set_difference(a, ae, b, be, out)};
     }>{}> set_difference{};
 
-inline constexpr impl::algorithm<std::ranges::swap_ranges, impl::two_inputs<
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::swap_ranges, impl::two_inputs<
     []<class I, class J>(I a, I ae, J b, J be) {
         const auto n = std::min<std::ptrdiff_t>(ae - a, be - b);
         return std::ranges::swap_ranges_result<I, J>{a + n, vibes::swap_ranges(a, a + n, b)};
     }>{}> swap_ranges{};
-inline constexpr impl::algorithm<std::ranges::partial_sort_copy, impl::two_inputs<
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::partial_sort_copy, impl::two_inputs<
     []<class I, class J>(I a, I ae, J b, J be) {
         return std::ranges::partial_sort_copy_result<I, J>{ae, vibes::partial_sort_copy(a, ae, b, be)};
     }>{}> partial_sort_copy{};
@@ -340,7 +384,7 @@ struct transform : binary_transform {
     }
 };
 } // namespace impl
-inline constexpr impl::algorithm<std::ranges::transform, impl::transform{}> transform{};
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::transform, impl::transform{}> transform{};
 
 // Preserve host result types, including borrowed iterators and conversions.
 using std::ranges::binary_transform_result;
@@ -402,13 +446,13 @@ using std::ranges::unary_transform_result;
 using std::ranges::unique_copy_result;
 
 #ifdef __cpp_lib_ranges_contains
-inline constexpr impl::algorithm<std::ranges::contains,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::contains,
     [](auto a, auto b, const auto& x) { return vibes::find(a, b, x) != b; }, false, true> contains{};
-inline constexpr impl::algorithm<std::ranges::contains_subrange, impl::two_inputs<
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::contains_subrange, impl::two_inputs<
     [](auto a, auto ae, auto b, auto be) { return b == be || vibes::search(a, ae, b, be) != ae; }>{}> contains_subrange{};
 #endif
 #ifdef __cpp_lib_ranges_find_last
-inline constexpr impl::algorithm<std::ranges::find_last,
+[[maybe_unused]] inline constinit impl::algorithm<std::ranges::find_last,
     []<class I>(I a, I b, const auto& x) {
         const auto rend = std::reverse_iterator(a);
         const auto i = vibes::find(std::reverse_iterator(b), rend, x);
@@ -429,11 +473,11 @@ using std::ranges::fold_right_last;
 using std::ranges::in_value_result;
 #endif
 #if __cplusplus > 202002L || (defined(_MSVC_LANG) && _MSVC_LANG > 202002L)
-#ifdef __cpp_lib_ranges_starts_ends_with
+#if defined(__cpp_lib_ranges_starts_ends_with) && !VIBES_WRONG_BIT_EQUAL
 using std::ranges::starts_with;
 using std::ranges::ends_with;
 #else
-// The C++23 prefix/suffix operations are still missing on some hosts.
+// The C++23 prefix/suffix operations are still missing on some hosts, and the suffix is wrong for bits where equal is.
 // A suffix needs the lengths, so a single-pass source must be sized.
 namespace impl {
 template<bool Suffix>

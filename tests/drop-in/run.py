@@ -44,6 +44,8 @@ for cxx in COMPILERS:
         expect(name, both(lambda: run(*TOOL, *flags, cxx, "-O1", *([] if "--native" in flags else ["-Wall", "-Wextra", "-Werror"]), HERE / "uses.cpp", "-o", name, CXX=cxx),
                           lambda: run(WORK / name)), 0)
 
+    expect(f"unordered_set first, {cxx}", both(lambda: run(*TOOL, "--unordered", cxx, HERE / "set_first.cpp", "-o", "first", CXX=cxx), lambda: run(WORK / "first")), 0)
+
     p = copy(f"cmake-{cxx}")
     before = {f: f.read_bytes() for f in p.iterdir()}
     expect(f"CMake and Ninja, {cxx}", both(lambda: run(*TOOL, "cmake", "-S", p, "-B", p / "b", "-G", "Ninja", CXX=cxx),
@@ -108,9 +110,11 @@ expect("libstdc++'s debug mode keeps its containers", both(lambda: run(*TOOL, "g
 
 # Errors that say what to do.
 (p / "merge.cpp").write_text("#include <map>\nint main() { std::map<int, int> a, b; a.merge(b); }\n")
+(p / "incomplete.cpp").write_text("#include <set>\nstruct node { std::set<node> children; };\nint main() {}\n")
 (p / "old.cpp").write_text("int main() { int requires = 0; return requires; }\n")
 (p / "wrong.cpp").write_text("int main() { return x; }\n")
-expect("merge", run(*TOOL, "g++", "merge.cpp", folder=p), 1, "--keep=map.")
+expect("merge", run(*TOOL, "g++", "merge.cpp", folder=p), 0)
+expect("a set of an incomplete type", run(*TOOL, "g++", "incomplete.cpp", folder=p), 1, "--keep=set.")
 expect("not C++20", run(*TOOL, "g++", "-std=c++17", "old.cpp", folder=p), 1, "not as C++20")
 r = run(*TOOL, "g++", "wrong.cpp", folder=p)
 expect("other errors are left alone", (r[0] if "stl-vibes" not in r[1] else 0, r[1]), 1)

@@ -21,6 +21,7 @@ struct Node {
     std::map<std::string, Node> children;
     std::multimap<int, Node> more;
     std::unordered_map<int, Node> others;
+    std::unordered_multimap<int, Node> even_more;
     int value = 0;
 };
 
@@ -103,6 +104,9 @@ int main() {
     CHECK(many.count(1) == 2);
     std::unordered_multimap<int, int> table{{1, 1}, {1, 2}};
     CHECK(table.count(1) == 2);
+    std::unordered_multiset<int> bag{1, 1};
+    bag.merge(std::unordered_set<int>{1, 2});
+    CHECK(bag.count(1) == 3 && bag.count(2) == 1);
 
     std::pmr::monotonic_buffer_resource memory;
     std::pmr::map<std::pmr::string, int> words(&memory);
@@ -117,7 +121,9 @@ int main() {
     std::set<int, std::less<int>, one_by_one<int>> own{2, 1};
     std::multiset<int, std::less<int>, one_by_one<int>> own_many{1, 1};
     std::unordered_set<int, std::hash<int>, std::equal_to<int>, one_by_one<int>> own_table{1, 2};
-    CHECK(own.size() + own_many.size() + own_table.size() == 6);
+    std::unordered_multiset<int, std::hash<int>, std::equal_to<int>, one_by_one<int>> own_bag{1, 1};
+    std::unordered_multimap<int, int, std::hash<int>, std::equal_to<int>, one_by_one<pair>> own_pairs{{1, 1}, {1, 2}};
+    CHECK(own.size() + own_many.size() + own_table.size() + own_bag.size() + own_pairs.size() == 10);
 
     // libstdc++'s own users of the containers.
     const std::string text = "aab";

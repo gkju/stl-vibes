@@ -210,9 +210,9 @@ constexpr I find_first_of(I first, I last, J begin, J end, P pred) {
 
 template<class I, class Size, class T>
 constexpr I search_n(I first, I last, Size count, const T& value) {
+    if constexpr (std::integral<Size>) if (count <= 0) return first; // libc++ 22 reads before the range for -1.
 #if VIBES_AVX512
     if constexpr (detail::lane_range<I> && std::same_as<T, std::iter_value_t<I>> && std::integral<Size>) {
-        if (count <= 0) return first;
         if (detail::use_blocks(first, last)) {
             if (static_cast<std::uintmax_t>(count) > static_cast<std::uintmax_t>(last - first)) return last;
             return first + detail::repeated(std::to_address(first), last - first, count, value);

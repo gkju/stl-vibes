@@ -355,9 +355,10 @@ python3 bench/unordered/sizes.py ours=./build-sizes:fastfast boost=./build-sizes
 
 `changes.cpp` times everything that adds, copies or erases elements of `unordered_map` and `unordered_set`, for numbers, strings, smart pointers and the user's own types.
 
-`few_strings.py` compares maps with 1 to 100 strings between commits and with `std`. It builds each commit's headers with both compilers and three alignments of the code, and runs every container in a process of its own, because in a shared one the memory that one container has freed slows down the next. `few_strings.py --help` has more.
+`few_strings.py` compares maps with 1 to 100 strings between commits and with `std`. It builds each commit's headers with both compilers and three alignments of the code, and runs every container in a process of its own, because in a shared one the memory that one container has freed slows down the next. `few_strings.py --help` has more. **With `--own` the keys are of an own type** with an own hash and `==`. Run that too after a change to small maps, because such keys take other paths: finding one among 2 to 4 was once several times slower than with `std`, and only the timings with standard strings were being watched.
 
 ```sh
 python3 bench/unordered/few_strings.py build before=main after=HEAD
 python3 bench/unordered/few_strings.py time before:unordered,fast,fastfast after:unordered,fast,fastfast --cpu 12
+python3 bench/unordered/few_strings.py time before:unordered after:unordered --own --kinds 4-12:0 --out few-own.csv --cpu 12
 ```

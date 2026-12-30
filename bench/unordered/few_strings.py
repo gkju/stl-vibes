@@ -11,7 +11,9 @@ the code lies moves such short timings. "time" runs every container in a
 process of its own: in a shared one, the memory that one container has freed
 slows down the next. std is always timed as well. The CSV has the median of all
 passes and alignments, in nanoseconds per call, or per element for walk, copy
-and ==. "show" counts the cases that are slower than std and lists the worst.
+and ==. With --own, the strings are inside a type with its own hash and ==, for
+which std::hash and std::equal_to can't be recognised. Only "std" and
+"unordered" take it. "show" counts the cases that are slower than std and lists the worst.
 """
 import argparse
 import collections
@@ -69,7 +71,7 @@ def measure(a):
                     for order, (strings, repeat) in ORDERS.items():
                         for kind in a.kinds.split(","):
                             for name, container in tables[::-1] if p % 2 else tables:
-                                lines = subprocess.run(["taskset", "-c", a.cpu, str(out / f"{name}.{i}.{n}"), container, kind, strings, repeat, str(a.rounds), *a.sizes.split(",")],
+                                lines = subprocess.run(["taskset", "-c", a.cpu, str(out / f"{name}.{i}.{n}"), a.own * "own-" + container, kind, strings, repeat, str(a.rounds), *a.sizes.split(",")],
                                                        check=True, capture_output=True, text=True).stdout.splitlines()
                                 label = "std" if container == "std" else f"{name}:{container}"
                                 for line in lines:
@@ -125,6 +127,7 @@ def main():
     p.add_argument("--kinds", default=",".join(KINDS))
     p.add_argument("--sizes", default="1,2,3,4,5,8,16,24,100")
     p.add_argument("--lock", default="/dev/null", help="a file to lock during each part, so that other benchmarks wait")
+    p.add_argument("--own", action="store_true", help="time keys of an own type")
     p.add_argument("--worst", type=int, default=12)
     p.add_argument("--out", default="few-strings.csv")
     a = p.parse_args()
