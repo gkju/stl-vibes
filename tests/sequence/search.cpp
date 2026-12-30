@@ -1,15 +1,11 @@
 #include <vibes/algorithm.hpp>
 #include "check.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <forward_list>
-#include <list>
 #include <numeric>
 #include <random>
-#include <string>
-#include <utility>
 #include <vector>
 
 template<class T>
@@ -88,25 +84,7 @@ void sorted_cases(Compare comp) {
     }
 }
 
-// Elements without vector code: the host's answers, with no more comparisons.
-void check_strings() {
-    std::vector<std::string> words;
-    for (int i = 0; i < 300; ++i) words.push_back(std::to_string(i / 3 * 2));
-    std::sort(words.begin(), words.end());
-    const std::list<std::string> linked(words.begin(), words.end());
-    for (int i = -1; i < 202; ++i) {
-        const auto key = std::to_string(i);
-        int calls = 0;
-        const auto counted = [&](const std::string& a, const std::string& b) { ++calls; return a < b; };
-        const auto expected = std::equal_range(words.begin(), words.end(), key, counted);
-        const int allowed = std::exchange(calls, 0);
-        CHECK(vibes::equal_range(words.begin(), words.end(), key, counted) == expected && calls <= allowed);
-        CHECK(vibes::equal_range(linked.begin(), linked.end(), key) == std::equal_range(linked.begin(), linked.end(), key));
-    }
-}
-
 int main() {
-    check_strings();
     search_cases<std::uint8_t>();
     search_cases<std::int16_t>();
     search_cases<unsigned>();

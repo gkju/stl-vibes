@@ -120,27 +120,6 @@ VIBES_SORT_APART I stable_partition_any(I first, I last, P pred) {
     std::copy_n(rejected.get(), n - k, p + k);
     return first + k;
 }
-#elif VIBES_NARROW == 32
-// See the version for AVX-512. At least two vectors.
-template<class I, class P>
-[[gnu::noinline]] std::size_t partition_any(I first, std::size_t n, P pred) {
-    using T = std::iter_value_t<I>;
-    T* p = std::to_address(first);
-    constexpr auto all = (1u << narrow::width<T>) - 1;
-    if constexpr (bound_comparison<I, P>) {
-        const lane_test<T, P> test(pred);
-        return narrow::partition(p, n, [&]<class... V>(const T* x, V... v) {
-            if constexpr (sizeof...(v)) return (narrow::lanes_of<T>(test(v)), ...) ^ all;
-            else return !pred(*x);
-        });
-    } else {
-        return narrow::partition(p, n, [&]<class... V>(const T* x, V...) {
-            const auto at = first + static_cast<std::iter_difference_t<I>>(x - p);
-            if constexpr (sizeof...(V)) return block_mask(at, pred) ^ all;
-            else return !static_cast<bool>(pred(*at));
-        });
-    }
-}
 #endif
 } // namespace vibes::detail
 
@@ -162,8 +141,24 @@ constexpr I partition(I first, I last, P pred) {
 #elif VIBES_NARROW == 32
     using T = std::iter_value_t<I>;
     if constexpr (detail::block_predicate<I, P> && detail::can_compress<T>) {
-        if (detail::use_lanes(first, last, 2 * detail::narrow::width<T>))
-            return first + static_cast<std::iter_difference_t<I>>(detail::partition_any(first, static_cast<std::size_t>(last - first), std::move(pred)));
+        if (!std::is_constant_evaluated() && last - first >= 2 * detail::narrow::width<T>) {
+            const auto n = static_cast<std::size_t>(last - first);
+            T* p = std::to_address(first);
+            constexpr auto all = (1u << detail::narrow::width<T>) - 1;
+            if constexpr (detail::bound_comparison<I, P>) {
+                const detail::lane_test<T, P> test(pred);
+                return first + static_cast<std::iter_difference_t<I>>(detail::narrow::partition(p, n, [&]<class... V>(const T* x, V... v) {
+                    if constexpr (sizeof...(v)) return (detail::narrow::lanes_of<T>(test(v)), ...) ^ all;
+                    else return !pred(*x);
+                }));
+            } else {
+                return first + static_cast<std::iter_difference_t<I>>(detail::narrow::partition(p, n, [&]<class... V>(const T* x, V...) {
+                    const auto at = first + static_cast<std::iter_difference_t<I>>(x - p);
+                    if constexpr (sizeof...(V)) return detail::block_mask(at, pred) ^ all;
+                    else return !static_cast<bool>(pred(*at));
+                }));
+            }
+        }
     }
 #endif
     return std::partition(first, last, pred);
@@ -195,7 +190,7 @@ constexpr void nth_element(I first, I nth, I last, C comp = {}) {
 #elif VIBES_NARROW == 32
     using T = std::iter_value_t<I>;
     if constexpr (detail::narrow::sortable<I> && (detail::sorting::sorts_up<C, T> || detail::sorting::sorts_down<C, T>)) {
-        if (!std::is_constant_evaluated() && last - first > 1)
+        if (!std::is_constant_evaluated())
             return detail::narrow::select_nth<detail::narrow::order<T, detail::sorting::sorts_down<C, T>>>(
                 std::to_address(first), static_cast<std::size_t>(last - first), static_cast<std::size_t>(nth - first));
     }

@@ -257,45 +257,26 @@ std::iter_difference_t<I> count_blocks(I first, I last, P& pred) {
 }
 
 template<bool Invert, bool InPlace, class I, class P>
-[[gnu::noinline]] std::size_t filter_long(I first, std::size_t n, std::iter_value_t<I>* dest, P& pred) {
+std::size_t filter_to(I first, std::size_t n, std::iter_value_t<I>* dest, P& pred) {
     using T = std::iter_value_t<I>;
     using D = std::iter_difference_t<I>;
     constexpr std::size_t w = narrow::width<T>;
-    constexpr std::uint32_t all = (1u << w) - 1;
     const T* p = std::to_address(first);
+    kept_elements<T, InPlace> kept(dest);
     std::size_t i = 0;
-    const auto answers = [&] { return block_mask(first + static_cast<D>(i), pred) ^ (Invert ? all : 0); };
-    std::uint32_t keep = answers();
-    // In place, nothing moves up to the first element that goes.
-    if constexpr (InPlace)
-        while (keep == all && n - i >= 2 * w) {
-            i += w;
-            keep = answers();
-        }
-    kept_elements<T, InPlace> kept(dest, i);
-    for (;;) {
+    for (; n - i >= w; i += w) {
+        const auto keep = block_mask(first + static_cast<D>(i), pred) ^ (Invert ? (1u << w) - 1 : 0);
         kept.put(narrow::load(p + i), keep);
-        i += w;
-        if (n - i < w) break;
-        keep = answers();
     }
     for (; i != n; ++i) {
-        const bool stays = static_cast<bool>(pred(first[static_cast<D>(i)])) != Invert;
-        kept.put_one(p[i], stays);
+        const bool keep = static_cast<bool>(pred(first[static_cast<D>(i)])) != Invert;
+        kept.put_one(p[i], keep);
     }
     return kept.finish();
 }
 template<bool Invert, class I, class P>
 std::size_t filter_blocks(I first, std::size_t n, std::iter_value_t<I>* dest, P& pred) {
-    using D = std::iter_difference_t<I>;
-    constexpr std::size_t w = narrow::width<std::iter_value_t<I>>;
-    const auto p = std::to_address(first);
-    if (n > 64) return dest == p ? filter_long<Invert, true>(first, n, dest, pred) : filter_long<Invert, false>(first, n, dest, pred);
-    std::uint64_t yes = 0;
-    std::size_t i = 0;
-    for (; n - i >= w; i += w) yes |= std::uint64_t{block_mask(first + static_cast<D>(i), pred)} << i;
-    for (; i != n; ++i) yes |= std::uint64_t{static_cast<bool>(pred(first[static_cast<D>(i)]))} << i;
-    return narrow::copy_named<std::iter_value_t<I>>(p, n, Invert ? yes ^ ~std::uint64_t{0} >> (64 - n) : yes, dest);
+    return dest == std::to_address(first) ? filter_to<Invert, true>(first, n, dest, pred) : filter_to<Invert, false>(first, n, dest, pred);
 }
 
 #endif

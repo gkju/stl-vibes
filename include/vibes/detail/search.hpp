@@ -273,31 +273,8 @@ constexpr I upper_bound(I first, I last, const T& key, C comp = {}) {
 
 template<class I, class T, class C = std::less<>>
 constexpr std::pair<I, I> equal_range(I first, I last, const T& key, C comp = {}) {
-#if VIBES_NARROW == 32
-    if constexpr (detail::ordered_lanes<I, C>) {
-        using V = std::iter_value_t<I>;
-        if constexpr (detail::ordered_key<V, T>) {
-            V same;
-            if (detail::use_lanes(first, last) && detail::use_bound<V>(last - first) && (std::same_as<V, T> || detail::exact_key(key, same))) {
-                if constexpr (std::same_as<V, T>) same = key;
-                constexpr bool down = detail::sorting::sorts_down<C, V>;
-                const V* p = std::to_address(first);
-                const auto n = static_cast<std::size_t>(last - first), lo = detail::bound<false, down>(p, n, same);
-                return {first + static_cast<std::iter_difference_t<I>>(lo),
-                        first + static_cast<std::iter_difference_t<I>>(detail::bound_after<down>(p, n, lo, same))};
-            }
-        }
-    }
-#elif VIBES_AVX512
-    if constexpr (detail::ordered_lanes<I, C>) {
-        if constexpr (detail::ordered_key<std::iter_value_t<I>, T>) {
-            const auto lo = vibes::lower_bound(first, last, key, comp);
-            return {lo, vibes::upper_bound(lo, last, key, comp)};
-        }
-    }
-#endif
-    // Two searches would do the first steps twice.
-    return std::equal_range(first, last, key, comp);
+    auto lo = vibes::lower_bound(first, last, key, comp);
+    return {lo, vibes::upper_bound(lo, last, key, comp)};
 }
 
 template<class I, class T, class C = std::less<>>
