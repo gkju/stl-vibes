@@ -36,7 +36,7 @@ template<writable_lanes I>
 void initialize_lanes(I first, I last, std::iter_value_t<I> value) {
     auto* p = std::to_address(first);
     std::uninitialized_default_construct_n(p, last - first);
-    std::fill_n(p, last - first, value);
+    vibes::fill(p, p + (last - first), value);
 }
 #endif
 } // namespace detail

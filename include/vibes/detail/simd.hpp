@@ -87,6 +87,10 @@ constexpr bool use_lanes(I first, I last, std::iter_difference_t<I> least = 8) {
 // store. From here on vector code pays for both.
 inline constexpr std::ptrdiff_t output_start = 16;
 
+// Compilers fill short ranges as fast, but by default with half as wide vectors.
+template<class T>
+inline constexpr std::ptrdiff_t fill_start = 256 / sizeof(T);
+
 // Low 'n' bits, with 1 <= n <= 64.
 inline bits active(std::size_t n) { return ~bits{0} >> (64 - n); }
 

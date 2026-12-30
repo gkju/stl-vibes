@@ -437,6 +437,13 @@ constexpr O copy(I first, I last, O out) {
 
 template<class I, class T>
 constexpr void fill(I first, I last, const T& value) {
+#if VIBES_AVX512
+    // Compilers use half as wide vectors unless told not to. Bytes go to memset().
+    if constexpr (detail::lane_range<I> && std::same_as<T, std::iter_value_t<I>> && sizeof(T) > 1) {
+        if (detail::use_lanes(first, last, detail::fill_start<T>))
+            return detail::fill_blocks(std::to_address(first), last - first, value);
+    }
+#endif
     std::fill(first, last, value);
 }
 
@@ -484,7 +491,14 @@ constexpr O transform(I first, I last, J second, O out, F f) {
 
 template<class O, class Size, class T>
 constexpr O fill_n(O out, Size count, const T& value) {
-    return std::fill_n(out, count, value);
+    if constexpr (detail::lane_range<O> && std::integral<Size>) {
+        if (count <= 0) return out;
+        const auto end = out + static_cast<std::iter_difference_t<O>>(count);
+        vibes::fill(out, end, value);
+        return end;
+    } else {
+        return std::fill_n(out, count, value);
+    }
 }
 
 template<class I>

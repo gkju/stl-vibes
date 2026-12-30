@@ -25,9 +25,8 @@ concept integer_sum = integer_range<I> && std::integral<T> &&
 template<class I, class T>
 constexpr void iota(I first, I last, T value) {
 #if VIBES_AVX512
-    // Compilers do as well on 32 and 64 bits.
-    if constexpr (detail::integer_range<I> && std::same_as<T, std::iter_value_t<I>> && sizeof(T) < 4) {
-        if (detail::use_lanes(first, last, detail::output_start)) {
+    if constexpr (detail::integer_range<I> && std::same_as<T, std::iter_value_t<I>>) {
+        if (detail::use_lanes(first, last, sizeof(T) < 4 ? detail::output_start : detail::fill_start<T>)) {
             detail::count_up(std::to_address(first), last - first, value);
             return;
         }

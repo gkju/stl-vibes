@@ -109,6 +109,15 @@ void transform_blocks(const T* a, const T* b, T* out, std::size_t n) {
     }
 }
 
+// At least one vector. The last one overlaps the one before it.
+template<class T>
+void fill_blocks(T* out, std::size_t n, T value) {
+    const auto x = broadcast(value);
+    const std::size_t last = n - width<T>;
+    for (std::size_t i = 0; i < last; i += width<T>) _mm512_storeu_si512(out + i, x);
+    _mm512_storeu_si512(out + last, x);
+}
+
 template<class T>
 void count_up(T* out, std::size_t n, T first) {
     alignas(64) static constexpr auto offsets = [] {
