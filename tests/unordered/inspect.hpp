@@ -58,7 +58,9 @@ struct inspect {
                 ++live;
                 before = b;
             }
-            CHECK(live == t.size() && t.arena_.last_ == before && !t.arena_.open_);
+            CHECK(live == t.size() && t.arena_.last_ == before);
+            // Memory for the next element is left if making one has failed.
+            CHECK(!t.arena_.open_ || !t.arena_.open_->live);
             return;
         }
         for (auto* b = t.arena_.first_; b; b = b->next) {
