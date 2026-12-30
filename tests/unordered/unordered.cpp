@@ -500,7 +500,7 @@ void like_std() {
     CHECK(set(std::move(from), alloc) == want);
 
     set s;
-    CHECK(s.bucket_count() >= 1 && s.load_factor() == 0);
+    CHECK((s.bucket_count() >= 1 || std::is_same_v<set, std::unordered_set<int>>) && s.load_factor() == 0); // The one of libc++ has none yet.
     s = {7, 8, 7};
     s.insert({8, 9});
     s.max_load_factor(1);
