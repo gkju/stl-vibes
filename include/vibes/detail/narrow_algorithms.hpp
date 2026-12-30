@@ -407,6 +407,9 @@ std::size_t compact(const T* p, std::size_t n, T* dest, P pred) noexcept {
     const auto yes = narrow::short_mask<T>(n, [&](std::size_t i) { return test(narrow::load(p + i)); });
     return narrow::copy_named(p, Invert ? yes ^ ~std::uint64_t{0} >> (64 - n) : yes, dest);
 }
+// Calls that work in place say so for the AVX-512 version. Here it shows in dest.
+template<bool Invert, bool InPlace, class T, class P>
+std::size_t compact(const T* p, std::size_t n, T* dest, P pred) noexcept { return compact<Invert>(p, n, dest, pred); }
 
 template<class T>
 [[gnu::noinline]] std::size_t unique_long(const T* p, std::size_t n, T* dest) noexcept {
@@ -463,6 +466,8 @@ std::size_t unique_values(const T* p, std::size_t n, T* dest) noexcept {
     });
     return narrow::copy_named(p, (same ^ ~std::uint64_t{0} >> (64 - n)) | 1, dest);
 }
+template<bool InPlace, class T>
+std::size_t unique_values(const T* p, std::size_t n, T* dest) noexcept { return unique_values(p, n, dest); }
 
 // ---- The smallest and the largest element ----
 

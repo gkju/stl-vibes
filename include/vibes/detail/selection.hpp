@@ -92,11 +92,42 @@ std::size_t heap_prefix(const T* p, std::size_t n) {
     return i;
 }
 
-// Vector code wants an aligned frame and saved registers. In a function of its own
-// it leaves short ranges, which go to the host, without that cost.
+// Fewer than 8, without a branch on the answers.
 template<class I, class P>
-VIBES_SORT_APART std::size_t partition_any(I first, std::size_t n, P pred) {
-    return n <= 2 * width<std::iter_value_t<I>> ? partition_short(first, n, pred) : partition_blocks(first, n, pred);
+I partition_few(I first, I last, P& pred) {
+    const auto n = last - first;
+    std::iter_difference_t<I> yes = 0;
+    for (std::iter_difference_t<I> i = 0; i < n; ++i) {
+        const bool keep = static_cast<bool>(pred(first[i]));
+        const auto x = first[i];
+        first[i] = first[yes];
+        first[yes] = x;
+        yes += keep;
+    }
+    return first + yes;
+}
+
+// The same in order.
+template<class I, class P>
+I stable_partition_few(I first, I last, P& pred) {
+    std::iter_value_t<I> rejected[8];
+    I yes = first;
+    std::size_t no = 0;
+    for (; first != last; ++first) {
+        const bool keep = static_cast<bool>(pred(*first));
+        const auto x = *first;
+        *yes = x;
+        rejected[no] = x;
+        yes += keep;
+        no += !keep;
+    }
+    for (std::size_t i = 0; i < no; ++i) yes[static_cast<std::iter_difference_t<I>>(i)] = rejected[i];
+    return yes;
+}
+
+template<class I, class P>
+VIBES_SORT_APART std::size_t partition_far(I first, std::size_t n, P pred) {
+    return partition_blocks(first, n, pred);
 }
 
 template<class P, class T>
@@ -106,10 +137,9 @@ VIBES_SORT_APART std::size_t partition_around(T* p, std::size_t n, T value) {
 }
 
 template<class I, class P>
-VIBES_SORT_APART I stable_partition_any(I first, I last, P pred) {
+VIBES_SORT_APART I stable_partition_far(I first, I last, P pred) {
     using T = std::iter_value_t<I>;
     const auto n = static_cast<std::size_t>(last - first);
-    if (n <= 2 * width<T>) return first + partition_short(first, n, pred);
     std::unique_ptr<T[]> rejected(new (std::nothrow) T[n]);
     if (!rejected) return std::stable_partition(first, last, pred);
     T* p = std::to_address(first);
@@ -129,14 +159,18 @@ template<class I, class P>
 constexpr I partition(I first, I last, P pred) {
 #if VIBES_AVX512
     using T = std::iter_value_t<I>;
+    if constexpr (detail::block_predicate<I, P> && sizeof(T) >= 4) // On bytes the host is faster.
+        if (!std::is_constant_evaluated() && last - first < 8) return detail::partition_few(first, last, pred);
     if constexpr (detail::bound_comparison<I, P> && sizeof(T) >= 2 && detail::can_compress<T>) {
         if (!std::is_constant_evaluated() && last - first >
             static_cast<std::iter_difference_t<I>>(detail::sorting::base_size<T>)) {
             return first + detail::partition_around<P>(std::to_address(first), last - first, pred.value);
         }
     } else if constexpr (detail::block_predicate<I, P> && detail::can_compress<T>) {
-        if (detail::use_lanes(first, last))
-            return first + detail::partition_any(first, static_cast<std::size_t>(last - first), std::move(pred));
+        if (detail::use_lanes(first, last)) {
+            const auto n = static_cast<std::size_t>(last - first);
+            return first + (n <= 2 * detail::width<T> ? detail::partition_short(first, n, std::move(pred)) : detail::partition_far(first, n, std::move(pred)));
+        }
     }
 #elif VIBES_NARROW == 32
     using T = std::iter_value_t<I>;
@@ -169,7 +203,9 @@ I stable_partition(I first, I last, P pred) {
 #if VIBES_AVX512
     using T = std::iter_value_t<I>;
     if constexpr (detail::block_predicate<I, P> && detail::can_compress<T>) {
-        if (detail::use_lanes(first, last)) return detail::stable_partition_any(first, last, std::move(pred));
+        if (last - first < 8) return detail::stable_partition_few(first, last, pred);
+        const auto n = static_cast<std::size_t>(last - first);
+        return n <= 2 * detail::width<T> ? first + detail::partition_short(first, n, std::move(pred)) : detail::stable_partition_far(first, last, std::move(pred));
     }
 #endif
     return std::stable_partition(first, last, pred);

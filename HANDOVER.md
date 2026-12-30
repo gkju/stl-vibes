@@ -93,7 +93,7 @@ Decided on 30 December 2026: all of these stay for now. Their removal is to be c
 
 | Branch | What | Reviewed | Timed | Advice |
 | --- | --- | --- | --- | --- |
-| `short-calls-in-whole-stores` (PR 125) | Short filters write whole vectors, `remove` and `unique` write nothing while all stays | Without the last commit | Zen 5 | Merge after a review. Reading right after a `remove` still loses up to 5 ns at 12 to 32 elements, `partition` of 2 to 7 with Clang 1 to 2 ns |
+| `short-calls-in-whole-stores` (PR 125) | Short filters write whole vectors, `remove` and `unique` write nothing while all stays | Without the commits "Write filters that work in place with whole stores only" and "Don't write back what remove and unique leave in place" | Zen 5, before #127 moved the start of `remove` and `unique` | Merge after a review and a new timing of `remove` and `unique`. Reading right after a `remove` still loses up to 5 ns at 12 to 32 elements, `partition` of 2 to 7 with Clang 1 to 2 ns |
 | `smaller-distset` (PR 126) | `distset` objects of 120 instead of 264 bytes | Yes | Zen 5 | Merge if small ones matter: copies and loops 10 to 40% faster, finds in many small sets 5% slower, up to 17% with Clang |
 | `copy-equal-keys` | Large `unordered_multi*` copied and assigned faster, as PR 121 does for `unordered_*` | Yes | Cloud | Time, then merge |
 | `count-equal-keys` | `count(k)` in `multiset`/`multimap` looks in one leaf | No | Cloud: 0.17 to 0.94 of before | Review, time |

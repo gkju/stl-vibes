@@ -1,6 +1,8 @@
 #pragma once
 
 #include "simd.hpp"
+#include "sort_simd.hpp"
+#include <utility>
 
 // Filters and counts under any predicate. The compiler cannot vectorise a filter,
 // because the place of each output depends on the earlier answers. It can
@@ -54,9 +56,16 @@ bits block_mask(I first, P& pred) {
 // register, because a wide load would have to wait for narrow stores to retire.
 template<class I, class P>
 bits block_mask(I first, P& pred, std::size_t n) {
+    const auto test = [&](std::size_t j) {
+        return bits{static_cast<bool>(pred(first[static_cast<std::iter_difference_t<I>>(j)]))} << j;
+    };
     bits mask = 0;
-    for (std::size_t j = 0; j < n; ++j)
-        mask |= bits{static_cast<bool>(pred(first[static_cast<std::iter_difference_t<I>>(j)]))} << j;
+    std::size_t j = 0;
+    // Below 16 a loop of constant length lets the compiler ask 8 at once. From 16 on, which
+    // only elements of 1 and 2 bytes reach, it finds longer steps in the plain loop.
+    if (n >= 8 && (width<std::iter_value_t<I>> <= 16 || n < 16))
+        for (; j < 8; ++j) mask |= test(j);
+    for (; j < n; ++j) mask |= test(j);
     return mask;
 }
 
@@ -138,20 +147,52 @@ std::size_t split_blocks(I first, std::size_t n, std::iter_value_t<I>* yes, std:
     return accepted;
 }
 
-// Partition up to two vectors in place. Both fit in registers, so nothing is lost
-// by writing over them, and the order is kept.
+// The lanes in 'keep', then the other ones in 'live'.
+template<class T>
+__m512i pack_both(bits keep, bits live, __m512i x) {
+    const bits drop = live ^ keep, rest = live & ~low_lanes(static_cast<std::size_t>(std::popcount(keep)));
+    if constexpr (sizeof(T) == 4)
+        return _mm512_mask_expand_epi32(_mm512_maskz_compress_epi32(static_cast<__mmask16>(keep), x), static_cast<__mmask16>(rest),
+                                        _mm512_maskz_compress_epi32(static_cast<__mmask16>(drop), x));
+    else if constexpr (sizeof(T) == 8)
+        return _mm512_mask_expand_epi64(_mm512_maskz_compress_epi64(static_cast<__mmask8>(keep), x), static_cast<__mmask8>(rest),
+                                        _mm512_maskz_compress_epi64(static_cast<__mmask8>(drop), x));
+#ifdef __AVX512VBMI2__
+    else if constexpr (sizeof(T) == 2)
+        return _mm512_mask_expand_epi16(_mm512_maskz_compress_epi16(static_cast<__mmask32>(keep), x), static_cast<__mmask32>(rest),
+                                        _mm512_maskz_compress_epi16(static_cast<__mmask32>(drop), x));
+    else return _mm512_mask_expand_epi8(_mm512_maskz_compress_epi8(keep, x), rest, _mm512_maskz_compress_epi8(drop, x));
+#endif
+}
+
+// Partition 8 elements or more in place, up to two vectors. They fit in registers, so nothing is
+// lost by writing over them, and the order is kept. Vector code wants an aligned frame and saved
+// registers. In functions of its own it leaves short ranges without that cost, and Clang finds
+// more vector instructions if they are separate.
 template<class I, class P>
-std::size_t partition_short(I first, std::size_t n, P& pred) {
+VIBES_SORT_APART std::size_t partition_one(I first, std::size_t n, P pred) {
+    using T = std::iter_value_t<I>;
+    T* p = std::to_address(first);
+    const auto keep = block_mask(first, pred, n), live = active(n);
+    put_back(p, n, pack_both<T>(keep, live, load_tail(p, live)));
+    return static_cast<std::size_t>(std::popcount(keep));
+}
+
+template<class I, class P>
+VIBES_SORT_APART std::size_t partition_two(I first, std::size_t n, P pred) {
     using T = std::iter_value_t<I>;
     constexpr auto w = width<T>;
     T* p = std::to_address(first);
-    const auto n0 = std::min(n, w), n1 = n - n0;
-    const auto keep0 = n0 == w ? block_mask(first, pred) : block_mask(first, pred, n0);
-    const auto second = first + static_cast<std::iter_difference_t<I>>(n0);
-    const auto keep1 = n1 == w ? block_mask(second, pred) : block_mask(second, pred, n1);
-    const auto drop0 = keep0 ^ active(n0), drop1 = n1 ? keep1 ^ active(n1) : 0;
-    const auto v0 = load_tail(p, active(n0));
-    const auto v1 = n1 ? load_tail(p + w, active(n1)) : _mm512_setzero_si512();
+    const auto keep0 = block_mask(first, pred), drop0 = keep0 ^ active(w);
+    const auto v0 = _mm512_loadu_si512(p);
+    if (n == w) {
+        _mm512_storeu_si512(p, pack_both<T>(keep0, active(w), v0));
+        return static_cast<std::size_t>(std::popcount(keep0));
+    }
+    const auto n1 = n - w;
+    const auto second = first + static_cast<std::iter_difference_t<I>>(w);
+    const auto keep1 = n1 == w ? block_mask(second, pred) : block_mask(second, pred, n1), drop1 = keep1 ^ active(n1);
+    const auto v1 = load_tail(p + w, active(n1));
     const auto put = [&](bits mask, __m512i v) {
         if (mask) compress(p, mask, v);
         p += std::popcount(mask);
@@ -161,6 +202,11 @@ std::size_t partition_short(I first, std::size_t n, P& pred) {
     put(drop0, v0);
     put(drop1, v1);
     return static_cast<std::size_t>(std::popcount(keep0) + std::popcount(keep1));
+}
+
+template<class I, class P>
+std::size_t partition_short(I first, std::size_t n, P&& pred) {
+    return n < width<std::iter_value_t<I>> ? partition_one(first, n, std::move(pred)) : partition_two(first, n, std::move(pred));
 }
 
 // Partition in place, without keeping the order. Reading the first and the last

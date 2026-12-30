@@ -297,7 +297,12 @@ constexpr std::pair<I, I> minmax_element(I first, I last, C comp = {}) {
             constexpr bool down = detail::sorting::sorts_down<C, T>;
             const auto p = std::to_address(first);
             if (detail::is_number(*p)) {
-                const auto [i, j] = detail::extreme_indices<down>(p, static_cast<std::size_t>(last - first));
+                const auto n = static_cast<std::size_t>(last - first);
+#if VIBES_AVX512
+                const auto [i, j] = n <= 64 ? detail::extreme_indices_short<down>(p, n) : detail::extreme_indices_far<down>(p, n);
+#else
+                const auto [i, j] = detail::extreme_indices<down>(p, n);
+#endif
                 return {first + static_cast<std::iter_difference_t<I>>(i), first + static_cast<std::iter_difference_t<I>>(j)};
             }
         }
@@ -364,7 +369,7 @@ constexpr I remove_if(I first, I last, P pred) {
     if constexpr (detail::bound_comparison<I, P> && detail::can_compress<std::iter_value_t<I>>) {
         if (detail::use_lanes(first, last, detail::filter_start<std::iter_value_t<I>, detail::filter::known>)) {
             auto p = std::to_address(first);
-            return first + detail::compact<true>(p, last - first, p, pred);
+            return first + detail::compact<true, true>(p, last - first, p, pred);
         }
     } else if constexpr (detail::block_predicate<I, P> && detail::can_compress<std::iter_value_t<I>>) {
         if (detail::use_lanes(first, last, detail::filter_start<std::iter_value_t<I>, detail::filter::any>))
@@ -399,7 +404,7 @@ constexpr I unique(I first, I last) {
     if constexpr (detail::lane_range<I> && detail::can_compress<std::iter_value_t<I>>) {
         if (detail::use_lanes(first, last, detail::filter_start<std::iter_value_t<I>, detail::filter::unique>)) {
             auto p = std::to_address(first);
-            return first + detail::unique_values(p, last - first, p);
+            return first + detail::unique_values<true>(p, last - first, p);
         }
     }
 #endif
