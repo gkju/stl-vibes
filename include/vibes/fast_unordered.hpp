@@ -1013,7 +1013,7 @@ private:
     R made_new(const typename base::placed& at) const {
         const auto make = [&] { return iterator(this, this->position(at.first, at.hash), at.first); };
         if constexpr (std::is_same_v<R, iterator>) return make();
-        else return R(in_place{make}, at.second);
+        else return R(in_place<decltype(make)>{make}, at.second); // Clang 16 cannot work out the type.
     }
     // Compilers remove the copy of a short text if nobody uses the iterator, but not if it has to be watched.
     bool copies_quietly(const typename base::placed& at) const noexcept {
