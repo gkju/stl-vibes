@@ -71,7 +71,8 @@
    "-DUSE_CLN=ON",
    "-DUSE_PYTHON3=ON",
    "-DENABLE_UNIT_TESTING=ON",
-   "-DCMAKE_BUILD_TYPE=Production"
+   "-DCMAKE_BUILD_TYPE=Production",
+   "-DCMAKE_CXX_FLAGS=-DDEB_BUILD_DATE='\"Jan 01 2026\"' -DDEB_BUILD_TIME='\"00:00:00\"'"
   ],
   "tests": [
    "-L",

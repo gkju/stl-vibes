@@ -105,6 +105,7 @@ def main():
         for process in running:
             study.each(study.family(process.pid), lambda pid: os.kill(pid, signal.SIGCONT))
 
+    study.let_others(study.BUILD_LOCK, also='batch.py\0' + str(work.work))
     try:
         while time.time() < end:
             for process in [p for p in running if p.poll() is not None]:
