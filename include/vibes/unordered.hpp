@@ -1605,7 +1605,7 @@ private:
     // Copies up to 64 elements into one block and leaves each key where it is in the table, so nothing is searched.
     // Uses the memory that is here if it fits. Returns false, and has done nothing, if this is no such case.
     [[gnu::noinline]] bool copy_as_it_is(const stable_table& o) {
-        if (nodes::wanted_code<nodes_kind>() || arena_.alone() || o.arena_.alone()) return false;
+        if (o.size() > arena_.most_in_block() || nodes::wanted_code<nodes_kind>() || arena_.alone() || o.arena_.alone()) return false;
         const block* const first = o.arena_.first();
         if (!first) return false;
         const auto width = [](const block* b) { return static_cast<std::size_t>(std::bit_width(b->live)); };
@@ -1627,18 +1627,20 @@ private:
             std::uint64_t made;
             ~guard() { if (t) [[unlikely]] t->drop_copies(to, made); }
         } now{this, to, old};
-        if (!to) now.to = to = arena_.make_block(alloc_, std::min(arena_.most_in_block(), std::max<std::size_t>(places, 4)));
+        // The table first, as when elements are inserted. The other way round, glibc takes up to 1.8 times as long to
+        // free small copies.
         if (index_.cells() != o.index_.cells()) {
             index_.release(alloc_);
             if (o.index_.allocated()) index_.allocate_unset(alloc_, o.index_.cells());
         }
+        if (!to) now.to = to = arena_.make_block(alloc_, std::min(arena_.most_in_block(), std::max<std::size_t>(places, 4)));
         std::uint64_t live = 0;
         if constexpr (std::is_trivially_copy_constructible_v<value_type> && std::is_trivially_destructible_v<value_type>) {
             const auto copy = [&](const block* from, std::size_t at, std::size_t n) {
                 std::memcpy(static_cast<void*>(to->at(at)), const_cast<block*>(from)->at(0), n * sizeof(element));
                 live |= from->live << at;
             };
-            if (sizeof(element) <= 16 && places <= 4 && !first->next && first->full & 8) copy(first, 0, 4); // Without a call.
+            if (sizeof(element) <= 16 && places <= 4 && !first->next && first->full & to->full & 8) copy(first, 0, 4); // Without a call.
             else {
                 std::size_t at = 0;
                 for (const block* b = first; b; at += width(b), b = b->next) copy(b, at, width(b));
@@ -1672,14 +1674,26 @@ private:
     }
     // The table for elements that were in several blocks and are now one after the other in one.
     void copy_joined(const stable_table& o, block* to) noexcept {
-        struct { const block* from; typename place_of::way way; } parts[64];
+        const block* from[64]{};
+        typename place_of::way way[64];
         std::size_t n = 0, at = 0;
-        for (const block* b = o.arena_.first(); b; at += static_cast<std::size_t>(std::bit_width(b->live)), b = b->next)
-            parts[n++] = {b, place_of::between(const_cast<block*>(b)->at(0), to->at(at), at)};
-        index_.copy_places(o.index_, [&](place_of e) {
-            const auto* p = parts;
-            for (const block* const b = block::of(e); p->from != b;) ++p;
-            return e.moved(p->way);
+        for (const block* b = o.arena_.first(); b; at += static_cast<std::size_t>(std::bit_width(b->live)), b = b->next) {
+            from[n] = b;
+            way[n++] = place_of::between(const_cast<block*>(b)->at(0), to->at(at), at);
+        }
+        // Which of many an element is in can't be guessed, so all are compared. Their number is fixed for the compiler.
+        constexpr std::size_t few = 8;
+        if (n > 4 && n <= few) index_.copy_places(o.index_, [&](place_of e) {
+            const block* const b = block::of(e);
+            std::size_t p = 0;
+            for (std::size_t i = 1; i < few; ++i) p |= from[i] == b ? i : 0;
+            return e.moved(way[p]);
+        });
+        else index_.copy_places(o.index_, [&](place_of e) {
+            const block* const b = block::of(e);
+            std::size_t p = 0;
+            while (from[p] != b) ++p;
+            return e.moved(way[p]);
         });
     }
     [[gnu::noinline, gnu::cold]] void drop_copies(block* to, std::uint64_t made) noexcept {
