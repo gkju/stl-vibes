@@ -163,6 +163,18 @@ template<class C> void copies() {
         same(a, c);
         change(c);
     }
+    for (int i = 0; i < 5; ++i) { // An assignment gives back the memory of many elements that were here once.
+        const C a = some<C>(1000);
+        long now = in_use;
+        const C fresh(a);
+        const long needed = in_use - now;
+        now = in_use;
+        C b = some<C>(9000);
+        while (b.size() > 10) b.erase(b.begin());
+        b = a;
+        same(a, b);
+        CHECK(in_use - now <= needed + 12); // A string that was here can keep its memory.
+    }
     // Each time one more allocation works, until the whole copy does.
     for (std::size_t n : {1, 2, 4, 5, 13, 40, 64, 65, 100, 300}) for (int round = 0; round < 12; ++round) {
         const C a = some<C>(n);

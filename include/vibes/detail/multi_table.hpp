@@ -45,7 +45,7 @@ struct VIBES_SHARED multi_nodes { // As hash_nodes.
 // again, but the blocks go back to the allocator only when the container is cleared.
 template<class Element, class Lone, class Nodes>
 class multi_pool {
-    void* newest_ = nullptr; // Each block starts with the address of the one before.
+    void* newest_ = nullptr; // Each block starts with the address of the one before, and how many places all have up to here.
     in_list* free_ = nullptr;
     std::byte* fresh_ = nullptr; // Places in the newest block that nobody has used yet.
     std::byte* end_ = nullptr;
@@ -60,7 +60,9 @@ class multi_pool {
         n = std::min(n, most());
         void* const b = hashing::allocate(alloc, align + n * sizeof(Element), align);
         while (fresh_ != end_) put_back(fresh()); // The allocator has used the container.
+        const std::size_t all = n + places();
         ::new (b) void*(newest_);
+        ::new (static_cast<std::byte*>(b) + sizeof(void*)) std::size_t(all);
         newest_ = b;
         fresh_ = static_cast<std::byte*>(b) + align;
         end_ = fresh_ + n * sizeof(Element);
@@ -110,15 +112,15 @@ public:
     }
     template<class A>
     void drop(const A& alloc, Element* e) const noexcept { code<A>()->drop(alloc, e); }
-    // Whether the newest block takes more than n elements. Not if alone().
-    bool has_block_above(std::size_t n) const noexcept { return newest_ && static_cast<std::size_t>(end_ - first_place()) > n * sizeof(Element); }
+    // For how many elements there is memory. Not if alone().
+    std::size_t places() const noexcept { return newest_ ? *reinterpret_cast<const std::size_t*>(static_cast<const std::byte*>(newest_) + sizeof(void*)) : 0; }
     static constexpr bool fit(std::size_t n) noexcept { return n <= most(); }
     // Places for n elements one after the other, which must fit into a block, or null. Empty means that no
     // place is used. Then the only block is used again, and more than one go back to the allocator.
     template<bool Empty, class A>
     [[gnu::always_inline]] Element* row(const A& alloc, std::size_t n) {
         if constexpr (Empty) if (newest_) {
-            if (*static_cast<void**>(newest_) || !has_block_above(n - 1)) release(alloc);
+            if (*static_cast<void**>(newest_) || places() < n) release(alloc);
             else free_ = nullptr, fresh_ = first_place();
         }
         if (static_cast<std::size_t>(end_ - fresh_) < n * sizeof(Element)) {
@@ -969,12 +971,13 @@ private:
     [[gnu::noinline]] bool copy_into_places(const multi_table& o) {
         const size_type n = o.size();
         if (!n || nodes::wanted_code<nodes_kind>() || pool_.alone() || o.pool_.alone()) return false;
-        if (size() > 2 * n + 8 || pool_.has_block_above(4 * n + 8)) return false; // Gives memory back.
+        if (pool_.places() > 2 * n + 8) return false; // Gives memory back. Insertions one by one take up to so many places.
         struct guard { // If something throws, the table is left without elements and memory.
             multi_table* t;
             element* gone = nullptr; // An element in the list whose value is destroyed.
             ~guard() { if (t) [[unlikely]] t->drop_all_but(gone); }
         } now{this};
+        const size_type more = n - std::min(n, size()); // Than there are now.
         const size_type cells = index_.cells(); // 0 without memory.
         if (n <= index::limit_of(cells) && (index_.groups() == 1 || cells <= 2 * index::cells_for(n))) {
             if (index_.groups() > 1) index_.forget_all(); // One group is written as a whole.
@@ -991,7 +994,7 @@ private:
             first_ = side_by_side::known_to_work ? at : nullptr;
             last = each_copy(o, side_by_side{*this, at}).last;
         } else {
-            const reusing done = each_copy(o, reusing{*this, n, now.gone, first()});
+            const reusing done = each_copy(o, reusing{*this, more, now.gone, first()});
             last = done.last;
             old = done.old;
         }
@@ -1029,7 +1032,7 @@ private:
     };
     struct reusing { // The places of the elements that are here. They stay in the list until it is their turn.
         multi_table& t;
-        size_type n;
+        size_type more; // Elements to come after those.
         element*& gone;
         element* old;
         element* last = nullptr;
@@ -1051,10 +1054,11 @@ private:
             if constexpr (saves_hash) e->hash = from->hash;
             return last = e;
         }
-        element* add(const element* from) const {
-            vacancy made(t, n);
+        element* add(const element* from) {
+            vacancy made(t, more);
             alloc_traits::construct(t.alloc_, std::addressof(made.at->value), std::as_const(from->value));
             t.append(made.at, from->leads());
+            --more;
             return made.release();
         }
     };
