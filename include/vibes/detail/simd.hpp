@@ -390,6 +390,7 @@ std::size_t pack_end(T* p, std::size_t n, bits keep_x, __m512i x, bits keep_y, _
 // Filter p[0, n) in place. Ask kept(i, x, before, live) for each block x: which lanes stay.
 // It gets the block before too, from a register, as the output may lie over it by now.
 // What a full block writes never passes the end of that block, which is already loaded.
+// While all elements stay, nothing is written, so whoever reads them next doesn't wait for a store.
 template<class T, class Kept>
 std::size_t pack_here(T* p, std::size_t n, Kept kept) {
     constexpr auto w = width<T>;
@@ -397,12 +398,20 @@ std::size_t pack_here(T* p, std::size_t n, Kept kept) {
         const auto live = active(n);
         const auto x = load_tail(p, live);
         const bits keep = kept(std::size_t{0}, x, _mm512_setzero_si512(), live);
+        if (keep == live) return n;
         put_back(p, n, kept_first<T>(keep, x));
         return static_cast<std::size_t>(std::popcount(keep));
     }
     auto before = _mm512_setzero_si512();
-    std::size_t written = 0, i = 0;
-    for (; n - i >= (can_move<T> ? 2 * w : w); i += w) {
+    std::size_t i = 0;
+    constexpr auto least = can_move<T> ? 2 * w : w;
+    for (; n - i >= least; i += w) {
+        const auto x = _mm512_loadu_si512(p + i);
+        if (kept(i, x, before, active(w)) != active(w)) break;
+        before = x;
+    }
+    auto written = i;
+    for (; n - i >= least; i += w) {
         const auto x = _mm512_loadu_si512(p + i);
         const bits keep = kept(i, x, before, active(w));
         before = x;
@@ -414,12 +423,15 @@ std::size_t pack_here(T* p, std::size_t n, Kept kept) {
         const auto x = _mm512_loadu_si512(p + i);
         const bits keep_x = kept(i, x, before, active(w));
         if (n - i == w) {
+            if (written == i && keep_x == active(w)) return n;
             _mm512_storeu_si512(p + written, kept_first<T>(keep_x, x));
             return written + static_cast<std::size_t>(std::popcount(keep_x));
         }
         const auto live = active(n - i - w);
         const auto y = load_tail(p + i + w, live);
-        return written + pack_end(p + written, n - i, keep_x, x, kept(i + w, y, x, live), y);
+        const bits keep_y = kept(i + w, y, x, live);
+        if (written == i && keep_x == active(w) && keep_y == live) return n;
+        return written + pack_end(p + written, n - i, keep_x, x, keep_y, y);
     } else {
         const auto live = active(n - i);
         const auto x = load_tail(p + i, live);
