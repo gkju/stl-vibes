@@ -7,15 +7,14 @@ Each part of a project starts as soon as it can: the original, both C++20 builds
 with its tests. All share 32 compilers through a jobserver. The profile is made by study.py beside this. Until it is there, a project goes on after those
 that are known to reach 10%, and it stops if the profile says that it does not.
 
-After nine minutes, if others wait for the lock, no compiler starts any more. When the last one has ended, everything else is halted, and the lock is
-given up until the next turn. At HH:MM everything stops. A build that was not finished goes on from there the next time.
+After nine minutes, if others wait for the lock, everything but the running compilers is halted. When the last one has ended, or after 100 seconds, when
+those that still run are stopped, the lock is given up until somebody else had a turn. At HH:MM everything stops. A build that was not finished goes on from there the next time.
 """
-import csv, os, pathlib, signal, subprocess, sys, time
+import array, csv, fcntl, os, pathlib, signal, subprocess, sys, termios, time
 import study
 
-AT_ONCE, JOBS, TURN = 12, 32, 540
-STARTERS = {'ninja', 'make', 'gmake', 'cmake', 'ctest', 'meson'}
-COMPILERS = {'cc1plus', 'cc1', 'as', 'ld', 'ld.bfd', 'ld.gold', 'collect2', 'lto1', 'lto-wrapper', 'g++', 'gcc', 'c++', 'cc', 'ldc2', 'ldmd2', 'ar', 'ranlib'}
+AT_ONCE, JOBS, TURN, LATE = 12, 32, 540, 100
+COMPILERS = {'cc1plus', 'cc1', 'as', 'ld', 'ld.bfd', 'ld.gold', 'collect2', 'lto1', 'lto-wrapper', 'g++', 'gcc', 'c++', 'cc', 'ldc2', 'ldmd2', 'ar', 'ranlib', 'sleep'} # The last because cxx.sh waits for memory with it.
 
 
 def name(pid):
@@ -66,11 +65,16 @@ def main():
     os.mkfifo(pipe)
     tokens, held = os.open(pipe, os.O_RDWR | os.O_NONBLOCK), JOBS - AT_ONCE # Each ninja may always run one job.
     environment = os.environ | {'STUDY_JOBSERVER': str(pipe), 'STUDY_JOBS': '6'}
-    running, done, cpus = {}, set(), None
+    running, done, cpus, starved = {}, set(), None, 0
     (work.work / 'pool-runs').touch() # batch.py leaves it a turn between its own.
     for number in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(number, lambda *_: sys.exit('stopped'))
     os.nice(19)
+
+    def unused():
+        count = array.array('i', [0])
+        fcntl.ioctl(tokens, termios.FIONREAD, count)
+        return count[0]
 
     def take_back(): # Tokens that nobody uses.
         try:
@@ -79,18 +83,22 @@ def main():
             return 0
 
     def stand_still():
-        """Nothing starts a compiler any more. When the last one has ended, tests and the switching tool are halted too."""
+        """Halts everything but the compilers that run, and those as they end. A step with one that needs more than LATE seconds is stopped, and goes on in the next turn."""
+        start = time.monotonic()
         while True:
-            everyone = [pid for process in running for pid in study.family(process.pid)]
-            study.each([pid for pid in everyone if name(pid) in STARTERS], lambda pid: os.kill(pid, signal.SIGSTOP))
-            if any(name(pid) in COMPILERS for pid in everyone):
-                time.sleep(.5)
-                continue
-            study.each(everyone, lambda pid: os.kill(pid, signal.SIGSTOP))
-            compilers = [pid for process in running for pid in study.family(process.pid) if name(pid) in COMPILERS]
-            if not compilers and set(everyone) == {pid for process in running for pid in study.family(process.pid)}:
-                return
-            go_on() # One was started in between.
+            everyone = {process: study.family(process.pid) for process in running}
+            study.each([pid for pids in everyone.values() for pid in pids if name(pid) not in COMPILERS], lambda pid: os.kill(pid, signal.SIGSTOP))
+            busy = [process for process, pids in everyone.items() if any(name(pid) in COMPILERS - {'sleep'} for pid in pids)]
+            if not busy:
+                time.sleep(.2)
+                if {pid for pids in everyone.values() for pid in pids} >= {pid for process in running for pid in study.family(process.pid)}:
+                    return print(time.strftime('%H:%M:%S'), 'stands still after', round(time.monotonic() - start), 's', flush=True)
+            elif time.monotonic() - start > LATE:
+                for process in busy:
+                    print(time.strftime('%H:%M:%S'), *running.pop(process), 'is stopped until the next turn', flush=True)
+                    study.each(reversed(everyone[process]), lambda pid: os.kill(pid, signal.SIGKILL))
+                    process.wait()
+            time.sleep(.3)
 
     def go_on():
         for process in running:
@@ -134,6 +142,11 @@ def main():
                 held += take_back()
             elif held:
                 held -= os.write(tokens, b'+' * held)
+            # A build that was stopped takes its tokens with it. So if there are none left although few compilers run, one is added.
+            few = wanted == study.ALL and not unused() and sum(name(pid) in ('g++', 'gcc', 'c++', 'cc') for process in running for pid in study.family(process.pid)) < JOBS * 2 // 3
+            starved = starved + 1 if few else 0
+            if starved > 10:
+                os.write(tokens, b'+')
             if wanted != cpus or wanted == study.FEW:
                 for process in running:
                     study.each(study.family(process.pid), lambda pid: os.sched_setaffinity(pid, wanted))

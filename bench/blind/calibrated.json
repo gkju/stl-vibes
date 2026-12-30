@@ -5546,5 +5546,92 @@
    "repeat": 62
   }
  ],
- "binaryen": []
+ "binaryen": [
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {
+    "BINARYEN_CORES": "1"
+   },
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "wasm-opt limit-segments_disable-bulk-memory.wast",
+   "commands": [
+    [
+     "/study/build/bin/wasm-opt",
+     "-O3",
+     "--all-features",
+     "/study/src/test/passes/limit-segments_disable-bulk-memory.wast",
+     "-o",
+     "/study/scratch/out.wasm"
+    ]
+   ],
+   "repeat": 5
+  },
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {
+    "BINARYEN_CORES": "1"
+   },
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "wasm-opt inlining-optimizing_optimize-level=3.wast",
+   "commands": [
+    [
+     "/study/build/bin/wasm-opt",
+     "-O3",
+     "--all-features",
+     "/study/src/test/lit/passes/inlining-optimizing_optimize-level=3.wast",
+     "-o",
+     "/study/scratch/out.wasm"
+    ]
+   ],
+   "repeat": 8
+  },
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {
+    "BINARYEN_CORES": "1"
+   },
+   "writes": [
+    "/study/scratch/**"
+   ],
+   "name": "wasm-opt generated.wasm",
+   "commands": [
+    [
+     "/study/build/bin/wasm-opt",
+     "-O3",
+     "--all-features",
+     "/study/inputs/generated.wasm",
+     "-o",
+     "/study/scratch/out.wasm"
+    ]
+   ],
+   "repeat": 8
+  }
+ ],
+ "ceres-solver": [
+  {
+   "folder": "/study/build/bin",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "name": "bundle_adjuster",
+   "commands": [
+    [
+     "/study/build/bin/bundle_adjuster",
+     "--input=/study/src/data/problem-16-22106-pre.txt",
+     "--num_threads=1"
+    ]
+   ],
+   "repeat": 3
+  }
+ ]
 }

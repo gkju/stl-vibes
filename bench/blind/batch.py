@@ -15,7 +15,7 @@ Both locks are given up between blocks after about seven minutes. Results of fin
 import collections, contextlib, csv, fcntl, json, os, pathlib, random, statistics, sys, tempfile, threading, time
 import pool, study
 
-ROUNDS, TURN, PAUSE, FIRST_CPU, TRIES = 10, 420, 285, 2, 4
+ROUNDS, TURN, FIRST_CPU, TRIES = 10, 420, 2, 4
 CLOSE, EARLY = .05, 3 # How far std may be from its time alone, and after how many blocks that is looked at first.
 STD = [('cxx20-v3', ''), ('cxx20-zn5', '')]
 
@@ -224,7 +224,8 @@ def main():
                 if (todo := to_time(work, named, lanes)) and time.monotonic() < stop.at:
                     one_turn(work, lanes, todo, rng)
         print(time.strftime('%H:%M:%S'), 'left:', *(f"{p.package}/{p.job['name']}:{len(p.missing)}{'a' if p.off else ''}" for p in todo), flush=True)
-        time.sleep(PAUSE if pathlib.Path(work.work / 'pool-runs').exists() else 3) # So that pool.py builds with all its processors for a turn.
+        time.sleep(1)
+        study.let_others(study.BENCH_LOCK)
 
 
 if __name__ == '__main__':

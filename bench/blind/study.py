@@ -165,10 +165,23 @@ class Turn:
     def pass_on(self):
         self.give()
         time.sleep(20 if self.yields else 1)
+        let_others(BUILD_LOCK)
         self.take()
 
 
 turn, taking_turns = Turn(), False
+
+
+def let_others(path, longest=1500):
+    """After a turn: returns when somebody else had a turn at this lock, or nobody wants one."""
+    start, seen, idle = time.monotonic(), None, 0
+    while time.monotonic() - start < longest and idle < 3:
+        hold, wait = lock_users(path)
+        if seen and not seen & hold:
+            return
+        seen = seen or hold or None
+        idle = 0 if hold or wait else idle + 1
+        time.sleep(1)
 
 
 def family(pid):
