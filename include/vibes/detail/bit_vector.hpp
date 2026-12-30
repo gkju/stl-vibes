@@ -4,8 +4,10 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iterator>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 // std::vector<bool> packs its elements, but libstdc++ still counts and searches
@@ -17,12 +19,38 @@
 #define VIBES_BIT_VECTOR 0
 #endif
 
-#if VIBES_BIT_VECTOR
 namespace vibes::detail {
-
+#ifdef _LIBCPP_VERSION
+// Its iterators name the vector, so every allocator has its own. No other iterator over bools is its own pointer.
+template<class I>
+concept bit_range = std::same_as<typename std::iterator_traits<I>::value_type, bool> &&
+                    std::same_as<typename std::iterator_traits<I>::pointer, I>;
+// It turns the value to find into a bool, so 2 would find true. Compare such values one by one.
+template<class I, class T>
+concept value_beside_bits = bit_range<I> && !std::same_as<T, bool> && !std::same_as<T, std::iter_reference_t<I>>;
+#else
 template<class I>
 concept bit_range = std::same_as<I, std::vector<bool>::iterator> ||
                     std::same_as<I, std::vector<bool>::const_iterator>;
+#endif
+
+// libc++ compares bits wrongly if the ranges start at different places in a word. Versions 21 and 22
+// do, and 20 doesn't. It only takes that path for std::equal_to, so any other type avoids it.
+#if defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 210000
+#define VIBES_WRONG_BIT_EQUAL 1
+template<class P>
+constexpr auto other_type(P& pred) {
+    return [&pred](auto&& x, auto&& y) -> bool {
+        return std::invoke(pred, std::forward<decltype(x)>(x), std::forward<decltype(y)>(y));
+    };
+}
+#else
+#define VIBES_WRONG_BIT_EQUAL 0
+#endif
+} // namespace vibes::detail
+
+#if VIBES_BIT_VECTOR
+namespace vibes::detail {
 
 using bit_word = std::remove_cvref_t<decltype(*std::vector<bool>::const_iterator{}._M_p)>;
 inline constexpr unsigned word_bits = 8 * sizeof(bit_word);
