@@ -435,7 +435,7 @@ void vector_sort(typename O::key* keys, std::size_t n) {
 }
 
 template<class O>
-void select_nth(typename O::key* keys, std::size_t n, std::size_t nth) {
+[[gnu::noinline]] void select_nth(typename O::key* keys, std::size_t n, std::size_t nth) {
     using T = typename O::key;
     if (n < 6 * width<T>) return sort_short<O>(keys, n);
     if (has_runs(keys, n)) return std::nth_element(keys, keys + nth, keys + n, typename O::by{});
