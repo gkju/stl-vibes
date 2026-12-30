@@ -716,10 +716,10 @@ public:
     }
     // Goes on to the next one if it is in the same segment. Needs both the cell and its number.
     bool step(spot& at, std::size_t& number) const noexcept {
-        if (const unsigned m = Line::used(at.g) >> at.i >> 1) [[likely]] {
-            const unsigned on = 1 + static_cast<unsigned>(std::countr_zero(m));
-            at.i += on;
-            number += on;
+        if (const unsigned m = Line::used(at.g) & ~1u << at.i) [[likely]] { // The next step waits for as little as possible.
+            const auto i = static_cast<unsigned>(std::countr_zero(m));
+            number = number - at.i + i;
+            at.i = i;
             return true;
         }
         std::byte* s = at.g;
