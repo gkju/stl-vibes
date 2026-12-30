@@ -93,7 +93,7 @@ On the Zen 5, with v3:
 - **Lookups in `set` and `map` in a regular order, each waiting for the one before.** The processor learns the branches of a binary search, and vector code has none to learn. With GCC and 100 keys they take 12.5 ns, 8.4 before, and about 2 with `std`. With 4 keys it is 4.3 ns with both compilers, about 1 before. `std` takes 0.7 there with GCC and 5.2 with Clang. In random order the same lookups gain.
 - **`lower_bound` with GCC on searches that repeat**, up to 3 times the time of `std` (11.3 against 3.8 ns in 1,000 numbers of 8 bytes). On searches that don't repeat it is mostly ahead or level.
 - **`nth_element`** of 12 to 64 elements of 8 bytes, 1.2 to 2.3 times.
-- **`minmax_element` and `remove_if` of up to about 24 elements on inputs that repeat**, by 2 to 6 ns, and up to 11 for `minmax_element` of 64-bit integers with GCC. On random inputs they gain more than that from the start on.
+- **`minmax_element` and `remove_if` of up to about 24 elements on inputs that repeat**, by 2 to 7 ns, and up to 11 for `minmax_element` of 64-bit integers with GCC. On random inputs they gain more than that from the start on.
 - **Elements written just before**, with `find` of a value that is there and Clang: 2 to 6 ns up to 64 elements.
 - **Some operations on trees are ahead of `std` but slower than before.** With Clang, `lower_bound` in a `fastmap<int64_t, …>`, each waiting for the one before, takes 20 to 31% longer from 100 elements on (16.4 ns in 2,000 elements, 12.5 before, 34.4 with `std`). With 4 elements a few operations take 1 to 3 ns longer, such as `find` in a `map<string, …>` with GCC (8.3 ns, 6.1 before, 23.0 with `std`).
 
