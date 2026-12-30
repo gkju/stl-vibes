@@ -67,3 +67,5 @@ Every report gives the number of projects listed, how many reach 10%, all result
 - The benchmark of SolveSpace runs for a fixed time, so its command line program is timed instead, writing the meshes of test models.
 - Every report shows the share of the STL for all projects, also those below 10%.
 - MacroMoleculeBuilder came before vcflib, but needs a package that this release of Ubuntu does not have.
+
+30 December 2026, before anything was timed: a run counted only if nothing at all was swapped meanwhile. A few pages of idle programs are swapped in every few seconds, so all blocks of the first try were left out for that. Now up to 1 MB is allowed.

@@ -4,7 +4,7 @@
     batch.py DIR HH:MM LANES [PACKAGE...]      without packages: all that are ready, also those that get ready meanwhile, after the profiles that are due
 
 A block is one round of one program: all builds of the project back to back, in random order, on the same core. So the runs that are compared
-share the core, and what the other cores do at the time. A block counts only if it stayed on the same group of cores (96 or 32 MB of L3), nothing was
+share the core, and what the other cores do at the time. A block counts only if it stayed on the same group of cores (96 or 32 MB of L3), at most 1 MB was
 swapped, and the processors without a lane, the other thread of each lane's core among them, were quiet. If not, it is repeated, up to three times.
 
 std also runs once alone for each program, target and group of cores. If the median of std beside other programs is not within 5% of that, all blocks of the
@@ -16,6 +16,7 @@ import collections, contextlib, csv, fcntl, json, os, pathlib, random, statistic
 import pool, study
 
 ROUNDS, TURN, FIRST_CPU, TRIES = 10, 420, 2, 4
+PAGES = 256 # Of 4 KB, that may be swapped during a run. Idle programs that wake up need a few.
 BUILD = 480 # Seconds of a turn that pool.py may use, before its compilers have to end.
 CLOSE, EARLY = .05, 3 # How far std may be from its time alone, and after how many blocks that is looked at first.
 STD = [('cxx20-v3', ''), ('cxx20-zn5', '')]
@@ -46,7 +47,9 @@ class Lane(threading.Thread):
                 return {'error': done.stderr[-500:]}, True
             facts = json.loads(done.stdout.splitlines()[-1])
             value = None if facts['failed'] else study.measured(job, facts, output.read_text(errors='replace'))
-            return facts | memory | {'value': value, 'other_cores': round(others / took, 2)}, others <= .5 * took + .3 and study.memory()[1] == swapped
+            pages = study.memory()[1] - swapped
+            self.why = f'{others / took:.1f} other cores, {pages} pages swapped' if others > .5 * took + .3 or pages > PAGES else ''
+            return facts | memory | {'value': value, 'other_cores': round(others / took, 2)}, not self.why
 
     def block(self, package, job, number, builds):
         rng = random.Random(f"{package} {job['name']} {number}")
@@ -58,8 +61,10 @@ class Lane(threading.Thread):
                 good &= quiet
                 if not good:
                     break
-            if good and study.cache_group(self.work) == group:
-                return rows
+            if good:
+                if (now := study.cache_group(self.work)) == group:
+                    return rows
+                self.why = f'from {group} to {now} MB of L3'
             if time.monotonic() > self.stop.at:
                 break
             time.sleep(2)
@@ -82,7 +87,7 @@ class Lane(threading.Thread):
                     with (self.work.folder('times') / f'{package}.jsonl').open('a') as file:
                         file.write(json.dumps(rows) + '\n')
                 else:
-                    print(package, job['name'], number, 'disturbed', flush=True)
+                    print(package, job['name'], number, 'disturbed:', self.why, flush=True)
 
 
 class stop:
