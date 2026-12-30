@@ -87,6 +87,11 @@ constexpr bool use_lanes(I first, I last, std::iter_difference_t<I> least = 8) {
 // store. From here on vector code pays for both.
 inline constexpr std::ptrdiff_t output_start = 16;
 
+// Scans depend on the element before, and differences read it unaligned. That costs vector
+// code more: 16 elements of 1 byte, 24 of 2, or 32 of 4 or 8.
+template<class T>
+inline constexpr std::ptrdiff_t scan_start = sizeof(T) < 4 ? 8 + 8 * sizeof(T) : 32;
+
 // Compilers fill short ranges as fast, but by default with half as wide vectors.
 template<class T>
 inline constexpr std::ptrdiff_t fill_start = 256 / sizeof(T);
