@@ -1630,7 +1630,7 @@ private:
 
         block* to = arena_.only(places);
         std::uint64_t old = 0; // Elements that are still there.
-        if (assigns && to) old = to->live;
+        if (assigns() && to) old = to->live;
         else destroy_values();
         if (to) arena_ = arena<element, lone, nodes_kind>();
         else if (arena_.has_memory()) arena_.release(alloc_);
@@ -1648,7 +1648,7 @@ private:
         }
         if (!to) now.to = to = arena_.make_block(alloc_, std::min(arena_.most_in_block(), std::max<std::size_t>(places, 4)));
         std::uint64_t live = 0;
-        if constexpr (plain_copies) {
+        if constexpr (plain_copies()) {
             const auto copy = [&](const block* from, std::size_t at, std::size_t n) {
                 std::memcpy(static_cast<void*>(to->at(at)), const_cast<block*>(from)->at(0), n * sizeof(element));
                 live |= from->live << at;
@@ -1665,7 +1665,7 @@ private:
                 const element& x = *const_cast<block*>(b)->at(i);
                 const std::uint64_t bit = std::uint64_t{1} << (at + i);
                 live |= bit;
-                if constexpr (assigns) if (old & bit) {
+                if constexpr (assigns()) if (old & bit) {
                     element& e = *to->at(at + i);
                     if constexpr (saves_hash) e.hash = x.hash;
                     e.value = x.value;
@@ -1676,7 +1676,7 @@ private:
                 alloc_traits::construct(alloc_, std::addressof(e->value), std::as_const(x.value));
                 now.made |= bit;
             }
-            if constexpr (assigns) destroy_in(to, old & ~live);
+            if constexpr (assigns()) destroy_in(to, old & ~live);
         }
         now.t = nullptr;
         arena_.use_only(to, live);
@@ -1685,9 +1685,9 @@ private:
         else copy_joined(o, to);
         return true;
     }
-    // Whether elements that are still in the memory for a copy take the new values.
-    static constexpr bool assigns = keeps_memory<value_type>;
-    static constexpr bool plain_copies = std::is_trivially_copy_constructible_v<value_type> && std::is_trivially_destructible_v<value_type>;
+    // Whether elements that are still in the memory for a copy take the new values. Functions, because a value may be a class that holds this table.
+    static constexpr bool assigns() noexcept { return keeps_memory<value_type>; }
+    static constexpr bool plain_copies() noexcept { return std::is_trivially_copy_constructible_v<value_type> && std::is_trivially_destructible_v<value_type>; }
     // The values of a block, from a place in another block on. That one has the elements old. All that are there go in made, the new ones in live.
     // copy_as_it_is has the same loop in place: GCC made small copies up to 18% slower when they shared this one.
     void copy_values(const block* from, block* to, std::size_t at, [[maybe_unused]] std::uint64_t old, std::uint64_t& made, std::uint64_t& live) {
@@ -1696,7 +1696,7 @@ private:
             const element& x = *const_cast<block*>(from)->at(i);
             const std::uint64_t bit = std::uint64_t{1} << (at + i);
             live |= bit;
-            if constexpr (assigns) if (old & bit) {
+            if constexpr (assigns()) if (old & bit) {
                 element& e = *to->at(at + i);
                 if constexpr (saves_hash) e.hash = x.hash;
                 e.value = x.value;
@@ -1743,13 +1743,13 @@ private:
         for (const block* b = o.arena_.first(); b; b = b->next) ++blocks, places += width(b);
         if (places > o.size() + o.size() / 4) return false;
         ways to_new(blocks); // If that throws, nothing has changed yet.
-        if constexpr (!assigns) destroy_values();
+        if constexpr (!assigns()) destroy_values();
         struct rest { // Blocks that were here and aren't used again yet.
             stable_table& t;
             block* b;
             void drop() noexcept {
                 block* const gone = std::exchange(b, b->next);
-                if constexpr (assigns) t.destroy_in(gone, gone->live);
+                if constexpr (assigns()) t.destroy_in(gone, gone->live);
                 t.arena_.give_back_block(t.alloc_, gone);
             }
             ~rest() { while (b) drop(); }
@@ -1768,18 +1768,18 @@ private:
             for (; end && n + width(end) <= arena_.most_in_block(); end = end->next) n += width(end);
             while (have.b && !(have.b->full >> (n - 1))) have.drop();
             block* const to = have.b ? std::exchange(have.b, have.b->next) : arena_.make_block(alloc_, arena_.most_in_block());
-            const std::uint64_t old = assigns ? to->live : 0;
+            const std::uint64_t old = assigns() ? to->live : 0;
             to->live = old; // While it is filled, the elements that it has.
             arena_.add_last(to);
             std::uint64_t live = 0;
             for (std::size_t at = 0; b != end; at += width(b), b = b->next) {
-                if constexpr (plain_copies) {
+                if constexpr (plain_copies()) {
                     std::memcpy(static_cast<void*>(to->at(at)), const_cast<block*>(b)->at(0), width(b) * sizeof(element));
                     live |= b->live << at;
                 } else copy_values(b, to, at, old, to->live, live);
                 to_new[b] = {b, place_of::between(const_cast<block*>(b)->at(0), to->at(at), at)};
             }
-            if constexpr (assigns) destroy_in(to, old & ~live);
+            if constexpr (assigns()) destroy_in(to, old & ~live);
             to->live = live;
         }
         now.t = nullptr;
