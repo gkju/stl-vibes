@@ -103,6 +103,9 @@ def main():
                 if step[0] == 'switch' and process.returncode == 0 and step[2] in work.state(step[1]).get('switched', {}):
                     work.change(step[1], lambda state: finish_switch(state, step[2]))
                 print(time.strftime('%H:%M:%S'), *step, 'ends', process.returncode, flush=True)
+            if (work.work / 'retry').exists(): # Somebody made this file after a repair.
+                (work.work / 'retry').unlink()
+                done.clear()
             found = [step for package in packages for step in steps(work, package, commit)]
             known = {package for package in packages if 'profile' in work.state(package)}
             ready = [step for step in found if step[0] != 'profile' and step not in done and step not in running.values()]

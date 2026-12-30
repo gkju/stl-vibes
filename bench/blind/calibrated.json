@@ -5212,5 +5212,42 @@
    ],
    "repeat": 3
   }
- ]
+ ],
+ "primesieve": [
+  {
+   "folder": "/study/build",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "name": "primesieve",
+   "commands": [
+    [
+     "/study/build/primesieve",
+     "1e16",
+     "--dist=1e10",
+     "--threads=1"
+    ]
+   ]
+  }
+ ],
+ "cryptominisat": [
+  {
+   "folder": "/study/build",
+   "measure": "wall",
+   "threads": 1,
+   "environment": {},
+   "name": "cryptominisat5 f400-r425-x000.cnf",
+   "commands": [
+    [
+     "/study/build/cryptominisat5",
+     "--threads",
+     "1",
+     "/study/src/python/tests/f400-r425-x000.cnf"
+    ]
+   ],
+   "status": 2560
+  }
+ ],
+ "netgen": [],
+ "llama.cpp": []
 }

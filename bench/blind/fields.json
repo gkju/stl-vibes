@@ -3,7 +3,8 @@
   "kind": "C",
   "options": [
    "-DMPI=OFF",
-   "-DXML=OFF"
+   "-DXML=OFF",
+   "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
   ],
   "jobs": [
    {
@@ -68,7 +69,8 @@
    "-DENABLE_GPL=ON",
    "-DUSE_CLN=ON",
    "-DUSE_PYTHON3=ON",
-   "-DENABLE_UNIT_TESTING=ON"
+   "-DENABLE_UNIT_TESTING=ON",
+   "-DCMAKE_BUILD_TYPE=Production"
   ],
   "tests": [
    "-L",
@@ -137,7 +139,8 @@
  "openscad": {
   "kind": "C",
   "options": [
-   "-DNULLGL=ON"
+   "-DNULLGL=ON",
+   "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
   ],
   "jobs": [
    {
@@ -276,7 +279,8 @@
  "binaryen": {
   "kind": "C",
   "options": [
-   "-DENABLE_WERROR=OFF"
+   "-DENABLE_WERROR=OFF",
+   "-DBUILD_TESTS=OFF"
   ],
   "jobs": [
    {

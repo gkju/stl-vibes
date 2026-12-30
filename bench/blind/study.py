@@ -87,7 +87,9 @@ def install(study, layer, below, command):
              '--tmpfs', '/tmp', '--ro-bind', os.path.realpath('/etc/resolv.conf'), '/etc/resolv.conf', '--clearenv', '--setenv', 'PATH', '/usr/sbin:/usr/bin',
              '--bind', study.folder('dl', 'debs'), '/var/cache/apt/archives', '--setenv', 'FAKEROOTDONTTRYCHOWN', '1', # The sandbox has no users but one.
              '--setenv', 'HOME', '/root', '--setenv', 'DEBIAN_FRONTEND', 'noninteractive', '--setenv', 'LC_ALL', 'C.UTF-8', 'bash', '-c', command]
-    return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=time_left() if deadline else None)
+    with open(study.folder('dl') / 'lock', 'a') as one: # They share the folder of downloaded packages.
+        fcntl.flock(one, fcntl.LOCK_EX)
+        return subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=time_left() if deadline else None)
 
 
 BENCH_LOCK, BUILD_LOCK = '/tmp/stl-vibes-bench.lock', '/tmp/stl-vibes-build.lock'
@@ -465,7 +467,7 @@ def candidate(study, package, version):
             if (begun := place / 'begun').exists():
                 options = json.loads(begun.read_text())
             elif shutil.rmtree(place, ignore_errors=True) or study.folder('builds', package, build) and configure(study, package, build, options, place / 'log'):
-                options = list(dict.fromkeys(options + features(study, package, build)))
+                options = options + [o for o in features(study, package, build) if o.split('=')[0] not in [x.split('=')[0] for x in options]]
         outcome = compile_build(study, package, build, options)
         study.record(package, attempt=attempt, options=options, builds={build: outcome})
         if outcome['result'] in ('ok', 'too large'):
