@@ -16,8 +16,8 @@ bamtools,study,0.996,0.115,0.539,0.298
 getdp,little STL,0.617,0.459,0.017,0.001
 solvespace,little STL,0.989,0.496,0.038,0.043
 qbs,to do,,,,
-lfortran,to do,,,,
-casadi,to do,,,,
-gatb-core,to do,,,,
+lfortran,little STL,0.99,0.287,0.081,0.041
+casadi,little STL,0.963,0.304,0.023,0.036
+gatb-core,little STL,0.996,0.394,0.074,0.095
 sfcgal,to do,,,,
 libvcflib,study,0.966,0.151,0.003,0.126

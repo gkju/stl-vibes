@@ -37,7 +37,7 @@ def steps(work, package, commit):
     if 'outcome' in known or known.get('profile', {}).get('fails'):
         return []
     if builds.get('original-v3', {}).get('result') != 'ok':
-        return [('candidate', package)]
+        return [] if (work.work / 'no-new').exists() else [('candidate', package)]
     if 'dropped' not in known:
         return [('calibrate', package)]
     if 'profile' not in known:
@@ -141,6 +141,8 @@ def main():
             ready.sort(key=lambda step: 0 if step[1] in known or step[0] in ('calibrate', 'tool') else 1 if step[0] == 'candidate' else 2) # Otherwise in the order of the packages.
             if any(step[1] in known and step[0] != 'test' for step in [*ready, *running.values()]): # Those that can be timed soon come first.
                 ready = [step for step in ready if step[0] != 'candidate']
+            if any(step[0] in ('switch', 'recheck', 'build') for step in [*ready, *running.values()]):
+                ready = [step for step in ready if step[0] not in ('tool', 'extra')]
             if running or ready:
                 wants.touch()
             else:

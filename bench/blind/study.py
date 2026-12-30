@@ -657,7 +657,13 @@ def switch(study, package, only=None):
         # If the result does not build, tools/switch.py tries again without the files that have errors, and at last with stable types only.
         leave, tries = [], []
         for attempt in range(5):
-            facts, changed = apply_tool(study, package, kind, options, leave)
+            before = study.state(package).get('switched', {}).get(kind)
+            if attempt == 0 and before and before['exit'] == 0 and (study.work / 'builds' / package / f'{kind}-v3' / 'begun').exists(): # Its build was stopped, and goes on.
+                facts, tries, leave, options = {k: v for k, v in before.items() if k not in ('tries', 'leave', 'options')}, before['tries'], before['leave'], before['options']
+                tree = study.work / 'trees' / package / kind
+                changed = [str(pathlib.Path(name).relative_to(tree)) for name in re.findall(rf'^\+\+\+ ({re.escape(str(tree))}/[^\t\n]+)', (study.work / 'switched' / package / kind / 'patch').read_text(), re.M)]
+            else:
+                facts, changed = apply_tool(study, package, kind, options, leave)
             study.record_in(package, 'switched', kind, facts | {'tries': tries, 'leave': leave, 'options': options})
             print(package, kind, facts, 'without', leave, flush=True)
             if facts['exit'] in (124, 139, 134) or facts['exit'] < 0 or not facts['lines'] or add_build(study, package, f'{kind}-v3'):

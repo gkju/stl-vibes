@@ -117,6 +117,8 @@ def outcome(work, package, kind, target):
     if builds.get(build, {}).get('result') != 'ok':
         return row | {'outcome': 'does not build'}
     base, runs = builds[f'cxx20-{target}'], rows_of(work / 'times' / f'{package}.csv')
+    if base.get('tests') and not builds[build].get('tests'): # Not tested yet.
+        return row | {'outcome': 'to do'}
     broken = broken_tests(builds, build, target)
     row |= {'tests': len(base.get('tests', {})), 'broken_tests': len(broken), 'size': round(builds[build]['size'] / base['size'], 3) if base['size'] else '',
             'build_time': round(builds[build]['build_cpu_s'] / base['build_cpu_s'], 2), 'other_output': ' '.join(changed_output(runs, target, build))}
