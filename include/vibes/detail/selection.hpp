@@ -92,7 +92,22 @@ std::size_t heap_prefix(const T* p, std::size_t n) {
     return i;
 }
 
-// Fewer than 8, in order and without a branch on the answers.
+// Fewer than 8, without a branch on the answers.
+template<class I, class P>
+I partition_few(I first, I last, P& pred) {
+    const auto n = last - first;
+    std::iter_difference_t<I> yes = 0;
+    for (std::iter_difference_t<I> i = 0; i < n; ++i) {
+        const bool keep = static_cast<bool>(pred(first[i]));
+        const auto x = first[i];
+        first[i] = first[yes];
+        first[yes] = x;
+        yes += keep;
+    }
+    return first + yes;
+}
+
+// The same in order.
 template<class I, class P>
 I stable_partition_few(I first, I last, P& pred) {
     std::iter_value_t<I> rejected[8];
@@ -144,6 +159,8 @@ template<class I, class P>
 constexpr I partition(I first, I last, P pred) {
 #if VIBES_AVX512
     using T = std::iter_value_t<I>;
+    if constexpr (detail::block_predicate<I, P> && sizeof(T) >= 4) // On bytes the host is faster.
+        if (!std::is_constant_evaluated() && last - first < 8) return detail::partition_few(first, last, pred);
     if constexpr (detail::bound_comparison<I, P> && sizeof(T) >= 2 && detail::can_compress<T>) {
         if (!std::is_constant_evaluated() && last - first >
             static_cast<std::iter_difference_t<I>>(detail::sorting::base_size<T>)) {
