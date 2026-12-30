@@ -96,19 +96,25 @@ PROFILE_CPUS = [2, 4, 6, 8] # One of the two threads of a core each.
 
 
 def lock_users(path):
-    """How many processes hold and wait for a lock."""
-    inode = os.stat(path).st_ino if os.path.exists(path) else -1
-    lines = [line for line in open('/proc/locks') if f':{inode} ' in line]
-    return sum('->' not in line for line in lines), sum('->' in line for line in lines)
+    """The processes that hold a lock, and those that wait for it. /proc/locks leaves out a lock if the process that took it has ended, as after flock 9 in a script."""
+    hold, wait = set(), set()
+    for entry in os.listdir('/proc'):
+        try:
+            for fd in os.listdir(f'/proc/{entry}/fd') if entry.isdigit() else ():
+                if os.readlink(f'/proc/{entry}/fd/{fd}') == path:
+                    if 'lock:' in open(f'/proc/{entry}/fdinfo/{fd}').read():
+                        hold.add(int(entry))
+                    elif 'locks_lock' in open(f'/proc/{entry}/wchan').read():
+                        wait.add(int(entry))
+        except OSError: # It has ended, or belongs to somebody else.
+            pass
+    return hold, wait
 
 
 def measuring():
-    """Whether somebody may be measuring: holds the bench lock, and does not still wait for the build lock, itself or in a process that it started. If in doubt, yes."""
-    lines = [line.split() for line in open('/proc/locks')]
-    inode = {path: str(os.stat(path).st_ino) if os.path.exists(path) else '-' for path in (BENCH_LOCK, BUILD_LOCK)}
-    on = lambda path, waits: [int(line[line.index('FLOCK') + 3]) for line in lines if 'FLOCK' in line and ('->' in line) == waits and any(x.endswith(':' + inode[path]) for x in line)]
-    holders, waiting = on(BENCH_LOCK, False), on(BUILD_LOCK, True)
-    return any(holder < 1 or not set(family(holder)) & set(waiting) for holder in holders)
+    """Whether somebody may be measuring: holds the bench lock, and does not still wait for the build lock, itself or in a process that it started."""
+    holders = lock_users(BENCH_LOCK)[0]
+    return bool(holders) and not lock_users(BUILD_LOCK)[1] & {pid for holder in holders for pid in family(holder)}
 
 
 def quiet_time():
