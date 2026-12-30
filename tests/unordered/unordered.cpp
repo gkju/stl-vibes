@@ -20,7 +20,12 @@
 #include <vector>
 
 // The standard has no hash for these strings, so a program may bring its own.
+#ifdef _LIBCPP_VERSION
+struct byte_traits : std::char_traits<char> {}; // It has none for unsigned char.
+using byte_text = std::basic_string<char, byte_traits>;
+#else
 using byte_text = std::basic_string<unsigned char>;
+#endif
 template<>
 struct std::hash<byte_text> {
     static inline int calls = 0;

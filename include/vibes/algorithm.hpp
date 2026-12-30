@@ -82,14 +82,12 @@ constexpr I find(I first, I last, const T& value) {
         }
     }
 #endif
-#if VIBES_BIT_VECTOR
     if constexpr (detail::bit_range<I> && std::integral<T>) {
-        if (!std::is_constant_evaluated()) {
-            if (value != false && value != true) return last;
-            return detail::find_bit(first, last, value != false);
-        }
-    }
+        if (value != false && value != true) return last; // The search of libc++ turns 2 into true.
+#if VIBES_BIT_VECTOR
+        if (!std::is_constant_evaluated()) return detail::find_bit(first, last, value != false);
 #endif
+    }
     return std::find(first, last, value);
 }
 
@@ -147,15 +145,15 @@ constexpr std::iter_difference_t<I> count(I first, I last, const T& value) {
         }
     }
 #endif
-#if VIBES_BIT_VECTOR
     if constexpr (detail::bit_range<I> && std::integral<T>) {
+        if (value != false && value != true) return 0;
+#if VIBES_BIT_VECTOR
         if (!std::is_constant_evaluated()) {
-            if (value != false && value != true) return 0;
             const auto ones = detail::count_ones(first, last);
             return value ? ones : (last - first) - ones;
         }
-    }
 #endif
+    }
     return std::count(first, last, value);
 }
 
