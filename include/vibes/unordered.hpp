@@ -483,7 +483,7 @@ class stable_table : public stable_types<Key, Mapped> {
     using nodes_kind = hash_nodes<value, saves_hash, Allocator>;
     using place_of = located<element>;
     using spot = hashing::spot<element>;
-    using index = table<std::conditional_t<keeps_keys, key_groups<Key, place_of>, tag_groups<place_of>>>;
+    using index = table<std::conditional_t<keeps_keys, key_groups<Key, place_of>, tag_groups<place_of>>, keeps_keys>;
     using alloc_traits = std::allocator_traits<Allocator>;
 
     template<class Q>
@@ -629,8 +629,10 @@ public:
     [[gnu::always_inline]] iterator find(const Key& k) { return find_here<iterator>(k); }
     [[gnu::always_inline]] const_iterator find(const Key& k) const { return find_here<const_iterator>(k); }
     bool contains(const Key& k) const {
-        if constexpr (keeps_keys) return index_.allocated() ? index_.template lookup_key<false>(hash_with(hash_, k), k) : look_at_lone(k).get() != nullptr;
-        else return find_key<const_iterator>(k) != const_iterator();
+        if constexpr (keeps_keys) {
+            if (!index_.allocated()) [[unlikely]] return is_lone(k);
+            return index_.template lookup_key<false>(hash_with(hash_, k), k);
+        } else return find_key<const_iterator>(k) != const_iterator();
     }
     // Count each query that is present, including repeated keys.
     size_type count_present(std::span<const Key> keys) const {
@@ -1047,6 +1049,7 @@ private:
             if constexpr (busy()) this->table.drop(std::exchange(this->at, {}).packed());
             else alloc_traits::destroy(this->table.alloc_, std::addressof(this->at.get()->value));
         }
+        place_of release() noexcept { return std::exchange(this->at, {}); }
     };
 
     // While one exists, the container notes changes, and clear() keeps the blocks. They nest.
@@ -1143,6 +1146,13 @@ private:
         const auto [b, i] = single();
         return b && types::key_of(b->at(i)->value) == k ? place_of(b->at(i), i) : place_of();
     }
+    // Whether it is that key. Without a branch on the answer, which would be hard to guess.
+    bool is_lone(const Key& k) const {
+        const auto [b, i] = single();
+        return b && types::key_of(b->at(i)->value) == k;
+    }
+    // The same search in a function of its own, for callers that add elements. They have to stay small, or Clang calls each step.
+    [[gnu::noinline]] place_of ask_lone(const Key& k) const { return look_at_lone(k); }
     // Comparing long texts mostly ends at the length or the first bytes. Hashing reads all of them.
     template<class Q>
     static bool long_text([[maybe_unused]] const Q& q) noexcept {
@@ -1242,8 +1252,27 @@ private:
     }
     template<class It>
     [[gnu::always_inline]] It find_here(const Key& k) const {
-        if constexpr (!only_keys && saves_hash) return find_own<It>(k); // Clang would call find_key() for it.
+        if constexpr (keeps_keys) return find_number<It>(k);
+        else if constexpr (!only_keys && saves_hash) return find_own<It>(k); // Clang would call find_key() for it.
         else return find_key<It>(k);
+    }
+    template<class It>
+    [[gnu::always_inline]] It find_number(const Key& k) const requires(keeps_keys) {
+        place_of e;
+        if (!index_.allocated()) [[unlikely]] {
+            e = ask_lone(k);
+            if (!e.get()) return It();
+        } else {
+            auto* const p = index_.template lookup_key<true>(hash_with(hash_, k), k);
+            if (!p) return It();
+#if (VIBES_HASH_AVX512 && defined(__GNUC__)) || (VIBES_NARROW == 32 && defined(__clang__))
+            // A cell in use is never null. Knowing that, find(k) != end() doesn't wait for it.
+            // With AVX2, GCC then guesses in hash joins too, where that loses.
+            if (!p->get()) __builtin_unreachable();
+#endif
+            e = *p;
+        }
+        return It(e);
     }
 #if defined(__clang__)
     // Clang inlines this well by itself, and makes slower code if it is split.
@@ -1278,17 +1307,7 @@ private:
     It find_other(const Key& k) const {
 #endif
         if constexpr (keeps_keys) {
-            if (!index_.allocated()) [[unlikely]] {
-                const place_of e = look_at_lone(k);
-                return e.get() ? It(e) : It();
-            }
-            auto* p = index_.template lookup_key<true>(hash_with(hash_, k), k);
-#if (VIBES_HASH_AVX512 && defined(__GNUC__)) || (VIBES_NARROW == 32 && defined(__clang__))
-            // A cell in use is never null. Knowing that, find(k) != end() doesn't wait for it.
-            // With AVX2, GCC then guesses in hash joins too, where that loses.
-            if (p && !p->get()) __builtin_unreachable();
-#endif
-            return p ? It(*p) : It();
+            return find_number<It>(k);
         } else {
             if (only_keys && size() < 2) {
                 const auto [b, i] = single();
@@ -1334,15 +1353,32 @@ private:
     template<class... Args>
     std::pair<iterator, bool> insert_with(const Key& k, Args&&... args) {
         std::uint64_t h = 0;
-        if constexpr (keeps_keys) {
-            h = hash_with(hash_, k);
-            if (!index_.allocated()) [[unlikely]] {
-                if (const place_of e = look_at_lone(k); e.get()) return {iterator(e), false};
-            } else if (auto* const p = index_.template lookup_key<true>(h, k)) return {iterator(*p), false};
-        } else if (const place_of e = look_before_first(k, h); e.get()) return {iterator(e), false};
+        if (const place_of e = look_before_first(k, h); e.get()) return {iterator(e), false};
         if constexpr (!busy() && (quiet<Args> && ...)) { // What add() does. GCC makes slower code from a call.
             pending made(*this, std::forward<Args>(args)...);
             return {link(made, h), true};
+        } else return add<false>(h, std::forward<Args>(args)...);
+    }
+    // For integer keys. Adding is a function of its own, or compilers call both parts where a program adds in many places,
+    // and the iterator comes back through memory. GCC doesn't inline the search by itself. Clang does, and if it has to,
+    // it makes slower code from it.
+    template<class... Args>
+#if defined(__GNUC__) && !defined(__clang__)
+    [[gnu::always_inline]]
+#endif
+    std::pair<iterator, bool> insert_with(const Key& k, Args&&... args) requires(keeps_keys) {
+        const std::uint64_t h = hash_with(hash_, k);
+        if (!index_.allocated()) [[unlikely]] {
+            if (const place_of e = ask_lone(k); e.get()) return {iterator(e), false};
+        } else if (auto* const p = index_.template lookup_key<true>(h, k)) return {iterator(*p), false};
+        return add_number(h, std::forward<Args>(args)...);
+    }
+    template<class... Args>
+    std::pair<iterator, bool> add_number(std::uint64_t h, Args&&... args) {
+        if constexpr (!busy() && (quiet<Args> && ...)) { // First the room, then nothing is left that could fail.
+            const bool placed = size() < index_.limit() || find_room();
+            const place_of at = pending(*this, std::forward<Args>(args)...).release();
+            return {link_number(at, h, placed), true};
         } else return add<false>(h, std::forward<Args>(args)...);
     }
     // Adds an element whose key isn't there. Making it can change that, if its types or the
@@ -1472,19 +1508,8 @@ private:
     template<bool Copying>
     [[gnu::always_inline]] iterator link_here(pending& made, std::uint64_t h) {
         if constexpr (keeps_keys) {
-            bool lone = false;
-            if (size() >= index_.limit()) [[unlikely]] {
-                if (Copying || index_.allocated()) rebuild(index_.cells_for_one_more()); // take_elements() has made a table.
-                else if (empty()) lone = true;
-                else place_lone();
-            }
-            const spot at(std::exchange(made.at, {}));
-            if constexpr (saves_hash) at.e->hash = h; // A hash function that may throw.
-            arena_.template commit<Copying>(at);
-            if (lone) index_.count_one();
-            else place(index_, at.packed(), h, types::key_of(at.e->value));
-            note_change();
-            return iterator(at);
+            const bool placed = size() < index_.limit() || find_room<Copying>();
+            return link_now<Copying>(std::exchange(made.at, {}), h, placed);
         } else {
             const bool no_table = !index_.allocated(), unplaced = no_table && size() < most_unplaced, first_table = no_table && !unplaced;
             if (first_table) index_.allocate(alloc_, std::max(index::cells_for(size() + 1), index::width));
@@ -1499,6 +1524,27 @@ private:
             note_change();
             return iterator(at);
         }
+    }
+    // An integer key that has its place in the table, or is the only one and needs none.
+    template<bool Copying>
+    [[gnu::always_inline]] iterator link_now(place_of made, std::uint64_t h, bool placed) {
+        const spot at(made);
+        if constexpr (saves_hash) at.e->hash = h; // A hash function that may throw.
+        arena_.template commit<Copying>(at);
+        if (placed) [[likely]] place(index_, at.packed(), h, types::key_of(at.e->value));
+        else index_.count_one();
+        note_change();
+        return iterator(at);
+    }
+    // A function of its own, because Clang inlines two of middle size but not a large one.
+    iterator link_number(place_of made, std::uint64_t h, bool placed) noexcept { return link_now<false>(made, h, placed); }
+    // For an integer key when the table is full, or there is none yet. Returns whether the key goes into the table.
+    template<bool Copying = false>
+    [[gnu::noinline]] bool find_room() {
+        if (Copying || index_.allocated()) rebuild(index_.cells_for_one_more()); // take_elements() has made a table.
+        else if (empty()) return false;
+        else place_lone();
+        return true;
     }
     // The second integer key gets the first table, and the one that is there goes into it.
     [[gnu::noinline]] void place_lone() {

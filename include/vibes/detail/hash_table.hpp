@@ -517,9 +517,12 @@ struct bucket_shape {
 
 // Finds, places and removes cells. The container on top constructs and destroys
 // what is in them, and frees the memory with release().
-template<class Groups>
+// With Asked, the container on top asks allocated() before any search, as it may have an element without a table.
+// The mask answers that, since a search needs it anyway.
+template<class Groups, bool Asked = false>
 class table : public Groups {
-    std::size_t mask_ = 0;  // Number of groups - 1. The number is a power of two.
+    static constexpr std::size_t no_groups_yet = Asked ? ~std::size_t{0} : 0;
+    std::size_t mask_ = no_groups_yet; // Number of groups - 1. The number is a power of two.
     std::size_t size_ = 0;
     std::size_t limit_ = 0; // Grow or rebuild when size_ would exceed this.
 
@@ -537,7 +540,8 @@ public:
     // Tags have a pointer that is null without memory. Asking it costs SymEngine's 'series' nothing, the number
     // of cells 3%, because GCC then inlines other things.
     bool allocated() const noexcept {
-        if constexpr (requires { this->has_cells(); }) return this->has_cells();
+        if constexpr (Asked) return mask_ != no_groups_yet;
+        else if constexpr (requires { this->has_cells(); }) return this->has_cells();
         else return cells_and_state_ >> 2 != 0;
     }
     const void* memory() const noexcept { return this->base(); }
