@@ -48,7 +48,7 @@ def steps(work, package, commit):
         found += [('test', package, build) for build, facts in builds.items() if facts['result'] == 'ok' and not facts.get('tests')
                   and (build.split('-')[0] not in study.SWITCHES or package not in AGAIN or switched.get(build.split('-')[0], {}).get('tool'))] # The later tool still writes its source.
     if (work.work / 'tool-next').exists() and not (work.work / 'tool' / 'pointers').exists():
-        return found + ([('tool', 'later')] if package == 'bamtools' else [])
+        return found + ([('tool', 'tool-next')] if package == 'bamtools' else [])
     if builds.get('cxx20-v3', {}).get('result') == 'ok':
         for kind in study.SWITCHES:
             if package in AGAIN and switched.get(kind, {}).get('finished') and not switched[kind].get('tool'):
@@ -58,7 +58,7 @@ def steps(work, package, commit):
             elif builds.get(f'{kind}-v3', {}).get('result') == 'ok' and f'{kind}-zn5' not in builds:
                 found.append(('build', package, f'{kind}-zn5'))
     if package in study.EXTRA and not found and 'algorithms-zn5' not in builds and (work.work / 'tool-later' / 'include').exists():
-        found = [('extra', package)]
+        found = [('extra', package) if (work.work / 'tool-later' / 'ready').exists() else ('tool', 'tool-later')]
     return found
 
 
@@ -175,12 +175,12 @@ def main():
                 since = time.monotonic()
                 go_on()
             while ready and len(running) < AT_ONCE and (len(running) < 2 or study.memory()[0]['available_mb'] > 20480):
-                step = next((step for step in ready if step[0] not in ('switch', 'recheck') or sum(other[0] in ('switch', 'recheck') for other in running.values()) < SWITCHES), None)
+                step = next((step for step in ready if step[0] not in ('switch', 'recheck', 'extra') or sum(other[0] in ('switch', 'recheck', 'extra') for other in running.values()) < SWITCHES), None)
                 if not step:
                     break
                 ready.remove(step)
                 print(time.strftime('%H:%M:%S'), *step, flush=True)
-                running[subprocess.Popen([sys.executable, study.HERE / 'study.py', step[0], '--until', until, work.work, *step[1:]], env=environment | ({'STUDY_JOBS': str(JOBS // SWITCHES - 2)} if step[0] in ('switch', 'recheck') else {}))] = step
+                running[subprocess.Popen([sys.executable, study.HERE / 'study.py', step[0], '--until', until, work.work, *step[1:]], env=environment | ({'STUDY_JOBS': str(JOBS // SWITCHES - 2)} if step[0] in ('switch', 'recheck', 'extra') else {}))] = step
                 cpus = None
             wanted = study.ALL
             if wanted == study.FEW:

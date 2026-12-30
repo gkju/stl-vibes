@@ -27,7 +27,7 @@ FILTER_AGAIN = {'busy': .9, 'bandwidth': .25}
 LINES = 'r100000865:u' # l2_fill_rsp_src.dram_io_near, by its number because the sandbox has no list of names.
 TARGETS = {'v3': '-march=x86-64-v3', 'zn5': '-march=znver5'}
 SWITCHES = {'compliant': ['--stable-only'], 'relaxed': []}
-EXTRA = {'mold': ('src/mold.h', ' ranges::upper_bound(frag_offsets, offset)', ' vibes::ranges::upper_bound(frag_offsets, offset)')} # Outside the study, see FIELDS.md: one more build, with a change by hand.
+EXTRA = {'mold'} # Outside the study, see FIELDS.md: also switched by a later version, which knows std::ranges, as the builds algorithms-*.
 BUILDS = ['original-v3'] + [f'{source}-{target}' for source in ('cxx20', *SWITCHES) for target in TARGETS]
 BUILD_LIMIT, TOOL_LIMIT, TEST_LIMIT = 2 * 3600, 3600, 1800
 FEATURE = re.compile(r'(BUILD|ENABLE|WITH|RUN).*((?<!LA)TEST|BENCH)|(TEST|BENCH)\w*(BUILD|ENABLE)|(^|_)(TESTS?|TESTING|UNIT_?TESTS|BENCHMARKS?|BENCH)$', re.I)
@@ -362,19 +362,21 @@ def make_tool(study, repository, commit):
     (study.work / 'tool' / 'commit').write_text(subprocess.run(['git', '-C', repository, 'rev-parse', commit], check=True, capture_output=True, text=True).stdout)
 
 
-def later_tool(study):
-    """Builds tools/pointers from tool-next, and puts it in the place of the first one. The library stays."""
-    place = study.work / 'tool-next'
+def later_tool(study, place):
+    """Builds the tools/pointers of tool-next, which takes the place of the first one while the library stays, or that of tool-later, only for extra()."""
+    place = study.work / place
     argv = ['bwrap', '--unshare-all', '--die-with-parent', *(x for layer in ('base', 'packages', 'llvm') for x in ('--overlay-src', study.work / 'layers' / layer)),
             '--tmp-overlay', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--bind', place, '/study/tool', 'bash', '-c',
             f'cmake -G Ninja -S /study/tool/source/tools/pointers -B /study/tool/build -DCMAKE_BUILD_TYPE=Release && cmake --build /study/tool/build -j{jobs()} --target element-pointers']
     subprocess.run(argv, check=True)
-    tool = study.work / 'tool'
-    shutil.copy2(tool / 'build' / 'element-pointers', tool / 'build' / 'element-pointers.first')
-    shutil.copy2(place / 'build' / 'element-pointers', tool / 'build' / 'element-pointers.new')
-    (tool / 'build' / 'element-pointers.new').rename(tool / 'build' / 'element-pointers')
-    (tool / 'pointers').write_text((place / 'pointers').read_text())
-    print('the later tool is in place', flush=True)
+    if place.name == 'tool-next':
+        tool = study.work / 'tool'
+        shutil.copy2(tool / 'build' / 'element-pointers', tool / 'build' / 'element-pointers.first')
+        shutil.copy2(place / 'build' / 'element-pointers', tool / 'build' / 'element-pointers.new')
+        (tool / 'build' / 'element-pointers.new').rename(tool / 'build' / 'element-pointers')
+        (tool / 'pointers').write_text((place / 'pointers').read_text())
+    (place / 'ready').touch()
+    print(f'the tool of {place.name} is ready', flush=True)
 
 
 def uncover(study, package):
@@ -591,7 +593,7 @@ def others(source):
     return found
 
 
-def apply_tool(study, package, kind, options, leave):
+def apply_tool(study, package, kind, options, leave, place='tool'):
     """Switches a new copy of the source. Returns what happened, and the files that changed."""
     source, tree = study.work / 'projects' / package / 'source', study.work / 'trees' / package / kind
     shutil.rmtree(tree, ignore_errors=True)
@@ -603,30 +605,27 @@ def apply_tool(study, package, kind, options, leave):
     done = sandbox(study, package, f'{kind}-v3', shlex.join(
         ['/study/tool/build/element-pointers', '--apply', '-p', '/study/ready', '--root=/study/src', '--vibes=/study/vibes', f'-j={jobs()}', *options,
          *(f'--leave={path}' for path in others(source) + leave)]),
-        layers=['llvm'], binds=['--ro-bind', study.work / 'tool', '/study/tool', '--ro-bind', commands, '/study/ready',
+        layers=['llvm'], binds=['--ro-bind', study.work / place, '/study/tool', '--ro-bind', commands, '/study/ready',
                                 '--ro-bind', commands, '/study/build', '--bind', tree, '/study/src'],
         env={'PATH': '/usr/bin:/usr/sbin'}, log=logs / 'log', limit=TOOL_LIMIT, pause=True)
     difference = subprocess.run(['diff', '-ru', '--no-dereference', source, tree], capture_output=True, text=True, errors='replace').stdout
     (logs / 'patch').write_text(difference)
     text = (logs / 'log').read_text(errors='replace')
     unread = re.search(r'^(\d+ of \d+) files had errors', text, re.M)
-    tool = study.work / 'tool' / 'pointers'
+    tool = study.work / place / ('pointers' if place == 'tool' else 'commit')
     facts = {'exit': done.returncode, 'tool': tool.read_text().strip() if tool.exists() else '', 'cpu_s': round(done.cpu, 1), 'files_with_errors': unread[1] if unread else '', 'lines': len(re.findall(r'^\+(?!\+\+)', difference, re.M)),
              'becomes': {name: text.count(f'becomes {name}') for name in sorted(set(re.findall(r'becomes (vibes::\w+)', text)))}}
     return facts, [str(pathlib.Path(name).relative_to(tree)) for name in re.findall(rf'^\+\+\+ ({re.escape(str(tree))}/[^\t\n]+)', difference, re.M)]
 
 
 def extra(study, package):
-    """The source with std and one change, made by hand, with the library in tool-later."""
-    tree, (name, old, new) = study.work / 'trees' / package / 'algorithms', EXTRA[package]
-    if not (study.work / 'builds' / package / 'algorithms-zn5' / 'begun').exists():
-        shutil.rmtree(tree, ignore_errors=True)
-        shutil.copytree(study.work / 'projects' / package / 'source', tree, symlinks=True)
-        text = (tree / name).read_text()
-        if text.count(old) != 1:
-            sys.exit(f'{package}: the place to change is not there once')
-        (tree / name).write_text(text.replace(old, new).replace('#include', '#include <vibes/algorithm.hpp>\n#include', 1))
-    add_build(study, package, 'algorithms-zn5')
+    """Switches the source with the tool and the library in tool-later, to types that follow the standard."""
+    facts, _ = apply_tool(study, package, 'algorithms', SWITCHES['compliant'], [], 'tool-later')
+    study.record_in(package, 'switched', 'algorithms', facts)
+    print(package, 'algorithms', facts, flush=True)
+    if facts['exit'] == 0:
+        for target in TARGETS:
+            add_build(study, package, f'algorithms-{target}')
 
 
 def recheck(study, package, kind):
@@ -1082,8 +1081,8 @@ def main():
         for package in args.rest:
             print(package, dependencies(study, package, versions[package]), flush=True)
         return
-    if args.step == 'tool' and args.rest == ['later']:
-        return later_tool(study)
+    if args.step == 'tool' and args.rest:
+        return later_tool(study, *args.rest)
     if args.step in ('root', 'tool'):
         turn.take()
         return make_root(study) if args.step == 'root' else make_tool(study, *args.rest)
