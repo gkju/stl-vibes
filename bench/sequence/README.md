@@ -112,7 +112,7 @@ flock /tmp/stl-vibes-bench.lock python3 bench/sequence/run.py --built --build-di
 python3 bench/sequence/table.py runs/seq/summary.csv --n 4096
 ```
 
-[Timings from this runner](results/9950x3d.csv) cover 1 to 100,000 integers with known predicates, from before the lambda and floating-point paths. They are medians of five repetitions with GCC 15.2 and Clang 21.1.8. Their filters were compared only with loops that branch on every element, so don't read the large gains on random input as gains over the best simple code.
+[Timings from this runner](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/sequence/results/9950x3d.csv) cover 1 to 100,000 integers with known predicates, from before the lambda and floating-point paths. They are medians of five repetitions with GCC 15.2 and Clang 21.1.8. Their filters were compared only with loops that branch on every element, so don't read the large gains on random input as gains over the best simple code.
 
 The runner can also configure and build both compilers if `--built` is omitted. On Windows, use an x64 Visual Studio developer environment with Ninja, Python and clang-cl. For a shared WSL host, invoke the native Python runner from WSL under the same lock. Use `--list` to see the physical L3 groups. WSL guest CPU numbers alone cannot select a physical CCD reliably.
 
