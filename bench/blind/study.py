@@ -106,7 +106,7 @@ def lock_users(path):
                 if os.readlink(f'/proc/{entry}/fd/{fd}') == path:
                     if 'lock:' in open(f'/proc/{entry}/fdinfo/{fd}').read():
                         hold.add(int(entry))
-                    elif 'locks_lock' in open(f'/proc/{entry}/wchan').read():
+                    elif any('locks_lock' in open(f'/proc/{entry}/task/{thread}/wchan').read() for thread in os.listdir(f'/proc/{entry}/task')):
                         wait.add(int(entry))
         except OSError: # It has ended, or belongs to somebody else.
             pass
@@ -822,6 +822,21 @@ def profile(study, package, cpu, turn):
     print(package, average, 'fails ' + ', '.join(failed) if failed else 'passes', [row['error'] for row in rows if 'error' in row], flush=True)
 
 
+def profile_all(study, packages, turn):
+    """Several at once, on a core each. Returns those that have to be repeated alone."""
+    free = queue.SimpleQueue()
+    for cpu in PROFILE_CPUS:
+        free.put(cpu)
+    def one(package):
+        cpu = free.get()
+        try:
+            return profile(study, package, cpu, turn)
+        finally:
+            free.put(cpu)
+    with concurrent.futures.ThreadPoolExecutor(len(PROFILE_CPUS)) as pool:
+        return [p for p in pool.map(one, packages) if p]
+
+
 # Timing
 
 def cpu_seconds():
@@ -948,17 +963,7 @@ def main():
         for name in ('probe', 'bandwidth'):
             subprocess.run(['g++', '-O3', '-march=x86-64-v3', HERE / f'{name}.cpp', '-o', study.work / name], check=True)
         if args.step == 'profile':
-            free = queue.SimpleQueue()
-            for cpu in PROFILE_CPUS:
-                free.put(cpu)
-            def one(package):
-                cpu = free.get()
-                try:
-                    return profile(study, package, cpu, beside)
-                finally:
-                    free.put(cpu)
-            with concurrent.futures.ThreadPoolExecutor(len(PROFILE_CPUS)) as pool:
-                again = [p for p in pool.map(one, args.rest) if p]
+            again = profile_all(study, args.rest, beside)
             for package in again:
                 profile(study, package, PROFILE_CPUS[0], Alone())
             return

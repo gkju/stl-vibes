@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Times the projects of FIELDS.md, several programs at once, each on a physical core of its own, but only where that does not change the times.
 
-    batch.py DIR HH:MM LANES [PACKAGE...]      without packages: all that are ready, also those that get ready meanwhile
+    batch.py DIR HH:MM LANES [PACKAGE...]      without packages: all that are ready, also those that get ready meanwhile, after the profiles that are due
 
 A block is one round of one program: all builds of the project back to back, in random order, on the same core. So the runs that are compared
 share the core, and what the other cores do at the time. A block counts only if it stayed on the same group of cores (96 or 32 MB of L3), nothing was
@@ -12,7 +12,7 @@ program made beside others are left out, and it is timed again with nothing besi
 
 Both locks are given up between blocks after about seven minutes. Results of finished blocks are kept in times/PACKAGE.jsonl, so this can be stopped and started again.
 """
-import collections, csv, fcntl, json, os, pathlib, random, statistics, sys, tempfile, threading, time
+import collections, contextlib, csv, fcntl, json, os, pathlib, random, statistics, sys, tempfile, threading, time
 import pool, study
 
 ROUNDS, TURN, PAUSE, FIRST_CPU, TRIES = 10, 420, 285, 2, 4
@@ -178,20 +178,30 @@ def one_turn(work, lanes, todo, rng):
     run_lanes(work, lanes, blocks)
 
 
+def to_time(work, named, lanes):
+    """The programs that need more timings. Writes the table of each project that has all."""
+    todo = []
+    for package in named or ready(work):
+        found = programs(work, package, lanes)
+        if all(p.done for p in found) and not (work.work / 'times' / f'{package}.csv').exists():
+            write(work, package, found)
+        todo += [p for p in found if not p.done]
+    return todo
+
+
+def to_profile(work):
+    commit = (work.work / 'tool' / 'commit').read_text().strip()
+    return [row['package'] for row in csv.DictReader((study.HERE / 'fields.csv').open()) if row['verdict'] == 'yes' and ('profile', row['package']) in pool.steps(work, row['package'], commit)]
+
+
 def main():
     work, until, lanes, named = study.Study(pathlib.Path(sys.argv[1]).resolve()), sys.argv[2], int(sys.argv[3]), sys.argv[4:]
     end = time.mktime(time.strptime(time.strftime('%Y-%m-%d ') + until, '%Y-%m-%d %H:%M'))
     rng = random.Random()
     os.sched_setaffinity(0, {0, 1})
     while time.time() < end:
-        todo = []
-        for package in named or ready(work):
-            found = programs(work, package, lanes)
-            if all(p.done for p in found):
-                if not (work.work / 'times' / f'{package}.csv').exists():
-                    write(work, package, found)
-            todo += [p for p in found if not p.done]
-        if not todo:
+        todo, profiles = to_time(work, named, lanes), [] if named else to_profile(work)
+        if not todo and not profiles:
             break
         if study.quiet_time():
             time.sleep(10)
@@ -207,7 +217,12 @@ def main():
                 print(time.strftime('%H:%M:%S'), error, flush=True)
             else:
                 stop.at = min(time.monotonic() + TURN, time.monotonic() + end - time.time(), time.monotonic() + study.until_quiet())
-                one_turn(work, lanes, todo, rng)
+                if profiles := [] if named else to_profile(work): # Also those that got ready while this waited.
+                    os.sched_setaffinity(0, range(os.cpu_count()))
+                    study.profile_all(work, profiles, contextlib.nullcontext())
+                    os.sched_setaffinity(0, {0, 1})
+                if (todo := to_time(work, named, lanes)) and time.monotonic() < stop.at:
+                    one_turn(work, lanes, todo, rng)
         print(time.strftime('%H:%M:%S'), 'left:', *(f"{p.package}/{p.job['name']}:{len(p.missing)}{'a' if p.off else ''}" for p in todo), flush=True)
         time.sleep(PAUSE if pathlib.Path(work.work / 'pool-runs').exists() else 3) # So that pool.py builds with all its processors for a turn.
 
