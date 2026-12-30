@@ -27,7 +27,8 @@
 | `unordered_*` against Boost ([unordered](../bench/unordered/README.md)) | B | An older version, three rounds |
 | `distset`, `distmap` ([distribution](../bench/distribution/README.md)) | B | Keys made to fit or not to fit. How often real keys fit is known for few programs |
 | `parallel_sort`, 5 to 7 times `sort` on 16 cores | B | One machine, random keys, from 16M on. At 1M only 2 to 3 times. It needs idle cores |
-| Relaxed containers, priority queue, copies of large containers, allocators | C | See each branch |
+| Copies of large sets and maps (PR 124) | B | 14 rounds, AVX-512 only, 16 to 20,000 elements. Assigning takes 0.37 of the time before, copying about half. With 16 strings and GCC an assignment takes 1.2 to 1.4 times as long as before, still less than with `std` |
+| Relaxed containers, priority queue, allocators | C | See each branch |
 | Node handles cost nothing if unused | A | Cycles of `main` with and without, 0.99 to 1.01 |
 | std's own tests | – | C++23 on `main` with PR 98: 1,090 of libstdc++'s pass with GCC, with 33 known failures, and 1,031 with Clang, with 36. Of libc++'s 1,015 and 1,008 passed on an older `main`. The workflow `Standard` repeats them on every pull request that changes the headers. With Clang on libc++ 78 more fail, about 50 of them check libc++ itself, the rest look like real compile errors. `fast*`, `dist*` and threads aren't covered |
 

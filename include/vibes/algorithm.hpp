@@ -108,11 +108,11 @@ template<class I, class P>
 constexpr std::iter_difference_t<I> count_if(I first, I last, P pred) {
 #if VIBES_LANES
     if constexpr (detail::bound_comparison<I, P> && detail::counts_lanes<std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last))
+        if (detail::use_lanes(first, last, detail::count_start<std::iter_value_t<I>>))
             return detail::count_matches(std::to_address(first), last - first, pred);
     } else if constexpr (detail::block_predicate<I, P> && sizeof(std::iter_value_t<I>) <= 2) {
         // Compilers count in the result type, so narrow elements waste most of each vector.
-        if (detail::use_lanes(first, last)) return detail::count_blocks(first, last, pred);
+        if (detail::use_lanes(first, last, detail::count_start<std::iter_value_t<I>>)) return detail::count_blocks(first, last, pred);
     }
 #endif
     std::iter_difference_t<I> result = 0;
@@ -126,7 +126,7 @@ template<class I, class T>
 constexpr std::iter_difference_t<I> count(I first, I last, const T& value) {
 #if VIBES_LANES
     if constexpr (detail::keyed_range<I, T> && detail::counts_lanes<std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last)) {
+        if (detail::use_lanes(first, last, detail::count_start<std::iter_value_t<I>>)) {
             std::iter_value_t<I> key;
             if (!detail::exact_key(value, key)) return 0;
             return detail::count_matches(std::to_address(first), last - first, equal_to{key});
@@ -153,7 +153,7 @@ template<class I, class J>
 constexpr std::pair<I, J> mismatch(I first, I last, J second) {
 #if VIBES_LANES
     if constexpr (detail::same_lanes<I, J>) {
-        if (detail::use_lanes(first, last, detail::search_start)) {
+        if (detail::use_lanes(first, last, detail::mismatch_start)) {
             const auto i = detail::compare_ranges<true>(std::to_address(first),
                                                         std::to_address(second), last - first);
             return {first + i, second + i};
@@ -201,7 +201,7 @@ constexpr bool equal(I first, I last, J second) {
     constexpr bool library = false;
 #endif
     if constexpr (detail::same_lanes<I, J> && !library) {
-        if (detail::use_lanes(first, last))
+        if (detail::use_lanes(first, last, detail::compare_start))
             return vibes::mismatch(first, last, second).first == last;
     }
 #endif
@@ -244,12 +244,9 @@ template<class I>
 constexpr I adjacent_find(I first, I last) {
 #if VIBES_LANES
     if constexpr (detail::lane_range<I>) {
-        if (detail::use_lanes(first, last)) {
+        if (detail::use_lanes(first, last, detail::adjacent_start<std::iter_value_t<I>>)) {
             const auto p = std::to_address(first);
             const auto n = static_cast<std::size_t>(last - first - 1);
-#if !VIBES_AVX512
-            if (n < detail::fewest_lanes<std::iter_value_t<I>>) return std::adjacent_find(first, last);
-#endif
             const auto i = detail::compare_ranges<false>(p, p + 1, n);
             return i == n ? last : first + i;
         }
@@ -295,7 +292,7 @@ template<class I, class C = std::less<>>
 constexpr std::pair<I, I> minmax_element(I first, I last, C comp = {}) {
 #if VIBES_LANES
     if constexpr (detail::ordered_lanes<I, C>) {
-        if (detail::use_lanes(first, last)) {
+        if (detail::use_lanes(first, last, detail::both_extremes_start<std::iter_value_t<I>>)) {
             using T = std::iter_value_t<I>;
             constexpr bool down = detail::sorting::sorts_down<C, T>;
             const auto p = std::to_address(first);
@@ -655,11 +652,10 @@ constexpr I is_sorted_until(I first, I last, Compare comp = {}) {
     using T = std::iter_value_t<I>;
     if constexpr (detail::lane_range<I> && (detail::standard_op<Compare, std::less, T> ||
                                               detail::standard_op<Compare, std::greater, T>)) {
-        if (detail::use_lanes(first, last)) {
+        if (detail::use_lanes(first, last, detail::sorted_start<T>)) {
             const auto* p = std::to_address(first);
             const auto n = static_cast<std::size_t>(last - first - 1);
 #if !VIBES_AVX512
-            if (n < detail::fewest_lanes<T>) return std::is_sorted_until(first, last, comp);
             return first + (detail::first_descent<detail::standard_op<Compare, std::greater, T>>(p, n) + 1);
 #else
             const auto i = detail::first_match<false>(p + 1, n, [=](__m512i x, std::size_t j) {
@@ -688,7 +684,7 @@ constexpr bool lexicographical_compare(I a, I ae, J b, J be) {
     if constexpr (detail::same_lanes<I, J> &&
                   !(sizeof(std::iter_value_t<I>) == 1 && std::unsigned_integral<std::iter_value_t<I>>)) {
         const auto n = std::min<std::ptrdiff_t>(ae - a, be - b);
-        if (detail::use_lanes(a, a + n)) {
+        if (detail::use_lanes(a, a + n, detail::compare_start)) {
             // Unordered pairs do not decide, so NaN is skipped like an equal element.
             const auto i = static_cast<std::ptrdiff_t>(
                 detail::first_ordered_difference(std::to_address(a), std::to_address(b), static_cast<std::size_t>(n)));

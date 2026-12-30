@@ -50,7 +50,7 @@ The table describes AVX-512 builds. With AVX2 only, [fewer have vector code](../
 - `find_if` and the other searches that stop at a match take only the known predicates, because a lambda may not be safe to call on elements after the match. Any other predicate goes to the host's loop.
 - Replacing a known value uses a kernel on 8/16-bit elements only. On wider ones a plain loop is as fast.
 - The compilers already vectorise `transform`, `replace_if`, `clamp`, `reverse`, `count_if` on 32/64-bit elements and integer sums, so any lambda there runs in a plain loop.
-- General iterators, most user operations, very small sizes and constant evaluation take scalar or standard-library paths. Kernels that can end on a masked vector start at eight elements if the host's loop branches on the data, as filters do, and at 16 if it only writes one output per element, as `transform` and scans do. Binary search starts at one. Bulk copies, sampling, shuffling, heap mutation and permutations use the host. Floating-point `accumulate` and `inner_product` keep the ordered recurrence. Use strict floating-point compilation when testing those semantics.
+- General iterators, most user operations, very small sizes and constant evaluation take scalar or standard-library paths. Kernels that can end on a masked vector start at eight elements if the host's loop mispredicts branches on random data, as `remove_if` does, and at 16 if it only writes one output per element, as `transform` and scans do. Binary search starts at one, `equal_range` at four. The others start at 16 to 32, because a wide load of elements stored one by one just before waits for all of the stores. The constants are in [simd.hpp](../../include/vibes/detail/simd.hpp), and [below](#elements-written-just-before) is how to measure them. Bulk copies, sampling, shuffling, heap mutation and permutations use the host. Floating-point `accumulate` and `inner_product` keep the ordered recurrence. Use strict floating-point compilation when testing those semantics.
 - C++26 parallel ranges algorithms remain future work.
 
 ## Lambdas, floating point and short inputs
@@ -94,6 +94,23 @@ The large factors for filters and `lower_bound` come from branches that a predic
 - **`find_first_of` with 8 needles in 8 or 16 bytes**: up to 2.5 times as long.
 - **Filters on floating point with a predicate that does not vectorise** are no faster than `std` with GCC 15.2.
 - **`set_difference`** takes the standard path when compiled for Zen 4, so the GCC 13.2 build gains nothing.
+
+## Elements written just before
+
+A program that stores a few elements one by one and calls an algorithm at once makes a wide load wait until all of those stores are done, about 5 ns. A plain loop reads each element from its own store. So most calls use vector code only from the size at which the plain loop takes about as long. Filters with their own predicate, `minmax_element` and `lower_bound` start earlier, because random values cost the plain loop more in wrong guesses than the wait costs.
+
+**The sizes were read from a Ryzen 9950X3D (Zen 5) and a cloud Xeon (Ice Lake).** Nobody has measured them on laptop processors. They change the speed only, never an answer. [written.cpp](written.cpp) measures them again:
+
+```sh
+g++ -std=c++20 -O3 -march=native -falign-loops=64 -Iinclude -o written bench/sequence/written.cpp
+flock /tmp/stl-vibes-bench.lock taskset -c 8 ./written ,unique,remove_none, 8,12,16,20,24,32,48 ,u32,f64, > written.csv
+```
+
+1. Set the constant to a low number, such as 8. They end on `_start` and are in [simd.hpp](../../include/vibes/detail/simd.hpp) for AVX-512 and in [narrow_algorithms.hpp](../../include/vibes/detail/narrow_algorithms.hpp) for AVX2. Below the constant both columns are the same plain loop.
+2. Compare `ours` with `std` for each size. `again` and `new` are written just before, on inputs that repeat or don't. `old` and `old_new` are the same without the writing.
+3. Take the size from which the four together gain and the first two lose little.
+
+Without aligned loops single rows move by several nanoseconds with the place of a loop alone.
 
 ## Reproduce
 
