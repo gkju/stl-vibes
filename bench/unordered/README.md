@@ -2,7 +2,7 @@
 
 **The aim is an easy, all-inclusive package that improves on the STL**, not a contest with state-of-the-art specialised libraries. Those may be as fast or faster. The comparisons with Boost below show where that is so for hash tables.
 
-`vibes::unordered_*`, `fast_unordered_*` and `fastfast_unordered_*` against `std::unordered_set` and `std::unordered_map` (libstdc++ 15.2) and `eastl::hash_set` and `eastl::hash_map` (EASTL 3.27.01). The [wiki page](../../wiki/our-hash-tables.md) explains the designs and discusses the results. [9950x3d.csv](9950x3d.csv) has every median and its spread, with `vibes::unordered_*` in the column `vibes`.
+`vibes::unordered_*`, `fast_unordered_*` and `fastfast_unordered_*` against `std::unordered_set` and `std::unordered_map` (libstdc++ 15.2) and `eastl::hash_set` and `eastl::hash_map` (EASTL 3.27.01). The [wiki page](../../wiki/our-hash-tables.md) explains the designs and discusses the results. [The recording](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/unordered/9950x3d.csv) has every median and its spread, with `vibes::unordered_*` in the column `vibes`.
 
 **The columns `fast` and `fastfast` are from the first version of their table.** They have a new one since. [Elements of different sizes](#elements-of-different-sizes) compares the two, and also Boost.
 
@@ -87,216 +87,24 @@ GCC, `map` with random 64-bit keys, 1,048,576 elements:
 | Read through an old iterator | 7.7 | 10.9 | 13.6 | 34.3 | – |
 | Memory, bytes per element | 43.0 | 40.1 | 57.3 | 32.0 | 32.0 |
 
-GCC, `map` with the keys 0, 1, 2 and so on, 1,048,576 elements:
-
-| ns per operation | std | EASTL | unordered | fast | fastfast |
-|---|--:|--:|--:|--:|--:|
-| Insert into an empty one | 26.7 | 20.7 | 57.6 | 45.0 | 47.2 |
-| Find and read | 37.5 | 23.1 | 58.2 | 33.7 | 27.9 |
-| Check a key that is there | 33.9 | 24.0 | 21.2 | 19.9 | 19.8 |
-| Check a key that isn't | 30.4 | 23.9 | 22.5 | 21.6 | 21.8 |
-| `++m[key]` | 35.5 | 36.4 | 65.9 | 33.4 | 31.6 |
-| Iterate | 0.9 | 0.9 | 0.8 | 3.5 | 1.7 |
-| Copy | 18.1 | 16.5 | 30.0 | 10.3 | 10.1 |
-| Destroy | 8.0 | 8.3 | 2.4 | 2.2 | 2.1 |
-| Erase one, insert one | 248 | 160 | 202 | 90.2 | 89.5 |
-| Find after replacing everything | 44.7 | 22.2 | 65.0 | 39.3 | 29.7 |
-| Iterate after replacing everything | 54.9 | 0.8 | 0.8 | 3.5 | 1.7 |
-| Erase by key | 222 | 160 | 77.6 | 34.2 | 30.5 |
-| Read through an old iterator | 7.6 | 10.5 | 14.5 | 32.4 | – |
-| Memory, bytes per element | 43.0 | 40.1 | 57.3 | 32.0 | 32.0 |
-
-GCC, `map` with 29-character strings, 1,048,576 elements:
-
-| ns per operation | std | EASTL | unordered | fast | fastfast |
-|---|--:|--:|--:|--:|--:|
-| Insert into an empty one | 375 | 272 | 99.6 | 262 | 216 |
-| Find and read | 256 | 223 | 271 | 301 | 231 |
-| Check a key that is there | 248 | 244 | 238 | 200 | 203 |
-| Check a key that isn't | 240 | 201 | 134 | 134 | 131 |
-| `++m[key]` | 251 | 225 | 260 | 254 | 244 |
-| Iterate | 77.2 | 19.3 | 5.8 | 61.5 | 14.5 |
-| Copy | 151 | 162 | 63.6 | 150 | 151 |
-| Destroy | 18.2 | 22.9 | 18.0 | 18.9 | 19.0 |
-| Erase one, insert one | 849 | 654 | 629 | 540 | 534 |
-| Find after replacing everything | 260 | 224 | 264 | 311 | 235 |
-| Iterate after replacing everything | 113 | 19.0 | 5.6 | 60.8 | 13.9 |
-| Erase by key | 735 | 582 | 465 | 365 | 380 |
-| Read through an old iterator | 8.4 | 11.0 | 13.8 | 83.2 | – |
-| Memory, bytes per element | 75.0 | 72.1 | 74.2 | 77.0 | 77.0 |
-
 ## Elements of different sizes
 
-`fastfast_unordered_map` with its current table, its first one, and `boost::unordered_flat_map` 1.86. The numbers are its times relative to the other two, so **less than 1 means that the current one is faster**, or less memory. [sizes-9950x3d.csv](sizes-9950x3d.csv) has the nanoseconds.
+`fastfast_unordered_map` with its current table against its first one and `boost::unordered_flat_map` 1.86, for nine kinds of elements of 8 to 264 bytes, and strings. **Less than 1 means that ours takes less time or memory.** Each cell is the geometric mean over the kinds of elements, then the worst kind. [The recording](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/unordered/sizes-9950x3d.csv) has the nanoseconds.
 
-- `int8`, `int64` and `int256` are 64-bit keys with values of that many bytes. `int4` is a 32-bit key and value. `pair16`, `key64` and `key256` are structs of that size as keys, with 8-byte values. `text` is a 12-character string, and `long_text` a 29-character one that needs its own memory.
-- Each band has three sizes within one doubling, because a table that has just grown is half empty and fast. The best of two passes counts, each on one CPU with GCC and `-O3 -march=native`.
-- "Each waiting for the last" makes the next key depend on the last result, so the CPU cannot overlap them. This is another program than the one above, and no lookup asks for the same key as the one before.
-- "Check for a key that is there half the time" is `contains` with a mix of keys that nobody can guess. The other finds are `get`.
-- Copies at around 30,000 elements differ by up to 20 times in both directions. Either table is at a size there where the allocator probably gets new memory from the system each time, so don't read much into them.
+| Against Boost, GCC | About 1,000 elements | About 25,000 | About 240,000 | 2 to 2.8 million |
+|---|--:|--:|--:|--:|
+| Fill an empty map | 0.95, 1.26 | 0.98, 1.18 | 0.78, 0.95 | 0.98, 1.28 |
+| Find a key that is there | 0.99, 1.07 | 1.01, 1.15 | 1.10, 1.22 | 1.17, 1.31 |
+| Find a key that isn't | 1.08, 1.30 | 1.02, 1.13 | 1.44, 2.22 | 2.15, 2.94 |
+| Check for a key that is there half the time | 0.60, 1.09 | 0.64, 1.15 | 0.73, 1.23 | 1.13, 1.24 |
+| Find, each waiting for the last | 1.13, 1.23 | 1.18, 1.34 | 1.24, 1.63 | 1.29, 1.43 |
+| Erase one, insert one | 0.92, 1.05 | 0.61, 0.84 | 1.02, 1.27 | 1.33, 1.68 |
+| Iterate | 0.67, 0.99 | 0.80, 1.03 | 0.95, 1.47 | 1.04, 1.52 |
+| Memory | 1.05, 1.26 | 1.21, 1.29 | 1.04, 1.26 | 1.09, 1.41 |
 
-Around 700 to 1,150 elements, against the first version:
-
-| | `int4` | `int8` | `int64` | `int256` | `pair16` | `key64` | `key256` | `text` | `long_text` |
-|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| Fill an empty map | 0.67 | 0.88 | 1.13 | 1.34 | 0.71 | 0.86 | 1.10 | 0.79 | 0.68 |
-| Find a key that is there | 0.71 | 0.65 | 0.72 | 0.76 | 0.66 | 0.85 | 0.89 | 0.89 | 0.97 |
-| Find a key that isn't | 1.17 | 1.07 | 1.09 | 1.20 | 0.85 | 0.92 | 0.96 | 0.85 | 0.90 |
-| Check for a key that is there half the time | 0.28 | 0.27 | 0.29 | 0.33 | 0.86 | 0.93 | 1.00 | 0.99 | 0.95 |
-| Find, each waiting for the last | 0.93 | 0.93 | 0.96 | 0.96 | 1.02 | 1.06 | 1.00 | 1.08 | 1.06 |
-| Put erased keys back | 0.77 | 0.66 | 0.58 | 0.60 | 0.66 | 0.81 | 0.84 | 0.82 | 0.88 |
-| Erase one, insert one | 0.71 | 0.58 | 0.74 | 0.74 | 0.79 | 0.92 | 0.77 | 0.89 | 0.90 |
-| Find after replacing everything | 1.12 | 0.88 | 0.88 | 0.80 | 0.75 | 0.88 | 0.72 | 0.91 | 0.86 |
-| Find a missing key, after that | 1.59 | 1.18 | 1.17 | 1.14 | 1.01 | 1.01 | 0.95 | 0.94 | 0.82 |
-| Iterate | 0.87 | 0.86 | 0.67 | 0.75 | 0.50 | 0.53 | 0.52 | 0.67 | 0.65 |
-| Copy | 0.97 | 1.23 | 1.28 | 1.21 | 1.02 | 0.98 | 0.94 | 0.76 | 0.80 |
-| Memory | 1.00 | 1.26 | 1.26 | 1.26 | 1.02 | 0.96 | 0.94 | 0.99 | 0.99 |
-| Memory after replacing everything | 0.80 | 1.00 | 1.00 | 1.00 | 0.81 | 0.77 | 0.75 | 0.78 | 0.86 |
-
-Around 700 to 1,150 elements, against Boost:
-
-| | `int4` | `int8` | `int64` | `int256` | `pair16` | `key64` | `key256` | `text` | `long_text` |
-|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| Fill an empty map | 0.62 | 0.89 | 1.05 | 1.26 | 0.84 | 1.00 | 1.19 | 0.95 | 0.91 |
-| Find a key that is there | 0.81 | 0.96 | 0.98 | 1.02 | 1.02 | 1.05 | 0.99 | 1.07 | 1.06 |
-| Find a key that isn't | 0.97 | 1.00 | 1.11 | 1.30 | 1.11 | 1.08 | 1.06 | 1.01 | 1.13 |
-| Check for a key that is there half the time | 0.28 | 0.30 | 0.31 | 0.35 | 0.95 | 0.98 | 1.01 | 1.07 | 1.09 |
-| Find, each waiting for the last | 1.15 | 1.23 | 1.21 | 1.20 | 1.08 | 1.08 | 1.03 | 1.14 | 1.10 |
-| Put erased keys back | 0.82 | 0.79 | 0.70 | 0.70 | 0.82 | 1.03 | 0.98 | 1.10 | 1.16 |
-| Erase one, insert one | 0.92 | 0.85 | 0.83 | 0.82 | 0.91 | 1.00 | 0.95 | 1.00 | 1.05 |
-| Find after replacing everything | 1.05 | 1.19 | 1.13 | 1.11 | 1.02 | 1.03 | 0.94 | 1.06 | 1.05 |
-| Find a missing key, after that | 0.88 | 0.81 | 0.90 | 1.07 | 0.97 | 1.03 | 1.03 | 0.99 | 1.04 |
-| Iterate | 0.68 | 0.99 | 0.82 | 0.88 | 0.53 | 0.54 | 0.60 | 0.55 | 0.56 |
-| Copy | 0.92 | 1.27 | 1.17 | 1.19 | 1.00 | 0.97 | 0.95 | 1.01 | 1.00 |
-| Memory | 0.95 | 1.26 | 1.18 | 1.18 | 1.02 | 0.96 | 0.94 | 0.99 | 0.99 |
-| Memory after replacing everything | 0.95 | 1.26 | 1.18 | 1.18 | 1.02 | 0.96 | 0.94 | 0.99 | 0.99 |
-
-Around 20,000 to 33,000 elements, against the first version:
-
-| | `int4` | `int8` | `int64` | `int256` | `pair16` | `key64` | `key256` | `text` | `long_text` |
-|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| Fill an empty map | 0.89 | 0.89 | 0.81 | 0.62 | 0.97 | 0.95 | 0.70 | 0.90 | 0.70 |
-| Find a key that is there | 0.62 | 0.70 | 0.81 | 0.81 | 0.80 | 0.92 | 1.01 | 0.97 | 1.01 |
-| Find a key that isn't | 0.98 | 1.14 | 1.16 | 1.19 | 0.90 | 0.94 | 0.98 | 0.89 | 0.89 |
-| Check for a key that is there half the time | 0.34 | 0.35 | 0.39 | 0.39 | 0.77 | 0.87 | 1.05 | 1.06 | 1.05 |
-| Find, each waiting for the last | 0.93 | 0.95 | 0.94 | 0.98 | 1.18 | 1.13 | 1.09 | 1.17 | 1.13 |
-| Put erased keys back | 0.63 | 0.80 | 0.99 | 0.90 | 0.65 | 0.71 | 0.77 | 0.75 | 0.98 |
-| Erase one, insert one | 0.64 | 0.80 | 1.03 | 1.03 | 0.81 | 0.98 | 1.04 | 0.94 | 1.01 |
-| Find after replacing everything | 0.81 | 1.21 | 1.11 | 0.72 | 0.79 | 0.93 | 0.92 | 0.94 | 0.86 |
-| Find a missing key, after that | 1.19 | 1.38 | 1.34 | 1.32 | 0.96 | 1.01 | 0.99 | 0.92 | 0.86 |
-| Iterate | 1.10 | 0.75 | 0.54 | 0.55 | 0.58 | 0.61 | 0.78 | 0.76 | 0.78 |
-| Copy | 0.44 | 0.05 | 0.64 | 0.91 | 1.30 | 1.03 | 6.86 | 0.93 | 0.47 |
-| Memory | 1.26 | 1.00 | 1.00 | 1.00 | 1.29 | 1.21 | 1.19 | 1.24 | 1.14 |
-| Memory after replacing everything | 1.00 | 0.79 | 0.79 | 0.79 | 1.02 | 0.96 | 0.94 | 0.99 | 0.99 |
-
-Around 20,000 to 33,000 elements, against Boost:
-
-| | `int4` | `int8` | `int64` | `int256` | `pair16` | `key64` | `key256` | `text` | `long_text` |
-|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| Fill an empty map | 0.89 | 1.15 | 1.00 | 0.98 | 1.18 | 1.16 | 0.86 | 1.10 | 0.67 |
-| Find a key that is there | 0.68 | 0.85 | 1.06 | 1.02 | 1.13 | 1.11 | 1.14 | 1.15 | 1.08 |
-| Find a key that isn't | 0.79 | 0.95 | 1.13 | 1.12 | 1.13 | 1.10 | 1.09 | 1.05 | 0.91 |
-| Check for a key that is there half the time | 0.30 | 0.36 | 0.42 | 0.38 | 0.84 | 0.94 | 1.07 | 1.15 | 1.03 |
-| Find, each waiting for the last | 1.08 | 1.14 | 1.34 | 1.26 | 1.22 | 1.14 | 1.13 | 1.21 | 1.12 |
-| Put erased keys back | 0.57 | 0.56 | 0.50 | 0.42 | 0.66 | 0.72 | 0.77 | 0.81 | 1.10 |
-| Erase one, insert one | 0.45 | 0.60 | 0.64 | 0.40 | 0.61 | 0.72 | 0.64 | 0.74 | 0.84 |
-| Find after replacing everything | 0.70 | 1.22 | 1.31 | 1.08 | 0.97 | 1.06 | 0.75 | 1.08 | 0.90 |
-| Find a missing key, after that | 0.58 | 0.84 | 0.95 | 0.99 | 0.82 | 0.94 | 1.05 | 0.96 | 0.81 |
-| Iterate | 0.89 | 1.03 | 0.87 | 0.84 | 0.64 | 0.66 | 0.97 | 0.68 | 0.70 |
-| Copy | 0.41 | 0.07 | 0.81 | 5.89 | 1.31 | 1.03 | 7.49 | 1.36 | 0.55 |
-| Memory | 1.19 | 1.26 | 1.18 | 1.18 | 1.29 | 1.21 | 1.19 | 1.24 | 1.14 |
-| Memory after replacing everything | 1.19 | 1.26 | 1.18 | 1.18 | 1.29 | 1.21 | 1.19 | 1.24 | 1.14 |
-
-Around 180,000 to 300,000 elements, against the first version:
-
-| | `int4` | `int8` | `int64` | `int256` | `pair16` | `key64` | `key256` | `text` | `long_text` |
-|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| Fill an empty map | 1.07 | 1.10 | 0.66 | 0.64 | 0.89 | 0.62 | 0.68 | 0.68 | 0.77 |
-| Find a key that is there | 0.86 | 0.77 | 0.83 | 0.88 | 0.90 | 1.02 | 1.08 | 1.08 | 0.99 |
-| Find a key that isn't | 1.23 | 1.34 | 0.84 | 1.28 | 1.09 | 0.98 | 0.97 | 0.95 | 0.92 |
-| Check for a key that is there half the time | 0.40 | 0.40 | 0.44 | 0.67 | 1.03 | 1.20 | 1.09 | 1.06 | 1.01 |
-| Find, each waiting for the last | 1.04 | 1.06 | 0.97 | 1.02 | 1.26 | 1.31 | 1.11 | 1.14 | 1.10 |
-| Put erased keys back | 0.78 | 0.73 | 0.65 | 0.60 | 0.91 | 1.11 | 1.14 | 0.94 | 1.08 |
-| Erase one, insert one | 0.89 | 0.71 | 0.45 | 0.57 | 0.89 | 0.80 | 1.19 | 0.67 | 1.00 |
-| Find after replacing everything | 1.14 | 0.90 | 0.65 | 0.86 | 0.82 | 0.87 | 1.11 | 0.73 | 0.95 |
-| Find a missing key, after that | 1.58 | 1.38 | 0.51 | 1.21 | 1.17 | 0.98 | 1.03 | 0.91 | 0.92 |
-| Iterate | 0.84 | 1.15 | 1.28 | 0.88 | 0.58 | 0.70 | 0.60 | 0.74 | 0.83 |
-| Copy | 0.67 | 1.07 | 1.95 | 1.14 | 1.01 | 0.91 | 0.87 | 0.80 | 0.90 |
-| Memory | 1.00 | 1.26 | 1.26 | 1.26 | 1.02 | 0.96 | 0.94 | 0.99 | 0.99 |
-| Memory after replacing everything | 0.79 | 1.00 | 1.00 | 1.00 | 0.81 | 0.76 | 0.75 | 0.78 | 0.86 |
-
-Around 180,000 to 300,000 elements, against Boost:
-
-| | `int4` | `int8` | `int64` | `int256` | `pair16` | `key64` | `key256` | `text` | `long_text` |
-|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| Fill an empty map | 0.89 | 0.95 | 0.71 | 0.70 | 0.80 | 0.71 | 0.71 | 0.78 | 0.77 |
-| Find a key that is there | 0.93 | 0.93 | 1.21 | 1.11 | 1.22 | 1.18 | 1.10 | 1.21 | 1.09 |
-| Find a key that isn't | 1.30 | 1.40 | 2.13 | 2.22 | 1.33 | 1.42 | 1.31 | 1.30 | 0.97 |
-| Check for a key that is there half the time | 0.40 | 0.42 | 0.49 | 0.51 | 1.09 | 1.23 | 0.86 | 1.16 | 1.06 |
-| Find, each waiting for the last | 1.13 | 1.15 | 1.63 | 1.33 | 1.24 | 1.38 | 1.10 | 1.24 | 1.09 |
-| Put erased keys back | 1.01 | 1.20 | 0.81 | 0.81 | 1.24 | 1.20 | 1.14 | 1.58 | 1.32 |
-| Erase one, insert one | 1.14 | 1.08 | 0.69 | 0.87 | 1.15 | 0.93 | 1.15 | 1.27 | 1.00 |
-| Find after replacing everything | 1.16 | 1.10 | 1.02 | 1.03 | 1.07 | 1.09 | 1.13 | 0.83 | 1.10 |
-| Find a missing key, after that | 1.39 | 1.30 | 1.63 | 1.83 | 1.30 | 1.40 | 1.33 | 1.27 | 0.98 |
-| Iterate | 0.71 | 1.37 | 1.08 | 1.02 | 0.62 | 0.80 | 0.73 | 1.08 | 1.47 |
-| Copy | 0.66 | 1.07 | 1.05 | 1.08 | 0.98 | 0.87 | 0.88 | 2.02 | 1.31 |
-| Memory | 0.94 | 1.26 | 1.18 | 1.17 | 1.02 | 0.96 | 0.94 | 0.99 | 0.99 |
-| Memory after replacing everything | 0.94 | 1.26 | 1.18 | 1.18 | 1.02 | 0.96 | 0.94 | 0.99 | 0.99 |
-
-At 2 and 2.8 million elements, one pass, against the first version:
-
-| | `int4` | `int8` | `int64` | `pair16` | `key64` | `text` |
-|---|--:|--:|--:|--:|--:|--:|
-| Fill an empty map | 0.94 | 0.94 | 0.71 | 0.73 | 0.73 | 0.61 |
-| Find a key that is there | 0.81 | 0.74 | 0.80 | 0.98 | 1.05 | 1.18 |
-| Find a key that isn't | 0.91 | 1.15 | 1.14 | 1.16 | 1.25 | 1.27 |
-| Check for a key that is there half the time | 0.71 | 0.94 | 0.95 | 1.13 | 1.19 | 1.23 |
-| Find, each waiting for the last | 0.97 | 0.97 | 1.06 | 1.42 | 1.40 | 1.38 |
-| Put erased keys back | 0.86 | 0.76 | 0.65 | 0.98 | 1.25 | 1.21 |
-| Erase one, insert one | 0.70 | 0.83 | 0.97 | 0.91 | 1.19 | 1.04 |
-| Find after replacing everything | 0.84 | 0.80 | 0.85 | 0.95 | 0.98 | 1.15 |
-| Find a missing key, after that | 0.89 | 1.14 | 1.10 | 1.10 | 1.06 | 1.15 |
-| Iterate | 0.86 | 1.32 | 1.64 | 0.90 | 0.55 | 0.87 |
-| Copy | 0.92 | 1.32 | 1.28 | 0.93 | 0.84 | 0.85 |
-| Memory | 1.00 | 1.41 | 1.40 | 1.02 | 0.96 | 0.99 |
-| Memory after replacing everything | 0.71 | 1.00 | 1.00 | 0.72 | 0.68 | 0.70 |
-
-At 2 and 2.8 million elements, one pass, against Boost:
-
-| | `int4` | `int8` | `int64` | `pair16` | `key64` | `text` |
-|---|--:|--:|--:|--:|--:|--:|
-| Fill an empty map | 1.10 | 1.28 | 0.89 | 0.90 | 0.82 | 0.93 |
-| Find a key that is there | 0.98 | 0.97 | 1.24 | 1.31 | 1.28 | 1.28 |
-| Find a key that isn't | 2.27 | 2.94 | 2.90 | 1.53 | 1.85 | 1.81 |
-| Check for a key that is there half the time | 0.81 | 1.16 | 1.17 | 1.22 | 1.23 | 1.24 |
-| Find, each waiting for the last | 1.07 | 1.09 | 1.43 | 1.42 | 1.41 | 1.39 |
-| Put erased keys back | 1.12 | 1.16 | 0.93 | 1.33 | 1.30 | 1.89 |
-| Erase one, insert one | 1.15 | 1.30 | 1.19 | 1.34 | 1.37 | 1.68 |
-| Find after replacing everything | 1.05 | 1.01 | 1.26 | 1.32 | 1.29 | 1.30 |
-| Find a missing key, after that | 2.01 | 2.38 | 2.35 | 1.46 | 1.61 | 1.79 |
-| Iterate | 0.73 | 1.51 | 1.11 | 1.05 | 0.66 | 1.52 |
-| Copy | 0.89 | 1.33 | 1.20 | 0.92 | 0.87 | 1.10 |
-| Memory | 0.94 | 1.41 | 1.30 | 1.02 | 0.96 | 0.99 |
-| Memory after replacing everything | 0.94 | 1.41 | 1.32 | 1.02 | 0.96 | 0.99 |
-
-With Clang and one pass, averaged over the two smaller bands:
-
-| | `int4` | `int8` | `int64` | `int256` | `pair16` | `key64` | `key256` | `text` | `long_text` |
-|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| Fill an empty map, against the first version | 0.81 | 0.88 | 0.92 | 0.85 | 0.90 | 0.96 | 0.76 | 0.88 | 0.76 |
-| Fill an empty map, against Boost | 0.73 | 0.97 | 0.99 | 1.06 | 0.86 | 0.90 | 0.80 | 0.94 | 0.72 |
-| Find a key that is there, against the first version | 1.02 | 1.01 | 0.96 | 0.99 | 0.88 | 0.88 | 0.97 | 1.04 | 1.05 |
-| Find a key that is there, against Boost | 1.00 | 1.13 | 1.06 | 1.05 | 1.01 | 1.00 | 1.08 | 1.14 | 1.08 |
-| Find a key that isn't, against the first version | 1.19 | 1.24 | 1.10 | 1.20 | 0.92 | 0.97 | 0.94 | 0.96 | 0.94 |
-| Find a key that isn't, against Boost | 0.94 | 1.04 | 1.06 | 1.21 | 1.03 | 1.07 | 1.05 | 1.05 | 1.03 |
-| Check for a key that is there half the time, against the first version | 0.31 | 0.29 | 0.35 | 0.36 | 0.88 | 0.94 | 0.98 | 1.04 | 1.02 |
-| Check for a key that is there half the time, against Boost | 0.28 | 0.31 | 0.35 | 0.36 | 0.91 | 0.97 | 1.02 | 1.07 | 1.03 |
-| Find, each waiting for the last, against the first version | 0.92 | 0.94 | 0.96 | 0.97 | 1.08 | 1.07 | 1.05 | 1.11 | 1.10 |
-| Find, each waiting for the last, against Boost | 1.03 | 1.11 | 1.24 | 1.20 | 1.09 | 1.07 | 1.05 | 1.11 | 1.09 |
-| Put erased keys back, against the first version | 0.92 | 0.84 | 0.77 | 0.76 | 0.60 | 0.78 | 0.82 | 0.84 | 0.97 |
-| Put erased keys back, against Boost | 0.63 | 0.62 | 0.62 | 0.62 | 0.76 | 0.83 | 0.86 | 0.92 | 1.07 |
-| Erase one, insert one, against the first version | 0.87 | 0.85 | 0.85 | 0.69 | 0.92 | 1.08 | 0.89 | 0.99 | 0.95 |
-| Erase one, insert one, against Boost | 0.51 | 0.60 | 0.69 | 0.53 | 0.70 | 0.78 | 0.72 | 0.83 | 0.85 |
+- **Boost is ahead in finding, and more so the larger the table.** Missing keys among millions take 1.5 to 2.9 times as long with ours. We are ahead when hits and misses are mixed, for integer keys, and in erasing and inserting up to some ten thousand elements.
+- **Against our first table** the current one takes 0.77 to 0.88 of the time to fill, 0.78 to 0.93 to find a key that is there, and 0.99 to 1.14 for one that isn't.
+- **How far to trust it:** the best of two passes on one CPU, and only one pass above a million elements and for Clang, whose numbers looked alike. Each column has three sizes within one doubling, because a table that has just grown is half empty and fast. Copies are left out, because at 30,000 elements they differed by up to 20 times in both directions with the state of the allocator. The library has changed since.
 
 The longest single insertion while filling a map with 300,000 elements:
 

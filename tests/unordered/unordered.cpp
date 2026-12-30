@@ -1137,6 +1137,34 @@ void iterators_after_assignment() {
     }
 }
 
+// Loops over tables of every small size with holes at the start, in the middle and at the end, which
+// is where a loop has to look further than the next cell. The table then changes during the loop.
+template<class Set, class MakeKey>
+void loops_over_holes(MakeKey key) {
+    using K = typename Set::key_type;
+    for (int n = 0; n <= 70; ++n)
+        for (int from = 0; from <= n; from += 1 + n / 7)
+            for (int to = from; to <= n; to += 1 + n / 7) {
+                Set s;
+                for (int i = 0; i < n; ++i) s.insert(key(i));
+                std::vector<K> order;
+                s.for_each([&](const K& k) { order.push_back(k); });
+                for (int i = from; i < to; ++i) s.erase(order[static_cast<std::size_t>(i)]);
+                order.erase(order.begin() + from, order.begin() + to);
+                std::vector<K> seen;
+                for (const K& k : s) seen.push_back(k);
+                CHECK(seen == order);
+                // Every step after an erasure.
+                seen.clear();
+                for (auto it = s.begin(); it != s.end(); ++it) {
+                    seen.push_back(*it);
+                    s.erase(seen.back());
+                    CHECK(*it == seen.back()); // The iterator's own copy.
+                }
+                CHECK(seen == order && s.empty() && s.begin() == s.end());
+            }
+}
+
 // The iterators of a set refer to its keys, for longer than the iterator lives.
 template<class Key>
 void references_from_set_iterators() {
@@ -1238,6 +1266,212 @@ void failed_steps() {
     CHECK(failures == 39);
 }
 
+// Iterators keep texts of up to 15 characters in themselves, and longer ones in memory of their own.
+struct own_text_equal { // Not known to the library, so it has to be asked, with a std::string.
+    bool operator()(const std::string& a, const std::string& b) const { return a == b; }
+};
+template<class Equal>
+void kept_texts() {
+    using set = vibes::fast_unordered_set<std::string, std::hash<std::string>, Equal>;
+    using iterator = typename set::iterator;
+    std::vector<std::string> texts{"", std::string(3, '\0'), std::string("a\0b", 3)};
+    for (const std::size_t n : {1, 2, 7, 8, 14, 15, 16, 17, 31, 32, 33, 100, 5000})
+        for (const char c : {'a', 'b'}) texts.push_back(std::string(n - 1, 'x') + c);
+    set s(texts.begin(), texts.end());
+    const std::size_t all = s.size();
+    CHECK(all == texts.size());
+
+    std::vector<iterator> held;
+    for (const auto& a : texts) for (const auto& b : texts) { // Every length after every other.
+        iterator i = s.find(a);
+        const iterator first = i;
+        CHECK(*i == a && i.key() == a && i->size() == a.size() && std::addressof(i.key()) == std::addressof(i.key()));
+        i = s.find(b);
+        CHECK(*i == b && i.key() == b && first.key() == a && (first == i) == (a == b));
+        iterator other(first);
+        std::swap(i, other);
+        CHECK(i.key() == a && other.key() == b);
+        const iterator taken(std::move(other));
+        CHECK(taken.key() == b && *taken == b);
+        other = i;
+        other = *std::addressof(other);
+        CHECK(other == first && other.key() == a);
+        held.push_back(taken);
+    }
+    std::size_t steps = 0;
+    std::set<std::string> seen;
+    for (auto i = s.begin(); i != s.end(); ++steps) {
+        CHECK(i.key() == *i && seen.insert(*i).second);
+        const auto old = i++;
+        CHECK(old.key() == *old && seen.contains(*old) && std::next(old) == i);
+    }
+    CHECK(steps == all);
+
+    // The table grows, so all of them search for their texts.
+    for (int i = 0; i < 3000; ++i) s.insert("number " + std::to_string(i));
+    for (std::size_t i = 0; i < held.size(); ++i) {
+        const std::string& b = texts[i % texts.size()];
+        CHECK(held[i] == s.find(b) && *held[i] == b && held[i].key() == b);
+    }
+    // Erased, a set's iterator shows its own copy.
+    for (const auto& a : texts) CHECK(s.erase(a) == 1);
+    for (std::size_t i = 0; i < held.size(); ++i) {
+        const std::string& b = texts[i % texts.size()];
+        const iterator copy = held[i];
+        CHECK(held[i] != s.end() && *held[i] == b && held[i]->size() == b.size() && held[i].key() == b && *copy == b);
+        CHECK(std::addressof(*held[i]) == std::addressof(held[i].key()) && std::addressof(*copy) != std::addressof(*held[i]));
+        CHECK(!s.contains(*held[i]));
+    }
+    for (auto& i : held) if (++i != s.end()) CHECK(i.key() == *i);
+
+    // The same in small tables, which compare instead of hashing. Each iterator has shown its key before it changes.
+    for (std::size_t n = 1; n <= texts.size(); ++n) {
+        set few(texts.begin(), texts.begin() + static_cast<std::ptrdiff_t>(n));
+        std::vector<iterator> old;
+        for (std::size_t i = 0; i < n; ++i) old.push_back(few.find(texts[i]));
+        const auto check = [&] {
+            for (std::size_t i = 0; i < n; ++i) {
+                const auto now = few.find(texts[i]);
+                CHECK(*old[i] == texts[i] && old[i].key() == texts[i] && (now == few.end() || (old[i] == now && std::addressof(*old[i]) == std::addressof(*now))));
+                CHECK(n == 1 || old[i] != old[(i + 1) % n]);
+            }
+        };
+        few.insert("one more");
+        few.erase("one more");
+        check();
+        few.reserve(500);
+        check();
+        few.erase(texts[0]);
+        check();
+        iterator walker = old[0];
+        for (std::size_t i = 0; i < n; ++i) {
+            CHECK(walker.key() == texts[i ? i - 1 : 0]);
+            walker = old[i]; // Shorter and longer ones in turn.
+            CHECK(walker.key() == texts[i] && *walker == texts[i]);
+        }
+    }
+}
+
+// The returned iterator copies the key. If that throws, nothing has been added or erased, as in std.
+struct rationed {
+    int value;
+    static inline int copies = -1; // Until one fails, or -1 for never.
+    explicit rationed(int v) : value(v) {}
+    rationed(const rationed& o) : value(o.value) { use(); }
+    rationed& operator=(const rationed& o) { use(); value = o.value; return *this; }
+    friend bool operator==(const rationed& a, const rationed& b) { return a.value == b.value; }
+    static void use() { if (copies >= 0 && copies-- == 0) throw std::bad_alloc(); }
+};
+void failed_iterators() {
+    struct hash { std::size_t operator()(const rationed& k) const { return std::hash<int>()(k.value); } };
+    using map = vibes::fast_unordered_map<rationed, std::string, hash>;
+    using set = vibes::fast_unordered_set<rationed, hash>;
+    int failures = 0;
+    // Runs change with the first copy failing, then the second, and so on until it works.
+    const auto until_it_works = [&](auto& c, int key, bool before, auto change) {
+        for (int copies = 0;; ++copies) {
+            const std::size_t n = c.size();
+            rationed::copies = copies;
+            bool worked = true;
+            try { change(); } catch (const std::bad_alloc&) { worked = false; }
+            rationed::copies = -1;
+            CHECK(c.contains(rationed(key)) == (worked != before) && c.size() == (!worked ? n : before ? n - 1 : n + 1));
+            std::size_t seen = 0;
+            c.for_each([&](const auto&...) { ++seen; });
+            CHECK(seen == c.size());
+            if (worked) return;
+            ++failures;
+        }
+    };
+    map m;
+    set s;
+    const std::string text = "a value that is too long to be stored inside the string";
+    for (int i = 0; i < 200; ++i) { // Through several growths.
+        const rationed k(i);
+        const typename map::value_type pair(k, text);
+        until_it_works(m, i, false, [&] {
+            switch (i % 5) {
+            case 0: CHECK(m.try_emplace(k, text).second); break;
+            case 1: CHECK(m.insert(pair).second); break;
+            case 2: CHECK(m.emplace(k, text).second); break;
+            case 3: CHECK(m.insert_or_assign(k, text).second); break;
+            default: CHECK((*m.try_emplace(m.cend(), rationed(k), text)).second == text);
+            }
+        });
+        until_it_works(s, i, false, [&] { CHECK(i % 2 ? s.insert(k).second : s.emplace(k).second); });
+        CHECK(m.at(k) == text);
+    }
+    // A key that is there. Its value must stay as it was if the call throws.
+    for (int i = 0; i < 200; ++i)
+        for (int copies = 0;; ++copies) {
+            const rationed k(i);
+            const std::string now = text + std::to_string(i);
+            rationed::copies = copies;
+            bool worked = true;
+            try {
+                if (i % 2) CHECK(!m.insert_or_assign(k, now).second);
+                else CHECK((*m.insert_or_assign(m.cend(), k, now)).second == now);
+            } catch (const std::bad_alloc&) { worked = false; }
+            rationed::copies = -1;
+            CHECK(m.at(k) == (worked ? now : text) && m.size() == 200);
+            if (worked) break;
+            ++failures;
+        }
+    for (int i = 0; i < 200; ++i) {
+        const auto in_map = m.find(rationed(i));
+        const auto in_set = s.find(rationed(i));
+        until_it_works(m, i, true, [&] { m.erase(in_map); });
+        until_it_works(s, i, true, [&] { s.erase(in_set); });
+    }
+    CHECK(m.empty() && s.empty() && failures > 800);
+}
+
+struct counted { // A value that runs code when it is copied, which takes another path.
+    int value = 0;
+    counted() = default;
+    counted(int v) : value(v) {}
+    counted(const counted& o) : value(o.value) {}
+    counted& operator=(const counted& o) { value = o.value; return *this; }
+    friend bool operator==(const counted&, const counted&) = default;
+};
+// A single integer needs no table. The second one brings it, and nothing that refers to the first may notice.
+template<class Map>
+void single_numbers() {
+    using K = typename Map::key_type;
+    for (const K first : {K(0), K(7), std::numeric_limits<K>::max()}) {
+        for (int way = 0; way < 4; ++way) {
+            Map m;
+            CHECK(!m.contains(first) && m.find(first) == m.end() && !m.erase(first) && m.begin() == m.end());
+            auto& value = m[first];
+            value = 5;
+            const auto it = m.find(first);
+            CHECK(m.size() == 1 && it != m.end() && m.count(first) && !m.contains(K(3)) && !m.try_emplace(first, 6).second);
+            CHECK(!m.insert({first, 6}).second && !m.insert_or_assign(first, 5).second && !m.erase(K(3)));
+            CHECK(m.load_factor() <= m.max_load_factor() && m.bucket_size(m.bucket(first)) == 1 && m.begin(m.bucket(first))->first == first);
+            const Map copy = m;
+            Map assigned;
+            for (K i = 10; i < 30; ++i) assigned[i] = 1;
+            assigned = m;
+            CHECK(copy.bucket_count() == 1 && assigned.bucket_count() == 1); // Neither has a table.
+            CHECK(copy == m && assigned == m && copy.at(first) == 5 && copy.size() == 1 && assigned.size() == 1);
+            switch (way) {
+            case 0: m[K(3)] = 1; break;
+            case 1: m.reserve(100); break;
+            case 2: m.rehash(5), m.emplace(K(3), 1), m.emplace(K(4), 1); break;
+            default: for (K i = 10; i < 120; ++i) m[i] = 1;
+            }
+            CHECK(&value == &m.at(first) && it == m.find(first) && it->second == 5 && value == 5);
+            const auto after = m.erase(it);
+            CHECK(way == 1 ? after == m.end() : after->first == (way == 3 ? K(10) : K(3)));
+            CHECK(!m.contains(first));
+            m = copy;
+            CHECK(m.erase(first) == 1 && m.empty() && !m.contains(first) && m.begin() == m.end());
+            m[K(9)] = 2;
+            CHECK(m.size() == 1 && m.at(K(9)) == 2);
+        }
+    }
+}
+
 // Keys that only convert to the string that the hash takes, or have a hash that isn't the standard's.
 template<template<class, class, class> class Set>
 void not_quite_strings() {
@@ -1323,6 +1557,15 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     texts<vibes::fastfast_unordered_map<std::string, int>>();
     texts<vibes::fastfast_unordered_map<std::wstring, roomy>>();
     failed_steps();
+    failed_iterators();
+    kept_texts<std::equal_to<std::string>>();
+    kept_texts<own_text_equal>();
+    single_numbers<vibes::unordered_map<std::uint32_t, int>>();
+    single_numbers<vibes::unordered_map<std::uint64_t, long>>();
+    loops_over_holes<vibes::fast_unordered_set<int>>([](int i) { return i; });
+    loops_over_holes<vibes::fast_unordered_set<long long>>([](int i) { return static_cast<long long>(i) << 33; });
+    loops_over_holes<vibes::fast_unordered_set<std::string>>([](int i) { return std::string(static_cast<std::size_t>(i % 20), 'x') + std::to_string(i); });
+    single_numbers<vibes::unordered_map<std::uint64_t, counted>>();
     references_from_set_iterators<int>();
     references_from_set_iterators<std::string>();
     references_from_iterators<int>();

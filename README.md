@@ -132,7 +132,7 @@ A compiler's profile-guided optimisation arranges code by what a program did in 
 
 ![bedtools intersect takes 32.2 ms with std and PGO, 32.7 ms with stl-vibes and PGO, and 26.9 ms with pogo++](bench/images/pogo.png)
 
-In `bedtools intersect` it replaced one map by a bitset for the hot keys, with a tree for the rest. All three builds use the compiler's PGO. So does the average of 1.11× in the picture, which compares `std` with PGO and stl-vibes with PGO. These timings are from an older run, at commit ff42d03, where the average without PGO was 1.12×. pogo++ found something to change in 1 of our 11 projects, so expect it to help where numbers follow a pattern, and not elsewhere. It never swaps an ordered container for a hash table by itself.
+In `bedtools intersect` it replaced one map by a bitset for the hot keys, with a tree for the rest. All three builds use the compiler's PGO. So does the average of 1.11× in the picture, which compares `std` with PGO and stl-vibes with PGO. These timings are from an older run, at commit ff42d03, where the average without PGO was 1.12×. In that run Assimp had one added `reserve(64)` and OpenFst two changed `throw` statements. pogo++ found something to change in 1 of our 11 projects, so expect it to help where numbers follow a pattern, and not elsewhere. It never swaps an ordered container for a hash table by itself.
 
 One command records a run of your program, picks the types and switches the project:
 
@@ -182,7 +182,7 @@ For questions and bug reports, open an issue or write to root@gkju.dev.
 - **Into the compilers:** we want to add vectorisation passes to Clang and GCC, and to turn our gains into reusable optimisation and rewrite rules. Ordinary code could then gain without switching to our types. [What we have in mind](ROADMAP.md#beyond-the-standard-library)
 - **Later:** dense linear algebra such as BLAS, and ports to Rust, Node.js and Go.
 
-The [roadmap](ROADMAP.md) has the details.
+The [roadmap](ROADMAP.md) has the details. [HANDOVER.md](HANDOVER.md) has the open work, how far to trust our results, and where we think gains remain.
 
 ## Reference
 
@@ -204,7 +204,7 @@ The [roadmap](ROADMAP.md) has the details.
 | [samplesort.hpp](include/vibes/samplesort.hpp) | `vibes::samplesort`, in place, for 32- and 64-bit keys. On one thread `sort` is faster |
 | [parallel_sort.hpp](include/vibes/parallel_sort.hpp) | `vibes::parallel_sort`, the same on several threads. Worth it from about a million keys |
 
-Ordered containers, `unordered_set` and `unordered_map` also have `count_present`, which looks up many keys at once. See the [lookup study](bench/uarch/README.md).
+Ordered containers, `unordered_set` and `unordered_map` also have `count_present`, which looks up many keys at once. With 16 million integer keys on a Zen 5 it took 67 to 78% less time than single lookups.
 
 </details>
 

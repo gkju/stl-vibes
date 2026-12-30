@@ -50,7 +50,7 @@ Speed relative to std, large inputs first, then small. Above 1 is faster. Each c
 - **EASTL's sort beats ours** in `suffix_array` and small `kruskal`, where ours hands the work to `std::sort`.
 - `fastfast` runs only `discrete_log` (2.5 to 2.6 small, 1.5 to 1.6 large). It cannot run `closest_pair`, which steps from the element that `lower_bound` finds to the next one. That needs an iterator.
 
-All libraries and both compilers printed the same answers. [results/9950x3d.csv](results/9950x3d.csv) has every median with its 95% interval.
+All libraries and both compilers printed the same answers. [The recording](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/classic/results/9950x3d.csv) has every median with its 95% interval.
 
 Measured on a Ryzen 9 9950X3D with GCC 15.2, Clang 21.1.8 and libstdc++, EASTL 3.27.01, and `-O3 -march=native -mprefer-vector-width=512`. Medians of 9 rounds on one pinned core. Libraries took turns in random order, and a run was repeated if other programs used more than half a CPU.
 
