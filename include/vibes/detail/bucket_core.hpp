@@ -483,6 +483,14 @@ private:
 
     template<class... Args>
     [[gnu::noinline]] std::pair<spot, bool> add_slowly(bits k, Args&&... args) {
+        if (!patience_ && rest_.empty()) { // The first key. Many containers never get past one bucket, so be quick.
+            Mapped m(std::forward<Args>(args)...);
+            make_buckets(1);
+            limit_ = room;
+            patience_ = 32;
+            put(0, 0, k, std::move(m));
+            return {spot{0, 0}, true};
+        }
         const bool full = inside_ >= limit_ && count_;
         if (full || spills_ >= patience_ || moving()) {
             if (const spot s = find(k); !s.at_end()) return {s, false};
@@ -552,8 +560,8 @@ private:
     }
 
     void drop_buckets() noexcept {
-        block_.deallocate(alloc_);
         occupied_.release(alloc_);
+        block_.deallocate(alloc_);
         places_.release(alloc_);
         buckets_ = nullptr;
         places_ = mapper();
@@ -564,9 +572,10 @@ private:
     // count empty buckets, in a container that has none.
     void make_buckets(std::size_t count) {
         if (count > std::numeric_limits<std::uint32_t>::max()) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
-        occupied_.allocate(alloc_, count);
-        block_ = block::allocate(alloc_, count * sizeof(bucket));
+        const std::size_t size = count * sizeof(bucket);
+        block_ = block::allocate(alloc_, size + bit_tree::bytes_for(count));
         buckets_ = reinterpret_cast<bucket*>(block_.aligned());
+        occupied_.use(block_.aligned() + size, count);
         for (std::size_t i = 0; i < count; ++i) {
             ::new (static_cast<void*>(buckets_ + i)) bucket;
             buckets_[i].count = buckets_[i].spilled = 0;

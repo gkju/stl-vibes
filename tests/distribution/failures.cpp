@@ -116,12 +116,47 @@ void own_values(shape from) {
     }
     same(m, model);
 }
+// Many small maps, and a large one that is emptied key by key and then filled again.
+template<class K, class Dist>
+void small_maps(shape from) {
+    using Map = vibes::distmap<K, std::string, Dist>;
+    source<K> keys(from, 13);
+    std::vector<Map> all(50);
+    std::vector<std::map<K, std::string>> models(50);
+    for (std::uint64_t i = 0; i < 3000; ++i) {
+        Map& m = all[i * 7 % 50];
+        auto& model = models[i * 7 % 50];
+        const K k = i % 3 && !model.empty() ? model.begin()->first : keys();
+        if (i % 5 == 4) CHECK(m.erase(k) == model.erase(k));
+        else CHECK((m[k] += 'x') == (model[k] += 'x'));
+        if (i % 401 == 0) m.clear(), model.clear();
+        same(m, model);
+    }
+    Map& m = all[0];
+    auto& model = models[0];
+    for (int round = 0; round < 3; ++round) {
+        for (std::uint64_t i = 0; i < 2000; ++i) { const K k = keys(); m[k] = model[k] = text(i); }
+        same(m, model);
+        while (!model.empty()) {
+            const K k = model.begin()->first;
+            CHECK(m.erase(k) == 1);
+            model.erase(k);
+        }
+        same(m, model);
+        for (std::uint64_t i = 0; i < 60; ++i) {
+            const K k = keys();
+            m[k] = model[k] = text(i);
+            same(m, model);
+        }
+    }
+}
 template<class K, class Dist>
 void both() {
     for (int i = 0; i < shapes; ++i) {
         own_values<K, Dist>(static_cast<shape>(i));
         failed_copies<K, Dist, int>(static_cast<shape>(i));
         failed_copies<K, Dist, heavy>(static_cast<shape>(i));
+        small_maps<K, Dist>(static_cast<shape>(i));
         no_memory<K, Dist>(static_cast<shape>(i));
     }
 }
