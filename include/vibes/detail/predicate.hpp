@@ -2,6 +2,7 @@
 
 #include "simd.hpp"
 #include "sort_simd.hpp"
+#include <utility>
 
 // Filters and counts under any predicate. The compiler cannot vectorise a filter,
 // because the place of each output depends on the earlier answers. It can
@@ -204,8 +205,8 @@ VIBES_SORT_APART std::size_t partition_two(I first, std::size_t n, P pred) {
 }
 
 template<class I, class P>
-std::size_t partition_short(I first, std::size_t n, P& pred) {
-    return n < width<std::iter_value_t<I>> ? partition_one(first, n, pred) : partition_two(first, n, pred);
+std::size_t partition_short(I first, std::size_t n, P&& pred) {
+    return n < width<std::iter_value_t<I>> ? partition_one(first, n, std::move(pred)) : partition_two(first, n, std::move(pred));
 }
 
 // Partition in place, without keeping the order. Reading the first and the last

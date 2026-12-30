@@ -169,7 +169,7 @@ constexpr I partition(I first, I last, P pred) {
     } else if constexpr (detail::block_predicate<I, P> && detail::can_compress<T>) {
         if (detail::use_lanes(first, last)) {
             const auto n = static_cast<std::size_t>(last - first);
-            return first + (n <= 2 * detail::width<T> ? detail::partition_short(first, n, pred) : detail::partition_far(first, n, pred));
+            return first + (n <= 2 * detail::width<T> ? detail::partition_short(first, n, std::move(pred)) : detail::partition_far(first, n, std::move(pred)));
         }
     }
 #elif VIBES_NARROW == 32
@@ -205,7 +205,7 @@ I stable_partition(I first, I last, P pred) {
     if constexpr (detail::block_predicate<I, P> && detail::can_compress<T>) {
         if (last - first < 8) return detail::stable_partition_few(first, last, pred);
         const auto n = static_cast<std::size_t>(last - first);
-        return n <= 2 * detail::width<T> ? first + detail::partition_short(first, n, pred) : detail::stable_partition_far(first, last, pred);
+        return n <= 2 * detail::width<T> ? first + detail::partition_short(first, n, std::move(pred)) : detail::stable_partition_far(first, last, std::move(pred));
     }
 #endif
     return std::stable_partition(first, last, pred);
