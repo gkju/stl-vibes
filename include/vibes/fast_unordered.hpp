@@ -306,7 +306,7 @@ protected:
         const auto same = [&](spot at) { return static_cast<bool>(equal_(q, key_at(at))); };
         if (size() == 1) {
             const spot at = index_.single();
-            return same(at) ? at : spot();
+            return branch_on(same(at)) ? at : spot();
         }
         // Long strings of equal length often start the same, as the paths of files do, but seldom also end the same.
         if constexpr (texts) if (q.size() > 128) {

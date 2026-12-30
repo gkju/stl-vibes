@@ -147,6 +147,15 @@ template<class Text>
 [[gnu::always_inline]] inline bool same_text(const Text& a, const Text& b) noexcept {
     return a.size() == b.size() && !Text::traits_type::compare(a.data(), b.data(), a.size());
 }
+// same, as a branch. GCC would turn the result of comparing a single string into a value, and what
+// depends on the search would wait for the whole comparison instead of going on with the likely answer.
+[[gnu::always_inline]] inline bool branch_on(bool same) noexcept {
+    if (!same) return false;
+#if defined(__GNUC__) && !defined(__clang__)
+    __asm__("");
+#endif
+    return true;
+}
 
 // ----------------------------------------------------------------- storage
 

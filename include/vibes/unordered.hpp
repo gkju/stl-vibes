@@ -1083,7 +1083,7 @@ private:
     place_of look_up(const Q& q) const {
         if (only_keys && standard_text_hash<Hash> && size() < 2) {
             const auto [b, i] = single();
-            return b && equal_(q, types::key_of(b->at(i)->value)) ? place_of(b->at(i), i) : place_of();
+            return b && branch_on(equal_(q, types::key_of(b->at(i)->value))) ? place_of(b->at(i), i) : place_of();
         }
         if (only_keys && standard_text_hash<Hash> ? size() <= most_few : few()) return look_for(q);
         if (size() <= 20 && long_text(q)) return look_by_key(q); // As std does. The hash alone would take longer.
@@ -1261,7 +1261,7 @@ private:
         if constexpr (!keeps_keys && only_keys && standard_text_hash<Hash>) {
             if (size() < 2) {
                 const auto [b, i] = single();
-                return b && same_text(k, types::key_of(b->at(i)->value)) ? It(b, i) : It();
+                return b && branch_on(same_text(k, types::key_of(b->at(i)->value))) ? It(b, i) : It();
             }
             const place_of e = size() <= most_few ? look_among_few(k) : look_up(k);
             return e.get() ? It(e) : It();
