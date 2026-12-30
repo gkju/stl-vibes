@@ -862,13 +862,7 @@ protected:
     template<class Q>
     size_type count_like(const Q& q) const {
         if (tree_.small()) return static_cast<size_type>(tree_.template rank_few<true>(q, comp_) - tree_.template rank_few<false>(q, comp_));
-        const auto [lo, hi] = cursors(q);
-        size_type n = 0;
-        tree_.each_leaf(lo, hi, [&](void*, int from, int to) {
-            n += static_cast<size_type>(to - from);
-            return true;
-        });
-        return n;
+        return empty() ? 0 : tree_.count_equal(q, comp_);
     }
     template<class It, class Q>
     It find_like(const Q& q) const {

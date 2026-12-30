@@ -378,6 +378,36 @@ void complexity() {
     CHECK(comparisons <= 100000 && built.size() == 100000);
 }
 
+// Runs of equal keys that end in the middle of a leaf, with it, or many leaves later.
+template<class K, class C = std::less<K>>
+void counts() {
+    for (const int run : {1, 2, 3, 7, 31, 40, 100}) for (const int n : {49, 62, 100, 211, 1500}) {
+        vibes::multiset<K, C> s;
+        std::multiset<K, C> model;
+        const auto agree = [&] {
+            for (int i = -1; i <= n / run + 1; ++i) {
+                const K k = make_key<K>(static_cast<std::uint64_t>(i + 2));
+                CHECK(s.count(k) == model.count(k));
+            }
+        };
+        for (int i = 0; i < n; ++i) {
+            const K k = make_key<K>(static_cast<std::uint64_t>(i / run + 2));
+            s.insert(k);
+            model.insert(k);
+        }
+        agree();
+        while (!model.empty()) { // Every third element goes, so leaves shrink and merge.
+            auto it = s.begin();
+            auto m = model.begin();
+            for (int i = 0; m != model.end(); ++i) {
+                if (i % 3 == 0) it = s.erase(it), m = model.erase(m);
+                else ++it, ++m;
+            }
+            agree();
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -386,16 +416,22 @@ int main() {
         runs<int, std::greater<int>>(11);
         runs<std::uint64_t, std::less<>>(21);
         runs<signed char>(31);
+        counts<int>();
+        counts<std::uint64_t, std::greater<>>();
+        counts<signed char>();
     }
     if constexpr (in_part(1)) {
         runs<std::string>(41);
         runs<std::string, std::greater<>>(51);
         runs<double>(61);
+        counts<std::string>();
+        counts<double>();
     }
     if constexpr (in_part(2)) {
         runs<pair_key, by_b_then_a>(71);
         runs<large_key>(81);
         runs<int, stateful>(91, stateful{1009});
+        counts<large_key>();
     }
     if constexpr (in_part(3)) {
         long_runs();

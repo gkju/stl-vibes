@@ -241,6 +241,54 @@ public:
         c.pos = rank_leaf<true>(c.leaf, q, code_of(q), comp);
         if (c.pos == at(c.leaf).keys.count) seek<true>(c, q, comp); // Equal keys may go on in the next leaf.
     }
+    // How many elements are equal to q. The tree is not empty. The last key of a leaf is its
+    // separator, so only elements that go on up to the end of a leaf can go on in the next one.
+    template<class Q, class Compare>
+    std::size_t count_equal(const Q& q, const Compare& comp) const requires(pinned) {
+        const auto code = code_of(q);
+        handle n = root_;
+        for (int h = height_; h-- > 0;) {
+            const inner& in = inner_at(n);
+            n = in.children[rank<inner_guide, false, true>(in.keys, q, code, comp, [&](int s) -> const Key& { return separator(in, s); })];
+        }
+        const int cells = at(n).keys.count;
+        std::size_t found;
+        bool more; // Whether the last key is one of them.
+        // With AVX2, matching_keys() looks at only 8 of the 64-bit keys.
+        if constexpr (exact && std::is_same_v<Q, Key> && !(VIBES_NARROW && sizeof(Key) == 8)) {
+            const std::uint32_t mask = matching_keys(at(n).keys, q);
+            found = static_cast<std::size_t>(std::popcount(mask));
+            more = mask >> (cells - 1);
+        } else {
+            const int from = rank_leaf<false>(n, q, code, comp);
+            if (from == cells) return 0;
+            const int to = rank_leaf<true>(n, q, code, comp);
+            found = static_cast<std::size_t>(to - from);
+            more = to == cells;
+        }
+        return more ? count_onwards(n, found, q, comp) : found;
+    }
+    // found of them end the leaf n. Mostly the others are all in the next one.
+    template<class Q, class Compare>
+    VIBES_OUT_OF_LINE std::size_t count_onwards(handle n, std::size_t found, const Q& q, const Compare& comp) const requires(pinned) {
+        void* top = nullptr;
+        leaf* const next = beside<true>(static_cast<leaf*>(n), top);
+        if (!next) return found;
+        const int to = rank_leaf<true>(next, q, code_of(q), comp);
+        if (to < next->keys.count) return found + static_cast<std::size_t>(to);
+        cursor from, end;
+        from.leaf = n;
+        from.pos = at(n).keys.count - static_cast<int>(found);
+        climb(from);
+        seek<true>(end, q, comp);
+        settle(end);
+        found = 0;
+        each_leaf(from, end, [&](void*, int i, int j) {
+            found += static_cast<std::size_t>(j - i);
+            return true;
+        });
+        return found;
+    }
     // seek() for a key that was at c before the tree changed. Looks only at the
     // old place and the rest of its leaf, and returns false if they cannot tell.
     // c may be left over from any earlier state of the tree, or of another one.
