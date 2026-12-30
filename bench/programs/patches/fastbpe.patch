@@ -1,0 +1,108 @@
+--- a/fastBPE/fastBPE.hpp
++++ b/fastBPE/fastBPE.hpp
+@@ -229,12 +229,23 @@
+ 
+ using tp = pair<uint32_t, uint32_t>;
+ using tps = pair<string, string>;
+-using pc = swap_::unordered_map<tp, pair<int32_t, tp> *, pair_hash>;
++#if SWAP == 4 && defined(SWAP_RELAXED_HASH)
++#define FOUND(it, m) (it != nullptr)
++#define VALUE(it) (*it)
++#define FOR_EACH(x, s) s.for_each([&](uint32_t x)
++#define END_FOR );
++#else
++#define FOUND(it, m) (it != m.end())
++#define VALUE(it) (it->second)
++#define FOR_EACH(x, s) for (auto x : s)
++#define END_FOR
++#endif
++using pc = swap_::hot_unordered_map<tp, pair<int32_t, tp> *, pair_hash>;
+ 
+ void count_in_word(
+     list<uint32_t> &word, uint32_t wi, uint32_t count, pc &pair_counts,
+     vector<pair<int32_t, tp>> &contiguous_counts,
+-    swap_::unordered_map<tp, swap_::unordered_set<uint32_t>, pair_hash> &where) {
++    swap_::unordered_map<tp, swap_::hot_unordered_set<uint32_t>, pair_hash> &where) {
+   bool second = false;
+   tp cur_pair;
+   for (uint32_t token : word) {
+@@ -244,7 +255,7 @@
+     cur_pair.second = token;
+     if (second) {
+       auto it = pair_counts.find(cur_pair);
+-      if (it == pair_counts.end()) {
++      if (!FOUND(it, pair_counts)) {
+         contiguous_counts.emplace_back(0, cur_pair);
+         auto *added = &contiguous_counts.back();
+         pair_counts.emplace(piecewise_construct, forward_as_tuple(cur_pair),
+@@ -289,8 +300,13 @@
+     return elem1.second > elem2.second ||
+            (elem1.second == elem2.second && elem1.first < elem2.first);
+   };
++#if SWAP == 1
++  swap_::set<pair<string, int>, decltype(compFunctor)> sorted_vocab(compFunctor);
++  for (auto &x : word_count) sorted_vocab.insert(pair<string, int>(x.first, x.second));
++#else
+   swap_::set<pair<string, int>, decltype(compFunctor)> sorted_vocab(
+       word_count.begin(), word_count.end(), compFunctor);
++#endif
+   assert(word_count.size() == sorted_vocab.size());
+ 
+   // print sorted vocab
+@@ -320,7 +336,7 @@
+   contiguous_counts.reserve(kMaxPairs);
+ 
+   pc pair_counts;
+-  swap_::unordered_map<tp, swap_::unordered_set<uint32_t>, pair_hash> where_to_update;
++  swap_::unordered_map<tp, swap_::hot_unordered_set<uint32_t>, pair_hash> where_to_update;
+ 
+   tp cur_pair;
+   int32_t max_c = 0;
+@@ -342,22 +358,22 @@
+     max_c = 0;
+     auto change_count = [&](tp pair, int32_t v, uint32_t wi) {
+       auto it = pair_counts.find(pair);
+-      if (it != pair_counts.end()) {
++      if (FOUND(it, pair_counts)) {
+         // assert(it->second + v >= 0);
+-        it->second->first += v;
++        VALUE(it)->first += v;
+       } else {
+         if (v > 0) {
+           contiguous_counts.emplace_back(v, pair);
+           pair_counts.emplace(piecewise_construct, forward_as_tuple(pair),
+                               forward_as_tuple(&(contiguous_counts.back())));
+-          where_to_update[pair] = swap_::unordered_set<uint32_t>();
++          where_to_update[pair] = swap_::hot_unordered_set<uint32_t>();
+         }
+       }
+       if (v > 0)
+         where_to_update[pair].insert(wi);
+     };
+ 
+-    for (auto wi : where_to_update[max_p]) {
++    FOR_EACH(wi, where_to_update[max_p]) {
+       auto &cur_word = words[wi];
+       auto it = cur_word.begin();
+       bool second = false;
+@@ -398,9 +414,9 @@
+           it++;
+         }
+       }
+-    }
++    } END_FOR
+ 
+-    if (pair_counts.find(max_p) != pair_counts.end()){
++    if (FOUND(pair_counts.find(max_p), pair_counts)){
+       pair_counts[max_p]->first = 0;
+     }
+     find_maxp(contiguous_counts, max_p, max_c);
+@@ -601,7 +617,7 @@
+ 
+   vector<pair<string, vector<string>>> bpeTokVec;
+   for (auto x : bpeTok) {
+-    bpeTokVec.push_back(x);
++    bpeTokVec.emplace_back(x.first, x.second);
+   }
+ 
+   // apply BPE codes to each word

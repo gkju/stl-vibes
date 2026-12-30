@@ -1,0 +1,22 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -29,7 +29,7 @@
+ message(STATUS "${PROJECT_NAME} version: ${PROJECT_VERSION}")
+ 
+ # use C++11 standard
+-set(CMAKE_CXX_STANDARD 11)
++set(CMAKE_CXX_STANDARD 20)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+ set(CMAKE_CXX_EXTENSIONS OFF)
+ 
+--- a/cmake/cpp-highs.cmake
++++ b/cmake/cpp-highs.cmake
+@@ -9,7 +9,7 @@
+ # ALIAS
+ # add_library(${PROJECT_NAMESPACE}::highs ALIAS highs)
+ 
+-set(CMAKE_CXX_STANDARD 11)
++set(CMAKE_CXX_STANDARD 20)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+ set(CMAKE_CXX_EXTENSIONS OFF)
+ 

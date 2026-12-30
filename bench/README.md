@@ -25,7 +25,7 @@ Our headline numbers follow these rules:
 | Only versions that keep the guarantees of `std` | 1.11× | 1.79× |
 | Best version of the ordered containers for each program, hash containers that keep the guarantees of `std` | 1.11× | 1.83× |
 
-The real programs are open-source ones such as Assimp and HiGHS, timed as a whole. The [classic programs](classic/README.md) are short textbook ones that spend most of their time in containers and sorts, so they gain more. They range from 0.99× to 5.22×. Without the two that gain most, their averages are 1.63× and 1.67×.
+The real programs are open-source ones such as Assimp and HiGHS, timed as a whole. [What their average rests on, and how to repeat it](programs/README.md). The [classic programs](classic/README.md) are short textbook ones that spend most of their time in containers and sorts, so they gain more. They range from 0.99× to 5.22×. Without the two that gain most, their averages are 1.63× and 1.67×.
 
 For the real programs the two rows are the same, because in this run all 11 use the versions that keep the guarantees of `std`.
 

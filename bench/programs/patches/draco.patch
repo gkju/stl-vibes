@@ -1,0 +1,77 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -14,7 +14,7 @@
+ 
+ cmake_minimum_required(VERSION 3.12 FATAL_ERROR)
+ if(DRACO_TRANSCODER_SUPPORTED)
+-  set(CMAKE_CXX_STANDARD 17)
++  set(CMAKE_CXX_STANDARD 20)
+ endif()
+ project(draco C CXX)
+ 
+--- a/src/draco/attributes/point_attribute.cc
++++ b/src/draco/attributes/point_attribute.cc
+@@ -167,7 +167,7 @@
+   AttributeValueIndex unique_vals(0);
+   typedef std::array<T, num_components_t> AttributeValue;
+   typedef std::array<HashType, num_components_t> AttributeHashableValue;
+-  typedef unordered_map<AttributeHashableValue, AttributeValueIndex,
++  typedef swap_::hot_unordered_map<AttributeHashableValue, AttributeValueIndex,
+                         HashArray<AttributeHashableValue>>
+       ValueToIndexMap;
+ 
+@@ -183,17 +183,23 @@
+     // Convert the value to hashable type. Bit-copy real attributes to integers.
+     memcpy(&(hashable_value[0]), &(att_value[0]), sizeof(att_value));
+ 
++#if SWAP == 4 && defined(SWAP_RELAXED_HASH)
++    const auto [it, inserted] = value_to_index_map.try_emplace(hashable_value, unique_vals);
++#define FOUND(it) (*it)
++#else
++#define FOUND(it) (it->second)
+     typename ValueToIndexMap::iterator it;
+     bool inserted;
+     std::tie(it, inserted) = value_to_index_map.insert(
+         std::pair<AttributeHashableValue, AttributeValueIndex>(hashable_value,
+                                                                unique_vals));
++#endif
+ 
+     // Try to update the hash map with a new entry pointing to the latest unique
+     // vertex index.
+     if (!inserted) {
+       // Duplicated value found. Update index mapping.
+-      value_map[i] = it->second;
++      value_map[i] = FOUND(it);
+     } else {
+       // New unique value.
+       SetAttributeValue(unique_vals, &att_value);
+--- a/src/draco/compression/mesh/mesh_edgebreaker_encoder_impl.cc
++++ b/src/draco/compression/mesh/mesh_edgebreaker_encoder_impl.cc
+@@ -749,11 +749,16 @@
+ template <class TraversalEncoder>
+ int MeshEdgebreakerEncoderImpl<TraversalEncoder>::GetSplitSymbolIdOnFace(
+     int face_id) const {
++#if SWAP == 4 && defined(SWAP_RELAXED_HASH)
++  const auto at = face_to_split_symbol_map_.find(face_id);
++  return at ? *at : -1;
++#else
+   auto it = face_to_split_symbol_map_.find(face_id);
+   if (it == face_to_split_symbol_map_.end()) {
+     return -1;
+   }
+   return it->second;
++#endif
+ }
+ 
+ template <class TraversalEncoder>
+--- a/src/draco/compression/mesh/mesh_edgebreaker_encoder_impl.h
++++ b/src/draco/compression/mesh/mesh_edgebreaker_encoder_impl.h
+@@ -162,7 +162,7 @@
+   std::vector<TopologySplitEventData> topology_split_event_data_;
+   // Map between face_id and symbol_id. Contains entries only for faces that
+   // were encoded with TOPOLOGY_S symbol.
+-  swap_::unordered_map<int, int> face_to_split_symbol_map_;
++  swap_::hot_unordered_map<int, int> face_to_split_symbol_map_;
+ 
+   // Array for marking holes that has been reached during the traversal.
+   std::vector<bool> visited_holes_;

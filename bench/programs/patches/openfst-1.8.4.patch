@@ -1,0 +1,100 @@
+--- a/src/include/fst/util.h
++++ b/src/include/fst/util.h
+@@ -114,13 +114,13 @@
+ template <class... T>
+ std::istream &ReadType(std::istream &strm, std::list<T...> *c);
+ template <class... T>
+-std::istream &ReadType(std::istream &strm, swap_::set<T...> *c);
++std::istream &ReadType(std::istream &strm, std::set<T...> *c);
+ template <class... T>
+-std::istream &ReadType(std::istream &strm, swap_::map<T...> *c);
++std::istream &ReadType(std::istream &strm, std::map<T...> *c);
++template <class K, class V, class H, class E, class A>
++std::istream &ReadType(std::istream &strm, swap_::unordered_map<K, V, H, E, A> *c);
+ template <class... T>
+-std::istream &ReadType(std::istream &strm, swap_::unordered_map<T...> *c);
+-template <class... T>
+-std::istream &ReadType(std::istream &strm, swap_::unordered_set<T...> *c);
++std::istream &ReadType(std::istream &strm, std::unordered_set<T...> *c);
+ 
+ // Pair case.
+ template <typename S, typename T>
+@@ -197,23 +197,23 @@
+ }
+ 
+ template <class... T>
+-std::istream &ReadType(std::istream &strm, swap_::set<T...> *c) {
++std::istream &ReadType(std::istream &strm, std::set<T...> *c) {
+   return internal::ReadContainerType(strm, c, [](decltype(c) v, int n) {});
+ }
+ 
+ template <class... T>
+-std::istream &ReadType(std::istream &strm, swap_::map<T...> *c) {
++std::istream &ReadType(std::istream &strm, std::map<T...> *c) {
+   return internal::ReadContainerType(strm, c, [](decltype(c) v, int n) {});
+ }
+ 
+ template <class... T>
+-std::istream &ReadType(std::istream &strm, swap_::unordered_set<T...> *c) {
++std::istream &ReadType(std::istream &strm, std::unordered_set<T...> *c) {
+   return internal::ReadContainerType(
+       strm, c, [](decltype(c) v, int n) { v->reserve(n); });
+ }
+ 
+-template <class... T>
+-std::istream &ReadType(std::istream &strm, swap_::unordered_map<T...> *c) {
++template <class K, class V, class H, class E, class A>
++std::istream &ReadType(std::istream &strm, swap_::unordered_map<K, V, H, E, A> *c) {
+   return internal::ReadContainerType(
+       strm, c, [](decltype(c) v, int n) { v->reserve(n); });
+ }
+@@ -261,16 +261,16 @@
+ std::ostream &WriteType(std::ostream &strm, const std::list<T...> &c);
+ 
+ template <typename... T>
+-std::ostream &WriteType(std::ostream &strm, const swap_::set<T...> &c);
++std::ostream &WriteType(std::ostream &strm, const std::set<T...> &c);
+ 
+ template <typename... T>
+-std::ostream &WriteType(std::ostream &strm, const swap_::map<T...> &c);
++std::ostream &WriteType(std::ostream &strm, const std::map<T...> &c);
+ 
+-template <typename... T>
+-std::ostream &WriteType(std::ostream &strm, const swap_::unordered_map<T...> &c);
++template <class K, class V, class H, class E, class A>
++std::ostream &WriteType(std::ostream &strm, const swap_::unordered_map<K, V, H, E, A> &c);
+ 
+ template <typename... T>
+-std::ostream &WriteType(std::ostream &strm, const swap_::unordered_set<T...> &c);
++std::ostream &WriteType(std::ostream &strm, const std::unordered_set<T...> &c);
+ 
+ // Pair case.
+ template <typename S, typename T>
+@@ -314,22 +314,22 @@
+ }
+ 
+ template <typename... T>
+-std::ostream &WriteType(std::ostream &strm, const swap_::set<T...> &c) {
++std::ostream &WriteType(std::ostream &strm, const std::set<T...> &c) {
+   return internal::WriteContainer(strm, c);
+ }
+ 
+ template <typename... T>
+-std::ostream &WriteType(std::ostream &strm, const swap_::map<T...> &c) {
++std::ostream &WriteType(std::ostream &strm, const std::map<T...> &c) {
+   return internal::WriteContainer(strm, c);
+ }
+ 
+-template <typename... T>
+-std::ostream &WriteType(std::ostream &strm, const swap_::unordered_map<T...> &c) {
++template <class K, class V, class H, class E, class A>
++std::ostream &WriteType(std::ostream &strm, const swap_::unordered_map<K, V, H, E, A> &c) {
+   return internal::WriteContainer(strm, c);
+ }
+ 
+ template <typename... T>
+-std::ostream &WriteType(std::ostream &strm, const swap_::unordered_set<T...> &c) {
++std::ostream &WriteType(std::ostream &strm, const std::unordered_set<T...> &c) {
+   return internal::WriteContainer(strm, c);
+ }
+ 

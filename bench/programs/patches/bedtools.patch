@@ -1,0 +1,45 @@
+--- a/Makefile
++++ b/Makefile
+@@ -37,7 +37,7 @@
+ ifeq ($(USE_RAND),1)
+ BT_CXXFLAGS += -DUSE_RAND
+ else
+-BT_CXXFLAGS += -std=c++11
++BT_CXXFLAGS += -std=gnu++20
+ endif
+ 
+ BT_LDFLAGS =
+--- a/src/utils/BinTree/BinTree.cpp
++++ b/src/utils/BinTree/BinTree.cpp
+@@ -65,11 +65,20 @@
+         for (binNumType j = (startBin+offset); j <= (endBin+offset); j++)  {
+ 
+         	// move to the next bin if this one is empty
++#if SWAP == 4
++        	auto found = bins.find(j);
++        	if (!found) {
++#else
+         	allBinsType::iterator allBinsIter = bins.find(j);
+         	if (allBinsIter == bins.end()) {
++#endif
+         		continue;
+         	}
++#if SWAP == 4
++        	binType &bin = *found;
++#else
+         	binType &bin = allBinsIter->second;
++#endif
+ 
+         	for (binType::iterator iter = bin.begin(); iter != bin.end(); iter++) {
+             	Record *dbRec = *iter;
+--- a/src/utils/BinTree/BinTree.h
++++ b/src/utils/BinTree/BinTree.h
+@@ -56,7 +56,7 @@
+ 
+ 
+ 	typedef vector<Record *> binType;
+-	typedef swap_::map<binNumType, binType> allBinsType; //for each bin number, have a RecordList
++	typedef swap_::hot_map<binNumType, binType> allBinsType; //for each bin number, have a RecordList
+ 	typedef swap_::map<string, allBinsType> mainMapType; //for each chrom, a map of bin num to RecordLists.
+ 	mainMapType _mainMap;
+ 

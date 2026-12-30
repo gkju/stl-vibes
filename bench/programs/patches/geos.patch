@@ -1,0 +1,69 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -159,7 +159,7 @@
+   message(STATUS "GEOS: Building static libraries")
+ endif()
+ 
+-set(CMAKE_CXX_STANDARD 17 CACHE STRING "C++ standard version to use (minimum requirement is c++17)")
++set(CMAKE_CXX_STANDARD 20 CACHE STRING "C++ standard version to use (minimum requirement is c++17)")
+ 
+ ## GEOS custom variables
+ option(BUILD_BENCHMARKS "Build GEOS benchmarks" OFF)
+--- a/src/operation/buffer/BufferSubgraph.cpp
++++ b/src/operation/buffer/BufferSubgraph.cpp
+@@ -256,7 +256,12 @@
+ void
+ BufferSubgraph::computeDepths(DirectedEdge* startEdge)
+ {
+-    swap_::set<Node*> nodesVisited;
++#if SWAP == 4
++#define ADDED(r) (r)
++#else
++#define ADDED(r) (r).second
++#endif
++    swap_::hot_set<Node*> nodesVisited;
+     std::list<Node*> nodeQueue; // Used to be a vector
+     Node* startNode = startEdge->getNode();
+     nodeQueue.push_back(startNode);
+@@ -289,7 +294,7 @@
+             Node* adjNode = sym->getNode();
+ 
+             //if (! contains(nodesVisited,adjNode))
+-            if(nodesVisited.insert(adjNode).second) {
++            if(ADDED(nodesVisited.insert(adjNode))) {
+                 nodeQueue.push_back(adjNode);
+                 //nodesVisited.insert(adjNode);
+             }
+--- a/src/triangulate/quadedge/QuadEdgeSubdivision.cpp
++++ b/src/triangulate/quadedge/QuadEdgeSubdivision.cpp
+@@ -587,14 +587,19 @@
+ std::unique_ptr<QuadEdgeSubdivision::QuadEdgeList>
+ QuadEdgeSubdivision::getVertexUniqueEdges(bool includeFrame)
+ {
++#if SWAP == 4
++#define ADDED(r) (r)
++#else
++#define ADDED(r) (r).second
++#endif
+     auto edges = detail::make_unique<QuadEdgeList>();
+-    swap_::set<Vertex> visitedVertices; // TODO unordered_set of Vertex* ?
++    swap_::hot_set<Vertex> visitedVertices; // TODO unordered_set of Vertex* ?
+ 
+     for(auto& quartet : quadEdges) {
+         QuadEdge* qe = &quartet.base();
+         const Vertex& v = qe->orig();
+ 
+-        if(visitedVertices.insert(v).second) {
++        if(ADDED(visitedVertices.insert(v))) {
+             // v was not found and was newly inserted
+             if(includeFrame || ! QuadEdgeSubdivision::isFrameVertex(v)) {
+                 edges->push_back(qe);
+@@ -603,7 +608,7 @@
+         QuadEdge* qd = &(qe->sym());
+         const Vertex& vd = qd->orig();
+ 
+-        if (visitedVertices.insert(vd).second) {
++        if (ADDED(visitedVertices.insert(vd))) {
+             // vd was not found and was newly inserted
+             if(includeFrame || ! QuadEdgeSubdivision::isFrameVertex(vd)) {
+                 edges->push_back(qd);
