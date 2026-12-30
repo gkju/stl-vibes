@@ -18,14 +18,14 @@ template<auto& Standard, auto Kernel, bool Middle = false, bool Bits = false>
 struct algorithm : std::remove_cvref_t<decltype(Standard)> {
 private:
     template<class First, detail::lane_range I, class... A>
-        requires std::same_as<std::remove_cvref_t<First>, I> && (!Middle && std::invocable<decltype(Kernel), I, I, A...>)
+        requires std::same_as<std::decay_t<First>, I> && (!Middle && std::invocable<decltype(Kernel), I, I, A...>)
     static constexpr auto run(First&& a, I b, A&&... args) {
         return Kernel(a, b, std::forward<A>(args)...);
     }
 
     // partial_sort and nth_element put the middle before the sentinel.
     template<class First, class I, class... A>
-        requires Middle && (detail::lane_range<I> || (Bits && detail::bit_range<I>)) && std::same_as<std::remove_cvref_t<First>, I> &&
+        requires Middle && (detail::lane_range<I> || (Bits && detail::bit_range<I>)) && std::same_as<std::decay_t<First>, I> &&
                  std::invocable<decltype(Kernel), I, I, I, A...>
     static constexpr auto run(First&& a, I middle, I b, A&&... args) {
         return Kernel(a, b, middle, std::forward<A>(args)...);

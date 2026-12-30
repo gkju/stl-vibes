@@ -73,6 +73,9 @@ void dispatch() {
     CHECK(counted(c, two) == c.begin() + 1 && kernel_calls == ++calls);
     CHECK(counted(a.begin(), a.end(), 2) == a.begin() + 1 && kernel_calls == ++calls);
     CHECK(*counted(std::span(a), 2) == 2 && kernel_calls == ++calls);
+    int raw[] = {1, 2, 3};
+    CHECK(counted(raw, 2) == raw + 1 && kernel_calls == ++calls);
+    CHECK(counted(raw, raw + 3, 2) == raw + 1 && kernel_calls == ++calls);
     counted_sort(a, std::greater{});
     CHECK(a[0] == 3 && kernel_calls == ++calls);
     counted_sort(a.begin(), a.end(), std::ranges::less{});
