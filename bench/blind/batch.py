@@ -97,7 +97,8 @@ class stop:
 
 def table(package, builds):
     """The extra build of a project, which is not part of the study, has a table of its own."""
-    return f'{package}-algorithms' if ('algorithms-zn5', '') in builds else package
+    names = {build for build, _ in builds}
+    return f'{package}-algorithms' if 'algorithms-zn5' in names else f'{package}-relaxed' if 'relaxed-zn5' in names and 'compliant-zn5' not in names else package
 
 
 def known(work, package):
@@ -155,6 +156,21 @@ def programs(work, package, lanes):
     builds = [(b, '') for b in study.BUILDS if state['builds'].get(b, {}).get('result') == 'ok'] + [('cxx20-v3', '-again'), ('cxx20-zn5', '-again')]
     blocks = known(work, package)
     return [Program(package, job, builds, blocks, lanes) for job in study.workload(package)]
+
+
+def later_programs(work, lanes):
+    """The relaxed builds of a project that was timed without them, beside std once more."""
+    found = []
+    for package in pool.AGAIN:
+        path, builds = work.work / 'times' / f'{package}.csv', [(f'{kind}-{target}', again) for target in study.TARGETS for kind, again in (('cxx20', ''), ('relaxed', ''), ('cxx20', '-again'))]
+        if path.exists() and 'relaxed' not in path.read_text() and not (work.work / 'times' / f'{package}-relaxed.csv').exists() and all(
+                work.state(package)['builds'].get(f'relaxed-{target}', {}).get('tests') for target in study.TARGETS):
+            programs = [Program(package, job, builds, known(work, f'{package}-relaxed'), lanes) for job in study.workload(package)]
+            if all(p.done for p in programs):
+                write(work, package, programs)
+            else:
+                found += programs
+    return [p for p in found if not p.done]
 
 
 def extra_programs(work):
@@ -216,7 +232,7 @@ def to_time(work, named, lanes):
     more = [] if named else extra_programs(work)
     if more and all(p.done for p in more) and not (work.work / 'times' / f'{table(more[0].package, more[0].builds)}.csv').exists():
         write(work, more[0].package, more)
-    return todo + [p for p in more if not p.done]
+    return todo + ([] if named else later_programs(work, lanes)) + [p for p in more if not p.done]
 
 
 def to_profile(work):
