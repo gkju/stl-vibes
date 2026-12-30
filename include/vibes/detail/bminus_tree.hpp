@@ -901,8 +901,9 @@ public:
         } while (small());
         return true;
     }
-    // Whether there is no memory yet, and so no element.
-    bool blank() const noexcept requires(pinned) { return rest_ == nullptr && room_ == 0 && small(); }
+    // Whether there is no memory yet, and the first element will get a place in a block.
+    template<class Allocator>
+    bool blank(const Allocator& alloc) const noexcept requires(pinned) { return rest_ == nullptr && room_ == 0 && small() && !starts_alone(alloc); }
     // The first block. Its size is known when compiling, which makes this short.
     template<class Allocator>
     void start_few(const Allocator& alloc) {

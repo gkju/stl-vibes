@@ -925,7 +925,7 @@ protected:
     template<bool Assign, class Find, class... Args>
     [[gnu::always_inline]] std::pair<iterator, bool> add(cursor& c, Find& find, Args&&... args) {
         if constexpr (calm() && (quiet<Args> && ...)) {
-            if constexpr (std_allocator<Allocator> && few::fits) if (tree_.blank()) return {add_first(std::forward<Args>(args)...), true};
+            if constexpr (std_allocator<Allocator> && few::fits) if (tree_.blank(alloc_)) return {add_first(std::forward<Args>(args)...), true};
             if (reserve_element() && !empty()) tree_.place(c, c.pos);
             if (!tree_.small()) tree_.prepare(alloc_, c);
             put(c, create(std::forward<Args>(args)...));
