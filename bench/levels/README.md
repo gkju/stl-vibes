@@ -15,10 +15,12 @@ With AVX2:
 | --- | --- |
 | `set`, `map`, their multi and fast versions | Search in a node, and moving 4- and 8-byte cells, for numbers of 4 and 8 bytes |
 | `unordered_*` | Comparing a group of 4- or 8-byte integer keys at once |
-| `find`, `find_if` and its relatives, `mismatch`, `adjacent_find`, `is_sorted[_until]` | Integers and floating point, with the known predicates `vibes::equal_to` and `vibes::less_than` |
+| `find`, `find_if` and its relatives, `mismatch`, `adjacent_find` | Integers and floating point, from 16 elements, or about 32 of 1 byte, with the known predicates `vibes::equal_to` and `vibes::less_than` |
+| `is_sorted`, `is_sorted_until` | Integers and floating point, from 20 elements, or 33 of 1 byte |
 | `count`, `count_if`, `replace`, `replace_if` | Elements of 1 and 2 bytes. Compilers do as well on wider ones |
-| `min_element`, `max_element`, `minmax_element` | Integers and floating point, from 16 elements. 64-bit integers from 128 |
-| `remove`, `remove_if`, `unique` | Elements of 4 and 8 bytes under any predicate, from 8 elements |
+| `min_element`, `max_element` | Integers and floating point, from 24 elements, or 32 of 1 byte. 64-bit integers from 128 |
+| `minmax_element` | Integers and floating point, from 12 elements, or 16 of 2 or 8 bytes and 32 of 1 byte |
+| `remove`, `remove_if`, `unique` | Elements of 4 and 8 bytes. The known predicates, `remove` and `unique` from 16 elements, others from 8 |
 | `copy_if`, `remove_copy_if`, `remove_copy` | Any predicate, from 24 elements of 4 bytes and 1000 of 8. The known predicates and `remove_copy` from 16 of 4 bytes |
 | `unique_copy` | Elements of 4 bytes, from 16 |
 | `partition` | Any predicate, from 16 elements of 4 bytes and 64 of 8 |
@@ -29,6 +31,8 @@ With AVX2:
 Everything else goes to the standard library or a plain loop.
 
 The limits of the filters that copy and of `partition` come from a Ryzen 9950X3D. Below them `std` was faster on inputs that repeat, whose branches the processor learns. On random ones vector code gains earlier. The averages for `copy_if` below are from before these limits.
+
+The limits of `find`, `mismatch`, `adjacent_find`, `is_sorted`, `min_element` and the filters in place are for elements that the program has just written one by one. A vector load waits there until all of them are stored, about 5 ns, and `std` reads each one at once. On elements written earlier vector code often gains from 8 to 12 on.
 
 ## Results
 
@@ -81,16 +85,16 @@ A `std` that branches is slow on random values. Against a loop without branches 
 
 With v3:
 
-- **Very short ranges.** With about five elements `find`, `find_if`, `mismatch`, `is_sorted` and `min_element` pay up to 1.5 ns for the question which code to use (0.7 to 0.9). `find` for a byte that is there gives 0.7 to 0.9 with v2 too, where it is `std::find`.
+- **Very short ranges.** With about five elements `find`, `find_if`, `mismatch` and `min_element` pay up to 1.5 ns for the question which code to use (0.7 to 0.9). `find` for a byte that is there gives 0.7 to 0.9 with v2 too, where it is `std::find`.
 - **Keys that are already sorted.** Up to about 50 elements of 8 bytes `sort` takes 0.5 to 0.9 of `std`'s speed, at most some 40 ns. `nth_element` does up to about 100 elements, and 0.85 to 1.0 above. Mostly sorted 8-byte keys sort at 0.9 to 1.0.
 
 On the Zen 5, with v3:
 
 - **Lookups in `set` and `map` in a regular order, each waiting for the one before.** The processor learns the branches of a binary search, and vector code has none to learn. With GCC and 100 keys they take 12.5 ns, 8.4 before, and about 2 with `std`. With 4 keys it is 4.3 ns with both compilers, about 1 before. `std` takes 0.7 there with GCC and 5.2 with Clang. In random order the same lookups gain.
 - **`lower_bound` with GCC on searches that repeat**, up to 3 times the time of `std` (11.3 against 3.8 ns in 1,000 numbers of 8 bytes). On searches that don't repeat it is mostly ahead or level.
-- **`minmax_element` with GCC** on 4 to 24 elements of 8 bytes and 8 to 12 of 4, 1.1 to 3.1 times the time of `std`, up to 3 ns.
 - **`nth_element`** of 12 to 64 elements of 8 bytes, 1.2 to 2.3 times.
-- **`is_sorted` with Clang** on 5 to 8 `float`, 1.4 to 1.5 times the time of `std`, about 1.5 ns.
+- **`minmax_element` and `remove_if` of up to about 24 elements on inputs that repeat**, by 2 to 6 ns, and up to 11 for `minmax_element` of 64-bit integers with GCC. On random inputs they gain more than that from the start on.
+- **Elements written just before**, with `find` of a value that is there and Clang: 2 to 6 ns up to 64 elements.
 - **Some operations on trees are ahead of `std` but slower than before.** With Clang, `lower_bound` in a `fastmap<int64_t, …>`, each waiting for the one before, takes 20 to 31% longer from 100 elements on (16.4 ns in 2,000 elements, 12.5 before, 34.4 with `std`). With 4 elements a few operations take 1 to 3 ns longer, such as `find` in a `map<string, …>` with GCC (8.3 ns, 6.1 before, 23.0 with `std`).
 
 With v2 nothing new loses beyond the noise. Dependent lookups in hash tables with four 64-bit keys, 0.8 to 0.9 before, are at about 0.9.

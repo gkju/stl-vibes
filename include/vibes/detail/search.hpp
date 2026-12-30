@@ -322,7 +322,7 @@ constexpr std::pair<I, I> equal_range(I first, I last, const T& key, C comp = {}
     if constexpr (detail::ordered_lanes<I, C> && detail::ordered_key<std::iter_value_t<I>, T>) {
         using V = std::iter_value_t<I>;
         V same;
-        if (!std::is_constant_evaluated() && (std::same_as<V, T> || detail::exact_key(key, same))) {
+        if (detail::use_lanes(first, last, detail::bounds_start) && (std::same_as<V, T> || detail::exact_key(key, same))) {
             if constexpr (std::same_as<V, T>) same = key;
             constexpr bool down = detail::sorting::sorts_down<C, V>;
             const auto* a = std::to_address(first);

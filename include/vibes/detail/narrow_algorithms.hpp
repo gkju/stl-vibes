@@ -146,28 +146,46 @@ inline constexpr std::ptrdiff_t output_start = 16;
 template<class T>
 inline constexpr bool can_compress = sizeof(T) >= 4;
 
-// Whether counting gains from more than what compilers make of a plain loop, and how
-// many elements the comparison of neighbours needs.
+// Whether counting gains from more than what compilers make of a plain loop.
 template<class T>
 inline constexpr bool counts_lanes = sizeof(T) <= 2;
+// Shorter inputs than these are left to plain loops.
+// A wide load of elements that were stored one by one just before waits until all the stores
+// are done, about 5 ns. The plain loop reads each from its own store. So vector code
+// starts where the plain loop takes about as long as that.
+// Binary searches start at once: std's branches are guessed wrong there, which costs more.
+// These sizes were read from a cloud Xeon (Ice Lake) and a Zen 5, not from laptops. Any number
+// gives right answers. bench/sequence/written.cpp measures them again, see the README there.
+inline constexpr std::ptrdiff_t search_start = 16;
+// These two compare neighbours, and need a full vector of pairs.
 template<class T>
-inline constexpr std::size_t fewest_lanes = narrow::width<T>;
-// Shorter inputs than these are left to plain loops. AVX2 has no minimum of 64-bit
-// integers, and the plain loop learns that new minima are rare.
-inline constexpr std::ptrdiff_t search_start = 8;
+inline constexpr std::ptrdiff_t adjacent_start = std::max<std::ptrdiff_t>(16, narrow::width<T> + 1);
 template<class T>
-inline constexpr std::ptrdiff_t extremes_start = sizeof(T) == 8 && std::is_integral_v<T> ? 128 : 16;
+inline constexpr std::ptrdiff_t sorted_start = std::max<std::ptrdiff_t>(20, narrow::width<T> + 1);
+inline constexpr std::ptrdiff_t mismatch_start = search_start;
+// Zero is one vector.
+inline constexpr std::ptrdiff_t compare_start = 0;
+template<class T>
+inline constexpr std::ptrdiff_t count_start = 0;
+// AVX2 has no minimum of 64-bit integers, and the plain loop learns that new minima are rare.
+template<class T>
+inline constexpr std::ptrdiff_t extremes_start = sizeof(T) == 8 && std::is_integral_v<T> ? 128 : 24;
+// The host's loop for both at once branches on more comparisons, so random values cost it more.
+// On inputs that repeat it stays 2 to 9 ns ahead up to about 24 elements.
+template<class T>
+inline constexpr std::ptrdiff_t both_extremes_start = sizeof(T) == 8 ? 16 : 12;
 // Before these sizes the host's loop is faster, with GCC or Clang, once the processor has
-// learned the branches. For copies and partition() that comes from timings on a Zen 5.
+// learned the branches. For copies and partition() that comes from timings on a Zen 5. Those in
+// place wait for elements stored just before, as above.
 enum class filter { known, known_copy, any, any_copy, unique, unique_copy, partition };
 template<class T, filter F>
 inline constexpr std::ptrdiff_t filter_start = [] {
     constexpr bool wide = sizeof(T) == 8;
     constexpr auto never = std::numeric_limits<std::ptrdiff_t>::max();
     switch (F) {
-    case filter::known:
-    case filter::any:
-    case filter::unique: return std::ptrdiff_t{8};
+    case filter::known: return std::ptrdiff_t{16};
+    case filter::any: return std::ptrdiff_t{8};
+    case filter::unique: return std::ptrdiff_t{16};
     case filter::known_copy: return std::ptrdiff_t{wide ? 1000 : 16};
     case filter::any_copy: return std::ptrdiff_t{wide ? 1000 : 24};
     case filter::unique_copy: return wide ? never : 16;
