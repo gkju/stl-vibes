@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bisect.hpp"
 #include "keys.hpp"
 #include "sequence.hpp"
 #include "sort.hpp"
@@ -69,17 +70,23 @@ std::size_t repeated(const T* p, std::size_t n, std::size_t count, T value) {
 // Binary search down to the one register that holds the answer.
 template<bool Upper, bool Down, class T>
 std::size_t last_lanes(const T* a, std::size_t& n, T key) {
+    const auto before = [key](T x) -> bool {
+        // Stated without equality, so that a NaN key gives the answer std gives.
+        return Upper ? !(Down ? x < key : key < x) : (Down ? key < x : x < key);
+    };
     std::size_t lo = 0;
+    if (n > 128 / sizeof(T)) {
+        const auto near = quarter(a, n, before);
+        lo = near.at, n = near.size;
+    }
     while (n > width<T>) {
         const auto half = n / 2;
-        const auto x = a[lo + half - 1];
-        // Stated without equality, so that a NaN key gives the answer std gives.
-        const bool before = Upper ? !(Down ? x < key : key < x) : (Down ? key < x : x < key);
+        const bool go = before(a[lo + half - 1]);
         // Each step halves n whatever the answer, so only data depends on it.
 #if defined(__clang__)
-        lo += __builtin_unpredictable(before) ? half : 0;
+        lo += __builtin_unpredictable(go) ? half : 0;
 #else
-        lo += half & (std::size_t{0} - before);
+        lo += half & (std::size_t{0} - go);
 #endif
         n -= half;
     }

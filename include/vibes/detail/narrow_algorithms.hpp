@@ -1,5 +1,6 @@
 #pragma once
 
+#include "bisect.hpp"
 #include "narrow.hpp"
 
 #include <algorithm>
@@ -456,6 +457,10 @@ std::size_t bound(const T* a, std::size_t size, T key) noexcept {
         return yes;
     };
     std::size_t lo = 0, n = size;
+    if (n > 128 / sizeof(T)) {
+        const auto near = quarter(a, n, before);
+        lo = near.at, n = near.size;
+    }
     for (const std::size_t enough = size < w ? 1 : w; n > enough;) {
         const std::size_t half = n / 2;
         lo += half & (std::size_t{0} - before(a[lo + half - 1]));
