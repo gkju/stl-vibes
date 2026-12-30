@@ -91,21 +91,38 @@ inline constexpr std::ptrdiff_t output_start = 16;
 template<class T>
 inline constexpr std::ptrdiff_t fill_start = 256 / sizeof(T);
 
-// These differ in narrow_algorithms.hpp: whether counting gains from more than what compilers
-// make of a plain loop, from how many elements on searches and extremes do, and up to how
-// many a binary search does.
+// Whether counting gains from more than what compilers make of a plain loop.
 template<class T>
 inline constexpr bool counts_lanes = true;
-inline constexpr std::ptrdiff_t search_start = 8;
+
+// From how many elements on each call uses vector code. A wide load of elements that were
+// stored one by one just before waits until all the stores are done, about 5 ns. The host's loop
+// reads each from its own store. So vector code starts where that loop takes about as long, or
+// earlier where the host mispredicts more than that. narrow_algorithms.hpp has other numbers.
+// These were read from a Zen 5 and a cloud Xeon (Ice Lake), not from laptops. Any number gives
+// right answers. bench/sequence/written.cpp measures them again, see the README there.
+inline constexpr std::ptrdiff_t search_start = 16; // find, find_if, find_if_not
+inline constexpr std::ptrdiff_t mismatch_start = 20;
+inline constexpr std::ptrdiff_t compare_start = 16; // equal, lexicographical_compare
 template<class T>
-inline constexpr std::ptrdiff_t extremes_start = 8;
+inline constexpr std::ptrdiff_t adjacent_start = 20;
 template<class T>
-constexpr bool use_bound(std::ptrdiff_t) { return true; }
+inline constexpr std::ptrdiff_t sorted_start = 20;
+template<class T>
+inline constexpr std::ptrdiff_t count_start = 8;
+template<class T>
+inline constexpr std::ptrdiff_t extremes_start = 24;
+template<class T>
+inline constexpr std::ptrdiff_t both_extremes_start = 8;
+inline constexpr std::ptrdiff_t bounds_start = 4; // equal_range
+template<class T>
+constexpr bool use_bound(std::ptrdiff_t) { return true; } // For the other binary searches.
 // The filters, by whether they work in place or copy, and what they ask of the elements:
 // a known comparison, any predicate, or whether they equal the one ahead.
 enum class filter { known, known_copy, any, any_copy, unique, unique_copy };
 template<class T, filter F>
-inline constexpr std::ptrdiff_t filter_start = 8;
+inline constexpr std::ptrdiff_t filter_start =
+    F == filter::known ? 16 : F == filter::unique ? (sizeof(T) == 8 ? 32 : 24) : F == filter::unique_copy ? 32 : 8;
 
 // Low 'n' bits, with 1 <= n <= 64.
 inline bits active(std::size_t n) { return ~bits{0} >> (64 - n); }

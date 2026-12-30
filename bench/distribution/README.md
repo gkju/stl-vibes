@@ -30,11 +30,11 @@ How fast are `distset` and `distmap` when the keys follow a known pattern, and w
 | `drifting` | Uniform in a window that keeps moving up |
 | `moved` | The upper half of the range, with a fit for the lower half |
 
-The [analysis](analysis/README.md) shows with plots when a fitted type is worth it, in five real programs and with made-up keys.
+[When it is worth it](#when-is-it-worth-knowing-the-keys) sums up five real programs and sweeps with made-up keys.
 
 ## Results
 
-GCC, 32-bit keys, on one Ryzen 9 9950X3D under WSL. Medians of three rounds, with up to six of the other 31 hardware threads busy. The median spread between rounds was 4%, and 14% for the worst tenth. [results/gcc-u32.csv](results/gcc-u32.csv) has every number.
+GCC, 32-bit keys, on one Ryzen 9 9950X3D under WSL. Medians of three rounds, with up to six of the other 31 hardware threads busy. The median spread between rounds was 4%, and 14% for the worst tenth. The recordings and the plots of an earlier analysis are [in the history](https://github.com/gkju/stl-vibes/tree/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/distribution), no longer here.
 
 **Not measured yet by this benchmark:** sets of more than 1,048,576 keys, maps, and Clang. The tests cover all of these but the size.
 
@@ -72,76 +72,11 @@ The same against `std::set`:
 
 **The 61× and 149× hold only for many separate lookups**, which the processor can overlap when it doesn't have to guess the way. When each lookup needs the answer of the last, it is 9× and 22×. The other searches in the table are separate ones too.
 
-64-bit whole numbers and `double`, also with 65,536 keys and against `fastset`. These are medians of seven rounds, and the median spread between rounds was 7%. [results/gcc-other.csv](results/gcc-other.csv) has every median:
+**Other sizes and types**, relative to `fastset`:
 
-| Operation | 64-bit: uniform | Bell curve | Clustered | `double`: uniform | Bell curve | Clustered |
-|---|--:|--:|--:|--:|--:|--:|
-| Insert into an empty one | 1.67× | 1.03× | 0.76× | 1.45× | 1.09× | 0.81× |
-| Find a key that is there | 4.37× | 1.87× | 0.96× | 3.90× | 1.83× | 0.92× |
-| Find, each waiting for the last | 1.71× | 1.14× | 1.02× | 1.32× | 1.08× | 1.00× |
-| `lower_bound` | 2.37× | 1.29× | 0.83× | 1.65× | 1.11× | 0.77× |
-| Erase the oldest, insert a new one | 6.18× | 3.18× | 0.91× | 6.33× | 3.71× | 1.03× |
-| Walk through everything | 0.84× | 0.65× | 0.83× | 0.80× | 0.66× | 0.80× |
-| Memory | 0.76× | 0.68× | 1.00× | 0.68× | 0.66× | 1.00× |
-
-`float` keys, also seven rounds with 65,536 keys against `fastset`. [results/gcc-f32.csv](results/gcc-f32.csv) has every median:
-
-| Operation | Uniform | Bell curve | Clustered |
-|---|--:|--:|--:|
-| Insert into an empty one | 1.76× | 1.21× | 0.71× |
-| Find a key that is there | 3.14× | 1.54× | 0.94× |
-| Find, each waiting for the last | 1.32× | 1.14× | 1.00× |
-| `lower_bound` | 1.19× | 0.83× | 0.61× |
-| Erase the oldest, insert a new one | 7.40× | 4.38× | 1.01× |
-| Walk through everything | 0.86× | 0.76× | 0.51× |
-| Memory | 0.69× | 0.67× | 0.99× |
-
-These were timed after a change: a set now gives up its buckets when a quarter of the keys would not fit, and no longer half. Clustered `float` keys were between the two. Finding one took 1.9 times as long as in `fastset` before, and inserting was 4% faster instead of 41% slower.
-
-Uniform keys in nanoseconds, with 65,536 keys:
-
-| Operation, ns | `std` | `eastl` | `fast` | `hash` | `uniform` | `uniform_fit` | `quantiles` |
-|---|--:|--:|--:|--:|--:|--:|--:|
-| insert | 96.76 | 91.64 | 35.98 | 16.34 | 16.01 | 11.57 | 25.29 |
-| find_hit | 96.29 | 93.2 | 6.265 | 1.57 | 1.585 | 1.567 | 3.248 |
-| find_other | 96.34 | 96.45 | 5.858 | 1.247 | 1.647 | 1.626 | 3.231 |
-| find_waiting | 98.97 | 96.5 | 19.38 | 9.506 | 10.96 | 11.1 | 16.75 |
-| lower_bound | 96.27 | 97.46 | 6.976 | – | 3.533 | 3.795 | 5.992 |
-| walk_10_keys | 198 | 209.5 | 31.62 | – | 27.14 | 29.09 | 32.77 |
-| walk_all | 13.2 | 12.3 | 0.3125 | – | 0.3156 | 0.3401 | 0.4752 |
-| replace | 106.3 | 103.9 | 31.32 | 3.861 | 3.71 | 9.811 | 5.959 |
-| queue | 62.07 | 59.4 | 21.18 | – | 21.67 | 10.34 | 19.77 |
-| bytes | 48 | 48 | 7.58 | 8.002 | 9.841 | 10.72 | 10.11 |
-
-With 16 keys in each set:
-
-| Operation, ns | `std` | `eastl` | `fast` | `hash` | `uniform` | `quantiles` | `dense` |
-|---|--:|--:|--:|--:|--:|--:|--:|
-| insert | 39.54 | 35.76 | 19.71 | 13.27 | 24.25 | 65.3 | 26.43 |
-| find_hit | 23.57 | 23.5 | 2.295 | 2.042 | 2.521 | 9.601 | 3.922 |
-| find_other | 23.46 | 24.02 | 2.399 | 1.524 | 2.521 | 8.509 | 4.171 |
-| find_waiting | 40.93 | 39.58 | 6.181 | 12.33 | 17.88 | 57.66 | 10.36 |
-| lower_bound | 23.84 | 23.41 | 2.948 | – | 6.327 | 12.96 | 9.003 |
-| walk_10_keys | 62.04 | 68.1 | 15.76 | – | 39.47 | 48.43 | 32 |
-| walk_all | 3.431 | 3.365 | 0.2299 | – | 1.448 | 0.9668 | 1.396 |
-| replace | 28.5 | 27.1 | 15.65 | 5.735 | 4.883 | 9.741 | 16.45 |
-| queue | 17.78 | 16.92 | 10.44 | – | 8.193 | 12.97 | 11.48 |
-| bytes | 51 | 51 | 19 | 16 | 45.5 | 137 | 37 |
-
-With 1,048,576 keys, relative to `fastset` again. This is a single round, so differences below 10% mean little. Dense keys were not timed at this size. [results/gcc-1m.csv](results/gcc-1m.csv) has the numbers in nanoseconds.
-
-| Operation | Uniform | Bell curve | Drifting | Clustered |
-|---|--:|--:|--:|--:|
-| Insert into an empty one | 2.94× | 1.52× | 1.80× | 0.83× |
-| Find a key that is there | 5.29× | 1.30× | 1.89× | 0.90× |
-| Find another key of the same shape | 4.52× | 1.58× | – | 0.90× |
-| Find, each waiting for the last | 1.56× | 1.06× | 2.14× | 0.98× |
-| `lower_bound` | 2.79× | 1.39× | – | 0.89× |
-| Search, then walk 10 keys | 1.79× | 1.16× | – | 0.94× |
-| Walk through everything | 2.32× | 1.62× | 2.06× | 0.92× |
-| Erase the oldest, insert a new one | 9.77× | 3.59× | 2.47× | 0.90× |
-| Erase the smallest, insert a larger one | 2.34× | 1.94× | 2.49× | 0.65× |
-| Memory | 1.02× | 0.82× | 0.85× | 1.00× |
+- **64-bit integers, `double` and `float`**, 65,536 keys, seven rounds: uniform keys gain a little less than above (find 3.1 to 4.4×, insert 1.5 to 1.8×, `lower_bound` 1.2 to 2.4×). Clustered keys lose more, down to 0.71× for insertion and 0.61× for `lower_bound` with `float`.
+- **16 keys**: only replacing the oldest key gains (4.9 against 15.7 ns). Finding a key takes 10% longer than in `fastset`, and 2.9 times as long if each search waits for the last (17.9 against 6.2 ns). `quantiles<>` takes 9.3 times as long there.
+- **1,048,576 keys**, a single round, so differences below 10% mean little: uniform keys find 5.3× and insert 2.9× as fast, a bell curve 1.3 and 1.5×, clustered keys 0.90 and 0.83×.
 
 **Caches.** This processor has two groups of eight cores, one with 96 MB of L3 cache and one with 32 MB. WSL does not tell which group a run was on, so it is not known here. Sets of 65,536 keys take 0.5 to 0.7 MB in our types and fit into the 1 MB L2 cache, which is the same on both. `std::set` takes 3 MB. With a million keys it takes 48 MB against our 8 to 10 MB, so there the comparison with `std::set` can depend on the group.
 
@@ -173,7 +108,7 @@ The tool picked `dense<73, 314715>` from a run on RefSeq exons and AluY repeats.
 |--:|--:|--:|--:|
 | 36.7 | 1.06× | 1.04× | 1.24× |
 
-Medians of 30 runs each, in random order, from [analysis/programs.csv](analysis/programs.csv). The output was the same byte for byte.
+Medians of 30 runs each, in random order. The output was the same byte for byte.
 
 [Infomap](https://github.com/mapequation/infomap), which finds communities in networks, was recorded on the DBLP graph as well. It makes almost no calls to ordered containers there, so there was nothing to replace.
 
@@ -192,7 +127,35 @@ Some of the [classic programs](../classic/README.md) use a set or map of numbers
 
 **The 30.32× is a fair timing of a poor choice of container.** 97% of the exponents between the smallest and the largest occur in the product, so it is hardly sparse, and a plain `std::vector` indexed by the exponent suits it better. We have not timed that rewrite yet. `dense<>` gets part of the way by changing only the type.
 
-All versions print the same answers. All but std also use `vibes::sort`, so compare the last columns with `fastset` to see what the distribution adds. `closest_pair` cannot use a distribution, because its keys are two 64-bit numbers. Raw data is in [results/classic.csv](results/classic.csv).
+All versions print the same answers. All but std also use `vibes::sort`, so compare the last columns with `fastset` to see what the distribution adds. `closest_pair` cannot use a distribution, because its keys are two 64-bit numbers.
+
+## When is it worth knowing the keys?
+
+**A fitted type pays off if** the program spends 10% or more of its time in one set, nine keys in ten follow the pattern, and the set has a few hundred keys or more. In real programs that is rare: of the five below only bedtools gained.
+
+| Program | `vibes::set` or `map` | `fastset` or `map` | Picked by pogo++ |
+|---|--:|--:|---|
+| bedtools `intersect` | 1.06× | 1.04× | **1.24×**, `dense<73, 314715>` |
+| SymEngine `series` | 1.33× | 1.29× | the tree. `dense<>` gave 1.34×, no real difference |
+| GEOS, iterated buffer | 1.03× | 1.03× | the tree |
+| Gmsh, turbine blade | 1.03× | 1.05× | the tree |
+| Ninja, dry run | 1.02× | 1.01× | 1.02×, `uniform<>` for one of two maps |
+
+Speed relative to std, medians of 30 runs in random order, GCC, on 28 December 2026, so with an older library than the averages in the main README. Recorded on one input and timed on another. Differences below about 3% are within what the place of a program in memory changes. It is not known which L3 group the runs were on.
+
+- **A profile can understate a container.** By its share of the time SymEngine could reach 1.09×, but it reached 1.33×, because `std::map` also caused 2.4 million wrong branch predictions, and a wrong guess holds up the code after the call.
+- **Stray keys cost a lot.** One in ten halves the gain of `uniform<>` and takes all of it from `quantiles<>`. Just before a set gives up on the pattern, `quantiles<>` finds keys at 0.56× the speed of a tree.
+- **A wrong profile costs 13 to 23%** on average over five operations, and single ones more: `lower_bound` in a wrong `dense<>` runs at 0.66×, a walk through all keys at 0.27×. A uniform fit is the most forgiving.
+- **The number of keys:** dense numbers gain from 16 keys on, uniform ones from 64, a bell curve from about 1,000 for finding and 16,000 for inserting.
+- **If the order is never used**, try a hash table as well. That was so in bedtools, GEOS, Gmsh and one map of Ninja.
+
+### Training and held-out programs
+
+Fixed on 28 December 2026, before any of the second list was built or profiled. **Don't tune with the held-out ones.** They have not been run yet.
+
+- **Training:** bedtools, SymEngine, GEOS, Gmsh, Ninja, HiGHS, Assimp, QuadriFlow, ns-3, ZPAQ, Draco, fastBPE, CDT, Clipper2, Infomap, OpenFst, Cppcheck, JSON for Modern C++, GTSAM, LevelDB, Open Babel, qpdf, SUMO, Verovio.
+- **Held out:** LAMMPS, LightGBM, OpenTTD, QuantLib, Verilator, Xapian. Run once with a frozen version, and publish every result.
+- **Reserve**, for when the held-out ones are used up: Doxygen, Geant4, Ledger, MiniZinc, OMNeT++, Soufflé.
 
 ## Running it
 

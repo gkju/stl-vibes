@@ -2,7 +2,7 @@
 
 The goal is drop-in replacements for selected standard library algorithms and containers that behave as the standard requires and beat what the compiler already does on its own. Ordered sets and maps are the exception: there the default trades conformance for speed, as described under [Ordered sets and maps](#ordered-sets-and-maps). Progress by name and C++ version is in the [conformance tracker](conformance/README.md).
 
-C++20 as the oldest version, iterators decided per component, and the ordered set and map direction are settled. The scope and the order below are still a proposal. Change them by editing [headers.csv](conformance/headers.csv) and this page.
+C++20 as the oldest version, iterators decided per component, and the ordered set and map direction are settled. The scope and the order below are still a proposal. Change them by editing [headers.csv](conformance/headers.csv) and this page. What to do next, and why, is in [HANDOVER.md](HANDOVER.md).
 
 ## Ground rules
 
@@ -121,6 +121,10 @@ Planned:
 - **The rest for AVX2:** merges and sorted set operations, prefix sums, filters of 1- and 2-byte elements, and sorting of those.
 - **The other AVX-512 extensions of Zen 5**, not started: CD, IFMA, VNNI, BF16, VPOPCNTDQ and BITALG, and next to them GFNI, VAES and VPCLMULQDQ. Each has to beat the code it replaces, as under [Performance bar](#performance-bar).
 - **AVX10.2**, not started. It includes the instructions above except VP2INTERSECT, always with 512-bit vectors, and adds others, such as minimum and maximum with the rules of IEEE 754-2019. Zen 5 doesn't have it, so timing it needs another processor.
+
+## To consider: a smaller scope
+
+Some types and tools overlap or have not helped a real program yet. [The list with reasons](HANDOVER.md#to-do-consider-removing) is in the handover notes. Nothing on it is decided.
 
 ## Beyond the standard library
 

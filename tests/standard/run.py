@@ -364,6 +364,8 @@ def main():
         print("Copies:", runner.work)
     else:
         shutil.rmtree(runner.work)
+    if count["host"] > (len(results) - count["skip"]) / 4:
+        sys.exit("Too many tests fail with std too, so they say little. Is a library missing?")
     failed = [r["test"] for r in results if r["result"] == "fail"]
     if options.known:
         known = [e for e in expected() if e[0] == options.suite]

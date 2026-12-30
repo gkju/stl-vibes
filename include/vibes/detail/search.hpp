@@ -66,10 +66,9 @@ std::size_t repeated(const T* p, std::size_t n, std::size_t count, T value) {
     return n;
 }
 
-// Binary search down to one register. Only the live lanes of the last
-// partition participate, including when its last element equals the key.
+// Binary search down to the one register that holds the answer.
 template<bool Upper, bool Down, class T>
-std::size_t bound(const T* a, std::size_t n, T key) {
+std::size_t last_lanes(const T* a, std::size_t& n, T key) {
     std::size_t lo = 0;
     while (n > width<T>) {
         const auto half = n / 2;
@@ -84,11 +83,39 @@ std::size_t bound(const T* a, std::size_t n, T key) {
 #endif
         n -= half;
     }
+    return lo;
+}
+
+// Only the live lanes of the last partition participate, including when its last element equals the key.
+template<bool Upper, bool Down, class T>
+std::size_t bound(const T* a, std::size_t n, T key) {
+    const auto lo = last_lanes<Upper, Down>(a, n, key);
     if (!n) return lo;
     const auto live = active(n);
     const auto x = load_tail(a + lo, live), y = broadcast(key);
     const auto cmp = Down != Upper ? below<T>(y, x) : below<T>(x, y);
     return lo + std::popcount(live & (Upper ? ~cmp : cmp));
+}
+
+// Both ends of the elements equal to key. They are nearly always in the same register. A
+// second search from the start would miss the cache again, so look further only from there.
+template<bool Down, class T>
+std::pair<std::size_t, std::size_t> equal_bounds(const T* a, std::size_t n, T key) {
+    if (!n) return {0, 0};
+    std::size_t size = n;
+    const auto lo = last_lanes<false, Down>(a, size, key);
+    const auto live = active(size);
+    const auto x = load_tail(a + lo, live), y = broadcast(key);
+    const auto before = Down ? below<T>(y, x) : below<T>(x, y), after = Down ? below<T>(x, y) : below<T>(y, x);
+    const auto begin = lo + std::popcount(live & before);
+    auto end = lo + std::popcount(live & ~after);
+    // In this order, because a short range has nothing after the register.
+    if (lo + size < n && end == lo + size) {
+        std::size_t step = width<T>;
+        while (n - end > step && !(Down ? a[end + step - 1] < key : key < a[end + step - 1])) end += step, step *= 2;
+        end += bound<true, Down>(a + end, std::min(step, n - end), key);
+    }
+    return {begin, end};
 }
 
 #endif
@@ -101,11 +128,12 @@ template<class I, class C>
 concept ordered_integers = integer_range<I> && ordered_lanes<I, C>;
 
 // The element type can stand in for the key type if it holds the key exactly
-// and the comparison then keeps its meaning. Mixed signs would change it.
+// and the comparison then keeps its meaning. It doesn't if the key type makes
+// negative elements large.
 template<class V, class K>
 concept ordered_key = std::same_as<V, K> ||
     (std::integral<V> && std::integral<K> && !std::same_as<K, bool> && sizeof(K) <= 8 &&
-     std::is_signed_v<V> == std::is_signed_v<K>) ||
+     (std::unsigned_integral<V> || std::signed_integral<std::common_type_t<V, K>>)) ||
     (std::floating_point<V> && (std::same_as<K, float> || std::same_as<K, double> ||
                                 (std::integral<K> && sizeof(K) <= 8)));
 #endif
@@ -274,11 +302,36 @@ constexpr I upper_bound(I first, I last, const T& key, C comp = {}) {
 template<class I, class T, class C = std::less<>>
 constexpr std::pair<I, I> equal_range(I first, I last, const T& key, C comp = {}) {
 #if VIBES_NARROW
+#if VIBES_NARROW == 32
+    if constexpr (detail::ordered_lanes<I, C>) {
+        using V = std::iter_value_t<I>;
+        if constexpr (detail::ordered_key<V, T>) {
+            V same;
+            if (detail::use_lanes(first, last, 8) && last - first <= detail::bounds_end<V> && (std::same_as<V, T> || detail::exact_key(key, same))) {
+                if constexpr (std::same_as<V, T>) same = key;
+                const auto [lo, hi] = detail::bounds<detail::sorting::sorts_down<C, V>>(std::to_address(first), static_cast<std::size_t>(last - first), same);
+                return {first + static_cast<std::iter_difference_t<I>>(lo), first + static_cast<std::iter_difference_t<I>>(hi)};
+            }
+        }
+    }
+#endif
     // Two searches do the first steps twice.
     return std::equal_range(first, last, key, comp);
 #else
-    auto lo = vibes::lower_bound(first, last, key, comp);
-    return {lo, vibes::upper_bound(lo, last, key, comp)};
+#if VIBES_AVX512
+    if constexpr (detail::ordered_lanes<I, C> && detail::ordered_key<std::iter_value_t<I>, T>) {
+        using V = std::iter_value_t<I>;
+        V same;
+        if (detail::use_lanes(first, last, detail::bounds_start) && (std::same_as<V, T> || detail::exact_key(key, same))) {
+            if constexpr (std::same_as<V, T>) same = key;
+            constexpr bool down = detail::sorting::sorts_down<C, V>;
+            const auto* a = std::to_address(first);
+            const auto [lo, hi] = detail::equal_bounds<down>(a, static_cast<std::size_t>(last - first), same);
+            return {first + lo, first + hi};
+        }
+    }
+#endif
+    return std::equal_range(first, last, key, comp);
 #endif
 }
 

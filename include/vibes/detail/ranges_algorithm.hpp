@@ -18,14 +18,14 @@ template<auto& Standard, auto Kernel, bool Middle = false, bool Bits = false>
 struct algorithm : std::remove_cvref_t<decltype(Standard)> {
 private:
     template<class First, detail::lane_range I, class... A>
-        requires std::same_as<std::remove_cvref_t<First>, I> && (!Middle && std::invocable<decltype(Kernel), I, I, A...>)
+        requires std::same_as<std::decay_t<First>, I> && (!Middle && std::invocable<decltype(Kernel), I, I, A...>)
     static constexpr auto run(First&& a, I b, A&&... args) {
         return Kernel(a, b, std::forward<A>(args)...);
     }
 
     // partial_sort and nth_element put the middle before the sentinel.
     template<class First, class I, class... A>
-        requires Middle && (detail::lane_range<I> || (Bits && detail::bit_range<I>)) && std::same_as<std::remove_cvref_t<First>, I> &&
+        requires Middle && (detail::lane_range<I> || (Bits && detail::bit_range<I>)) && std::same_as<std::decay_t<First>, I> &&
                  std::invocable<decltype(Kernel), I, I, I, A...>
     static constexpr auto run(First&& a, I middle, I b, A&&... args) {
         return Kernel(a, b, middle, std::forward<A>(args)...);
@@ -67,6 +67,10 @@ public:
                  requires(A&&... args) { { run(std::forward<A>(args)...) } -> std::same_as<std::invoke_result_t<decltype(Standard), A...>>; }
     constexpr auto operator()(A&&... args) { return run(std::forward<A>(args)...); }
 };
+
+// An order of std on numbers. The classic algorithms know these too.
+template<class C, class I>
+concept known_order = detail::sorting::sorts_up<C, std::iter_value_t<I>> || detail::sorting::sorts_down<C, std::iter_value_t<I>>;
 } // namespace impl
 
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::find,
@@ -94,8 +98,6 @@ VIBES_RANGE_PREDICATE(partition_point, bound_comparison)
     [[maybe_unused]] inline constinit impl::algorithm<std::ranges::name, \
         [](auto a, auto b) { return vibes::name(a, b); }> name{};
 
-VIBES_RANGE_DEFAULT(min_element)
-VIBES_RANGE_DEFAULT(max_element)
 VIBES_RANGE_DEFAULT(adjacent_find)
 VIBES_RANGE_DEFAULT(is_sorted)
 VIBES_RANGE_DEFAULT(is_sorted_until)
@@ -103,9 +105,17 @@ VIBES_RANGE_DEFAULT(is_heap)
 VIBES_RANGE_DEFAULT(is_heap_until)
 #undef VIBES_RANGE_DEFAULT
 
+#define VIBES_RANGE_ORDER(name) \
+    [[maybe_unused]] inline constinit impl::algorithm<std::ranges::name, \
+        []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, C c = {}) { return vibes::name(a, b, c); }> name{};
+
+VIBES_RANGE_ORDER(min_element)
+VIBES_RANGE_ORDER(max_element)
+#undef VIBES_RANGE_ORDER
+
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::minmax_element,
-    []<class I>(I a, I b) {
-        auto [lo, hi] = vibes::minmax_element(a, b);
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, C c = {}) {
+        auto [lo, hi] = vibes::minmax_element(a, b, c);
         return std::ranges::minmax_element_result<I>{lo, hi};
     }> minmax_element{};
 
@@ -159,16 +169,16 @@ VIBES_RANGE_VALUE(minmax, 2)
 #undef VIBES_RANGE_VALUE
 
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::lower_bound,
-    [](auto a, auto b, const auto& key) { return vibes::lower_bound(a, b, key); }> lower_bound{};
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, const auto& key, C c = {}) { return vibes::lower_bound(a, b, key, c); }> lower_bound{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::upper_bound,
-    [](auto a, auto b, const auto& key) { return vibes::upper_bound(a, b, key); }> upper_bound{};
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, const auto& key, C c = {}) { return vibes::upper_bound(a, b, key, c); }> upper_bound{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::equal_range,
-    [](auto a, auto b, const auto& key) {
-        const auto [lo, hi] = vibes::equal_range(a, b, key);
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, const auto& key, C c = {}) {
+        const auto [lo, hi] = vibes::equal_range(a, b, key, c);
         return std::ranges::subrange(lo, hi);
     }> equal_range{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::binary_search,
-    [](auto a, auto b, const auto& key) { return vibes::binary_search(a, b, key); }> binary_search{};
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, const auto& key, C c = {}) { return vibes::binary_search(a, b, key, c); }> binary_search{};
 
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::copy_if,
     []<class I, class O, class P>(I a, I b, O out, P p)
@@ -252,13 +262,13 @@ VIBES_RANGE_SPLIT(remove_if)
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::fill,
     [](auto a, auto b, const auto& x) { vibes::fill(a, b, x); return b; }> fill{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::sort,
-    [](auto a, auto b) { vibes::sort(a, b); return b; }> sort{};
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, C c = {}) { vibes::sort(a, b, c); return b; }> sort{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::stable_sort,
-    [](auto a, auto b) { vibes::stable_sort(a, b); return b; }> stable_sort{};
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, C c = {}) { vibes::stable_sort(a, b, c); return b; }> stable_sort{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::partial_sort,
-    []<class I>(I a, I b, I middle) { vibes::partial_sort(a, middle, b); return b; }, true> partial_sort{};
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, I middle, C c = {}) { vibes::partial_sort(a, middle, b, c); return b; }, true> partial_sort{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::nth_element,
-    []<class I>(I a, I b, I nth) { vibes::nth_element(a, nth, b); return b; }, true> nth_element{};
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, I nth, C c = {}) { vibes::nth_element(a, nth, b, c); return b; }, true> nth_element{};
 
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::search_n,
     []<class I>(I a, I b, std::iter_difference_t<I> n, const auto& key) {
