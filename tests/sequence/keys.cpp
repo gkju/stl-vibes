@@ -101,11 +101,19 @@ void backwards() {
     }
 }
 
+template<class T>
+struct own_allocator : std::allocator<T> {
+    template<class U> struct rebind { using other = own_allocator<U>; };
+    own_allocator() = default;
+    template<class U> own_allocator(const own_allocator<U>&) {}
+};
+
+template<class A>
 void packed() {
     std::mt19937 rng(9);
     for (int density : {0, 1, 50, 99, 100}) {
         for (int n : {0, 1, 63, 64, 65, 127, 128, 200, 1000}) {
-            std::vector<bool> v(n);
+            std::vector<bool, A> v(n);
             for (int i = 0; i < n; ++i) v[i] = static_cast<int>(rng() % 100) < density;
             const auto& c = v;
             CHECK(vibes::ranges::count(v, true) == std::count(v.begin(), v.end(), true));
@@ -120,8 +128,11 @@ void packed() {
                     CHECK(vibes::find(v.begin() + i, v.begin() + j, 2) == v.begin() + j);
                     CHECK(vibes::ranges::find(v.begin() + i, v.begin() + j, 2) == v.begin() + j);
                     CHECK(vibes::count(v.begin() + i, v.begin() + j, 2) == 0 && vibes::ranges::count(v, 2) == 0);
+                    CHECK(vibes::find(c.begin() + i, c.begin() + j, 0.5) == c.begin() + j && vibes::count(c.begin(), c.end(), 0.5) == 0);
+                    CHECK(vibes::ranges::find(v.begin() + i, v.begin() + j, 2, std::identity()) == v.begin() + j);
+                    CHECK(vibes::remove(v.begin() + i, v.begin() + j, 2) == v.begin() + j);
                     // The same bits at another offset, then with one of them changed.
-                    std::vector<bool> w(rng() % 70);
+                    std::vector<bool, A> w(rng() % 70);
                     const auto at = static_cast<std::ptrdiff_t>(w.size());
                     w.insert(w.end(), v.begin() + i, v.begin() + j);
                     const auto same = [&](auto first) {
@@ -131,6 +142,9 @@ void packed() {
                         CHECK(vibes::equal(a, b, first, last) == r && vibes::equal(a, b, first, std::equal_to<>()) == r);
                         CHECK(vibes::equal(a, b, first, last, std::equal_to<bool>()) == r && vibes::ranges::equal(a, b, first, last) == r);
                         CHECK(vibes::ranges::equal(std::ranges::subrange(a, b), std::ranges::subrange(first, last)) == r);
+#if __cplusplus > 202002L
+                        CHECK(vibes::ranges::ends_with(v.begin(), b, first, last) == r);
+#endif
                         return r;
                     };
                     CHECK(same(w.cbegin() + at));
@@ -203,7 +217,8 @@ int main() {
     backwards<std::uint64_t>();
     backwards<float>();
     backwards<double>();
-    packed();
+    packed<std::allocator<bool>>();
+    packed<own_allocator<bool>>();
     byte_sets<char>();
     byte_sets<std::uint8_t>();
     byte_sets<std::int16_t>();

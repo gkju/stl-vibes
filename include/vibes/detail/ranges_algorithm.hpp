@@ -35,14 +35,19 @@ private:
     }
 
 #ifdef _LIBCPP_VERSION
-    // Its own versions take 2 for true, see find.
-    template<class First, detail::bit_range I, class... A>
-        requires Bits && std::same_as<std::remove_cvref_t<First>, I> && std::invocable<decltype(Kernel), I, I, A...>
-    static constexpr auto run(First&& a, I b, A&&... args) {
-        return Kernel(a, b, std::forward<A>(args)...);
+    // Its own versions take 2 for true, see find. With any projection but std::identity they use a plain loop.
+    template<class First, class S, class T, class P = std::identity>
+        requires Bits && detail::bit_range<std::remove_cvref_t<First>>
+    static constexpr auto run(First&& a, S b, const T& x, P p = {}) {
+        if constexpr (std::same_as<std::remove_cvref_t<First>, S> && std::same_as<P, std::identity>) return Kernel(a, b, x);
+        else return Standard(a, b, x, std::ref(p));
     }
-#endif
-#if VIBES_BIT_VECTOR || defined(_LIBCPP_VERSION)
+    template<std::ranges::range R, class T, class P = std::identity>
+        requires Bits && detail::bit_range<std::ranges::iterator_t<R>>
+    static constexpr auto run(R&& r, const T& x, P p = {}) {
+        return run(std::ranges::begin(r), std::ranges::end(r), x, std::move(p));
+    }
+#elif VIBES_BIT_VECTOR
     template<class R, class... A>
         requires Bits && std::ranges::common_range<R> && detail::bit_range<std::ranges::iterator_t<R>>
     static constexpr auto run(R&& r, A&&... args) {
@@ -464,11 +469,11 @@ using std::ranges::fold_right_last;
 using std::ranges::in_value_result;
 #endif
 #if __cplusplus > 202002L || (defined(_MSVC_LANG) && _MSVC_LANG > 202002L)
-#ifdef __cpp_lib_ranges_starts_ends_with
+#if defined(__cpp_lib_ranges_starts_ends_with) && !VIBES_WRONG_BIT_EQUAL
 using std::ranges::starts_with;
 using std::ranges::ends_with;
 #else
-// The C++23 prefix/suffix operations are still missing on some hosts.
+// The C++23 prefix/suffix operations are still missing on some hosts, and the suffix is wrong for bits where equal is.
 // A suffix needs the lengths, so a single-pass source must be sized.
 namespace impl {
 template<bool Suffix>

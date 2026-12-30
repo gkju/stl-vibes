@@ -82,12 +82,16 @@ constexpr I find(I first, I last, const T& value) {
         }
     }
 #endif
-    if constexpr (detail::bit_range<I> && std::integral<T>) {
+    if constexpr (detail::bit_range<I> && std::is_arithmetic_v<T>) {
         if (value != false && value != true) return last; // libc++ would search for true.
 #if VIBES_BIT_VECTOR
         if (!std::is_constant_evaluated()) return detail::find_bit(first, last, value != false);
 #endif
     }
+#ifdef _LIBCPP_VERSION
+    else if constexpr (detail::value_beside_bits<I, T>)
+        return std::find_if(first, last, [&value](const auto& x) -> bool { return x == value; });
+#endif
     return std::find(first, last, value);
 }
 
@@ -145,7 +149,7 @@ constexpr std::iter_difference_t<I> count(I first, I last, const T& value) {
         }
     }
 #endif
-    if constexpr (detail::bit_range<I> && std::integral<T>) {
+    if constexpr (detail::bit_range<I> && std::is_arithmetic_v<T>) {
         if (value != false && value != true) return 0;
 #if VIBES_BIT_VECTOR
         if (!std::is_constant_evaluated()) {
@@ -154,6 +158,10 @@ constexpr std::iter_difference_t<I> count(I first, I last, const T& value) {
         }
 #endif
     }
+#ifdef _LIBCPP_VERSION
+    else if constexpr (detail::value_beside_bits<I, T>)
+        return std::count_if(first, last, [&value](const auto& x) -> bool { return x == value; });
+#endif
     return std::count(first, last, value);
 }
 
@@ -391,6 +399,10 @@ constexpr I remove(I first, I last, const T& value) {
             return vibes::remove_if(first, last, equal_to{key});
         }
     }
+#endif
+#ifdef _LIBCPP_VERSION
+    if constexpr (detail::value_beside_bits<I, T>)
+        return std::remove_if(first, last, [&value](const auto& x) -> bool { return x == value; });
 #endif
     return std::remove(first, last, value);
 }

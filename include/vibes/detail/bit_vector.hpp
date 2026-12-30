@@ -20,9 +20,19 @@
 #endif
 
 namespace vibes::detail {
+#ifdef _LIBCPP_VERSION
+// Its iterators name the vector, so every allocator has its own. No other iterator over bools is its own pointer.
+template<class I>
+concept bit_range = std::same_as<typename std::iterator_traits<I>::value_type, bool> &&
+                    std::same_as<typename std::iterator_traits<I>::pointer, I>;
+// It turns the value to find into a bool, so 2 would find true. Compare such values one by one.
+template<class I, class T>
+concept value_beside_bits = bit_range<I> && !std::same_as<T, bool> && !std::same_as<T, std::iter_reference_t<I>>;
+#else
 template<class I>
 concept bit_range = std::same_as<I, std::vector<bool>::iterator> ||
                     std::same_as<I, std::vector<bool>::const_iterator>;
+#endif
 
 // libc++ compares bits wrongly if the ranges start at different places in a word. Versions 21 and 22
 // do, and 20 doesn't. It only takes that path for std::equal_to, so any other type avoids it.
