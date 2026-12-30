@@ -109,6 +109,7 @@ inline constexpr std::ptrdiff_t filter_start = 8;
 
 // Low 'n' bits, with 1 <= n <= 64.
 inline bits active(std::size_t n) { return ~bits{0} >> (64 - n); }
+inline bits low_lanes(std::size_t n) { return n < 64 ? (bits{1} << n) - 1 : ~bits{0}; }
 
 template<class T>
 __m512i broadcast(T x) {
@@ -299,21 +300,48 @@ void compress(T* dest, bits keep, __m512i v) {
     masked_store(dest, count, v);
 }
 
-// The end of a filter, 'live' elements from 'x'. A masked store makes whoever reads next to
-// it wait. In place, a short range that loses nothing needs none.
+// Write back the first n lanes over the elements they came from, at least 8 and less than a
+// vector. Whoever reads next to a masked store waits for it, so two plain ones do it where they can.
 template<class T>
-void compress_tail(T* dest, bits keep, bits live, __m512i x, const T* from) {
-    if (keep && (keep != live || dest != from)) compress(dest, keep, x);
+void put_back(T* p, std::size_t n, __m512i x) {
+    if constexpr (sizeof(T) == 4) {
+        alignas(64) static constexpr int places[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+        const auto at = _mm512_castsi256_si512(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(places + n - 8)));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(p), _mm512_castsi512_si256(x));
+        _mm256_storeu_si256(reinterpret_cast<__m256i*>(p + n - 8), _mm512_castsi512_si256(_mm512_permutexvar_epi32(at, x)));
+    } else masked_store(p, active(n), x);
 }
 
-template<bool Invert, class T, class Test>
+// The first block of a filter that works in place. The lanes after the kept ones stay as they
+// were, so the block goes back whole.
+template<class T>
+void compress_here(T* p, std::size_t n, bits keep, __m512i x) {
+    if constexpr (sizeof(T) == 4) x = _mm512_mask_compress_epi32(x, static_cast<__mmask16>(keep), x);
+    else if constexpr (sizeof(T) == 8) x = _mm512_mask_compress_epi64(x, static_cast<__mmask8>(keep), x);
+#ifdef __AVX512VBMI2__
+    else if constexpr (sizeof(T) == 1) x = _mm512_mask_compress_epi8(x, keep, x);
+    else x = _mm512_mask_compress_epi16(x, static_cast<__mmask32>(keep), x);
+#endif
+    if (n == width<T>) _mm512_storeu_si512(p, x);
+    else put_back(p, n, x);
+}
+
+// InPlace: dest is p.
+template<bool Invert, bool InPlace, class T, class Test>
 std::size_t pack(const T* p, std::size_t n, T* dest, Test compare) {
-    if (!dest) return 0; // A valid null output implies zero matches.
+    if (!InPlace && !dest) return 0; // A valid null output implies zero matches.
     std::size_t written = 0, i = 0;
     const auto kept = [&](__m512i v, bits live) {
         const bits hits = compare(v, i, live);
         return live & (Invert ? ~hits : hits);
     };
+    if (InPlace && n >= width<T>) {
+        const auto v = _mm512_loadu_si512(p);
+        const bits keep = kept(v, active(width<T>));
+        compress_here(dest, width<T>, keep, v);
+        written = std::popcount(keep);
+        i = width<T>;
+    }
     for (; n - i >= width<T>; i += width<T>) {
         // Load before writing. For in-place removal, written never passes the input.
         const auto v = _mm512_loadu_si512(p + i);
@@ -326,7 +354,8 @@ std::size_t pack(const T* p, std::size_t n, T* dest, Test compare) {
         const auto live = active(n - i);
         const auto v = load_tail(p + i, live);
         const bits keep = kept(v, live);
-        compress_tail(dest + written, keep, live, v, p + i);
+        if (InPlace && i == 0) compress_here(dest, n, keep, v);
+        else if (keep) compress(dest + written, keep, v);
         written += std::popcount(keep);
     }
     return written;
@@ -376,9 +405,9 @@ void replace_to(const T* p, std::size_t n, T* out, P pred, T replacement) {
     }
 }
 
-template<bool Invert, class T, class P>
+template<bool Invert, bool InPlace = false, class T, class P>
 std::size_t compact(const T* p, std::size_t n, T* dest, P pred) {
-    return pack<Invert>(p, n, dest, [compare = compare_to<T>(pred)](__m512i x, std::size_t, bits) {
+    return pack<Invert, InPlace>(p, n, dest, [compare = compare_to<T>(pred)](__m512i x, std::size_t, bits) {
         return compare(x);
     });
 }
@@ -393,7 +422,7 @@ __m512i shift_in(__m512i x, __m512i prev) {
     else return _mm512_alignr_epi8(x, _mm512_alignr_epi32(x, prev, 12), 16 - bytes);
 }
 
-template<class T>
+template<bool InPlace = false, class T>
 std::size_t unique_values(const T* p, std::size_t n, T* dest) {
     // The first value always survives. Every other lane compares with its original
     // predecessor. The last block stays in a register, because reading its end from
@@ -406,15 +435,16 @@ std::size_t unique_values(const T* p, std::size_t n, T* dest) {
         const bits keep = start | (active(width<T>) & ~matches<T>(x, shift_in<1, T>(x, prev)));
         start = 0;
         prev = x;
-        if (!keep) continue;
-        compress(dest + written, keep, x);
+        if (InPlace && i == 0) compress_here(dest, width<T>, keep, x);
+        else if (keep) compress(dest + written, keep, x);
         written += std::popcount(keep);
     }
     if (i != n) {
         const auto live = active(n - i);
         const auto x = load_tail(p + i, live);
         const bits keep = start | (live & ~matches<T>(x, shift_in<1, T>(x, prev)));
-        compress_tail(dest + written, keep, live, x, p + i);
+        if (InPlace && i == 0) compress_here(dest, n, keep, x);
+        else if (keep) compress(dest + written, keep, x);
         written += std::popcount(keep);
     }
     return written;

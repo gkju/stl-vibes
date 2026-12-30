@@ -55,7 +55,10 @@ bits block_mask(I first, P& pred) {
 template<class I, class P>
 bits block_mask(I first, P& pred, std::size_t n) {
     bits mask = 0;
-    for (std::size_t j = 0; j < n; ++j)
+    std::size_t j = 0;
+    if (n >= 8) for (; j < 8; ++j) // The compiler does these at once.
+        mask |= bits{static_cast<bool>(pred(first[static_cast<std::iter_difference_t<I>>(j)]))} << j;
+    for (; j < n; ++j)
         mask |= bits{static_cast<bool>(pred(first[static_cast<std::iter_difference_t<I>>(j)]))} << j;
     return mask;
 }
@@ -138,6 +141,24 @@ std::size_t split_blocks(I first, std::size_t n, std::iter_value_t<I>* yes, std:
     return accepted;
 }
 
+// The lanes in 'keep', then the other ones in 'live'.
+template<class T>
+__m512i pack_both(bits keep, bits live, __m512i x) {
+    const bits drop = live ^ keep, rest = live & ~low_lanes(static_cast<std::size_t>(std::popcount(keep)));
+    if constexpr (sizeof(T) == 4)
+        return _mm512_mask_expand_epi32(_mm512_maskz_compress_epi32(static_cast<__mmask16>(keep), x), static_cast<__mmask16>(rest),
+                                        _mm512_maskz_compress_epi32(static_cast<__mmask16>(drop), x));
+    else if constexpr (sizeof(T) == 8)
+        return _mm512_mask_expand_epi64(_mm512_maskz_compress_epi64(static_cast<__mmask8>(keep), x), static_cast<__mmask8>(rest),
+                                        _mm512_maskz_compress_epi64(static_cast<__mmask8>(drop), x));
+#ifdef __AVX512VBMI2__
+    else if constexpr (sizeof(T) == 2)
+        return _mm512_mask_expand_epi16(_mm512_maskz_compress_epi16(static_cast<__mmask32>(keep), x), static_cast<__mmask32>(rest),
+                                        _mm512_maskz_compress_epi16(static_cast<__mmask32>(drop), x));
+    else return _mm512_mask_expand_epi8(_mm512_maskz_compress_epi8(keep, x), rest, _mm512_maskz_compress_epi8(drop, x));
+#endif
+}
+
 // Partition up to two vectors in place. Both fit in registers, so nothing is lost
 // by writing over them, and the order is kept.
 template<class I, class P>
@@ -145,6 +166,12 @@ std::size_t partition_short(I first, std::size_t n, P& pred) {
     using T = std::iter_value_t<I>;
     constexpr auto w = width<T>;
     T* p = std::to_address(first);
+    if (n < w) {
+        const auto keep = block_mask(first, pred, n), live = active(n);
+        const auto count = static_cast<std::size_t>(std::popcount(keep));
+        put_back(p, n, pack_both<T>(keep, live, load_tail(p, live)));
+        return count;
+    }
     const auto n0 = std::min(n, w), n1 = n - n0;
     const auto keep0 = n0 == w ? block_mask(first, pred) : block_mask(first, pred, n0);
     const auto second = first + static_cast<std::iter_difference_t<I>>(n0);
