@@ -61,8 +61,8 @@ public:
         if (it == this->end()) ::vibes::detail::fail<std::out_of_range>("vibes::map::at");
         return it->second;
     }
-    T& operator[](const Key& k) { return try_emplace(k).first->second; }
-    T& operator[](Key&& k) { return try_emplace(std::move(k)).first->second; }
+    T& operator[](const Key& k) { return this->has_only(k) ? this->only()->second : *value(k); }
+    T& operator[](Key&& k) { return this->has_only(k) ? this->only()->second : *value(std::move(k)); }
 
     template<class... Args>
     std::pair<iterator, bool> try_emplace(const Key& k, Args&&... args) { return try_at(this->anywhere(), k, std::forward<Args>(args)...); }
@@ -86,6 +86,9 @@ public:
     friend void swap(map& a, map& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
 private:
+    // A pointer comes back in a register, unlike the pair of try_emplace().
+    template<class K>
+    T* value(K&& k) { return std::addressof(try_emplace(std::forward<K>(k)).first->second); }
     template<class Find, class K, class... Args>
     std::pair<iterator, bool> try_at(Find find, K&& k, Args&&... args) {
         return this->insert_at(find, k, std::piecewise_construct, std::forward_as_tuple(std::forward<K>(k)), std::forward_as_tuple(std::forward<Args>(args)...));

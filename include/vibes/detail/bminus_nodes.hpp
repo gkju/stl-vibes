@@ -876,7 +876,11 @@ struct few_layout {
     static int room_after(int n) noexcept { return n ? room_for(std::min(2 * n, limit)) : first_room; }
 
     static constexpr std::size_t round(std::size_t n, std::size_t to) noexcept { return (n + to - 1) / to * to; }
-    static constexpr std::size_t keys_at(int room) noexcept { return round(sizeof(void*) * static_cast<std::size_t>(room + 2), alignof(slot)); }
+    static constexpr std::size_t keys_at(int room) noexcept {
+        const std::size_t end = sizeof(void*) * static_cast<std::size_t>(room + 2);
+        if constexpr (alignof(slot) <= sizeof(void*)) return end; // GCC would round it.
+        else return round(end, alignof(slot));
+    }
     static constexpr std::size_t places_at(int room) noexcept { return round(keys_at(room) + (has_keys ? sizeof(slot) * static_cast<std::size_t>(room) : 0), alignof(element)); }
 
     static std::byte* bytes(void* b) noexcept { return static_cast<std::byte*>(b); }

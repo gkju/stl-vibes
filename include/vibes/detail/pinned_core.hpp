@@ -758,6 +758,16 @@ protected:
     link** cell(const cursor& c) const noexcept { return (c.leaf ? static_cast<leaf*>(c.leaf)->items.at : tree_.list()) + c.pos; }
     iterator here(const cursor& c) const noexcept { return iterator(cell(c)); }
 
+    // Whether k is the only key, for ++m[k]. With Clang, which calls insert_at(), asking here
+    // would cost the other sizes as much as it gains with one element.
+    [[gnu::always_inline]] bool has_only([[maybe_unused]] const Key& k) const noexcept {
+#if defined(__clang__)
+        return false;
+#else
+        return tree_.size() == 1 && tree_.small() && tree_.few_are_only(k);
+#endif
+    }
+    iterator only() const noexcept { return iterator(tree_.list()); }
     template<class It>
     It first() const noexcept {
         if (empty()) return It(tree_.end_link());
@@ -915,6 +925,7 @@ protected:
     template<bool Assign, class Find, class... Args>
     [[gnu::always_inline]] std::pair<iterator, bool> add(cursor& c, Find& find, Args&&... args) {
         if constexpr (calm() && (quiet<Args> && ...)) {
+            if constexpr (std_allocator<Allocator> && few::fits) if (tree_.blank(alloc_)) return {add_first(std::forward<Args>(args)...), true};
             if (reserve_element() && !empty()) tree_.place(c, c.pos);
             if (!tree_.small()) tree_.prepare(alloc_, c);
             put(c, create(std::forward<Args>(args)...));
@@ -925,6 +936,17 @@ protected:
             if (find(c, layout::traits::key(made))) return {taken<Assign>(c, made), false};
             return add<false>(c, find, std::move(made));
         } else return add_watched<Assign, true>(c, find, std::forward<Args>(args)...);
+    }
+    // The first element, before the container has any memory. Nothing has to move, and the
+    // compiler knows where in the first block everything is.
+    template<class... Args>
+    VIBES_OUT_OF_LINE iterator add_first(Args&&... args) {
+        tree_.start_few(alloc_);
+#if defined(__GNUC__)
+        if (!tree_.small()) __builtin_unreachable(); // Or GCC warns about reading a tree in the block.
+#endif
+        tree_.insert_first(create(std::forward<Args>(args)...));
+        return iterator(tree_.list());
     }
     template<bool Assign, bool Found, class Find, class... Args>
     std::pair<iterator, bool> add_watched(cursor& c, Find& find, Args&&... args) {
@@ -1232,11 +1254,13 @@ protected:
             for (int i = 0; i < n; ++i) tree_.insert_few(i, create(value(static_cast<element*>(from[i])->value)));
             return;
         }
-        tree_.copy_few(alloc_, from, keys, n, [&](void* place, link* e) -> link* {
+        const auto make = [&](void* place, link* e) -> link* {
             auto* made = ::new (place) element;
             alloc_traits::construct(alloc_, std::addressof(made->value), value(static_cast<element*>(e)->value));
             return made;
-        });
+        };
+        if (n == 1) tree_.copy_one(alloc_, from[0], keys, make);
+        else tree_.copy_few(alloc_, from, keys, n, make);
     }
     // Without a hint, since programs that insert at all have the code for that already.
     template<class Values>

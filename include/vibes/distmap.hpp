@@ -26,7 +26,11 @@ public:
 
     T& at(const Key& k) { return *existing(k); }
     const T& at(const Key& k) const { return *existing(k); }
-    T& operator[](const Key& k) { return this->core_.value(place(k)); }
+    T& operator[](const Key& k) {
+        const spotted v = value_for(base::code::to(k));
+        this->version_ += v.added;
+        return *v.value;
+    }
 
     std::pair<iterator, bool> insert(const value_type& v) { return this->add(v.first, v.second); }
     std::pair<iterator, bool> insert(value_type&& v) { return this->add(v.first, std::move(v.second)); }
@@ -60,10 +64,11 @@ public:
     friend void swap(distmap& a, distmap& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 
 private:
-    detail::spot place(const Key& k) {
-        const auto [s, added] = this->core_.add(base::code::to(k));
-        this->version_ += added;
-        return s;
+    // These come back in registers. The place that add() returns would go through memory.
+    struct spotted { T* value; bool added; };
+    spotted value_for(typename base::code::bits k) {
+        const auto [s, added] = this->core_.add(k);
+        return {std::addressof(this->core_.value(s)), added};
     }
     T* existing(const Key& k) const {
         const detail::spot s = this->core_.find(base::code::to(k));
