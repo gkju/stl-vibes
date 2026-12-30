@@ -223,6 +223,12 @@ def lend(work, seconds):
         time.sleep(.5)
 
 
+def turns(work):
+    """How many turns to take in a row. After more than one, everybody who waited has a turn before the next."""
+    path = work.work / 'turns'
+    return int(path.read_text()) if path.exists() else 1
+
+
 def main():
     work, until, lanes, named = study.Study(pathlib.Path(sys.argv[1]).resolve()), sys.argv[2], int(sys.argv[3]), sys.argv[4:]
     end = time.mktime(time.strptime(time.strftime('%Y-%m-%d ') + until, '%Y-%m-%d %H:%M'))
@@ -247,25 +253,28 @@ def main():
             except SystemExit as error:
                 print(time.strftime('%H:%M:%S'), error, flush=True)
             else:
-                began = time.monotonic()
-                stop.at = min(began + TURN, time.monotonic() + end - time.time(), time.monotonic() + study.until_quiet())
-                if profiles := [] if named else to_profile(work): # Also those that got ready while this waited.
-                    os.sched_setaffinity(0, range(os.cpu_count()))
-                    study.profile_all(work, profiles, contextlib.nullcontext())
-                    os.sched_setaffinity(0, {0, 1})
-                before = time.monotonic()
-                todo, room = to_time(work, named, lanes), min(BUILD - (time.monotonic() - began), end - time.time() - 110, study.until_quiet() - 110)
-                if todo and (built or not (work.work / 'wants').exists() or not pool_runs(work)) and time.monotonic() < stop.at:
-                    built = False
-                    one_turn(work, lanes, todo, rng)
-                    todo = to_time(work, named, lanes)
-                    room -= time.monotonic() - before
-                if (work.work / 'wants').exists() and pool_runs(work) and room > 60:
-                    built = True
-                    lend(work, room)
+                for _ in range(turns(work)):
+                    began = time.monotonic()
+                    stop.at = min(began + TURN, time.monotonic() + end - time.time(), time.monotonic() + study.until_quiet())
+                    if profiles := [] if named else to_profile(work): # Also those that got ready while this waited.
+                        os.sched_setaffinity(0, range(os.cpu_count()))
+                        study.profile_all(work, profiles, contextlib.nullcontext())
+                        os.sched_setaffinity(0, {0, 1})
+                    before = time.monotonic()
+                    if time.time() > end - 120 or study.until_quiet() < 120:
+                        break
+                    todo, room = to_time(work, named, lanes), min(BUILD - (time.monotonic() - began), end - time.time() - 110, study.until_quiet() - 110)
+                    if todo and (built or not (work.work / 'wants').exists() or not pool_runs(work)) and time.monotonic() < stop.at:
+                        built = False
+                        one_turn(work, lanes, todo, rng)
+                        todo = to_time(work, named, lanes)
+                        room -= time.monotonic() - before
+                    if (work.work / 'wants').exists() and pool_runs(work) and room > 60:
+                        built = True
+                        lend(work, room)
         print(time.strftime('%H:%M:%S'), 'left:', *(f"{p.package}/{p.job['name']}:{len(p.missing)}{'a' if p.off else ''}" for p in todo), flush=True)
         time.sleep(1)
-        study.let_others(study.BENCH_LOCK)
+        study.let_others(study.BENCH_LOCK, everybody=turns(work) > 1)
 
 
 if __name__ == '__main__':

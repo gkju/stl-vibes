@@ -174,9 +174,17 @@ class Turn:
 turn, taking_turns = Turn(), False
 
 
-def let_others(path, longest=2400, also=''):
+def let_others(path, longest=2400, also='', everybody=False):
     """After a turn: returns when somebody else had a turn at this lock, or nobody wants one. Also waits for a program of that name that already waits."""
     start, seen, idle = time.monotonic(), None, 0
+    if everybody: # All that wait now have their turn, for an hour and a half at most.
+        asked, had = lock_users(path)[1] - {os.getpid()}, set()
+        while time.monotonic() - start < 5400 and asked:
+            hold, wait = lock_users(path)
+            had |= asked & hold
+            asked = (asked & (hold | wait)) - (had - hold)
+            time.sleep(1)
+        return
     first = HERE.parents[2] / 'first' # Names a folder. If a process of that folder waits at the start, it has to have its turn.
     folder = first.read_text().strip() if path == BENCH_LOCK and first.exists() else ''
 
