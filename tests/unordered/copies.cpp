@@ -170,6 +170,7 @@ void references() {
 }
 
 // Allocators that aren't equal, and go along with an assignment or don't.
+struct alignas(16) owner { int id; }; // In front of the memory. std::max_align_t has only 8 bytes with MSVC.
 template<class T, bool Goes>
 struct numbered {
     using value_type = T;
@@ -179,13 +180,14 @@ struct numbered {
     explicit numbered(int i) noexcept : id(i) {}
     template<class U> numbered(const numbered<U, Goes>& o) noexcept : id(o.id) {}
     T* allocate(std::size_t n) {
-        auto* const p = static_cast<std::max_align_t*>(::operator new(n * sizeof(T) + sizeof(std::max_align_t)));
-        *reinterpret_cast<int*>(p) = id;
+        static_assert(alignof(T) <= sizeof(owner) && sizeof(owner) == 16);
+        auto* const p = static_cast<owner*>(::operator new(n * sizeof(T) + sizeof(owner)));
+        p->id = id;
         return reinterpret_cast<T*>(p + 1);
     }
     void deallocate(T* p, std::size_t) noexcept {
-        auto* const start = reinterpret_cast<std::max_align_t*>(p) - 1;
-        CHECK(*reinterpret_cast<int*>(start) == id);
+        auto* const start = reinterpret_cast<owner*>(p) - 1;
+        CHECK(start->id == id);
         ::operator delete(start);
     }
     friend bool operator==(const numbered&, const numbered&) = default;
