@@ -1191,7 +1191,7 @@ void references_from_iterators() {
     CHECK(key == name(7) && std::addressof(key) == std::addressof((*m.find(name(7))).first) && std::addressof(value) == std::addressof(m.at(name(7))));
     std::size_t length = 0;
     for (const auto& k : m | std::views::keys) length += k.size();
-#if defined(_LIBCPP_VERSION) && !defined(__cpp_lib_ranges_zip) // See seen_pair.
+#if defined(_LIBCPP_VERSION) && !VIBES_COMMON_PAIRS // See seen_pair.
     for (const auto& e : std::as_const(m)) length -= e.first.size();
 #else
     for (const auto& k : std::as_const(m) | std::views::keys) length -= k.size();
