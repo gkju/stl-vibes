@@ -141,7 +141,7 @@ constexpr I partition(I first, I last, P pred) {
 #elif VIBES_NARROW == 32
     using T = std::iter_value_t<I>;
     if constexpr (detail::block_predicate<I, P> && detail::can_compress<T>) {
-        if (!std::is_constant_evaluated() && last - first >= 2 * detail::narrow::width<T>) {
+        if (detail::use_lanes(first, last, detail::filter_start<T, detail::filter::partition>)) {
             const auto n = static_cast<std::size_t>(last - first);
             T* p = std::to_address(first);
             constexpr auto all = (1u << detail::narrow::width<T>) - 1;

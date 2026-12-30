@@ -314,12 +314,12 @@ constexpr O copy_if(I first, I last, O out, P pred) {
 #if VIBES_LANES
     if constexpr (detail::same_lanes<I, O> && detail::bound_comparison<I, P> &&
                   detail::can_compress<std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last))
+        if (detail::use_lanes(first, last, detail::filter_start<std::iter_value_t<I>, detail::filter::known_copy>))
             return out + detail::compact<false>(std::to_address(first), last - first,
                                                 std::to_address(out), pred);
     } else if constexpr (detail::same_lanes<I, O> && detail::block_predicate<I, P> &&
                          detail::can_compress<std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last))
+        if (detail::use_lanes(first, last, detail::filter_start<std::iter_value_t<I>, detail::filter::any_copy>))
             return detail::after(out, detail::filter_blocks<false>(first, last - first, std::to_address(out), pred));
     }
 #endif
@@ -333,12 +333,12 @@ constexpr O remove_copy_if(I first, I last, O out, P pred) {
 #if VIBES_LANES
     if constexpr (detail::same_lanes<I, O> && detail::bound_comparison<I, P> &&
                   detail::can_compress<std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last))
+        if (detail::use_lanes(first, last, detail::filter_start<std::iter_value_t<I>, detail::filter::known_copy>))
             return out + detail::compact<true>(std::to_address(first), last - first,
                                                std::to_address(out), pred);
     } else if constexpr (detail::same_lanes<I, O> && detail::block_predicate<I, P> &&
                          detail::can_compress<std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last))
+        if (detail::use_lanes(first, last, detail::filter_start<std::iter_value_t<I>, detail::filter::any_copy>))
             return detail::after(out, detail::filter_blocks<true>(first, last - first, std::to_address(out), pred));
     }
 #endif
@@ -351,7 +351,7 @@ constexpr O remove_copy(I first, I last, O out, const T& value) {
     if constexpr (detail::same_lanes<I, O> && detail::keyed_range<I, T> &&
                   detail::can_compress<std::iter_value_t<I>>) {
         std::iter_value_t<I> key;
-        if (detail::use_lanes(first, last) &&
+        if (detail::use_lanes(first, last, detail::filter_start<std::iter_value_t<I>, detail::filter::known_copy>) &&
             !detail::aliases(value, std::to_address(out), last - first)) {
             if (!detail::exact_key(value, key)) return std::copy(first, last, out);
             return vibes::remove_copy_if(first, last, out, equal_to{key});
@@ -365,12 +365,12 @@ template<class I, class P>
 constexpr I remove_if(I first, I last, P pred) {
 #if VIBES_LANES
     if constexpr (detail::bound_comparison<I, P> && detail::can_compress<std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last)) {
+        if (detail::use_lanes(first, last, detail::filter_start<std::iter_value_t<I>, detail::filter::known>)) {
             auto p = std::to_address(first);
             return first + detail::compact<true>(p, last - first, p, pred);
         }
     } else if constexpr (detail::block_predicate<I, P> && detail::can_compress<std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last))
+        if (detail::use_lanes(first, last, detail::filter_start<std::iter_value_t<I>, detail::filter::any>))
             return first + detail::filter_blocks<true>(first, last - first, std::to_address(first), pred);
     }
 #endif
@@ -382,7 +382,7 @@ constexpr I remove(I first, I last, const T& value) {
 #if VIBES_LANES
     if constexpr (detail::keyed_range<I, T> && detail::can_compress<std::iter_value_t<I>>) {
         std::iter_value_t<I> key;
-        if (detail::use_lanes(first, last) &&
+        if (detail::use_lanes(first, last, detail::filter_start<std::iter_value_t<I>, detail::filter::known>) &&
             !detail::aliases(value, std::to_address(first), last - first)) {
             if (!detail::exact_key(value, key)) return last;
             return vibes::remove_if(first, last, equal_to{key});
@@ -400,7 +400,7 @@ template<class I>
 constexpr I unique(I first, I last) {
 #if VIBES_LANES
     if constexpr (detail::lane_range<I> && detail::can_compress<std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last)) {
+        if (detail::use_lanes(first, last, detail::filter_start<std::iter_value_t<I>, detail::filter::unique>)) {
             auto p = std::to_address(first);
             return first + detail::unique_values(p, last - first, p);
         }
@@ -416,7 +416,7 @@ template<class I, class O>
 constexpr O unique_copy(I first, I last, O out) {
 #if VIBES_LANES
     if constexpr (detail::same_lanes<I, O> && detail::can_compress<std::iter_value_t<I>>) {
-        if (detail::use_lanes(first, last))
+        if (detail::use_lanes(first, last, detail::filter_start<std::iter_value_t<I>, detail::filter::unique_copy>))
             return out + detail::unique_values(std::to_address(first), last - first, std::to_address(out));
     }
 #endif

@@ -114,6 +114,7 @@ reg gather_lanes(reg v, std::uint32_t mask) noexcept {
 
 template<class I>
 constexpr bool use_lanes(I first, I last, std::iter_difference_t<I> least = 0) {
+    if (least == std::numeric_limits<std::iter_difference_t<I>>::max()) return false;
     return !std::is_constant_evaluated() && last - first >= std::max<std::iter_difference_t<I>>(least, narrow::width<std::iter_value_t<I>>);
 }
 // See the version for AVX-512.
@@ -134,6 +135,24 @@ inline constexpr std::size_t fewest_lanes = narrow::width<T>;
 inline constexpr std::ptrdiff_t search_start = 8;
 template<class T>
 inline constexpr std::ptrdiff_t extremes_start = sizeof(T) == 8 && std::is_integral_v<T> ? 128 : 16;
+// Before these sizes the host's loop was faster on a Zen 5, with GCC or Clang, once the
+// processor had learned the branches. Where no size gains for sure, the host does them all.
+enum class filter { known, known_copy, any, any_copy, unique, unique_copy, partition };
+template<class T, filter F>
+inline constexpr std::ptrdiff_t filter_start = [] {
+    constexpr bool wide = sizeof(T) == 8;
+    constexpr auto never = std::numeric_limits<std::ptrdiff_t>::max();
+    switch (F) {
+    case filter::known: return never;
+    case filter::known_copy: return wide ? never : 40;
+    case filter::any: return std::ptrdiff_t{8};
+    case filter::any_copy: return std::ptrdiff_t{wide ? 1000 : 40};
+    case filter::unique: return std::ptrdiff_t{1000};
+    case filter::unique_copy: return wide ? never : 64;
+    case filter::partition: break;
+    }
+    return std::ptrdiff_t{wide ? 64 : 16};
+}();
 
 // Compares a vector as P does each element.
 template<class T, class P>

@@ -101,6 +101,11 @@ template<class T>
 inline constexpr std::ptrdiff_t extremes_start = 8;
 template<class T>
 constexpr bool use_bound(std::ptrdiff_t) { return true; }
+// The filters, by whether they work in place or copy, and what they ask of the elements:
+// a known comparison, any predicate, or whether they equal the one ahead.
+enum class filter { known, known_copy, any, any_copy, unique, unique_copy };
+template<class T, filter F>
+inline constexpr std::ptrdiff_t filter_start = 8;
 
 // Low 'n' bits, with 1 <= n <= 64.
 inline bits active(std::size_t n) { return ~bits{0} >> (64 - n); }

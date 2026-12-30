@@ -18,11 +18,16 @@ With AVX2:
 | `find`, `find_if` and its relatives, `mismatch`, `adjacent_find`, `is_sorted[_until]` | Integers and floating point, with the known predicates `vibes::equal_to` and `vibes::less_than` |
 | `count`, `count_if`, `replace`, `replace_if` | Elements of 1 and 2 bytes. Compilers do as well on wider ones |
 | `min_element`, `max_element`, `minmax_element` | Integers and floating point, from 16 elements. 64-bit integers from 128 |
-| `copy_if`, `remove_if`, `unique`, `partition` and their relatives | Elements of 4 and 8 bytes under any predicate |
-| `lower_bound`, `upper_bound` and what is built on them | Integers and floating point, up to 256 KB. Larger ranges go to `std`, whose guesses load memory early |
+| `remove_if` | Elements of 4 and 8 bytes under any predicate but the known ones, from 8 elements |
+| `copy_if`, `remove_copy_if` | The same from 40 elements of 4 bytes and 1000 of 8. The known predicates and `remove_copy` only with 4 bytes |
+| `unique`, `unique_copy` | `unique` from 1000 elements of 4 or 8 bytes, `unique_copy` from 64 of 4 bytes |
+| `partition` | Any predicate, from 16 elements of 4 bytes and 64 of 8 |
+| `lower_bound`, `upper_bound`, `binary_search` | Integers and floating point, up to 256 KB. Larger ranges go to `std`, whose guesses load memory early |
 | `sort`, `nth_element` | Integers and floating point of 4 and 8 bytes |
 
-Everything else goes to the standard library or a plain loop.
+Everything else goes to the standard library or a plain loop, as `remove` and `equal_range` do.
+
+The limits of the filters come from a Ryzen 9950X3D. Below them `std` was faster on inputs that repeat, whose branches the processor learns. On random ones vector code gains earlier. The averages for `copy_if` below are from before these limits.
 
 ## Results
 
