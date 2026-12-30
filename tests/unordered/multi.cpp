@@ -374,6 +374,61 @@ void random_changes() {
         }
 }
 
+// ------------------------------------------------------------ comparing
+
+// Tables with few different elements, so that many differ only in the order, in how many of a key
+// they have or in one value. Sorted elements say whether two of them are equal.
+template<class K, class Hash>
+void compare() {
+    std::mt19937 rng(7);
+    int equal = 0, different = 0;
+    for (int n : {1, 2, 3, 4, 5, 6, 9, 20, 150}) for (int round = 0; round < 400; ++round) {
+        const int keys = 1 + static_cast<int>(rng() % static_cast<unsigned>(n)), values = 1 + round % 3;
+        std::vector<std::pair<int, int>> a, b;
+        for (int i = 0; i < n; ++i) a.emplace_back(rng() % static_cast<unsigned>(keys), rng() % static_cast<unsigned>(values));
+        b = a;
+        if (round % 4) std::shuffle(b.begin(), b.end(), rng);
+        if (round % 2) {
+            auto& change = b[rng() % b.size()];
+            (round % 8 < 4 ? change.first : change.second) = static_cast<int>(rng() % 3);
+        }
+        vibes::unordered_multimap<K, int, Hash> x, y;
+        vibes::unordered_multiset<K, Hash> p, q;
+        for (auto [k, v] : a) x.emplace(make<K>(k), v), p.insert(make<K>(k));
+        for (auto [k, v] : b) y.emplace(make<K>(k), v), q.insert(make<K>(k));
+        const auto only_keys = [](std::vector<std::pair<int, int>> r) {
+            for (auto& e : r) e.second = 0;
+            return r;
+        };
+        const auto same = [](auto r, auto s) {
+            std::sort(r.begin(), r.end());
+            std::sort(s.begin(), s.end());
+            return r == s;
+        };
+        CHECK((x == y) == same(a, b) && (y == x) == same(a, b));
+        CHECK((p == q) == same(only_keys(a), only_keys(b)) && (q == p) == same(only_keys(a), only_keys(b)));
+        ++(x == y ? equal : different);
+        y.clear();
+        CHECK(x != y && y != x);
+    }
+    CHECK(equal > 500 && different > 500);
+}
+// New tables of all sizes, with few and with many elements of a key, and full groups.
+template<class K, class Hash>
+void rehash(int most) {
+    for (int n = 1; n <= most; n = n * 3 / 2 + 1) for (int copies : {1, 3, 40}) {
+        vibes::unordered_multiset<K, Hash> t;
+        for (int i = 0; i < n; ++i) t.insert(make<K>(i / copies));
+        const std::vector<K> order(t.begin(), t.end());
+        for (std::size_t cells : {0, n / 2, n, 2 * n, 5 * n, 0}) {
+            t.rehash(static_cast<std::size_t>(cells));
+            CHECK(t.size() == order.size() && std::equal(t.begin(), t.end(), order.begin()));
+            for (int k = 0; k * copies < n; ++k) CHECK(t.count(make<K>(k)) == static_cast<std::size_t>(std::min(copies, n - k * copies)));
+            CHECK(!t.contains(make<K>(n)));
+        }
+    }
+}
+
 // ------------------------------------------------------- local iterators
 
 template<class T>
@@ -813,6 +868,17 @@ int main() {
         follow<vibes::unordered_multiset<std::uint32_t, turned>>();
         follow<vibes::unordered_set<std::uint32_t, slow>>();
         follow<vibes::unordered_multiset<std::uint32_t, slow>>();
+        compare<std::uint32_t, quick>();
+        compare<std::string, quick>();
+        compare<own, quick>();
+        compare<own, same_for_all>();
+        compare<std::uint32_t, slow>();
+        rehash<std::uint32_t, quick>(20000);
+        rehash<std::uint64_t, quick>(9000);
+        rehash<own, quick>(20000);
+        rehash<std::string, quick>(3000);
+        rehash<std::uint32_t, slow>(400);
+        rehash<own, same_for_all>(400);
         change_while_walking<vibes::unordered_set<own, same_for_all>>();
         change_while_walking<vibes::unordered_multiset<own, same_for_all>>();
         change_while_walking<vibes::unordered_multiset<std::string, slow>>();

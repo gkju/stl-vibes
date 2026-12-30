@@ -266,6 +266,18 @@ protected:
         }
         return -1;
     }
+    // The same for table::seek().
+    template<class Key, class Same>
+    [[gnu::always_inline]] Cell* seek_in(std::size_t g, std::uint64_t h, const Key&, Same& same) const {
+        const unsigned tag = static_cast<unsigned>(h >> 56);
+        Cell* const cells = cells_ + g * width;
+        for (unsigned m = equal_tags(g, static_cast<std::uint8_t>(tag + (tag == 0))); m; m &= m - 1) {
+            Cell* const c = cells + std::countr_zero(m);
+            if (same(*c)) [[likely]] return c;
+        }
+        return nullptr;
+    }
+    bool passed(std::size_t g, std::uint64_t h) const noexcept { return tags_[g].overflow >> (h >> 56 & 7) & 1; }
     // For buckets, see bucket_shape. Which cells can have keys of a part.
     static unsigned part(std::uint64_t h) noexcept { return probe(h).tag; }
     unsigned in_part(std::size_t g, unsigned part, unsigned parts) const noexcept {
@@ -393,6 +405,12 @@ protected:
         const unsigned m = matches(g, k);
         return m ? std::countr_zero(m) : -1;
     }
+    template<class Same>
+    [[gnu::always_inline]] Cell* seek_in(std::size_t g, std::uint64_t, const Key& k, Same&) const noexcept requires (!std::is_void_v<Cell>) {
+        const unsigned m = matches(g, k);
+        return m ? cell_in(g, static_cast<std::size_t>(std::countr_zero(m))) : nullptr;
+    }
+    bool passed(std::size_t g, std::uint64_t h) const noexcept { return groups_[g].marks >> (half + static_cast<int>(part(h))) & 1; }
     static unsigned part(std::uint64_t h) noexcept { return static_cast<unsigned>(h >> (sizeof(Key) == 4 ? 60 : 59)); }
     unsigned in_part(std::size_t g, unsigned, unsigned) const noexcept { return used(g); } // The caller hashes the keys.
     bool part_overflowed(std::size_t g, unsigned part) const noexcept {
@@ -581,6 +599,19 @@ public:
         }
     }
 
+    // The cell of the key, or null. Only the first group is searched inline, where nearly all keys are.
+    template<class Key, class Same>
+    [[gnu::always_inline]] auto seek(std::uint64_t h, const Key& k, Same same) const {
+        const std::size_t g = home(h);
+        this->expect(g);
+        auto* const c = this->seek_in(g, h, k, same);
+        if (c || !this->passed(g, h)) [[likely]] return c;
+        return seek_on(g, h, k, same);
+    }
+    // In a table with one group, a plain key needs no hash.
+    template<class Key>
+    [[gnu::always_inline]] auto seek_lone(const Key& k) const noexcept { return this->seek_in(0, 0, k, k); }
+
     // ----------------------------------------------------- changes
 
     // Start loading the group that a key will probably go to.
@@ -602,6 +633,25 @@ public:
             g = (g + ++step) & mask_;
         }
     }
+    // Fills a small table that is still empty. Counting what each group has avoids reading tags or marks
+    // that were written just before, which makes the CPU wait.
+    class newcomers {
+    public:
+        static constexpr std::size_t most = 256;
+        explicit newcomers(table& to) noexcept : to_(to) { std::memset(count_, 0, to.groups()); }
+        newcomers(const newcomers&) = delete;
+        template<class Key, class Cell>
+        void place(std::uint64_t h, const Key& k, Cell value) noexcept {
+            const probe p(h);
+            std::size_t g = to_.home(h);
+            for (std::size_t step = 0; count_[g] == width; g = (g + ++step) & to_.mask_) to_.set_overflow(g, p);
+            to_.place_in(g, count_[g]++, p, k, value);
+        }
+
+    private:
+        table& to_;
+        std::uint8_t count_[most];
+    };
     // Whole keys have a single matching bit. Use it directly and keep the
     // group address for the cell, without packing and unpacking a position.
     template<class Key>
@@ -670,6 +720,13 @@ public:
                 g = (g + step) & mask_;
             }
     }
+    // About how many cells are taken, from a few groups. A cell can stand for many elements.
+    std::size_t taken() const noexcept {
+        const std::size_t some = std::min<std::size_t>(groups(), 16);
+        std::size_t n = 0;
+        for (std::size_t g = 0; g < some; ++g) n += static_cast<std::size_t>(std::popcount(this->used(g)));
+        return n * (groups() / some);
+    }
     // f may remove the position it is given.
     template<class F>
     void for_each(F f) const {
@@ -684,6 +741,15 @@ public:
     }
 
 private:
+    template<class Key, class Same>
+    [[gnu::noinline]] auto seek_on(std::size_t g, std::uint64_t h, const Key& k, Same same) const {
+        for (std::size_t step = 1; step <= mask_; ++step) {
+            g = (g + step) & mask_;
+            auto* const c = this->seek_in(g, h, k, same);
+            if (c || !this->passed(g, h)) return c;
+        }
+        return decltype(this->seek_in(g, h, k, same))(nullptr);
+    }
     std::size_t first_from(std::size_t g) const noexcept {
         for (; g <= mask_; ++g)
             if (const unsigned m = this->used(g)) return g << shift | static_cast<std::size_t>(std::countr_zero(m));

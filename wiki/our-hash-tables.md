@@ -154,29 +154,36 @@ Time against `std`, below 1 is faster. Averages over 1 to 60,000 elements with i
 
 | | GCC 15, 1 to 3 equal | GCC 15, 30 to 1,000 equal | Clang 21, 1 to 3 equal | Clang 21, 30 to 1,000 equal |
 |---|---|---|---|---|
-| Insert one by one | 0.52× | 0.32× | 0.57× | 0.38× |
-| Build from a range | 0.46× | 0.28× | 0.51× | 0.34× |
-| Find | 0.98× | 1.09× | 1.00× | 1.20× |
-| Find a missing key | 0.74× | 1.15× | 0.73× | 1.21× |
-| `count` | 1.08× | 0.86× | 1.09× | 0.82× |
-| `equal_range`, and walk it | 1.04× | 0.86× | 0.96× | 0.81× |
-| Iterate | 0.79× | 0.78× | 0.79× | 0.79× |
-| Copy | 0.51× | 0.42× | 0.51× | 0.42× |
-| Erase one, insert one | 0.70× | 0.71× | 0.77× | 0.82× |
-| Erase a key, insert again | 0.67× | 0.63× | 0.64× | 0.60× |
-| Copy, then erase from the front | 0.72× | 0.56× | 0.71× | 0.56× |
-| `clear` and fill | 0.57× | 0.44× | 0.61× | 0.52× |
-| `==` | 1.04× | 0.87× | 0.79× | 0.87× |
-| `rehash` up and down | 0.93× | 0.35× | 1.05× | 0.41× |
-| **All**, with moves and more | 0.75× | 0.63× | 0.76× | 0.67× |
+| Insert one by one | 0.48× | 0.33× | 0.54× | 0.35× |
+| Build from a range | 0.46× | 0.31× | 0.52× | 0.35× |
+| Find | 0.66× | 0.74× | 0.72× | 0.82× |
+| Find a missing key | 0.57× | 0.89× | 0.63× | 1.05× |
+| `count` | 0.82× | 0.94× | 0.91× | 0.78× |
+| `equal_range`, and walk it | 0.84× | 0.92× | 0.86× | 0.77× |
+| Iterate | 0.78× | 0.87× | 0.80× | 0.76× |
+| Copy | 0.56× | 0.53× | 0.52× | 0.46× |
+| Erase one, insert one | 0.64× | 0.67× | 0.73× | 0.76× |
+| Erase a key, insert again | 0.62× | 0.64× | 0.61× | 0.61× |
+| Copy, then erase from the front | 0.76× | 0.63× | 0.72× | 0.55× |
+| `clear` and fill | 0.51× | 0.42× | 0.61× | 0.54× |
+| `==`, in the same order | 0.55× | 0.53× | 0.39× | 0.50× |
+| `==`, in another order | 1.04× | 0.85× | 0.99× | 0.86× |
+| `rehash` up and down | 0.69× | 0.09× | 0.82× | 0.10× |
+| **All**, with moves and more | 0.67× | 0.58× | 0.69× | 0.58× |
 
-Not everything is faster. Clearly slower than `std` are:
+Not everything is faster. More than 15% slower than `std` are 95 of 1,228 timings with GCC and 130 with Clang:
 
-- finding keys whose hash function and comparison are very cheap, 12 to 17 cycles against 8
-- an explicit `rehash` of up to 2,000 elements with few equal keys, up to 2.2 times the time
-- `==` on small containers, up to 2.2 times the time
-- looking for missing integers with Clang in very small tables or among many equal keys, 8 cycles against 5
-- erasing and inserting integers one by one in small tables, up to 1.7 times the time
+- erasing and inserting one by one, or erasing all from the front, with 8 to 16 elements, up to 1.6 times the time
+- looking for missing integers among up to 4 elements, up to 1.6 times, and with Clang also among many equal keys, up to 1.4 times
+- `count` of integers with Clang, up to 1.6 times the time
+- `==` on tables that have the same elements in another order, up to 1.8 times the time
+- an explicit `rehash` of integers with few equal keys, with Clang, up to 1.4 times the time
+- moving a table with Clang, a few cycles
+- some walks and copies of 60,000 elements with many equal keys, where the times vary a lot between runs
+
+Walking the buckets one by one with `begin(n)` isn't in the table. It takes many times as long as in `std`. Integers that count up, 0, 1, 2 and so on, aren't either: `std` uses the number itself as the hash, so in large tables it is about 1.4 times as fast at erasing one and inserting one.
+
+The memory of erased elements is used for new ones, but only `clear()` or the end of the container gives it back. So a long run of erasing and inserting doesn't need more and more. The most that such runs needed was 1.0 to 2.1 times the most `std` needed, because the old and the new table exist side by side while it grows.
 
 </details>
 
@@ -325,6 +332,8 @@ The tests check most of these after random operations, in `tests/unordered/inspe
 - A new element goes in front of those with its key, as in libstdc++. If there are none, it goes to the end of the list.
 - The pointer to the element before has a mark if the element is the first with its key. So a loop over equal keys never compares keys to find the end.
 - Memory comes in blocks, each larger than the one before, up to 32 KB. Places of erased elements are used again, but the blocks go back only with `clear()` or the container.
+- `rehash` walks the old table if there are many equal elements, and the list otherwise. For up to 256 groups it counts what it has put into each group. Reading tags as a whole right after writing one of them would make the CPU wait.
+- `==` walks both lists side by side as long as the order is the same. From the first difference on, it looks up each key.
 
 **Iterators over one bucket**
 

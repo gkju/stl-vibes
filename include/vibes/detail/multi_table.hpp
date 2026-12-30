@@ -297,19 +297,19 @@ public:
 
     // ------------------------------------------------------- lookup
 
-    iterator find(const Key& k) { return iterator(look_up(k).e); }
-    const_iterator find(const Key& k) const { return const_iterator(look_up(k).e); }
-    bool contains(const Key& k) const { return look_up(k).e; }
-    size_type count(const Key& k) const { return run_length(look_up(k).e); }
-    std::pair<iterator, iterator> equal_range(const Key& k) { return run<iterator>(look_up(k).e); }
-    std::pair<const_iterator, const_iterator> equal_range(const Key& k) const { return run<const_iterator>(look_up(k).e); }
+    iterator find(const Key& k) { return iterator(look(k)); }
+    const_iterator find(const Key& k) const { return const_iterator(look(k)); }
+    bool contains(const Key& k) const { return look(k); }
+    size_type count(const Key& k) const { return run_length(look(k)); }
+    std::pair<iterator, iterator> equal_range(const Key& k) { return run<iterator>(look(k)); }
+    std::pair<const_iterator, const_iterator> equal_range(const Key& k) const { return run<const_iterator>(look(k)); }
 
-    template<class Q> requires other_key<Q> iterator find(const Q& q) { return iterator(look_up(q).e); }
-    template<class Q> requires other_key<Q> const_iterator find(const Q& q) const { return const_iterator(look_up(q).e); }
-    template<class Q> requires other_key<Q> bool contains(const Q& q) const { return look_up(q).e; }
-    template<class Q> requires other_key<Q> size_type count(const Q& q) const { return run_length(look_up(q).e); }
-    template<class Q> requires other_key<Q> std::pair<iterator, iterator> equal_range(const Q& q) { return run<iterator>(look_up(q).e); }
-    template<class Q> requires other_key<Q> std::pair<const_iterator, const_iterator> equal_range(const Q& q) const { return run<const_iterator>(look_up(q).e); }
+    template<class Q> requires other_key<Q> iterator find(const Q& q) { return iterator(look(q)); }
+    template<class Q> requires other_key<Q> const_iterator find(const Q& q) const { return const_iterator(look(q)); }
+    template<class Q> requires other_key<Q> bool contains(const Q& q) const { return look(q); }
+    template<class Q> requires other_key<Q> size_type count(const Q& q) const { return run_length(look(q)); }
+    template<class Q> requires other_key<Q> std::pair<iterator, iterator> equal_range(const Q& q) { return run<iterator>(look(q)); }
+    template<class Q> requires other_key<Q> std::pair<const_iterator, const_iterator> equal_range(const Q& q) const { return run<const_iterator>(look(q)); }
 
     // ---------------------------------------------------- insertion
 
@@ -401,10 +401,10 @@ public:
         return node;
     }
     node_type extract(iterator pos) requires is_map { return extract(const_iterator(pos)); }
-    node_type extract(const Key& k) { return extract_found(look_up(k).e); }
+    node_type extract(const Key& k) { return extract_found(look(k)); }
 #if __cplusplus > 202002L
     template<class Q> requires (other_key<Q> && !std::convertible_to<Q, iterator> && !std::convertible_to<Q, const_iterator>)
-    node_type extract(Q&& q) { return extract_found(look_up(q).e); }
+    node_type extract(Q&& q) { return extract_found(look(q)); }
 #endif
     iterator insert(node_type&& node) { return insert_kept(node, nullptr); }
     iterator insert(const_iterator hint, node_type&& node) { return insert_kept(node, hint.at_); }
@@ -639,13 +639,55 @@ private:
     element* look_through_keys(const Q& q) const {
         return look_through([&](const element* e) { return static_cast<bool>(equal_(types::key_of(e->value), q)); });
     }
+    // Just the element. Always inlined, so that the few elements without a table are compared where the caller is.
+    template<class Q>
+    [[gnu::always_inline]] element* look(const Q& q) const {
+#if defined(__clang__)
+        if (!index_.allocated()) [[likely]] { // A few elements notice an extra jump, a table doesn't. GCC would spill more.
+#else
+        if (!index_.allocated()) {
+#endif
+            if constexpr (by_key) return look_through_keys(q);
+            else if (empty()) return nullptr;
+            else {
+                const std::uint64_t h = hash_with(hash_, q);
+                if constexpr (saves_hash) return look_through(same_as(q, h));
+                else return look_through([&](const element* e) { return hash_of(e) == h && equal_(types::key_of(e->value), q); });
+            }
+        }
+        return look_in_table(q);
+    }
+    template<class Q>
+    element* look_in_table(const Q& q) const {
+        if constexpr (keeps_keys) if (index_.groups() == 1) return element_in(index_.seek_lone(q));
+        const std::uint64_t h = hash_with(hash_, q);
+        return element_in(index_.seek(h, q, same_as(q, h)));
+    }
+    static element* element_in(element* const* cell) noexcept {
+        if (!cell) return nullptr;
+        element* const e = *cell;
+#if defined(__GNUC__) || defined(__clang__)
+        if (!e) __builtin_unreachable(); // Whether the key is here is known without loading this.
+#endif
+        return e;
+    }
+    template<class Q>
+    [[gnu::always_inline]] auto same_as(const Q& q, std::uint64_t h) const {
+        return [this, &q, h](const element* e) {
+            if constexpr (!saves_hash || only_keys) static_cast<void>(h);
+            else if (e->hash != h) return false;
+            return static_cast<bool>(equal_(types::key_of(e->value), q));
+        };
+    }
+    // Also where the table has it, to erase it.
     template<class Q>
     found look_up(const Q& q) const {
-        if (!index_.allocated()) {
-            if constexpr (by_key) return {look_through_keys(q)};
-            else if (empty()) return {};
-        }
-        return look_for(q, hash_with(hash_, q));
+        if (!index_.allocated()) return {look(q)};
+        const std::uint64_t h = hash_with(hash_, q);
+        const std::size_t pos = index_.find(h, q, same_as(q, h));
+        if (pos == npos) return {};
+        element** const c = index_.cell(pos);
+        return {*c, c, pos};
     }
     template<class Q>
     found look_for(const Q& q, std::uint64_t h) const {
@@ -657,10 +699,7 @@ private:
             element** const c = index_.template lookup_key<true>(h, q);
             return c ? found{*c, c} : found{};
         } else {
-            const std::size_t pos = index_.find(h, q, [&](element* e) {
-                if constexpr (saves_hash && !only_keys) if (e->hash != h) return false;
-                return static_cast<bool>(equal_(types::key_of(e->value), q));
-            });
+            const std::size_t pos = index_.find(h, q, same_as(q, h));
             if (pos == npos) return {};
             element** const c = index_.cell(pos);
             return {*c, c, pos};
@@ -758,10 +797,7 @@ private:
         for (element* e = last->after(); e && !e->leads(); e = e->after(), ++n) last = e;
         element* const next = last->after();
         const size_type left = size() - n;
-        if (at.cell) {
-            if constexpr (keeps_keys) index_.remove_key(hash_of(at.e), types::key_of(at.e->value));
-            else index_.remove(at.place);
-        }
+        if (at.cell) index_.remove(at.place);
         index_.count_as(left);
         if (next) next->set_before(before, true);
         else last_ = before;
@@ -813,22 +849,38 @@ private:
 
     bool equals(const multi_table& o) const {
         if (size() != o.size()) return false;
-        for (const element *e = first(), *after; e; e = after) {
-            after = e->after_equal();
-            const element* const same = o.look_up(types::key_of(e->value)).e;
+        // Side by side as long as the order is the same, which is common, for example after a copy.
+        const element *from = first(), *a = from;
+        for (const element* b = o.first(); a; a = a->after(), b = b->after()) {
+            if (a->leads() != b->leads()) break;
+            if (a->leads()) from = a;
+            if (!(a->value == b->value)) break;
+        }
+        if (!a) return true;
+        // All keys in front of from are done.
+        for (const element* e = from; e;) {
+            const element* same = o.look(types::key_of(e->value));
             if (!same) return false;
-            const element* const last = same->after_equal();
-            if (e->after() == after && same->after() == last) { // Usually there is one of each.
-                if constexpr (is_map || !only_keys) if (!(e->value == same->value)) return false;
-                continue;
-            }
-            if (run_length(e) != run_length(same)) return false;
-            if constexpr (is_map || !only_keys) {
-                const auto at = [](const element* x) { return const_iterator(const_cast<element*>(x)); };
-                if (!std::is_permutation(at(same), at(last), at(e))) return false;
+            const element* const leader = e;
+            const element* const other = same;
+            for (bool more = true; more;) {
+                if constexpr (is_map || !only_keys) if (!(e->value == same->value)) {
+                    if (!same_in_any_order(leader, other)) return false;
+                    e = leader->after_equal();
+                    break;
+                }
+                e = e->after();
+                same = same->after();
+                more = e && !e->leads();
+                if (more != (same && !same->leads())) return false;
             }
         }
         return true;
+    }
+    [[gnu::noinline]] static bool same_in_any_order(const element* a, const element* b) {
+        if (run_length(a) != run_length(b)) return false;
+        const auto at = [](const element* x) { return const_iterator(const_cast<element*>(x)); };
+        return std::is_permutation(at(b), at(b->after_equal()), at(a));
     }
 
     // The elements stay where they are. The old table survives an exception.
@@ -844,11 +896,20 @@ private:
             if (cells < index::cells_for(size())) return;
             fresh.table.set_state(index_.state());
         }
-        if (keeps_keys && index_.allocated()) {
-            if constexpr (keeps_keys) index_.for_each([&](std::size_t pos) {
-                const Key& k = index_.key(pos);
-                fresh.table.place(hash_with(hash_, k), k, *index_.cell(pos));
+        // With many equal elements the old table is quicker to walk than the list. Otherwise the list is, for a
+        // small table, because the old one fills the same new group again and again.
+        const bool many_equal = index_.allocated() && 2 * index_.taken() < size();
+        if (fresh.table.groups() <= index::newcomers::most && !many_equal) {
+            typename index::newcomers in(fresh.table);
+            for (element* e = first(); e; e = e->after()) if (e->leads()) in.place(hash_of(e), types::key_of(e->value), e);
+        } else if (index_.allocated() && (keeps_keys || many_equal)) {
+            index_.for_each([&](std::size_t pos) {
+                element* const e = *index_.cell(pos);
+                if constexpr (keeps_keys) fresh.table.place(hash_with(hash_, index_.key(pos)), index_.key(pos), e);
+                else fresh.table.place(hash_of(e), types::key_of(e->value), e);
             });
+        } else if constexpr (keeps_keys) { // Room for many, but only the few elements without a table.
+            for (element* e = first(); e; e = e->after()) if (e->leads()) fresh.table.place(hash_of(e), types::key_of(e->value), e);
         } else each_hashed(fresh.table, [&](element* e, std::uint64_t h) { if (e->leads()) fresh.table.place(h, types::key_of(e->value), e); });
         fresh.table.count_as(size());
         std::swap(index_, fresh.table);

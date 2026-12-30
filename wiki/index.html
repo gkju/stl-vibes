@@ -3576,147 +3576,160 @@ Container and keys"><code>map</code>, 29 characters</td>
 <td data-l="
 
 ">Insert one by one</td>
-<td data-l="GCC 15, 1 to 3 equal">0.52×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">0.32×</td>
-<td data-l="Clang 21, 1 to 3 equal">0.57×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">0.38×</td>
+<td data-l="GCC 15, 1 to 3 equal">0.48×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.33×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.54×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.35×</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Build from a range</td>
 <td data-l="GCC 15, 1 to 3 equal">0.46×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">0.28×</td>
-<td data-l="Clang 21, 1 to 3 equal">0.51×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">0.34×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.31×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.52×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.35×</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Find</td>
-<td data-l="GCC 15, 1 to 3 equal">0.98×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">1.09×</td>
-<td data-l="Clang 21, 1 to 3 equal">1.00×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">1.20×</td>
+<td data-l="GCC 15, 1 to 3 equal">0.66×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.74×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.72×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.82×</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Find a missing key</td>
-<td data-l="GCC 15, 1 to 3 equal">0.74×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">1.15×</td>
-<td data-l="Clang 21, 1 to 3 equal">0.73×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">1.21×</td>
+<td data-l="GCC 15, 1 to 3 equal">0.57×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.89×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.63×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">1.05×</td>
 </tr>
 <tr>
 <td data-l="
 
 "><code>count</code></td>
-<td data-l="GCC 15, 1 to 3 equal">1.08×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">0.86×</td>
-<td data-l="Clang 21, 1 to 3 equal">1.09×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">0.82×</td>
+<td data-l="GCC 15, 1 to 3 equal">0.82×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.94×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.91×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.78×</td>
 </tr>
 <tr>
 <td data-l="
 
 "><code>equal_range</code>, and walk it</td>
-<td data-l="GCC 15, 1 to 3 equal">1.04×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">0.86×</td>
-<td data-l="Clang 21, 1 to 3 equal">0.96×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">0.81×</td>
+<td data-l="GCC 15, 1 to 3 equal">0.84×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.92×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.86×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.77×</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Iterate</td>
-<td data-l="GCC 15, 1 to 3 equal">0.79×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">0.78×</td>
-<td data-l="Clang 21, 1 to 3 equal">0.79×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">0.79×</td>
+<td data-l="GCC 15, 1 to 3 equal">0.78×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.87×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.80×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.76×</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Copy</td>
-<td data-l="GCC 15, 1 to 3 equal">0.51×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">0.42×</td>
-<td data-l="Clang 21, 1 to 3 equal">0.51×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">0.42×</td>
+<td data-l="GCC 15, 1 to 3 equal">0.56×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.53×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.52×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.46×</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Erase one, insert one</td>
-<td data-l="GCC 15, 1 to 3 equal">0.70×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">0.71×</td>
-<td data-l="Clang 21, 1 to 3 equal">0.77×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">0.82×</td>
+<td data-l="GCC 15, 1 to 3 equal">0.64×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.67×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.73×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.76×</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Erase a key, insert again</td>
-<td data-l="GCC 15, 1 to 3 equal">0.67×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">0.63×</td>
-<td data-l="Clang 21, 1 to 3 equal">0.64×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">0.60×</td>
+<td data-l="GCC 15, 1 to 3 equal">0.62×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.64×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.61×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.61×</td>
 </tr>
 <tr>
 <td data-l="
 
 ">Copy, then erase from the front</td>
-<td data-l="GCC 15, 1 to 3 equal">0.72×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">0.56×</td>
-<td data-l="Clang 21, 1 to 3 equal">0.71×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">0.56×</td>
+<td data-l="GCC 15, 1 to 3 equal">0.76×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.63×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.72×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.55×</td>
 </tr>
 <tr>
 <td data-l="
 
 "><code>clear</code> and fill</td>
-<td data-l="GCC 15, 1 to 3 equal">0.57×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">0.44×</td>
+<td data-l="GCC 15, 1 to 3 equal">0.51×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.42×</td>
 <td data-l="Clang 21, 1 to 3 equal">0.61×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">0.52×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.54×</td>
 </tr>
 <tr>
 <td data-l="
 
-"><code>==</code></td>
+"><code>==</code>, in the same order</td>
+<td data-l="GCC 15, 1 to 3 equal">0.55×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.53×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.39×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.50×</td>
+</tr>
+<tr>
+<td data-l="
+
+"><code>==</code>, in another order</td>
 <td data-l="GCC 15, 1 to 3 equal">1.04×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">0.87×</td>
-<td data-l="Clang 21, 1 to 3 equal">0.79×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">0.87×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.85×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.99×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.86×</td>
 </tr>
 <tr>
 <td data-l="
 
 "><code>rehash</code> up and down</td>
-<td data-l="GCC 15, 1 to 3 equal">0.93×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">0.35×</td>
-<td data-l="Clang 21, 1 to 3 equal">1.05×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">0.41×</td>
+<td data-l="GCC 15, 1 to 3 equal">0.69×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.09×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.82×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.10×</td>
 </tr>
 <tr>
 <td data-l="
 
 "><strong>All</strong>, with moves and more</td>
-<td data-l="GCC 15, 1 to 3 equal">0.75×</td>
-<td data-l="GCC 15, 30 to 1,000 equal">0.63×</td>
-<td data-l="Clang 21, 1 to 3 equal">0.76×</td>
-<td data-l="Clang 21, 30 to 1,000 equal">0.67×</td>
+<td data-l="GCC 15, 1 to 3 equal">0.67×</td>
+<td data-l="GCC 15, 30 to 1,000 equal">0.58×</td>
+<td data-l="Clang 21, 1 to 3 equal">0.69×</td>
+<td data-l="Clang 21, 30 to 1,000 equal">0.58×</td>
 </tr>
 </tbody>
 </table></div>
-<p>Not everything is faster. Clearly slower than <code>std</code> are:</p>
+<p>Not everything is faster. More than 15% slower than <code>std</code> are 95 of 1,228 timings with GCC and 130 with Clang:</p>
 <ul>
-<li>finding keys whose hash function and comparison are very cheap, 12 to 17 cycles against 8</li>
-<li>an explicit <code>rehash</code> of up to 2,000 elements with few equal keys, up to 2.2 times the time</li>
-<li><code>==</code> on small containers, up to 2.2 times the time</li>
-<li>looking for missing integers with Clang in very small tables or among many equal keys, 8 cycles against 5</li>
-<li>erasing and inserting integers one by one in small tables, up to 1.7 times the time</li>
+<li>erasing and inserting one by one, or erasing all from the front, with 8 to 16 elements, up to 1.6 times the time</li>
+<li>looking for missing integers among up to 4 elements, up to 1.6 times, and with Clang also among many equal keys, up to 1.4 times</li>
+<li><code>count</code> of integers with Clang, up to 1.6 times the time</li>
+<li><code>==</code> on tables that have the same elements in another order, up to 1.8 times the time</li>
+<li>an explicit <code>rehash</code> of integers with few equal keys, with Clang, up to 1.4 times the time</li>
+<li>moving a table with Clang, a few cycles</li>
+<li>some walks and copies of 60,000 elements with many equal keys, where the times vary a lot between runs</li>
 </ul>
+<p>Walking the buckets one by one with <code>begin(n)</code> isn't in the table. It takes many times as long as in <code>std</code>. Integers that count up, 0, 1, 2 and so on, aren't either: <code>std</code> uses the number itself as the hash, so in large tables it is about 1.4 times as fast at erasing one and inserting one.</p>
+<p>The memory of erased elements is used for new ones, but only <code>clear()</code> or the end of the container gives it back. So a long run of erasing and inserting doesn't need more and more. The most that such runs needed was 1.0 to 2.1 times the most <code>std</code> needed, because the old and the new table exist side by side while it grows.</p>
 </details>
 <h2 id="the-new-table-against-the-first-one-and-boost">The new table against the first one and Boost</h2>
 <p class="short"> It fills maps 1.2 times as fast, no insertion waits long, and finds of keys that are there are faster too. Missing keys cost 2% more, and finds that wait for each other 5% more. Finds take 4 to 19% longer than in Boost, and for missing keys among millions of elements more than twice as long.</p>
@@ -4232,6 +4245,8 @@ File"><code>bench/unordered/sizes.cpp</code>, <code>bench/unordered/sizes.py</co
 <li>A new element goes in front of those with its key, as in libstdc++. If there are none, it goes to the end of the list.</li>
 <li>The pointer to the element before has a mark if the element is the first with its key. So a loop over equal keys never compares keys to find the end.</li>
 <li>Memory comes in blocks, each larger than the one before, up to 32 KB. Places of erased elements are used again, but the blocks go back only with <code>clear()</code> or the container.</li>
+<li><code>rehash</code> walks the old table if there are many equal elements, and the list otherwise. For up to 256 groups it counts what it has put into each group. Reading tags as a whole right after writing one of them would make the CPU wait.</li>
+<li><code>==</code> walks both lists side by side as long as the order is the same. From the first difference on, it looks up each key.</li>
 </ul>
 <p><strong>Iterators over one bucket</strong></p>
 <ul>
