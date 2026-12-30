@@ -128,7 +128,7 @@ def small(tmp):
                 for w, (space, name) in zip(want, got, strict=True):
                     if (name if space == "vibes" else "std") not in w.split("|"):
                         wrong.append(f"switch.cpp:{n} {options}: expected {w}, got {space}::{name}\n{report}")
-            elif m := re.search(r"// (std|vibes)::sort", old):
+            elif m := re.search(r"// (std|vibes)::(sort|count)$", old):
                 if f"{m[0][3:]}(" not in new:
                     wrong.append(f"switch.cpp:{n}: expected {m[0][3:]}")
         if output(folder / "switch.cpp") != before:

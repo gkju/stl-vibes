@@ -168,6 +168,10 @@ int same_type() {
     return kept[0] + safe[0];
 }
 
+struct limits { static const int undefined = 3; };
+// Never called, because even std needs the constant's address under sanitizers.
+inline long undefined(const std::vector<int>& v) { return std::count(v.begin(), v.end(), limits::undefined); } // std::count
+
 int main() {
     team t;
     t.of = {{"b", 2}, {"a", 1}};

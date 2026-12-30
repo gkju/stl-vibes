@@ -15,6 +15,8 @@
 namespace ranges = std::ranges;
 
 struct item { int key; long value; };
+struct limits { static const int undefined = 3; static constexpr int defined = 3; };
+struct __attribute__((packed)) header { char kind; int length; };
 
 // The hot call of the linker mold: signed keys in unsigned numbers, through an alias.
 template<class E>
@@ -163,7 +165,51 @@ void changes() {
     show(wide);
 }
 
+// Never called, because even std needs the constant's address under sanitizers.
+inline long undefined(const std::vector<int>& v) { return ranges::count(v, limits::undefined); }
+
+// Ours would hand all of these to std, or not compile, unless marked.
+void left_alone() {
+    std::vector<int> v{3, 1, 3, 3, 8, 8, 5};
+    std::vector<double> d{3, 4.5};
+    std::vector<int> out(9);
+    const auto large = [](int x) { return x > 2; };
+    ranges::sort(v.begin(), v.cend());
+    ranges::partial_sort(v.begin(), v.begin() + 2, v.cend());
+    std::printf("%d\n", ranges::equal(v, std::span(v))); // ours
+    std::printf("%d\n", ranges::equal(v.begin(), v.end(), v.cbegin(), v.cend())); // ours
+    std::printf("%d\n", ranges::equal(v.begin(), v.end(), v.begin(), v.cend()));
+    ranges::transform(v.begin(), v.end(), v.begin(), v.cend(), out.begin(), std::plus{});
+    ranges::partition_copy(v, out.begin(), out.data() + 5, large); // ours
+    ranges::copy_if(v.cbegin(), v.cend(), out.begin(), large); // ours
+    std::printf("%d\n", ranges::binary_search(out.begin(), ranges::find(out, 0), 3)); // ours
+    ranges::copy_if(std::vector<int>{1, 3}, out.begin(), large);
+    ranges::minmax_element(std::vector<int>{1, 3});
+    ranges::merge(v, std::vector<int>{1, 3}, out.begin());
+    ranges::sort(v, std::greater<long>{});
+    ranges::sort(v, std::less<int>{}); // ours
+    std::printf("%d\n", static_cast<int>(ranges::lower_bound(v, 5, std::less<unsigned>{}) - v.begin()));
+    std::printf("%d\n", static_cast<int>(ranges::lower_bound(v, 5u) - v.begin()));
+    std::printf("%d\n", static_cast<int>(ranges::lower_bound(v, 4.5) - v.begin()));
+    std::printf("%d\n", static_cast<int>(ranges::lower_bound(d, 4) - d.begin())); // ours
+    std::printf("%d\n", static_cast<int>(ranges::count(v, 3.0)));
+    std::printf("%d\n", static_cast<int>(ranges::count(v, 3u))); // ours
+    std::printf("%d\n", static_cast<int>(ranges::count(d, 3))); // ours
+    std::printf("%d\n", static_cast<int>(ranges::search_n(v, 2L, 3).begin() - v.begin())); // ours
+    std::printf("%d\n", static_cast<int>(ranges::search_n(v, 2, 3L).begin() - v.begin()));
+    ranges::replace(v, 3L, 4);
+    ranges::replace(v, 4L, 3L); // ours
+    ranges::fill(d, 0);
+    ranges::fill(d, 0.0); // ours
+    std::printf("%d\n", static_cast<int>(ranges::count(v, limits::defined))); // ours
+    header h{'a', 3};
+    std::printf("%d\n", static_cast<int>(ranges::count(v, h.length)));
+    std::printf("%d\n", static_cast<int>(ranges::count(v, +h.length))); // ours
+    show(v), show(d), show(out);
+}
+
 int main() {
+    left_alone();
     section<int> s;
     section<char> t;
     std::printf("%ld %ld %ld\n", s.find(10), t.find(3), constant());
