@@ -26,6 +26,7 @@
 // also misses a library that uses node handles if the program is only linked to another one that needs it.
 // A program that has these can define VIBES_NODE_HANDLES as 1 for all its files. Then every container
 // allocates each element by itself. Otherwise extract() and merge() throw there.
+// That also goes for a library linked with -Bsymbolic, which has flags of its own. -Bsymbolic-functions is fine.
 namespace vibes::detail::nodes {
 
 // Libraries share the flags below even if they hide their other symbols, unless they hide the
