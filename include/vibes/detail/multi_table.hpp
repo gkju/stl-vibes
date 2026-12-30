@@ -67,8 +67,6 @@ class multi_pool {
         fresh_ = static_cast<std::byte*>(b) + align;
         end_ = fresh_ + n * sizeof(Element);
     }
-    // Functions, because MSVC computes constants at once, and an element can still be incomplete then.
-    static constexpr std::size_t most() noexcept { return std::max<std::size_t>(1, 32 * 1024 / sizeof(Element)); }
     std::byte* first_place() const noexcept { return static_cast<std::byte*>(newest_) + std::max(alignof(Element), std::size_t{16}); }
     void put_back(void* e) noexcept { free_ = ::new (e) in_list{free_, 0}; }
     void* fresh() noexcept { return std::exchange(fresh_, fresh_ + sizeof(Element)); }
@@ -114,7 +112,8 @@ public:
     void drop(const A& alloc, Element* e) const noexcept { code<A>()->drop(alloc, e); }
     // For how many elements there is memory. Not if alone().
     std::size_t places() const noexcept { return newest_ ? *reinterpret_cast<const std::size_t*>(static_cast<const std::byte*>(newest_) + sizeof(void*)) : 0; }
-    static constexpr bool fit(std::size_t n) noexcept { return n <= most(); }
+    // Functions, because MSVC computes constants at once, and an element can still be incomplete then.
+    static constexpr std::size_t most() noexcept { return std::max<std::size_t>(1, 32 * 1024 / sizeof(Element)); } // In a block.
     // Places for n elements one after the other, which must fit into a block, or null. Empty means that no
     // place is used. Then the only block is used again, and more than one go back to the allocator.
     template<bool Empty, class A>
@@ -972,6 +971,8 @@ private:
         const size_type n = o.size();
         if (!n || nodes::wanted_code<nodes_kind>() || pool_.alone() || o.pool_.alone()) return false;
         if (pool_.places() > 2 * n + 8) return false; // Gives memory back. Insertions one by one take up to so many places.
+        if (first_ && n > most_in_place()) return false; // Comes back when nothing is here.
+        if (index::groups_of(index::cells_for(n)) > 4096) return false; // Larger than most second level caches: with prefetches.
         struct guard { // If something throws, the table is left without elements and memory.
             multi_table* t;
             element* gone = nullptr; // An element in the list whose value is destroyed.
@@ -987,7 +988,7 @@ private:
             else if (n > most_unplaced) index_.allocate_unset(alloc_, index::cells_for(n));
         }
         // Side by side if nothing here is worth keeping.
-        const bool fits = pool_.fit(n), reset = fits && std::is_trivially_destructible_v<value_type>;
+        const bool fits = n <= pool_.most(), reset = fits && std::is_trivially_destructible_v<value_type>;
         if (reset) first_ = nullptr, last_ = nullptr;
         element *last, *old = nullptr;
         if (element* const at = first_ || !fits ? nullptr : pool_.template row<std::is_trivially_destructible_v<value_type>>(alloc_, n)) {
@@ -1009,6 +1010,11 @@ private:
         }
         return true;
     }
+    // An assignment leaves elements where the old order put them. A loop over many of those waits for memory, so more
+    // than this are laid out again. Without destructors that costs nothing more.
+    static constexpr size_type most_in_place() noexcept {
+        return std::is_trivially_destructible_v<value_type> ? decltype(pool_)::most() : 512 * 1024 / sizeof(element);
+    }
     // Each copies one element after the other. They have no destructors and are passed by value, so that compilers
     // keep them in registers. The list has all elements that are there at any time, in case a copy throws.
     struct side_by_side {
@@ -1016,7 +1022,6 @@ private:
         multi_table& t;
         element* at;
         element* last = nullptr;
-        static constexpr bool few = true; // Less than a block.
 
         [[gnu::always_inline]] element* operator()(const element* from) {
             element* const e = ::new (static_cast<void*>(at)) element;
@@ -1036,7 +1041,6 @@ private:
         element*& gone;
         element* old;
         element* last = nullptr;
-        static constexpr bool few = false;
 
         [[gnu::always_inline]] element* operator()(const element* from) {
             element* e = old;
@@ -1079,18 +1083,11 @@ private:
                 element* const e = copy(from);
                 if (from->leads()) in.place(o.hash_of(from), types::key_of(e->value), e);
             }
-        } else if (Copy::few || index_.groups() <= 4096) {
+        } else {
             for (const element* from = o.first(); from; from = from->after()) {
                 element* const e = copy(from);
                 if (from->leads()) index_.place(o.hash_of(from), types::key_of(e->value), e);
             }
-        } else if constexpr (!Copy::few) { // Larger than most second level caches.
-            Copy large = copy; // Has an address, unlike the other one.
-            o.each_hashed(index_, [&](const element* from, std::uint64_t h) {
-                element* const e = large(from);
-                if (from->leads()) index_.place(h, types::key_of(e->value), e);
-            });
-            return large;
         }
         return copy;
     }

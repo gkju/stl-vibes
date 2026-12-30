@@ -154,7 +154,7 @@ template<class C> void copies() {
         C c = first;
         change(c);
     }
-    for (std::size_t n : {4000, 5000, 9000}) { // Many blocks, some with gaps.
+    for (std::size_t n : {4000, 5000, 12000}) { // Many blocks, some with gaps. The last ones move to new places when assigned.
         const C a = some<C>(n);
         const C b(a);
         same(a, b);
