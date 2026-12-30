@@ -1,9 +1,44 @@
 header,name,status,where,notes
 vector,,wip,In progress,not in this repository yet
-algorithm,,wip,include/vibes/algorithm.hpp,classic and ranges calls with host policy support and SIMD specialisations
-numeric,,wip,include/vibes/numeric.hpp,integer and floating-point scans and reductions with host policy support
-algorithm,sort,wip,include/vibes/sort.hpp,policy overload in include/vibes/algorithm.hpp
-map,,wip,First version in include/vibes/map.hpp,"C++11 guarantees, with multimap"
-set,,wip,First version in include/vibes/set.hpp,"C++11 guarantees, with multiset"
-unordered_map,,wip,First version in include/vibes/unordered.hpp,"C++11 guarantees, no multimap, design still open"
-unordered_set,,wip,First version in include/vibes/unordered.hpp,"C++11 guarantees, no multiset, design still open"
+algorithm,,done,tests/standard,execution policies run on the host library
+algorithm,ranges::reverse_copy_truncated_result,todo,,C++26
+algorithm,ranges::rotate_copy_truncated_result,todo,,C++26
+algorithm,ranges::set_difference_truncated_result,todo,,C++26
+algorithm,ranges::shift_left,api,,the two suites do not reach it
+algorithm,ranges::shift_right,api,,the two suites do not reach it
+algorithm,iter_swap,api,,the two suites do not reach it
+numeric,,done,tests/standard,execution policies run on the host library
+numeric,clmul,todo,,C++29
+numeric,widening_clmul,todo,,C++29
+numeric,wide_result,todo,,C++29
+numeric,saturating_add,todo,,C++26
+numeric,saturating_cast,todo,,C++26
+numeric,saturating_div,todo,,C++26
+numeric,saturating_mul,todo,,C++26
+numeric,saturating_sub,todo,,C++26
+map,,done,tests/standard,
+map,map::lookup,todo,,C++29
+map,map::iterator,api,,"a step back from end() takes logarithmic time, not constant"
+map,map::const_iterator,api,,"a step back from end() takes logarithmic time, not constant"
+map,map::reverse_iterator,api,,"a step back from end() takes logarithmic time, not constant"
+map,map::const_reverse_iterator,api,,"a step back from end() takes logarithmic time, not constant"
+map,multimap::iterator,api,,"a step back from end() takes logarithmic time, not constant"
+map,multimap::const_iterator,api,,"a step back from end() takes logarithmic time, not constant"
+map,multimap::reverse_iterator,api,,"a step back from end() takes logarithmic time, not constant"
+map,multimap::const_reverse_iterator,api,,"a step back from end() takes logarithmic time, not constant"
+set,,done,tests/standard,
+set,set::iterator,api,,"a step back from end() takes logarithmic time, not constant"
+set,set::const_iterator,api,,"a step back from end() takes logarithmic time, not constant"
+set,set::reverse_iterator,api,,"a step back from end() takes logarithmic time, not constant"
+set,set::const_reverse_iterator,api,,"a step back from end() takes logarithmic time, not constant"
+set,multiset::iterator,api,,"a step back from end() takes logarithmic time, not constant"
+set,multiset::const_iterator,api,,"a step back from end() takes logarithmic time, not constant"
+set,multiset::reverse_iterator,api,,"a step back from end() takes logarithmic time, not constant"
+set,multiset::const_reverse_iterator,api,,"a step back from end() takes logarithmic time, not constant"
+map,map::merge,api,,"can run out of memory for its lists, which the standard rules out"
+map,multimap::merge,api,,"can run out of memory for its lists, which the standard rules out"
+set,set::merge,api,,"can run out of memory for its lists, which the standard rules out"
+set,multiset::merge,api,,"can run out of memory for its lists, which the standard rules out"
+unordered_map,,done,tests/standard,
+unordered_map,unordered_map::lookup,todo,,C++29
+unordered_set,,done,tests/standard,

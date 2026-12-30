@@ -41,11 +41,11 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<algorithm>`: 3 names
 
-- Free names: ☐ `clamp`, ☐ `for_each_n`, ☐ `sample`
+- Free names: ☑ `clamp`, ☑ `for_each_n`, ☑ `sample`
 
 ### `<numeric>`: 8 names
 
-- Free names: ☐ `exclusive_scan`, ☐ `gcd`, ☐ `inclusive_scan`, ☐ `lcm`, ☐ `reduce`, ☐ `transform_exclusive_scan`, ☐ `transform_inclusive_scan`, ☐ `transform_reduce`
+- Free names: ☑ `exclusive_scan`, ☑ `gcd`, ☑ `inclusive_scan`, ☑ `lcm`, ☑ `reduce`, ☑ `transform_exclusive_scan`, ☑ `transform_inclusive_scan`, ☑ `transform_reduce`
 
 ### `<vector>`: 1 name
 
@@ -66,15 +66,15 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<map>`: 11 names
 
-- Free names: ☐ `pmr::map`, ☐ `pmr::multimap`
-- **map**: ☐ `extract`, ☐ `insert_or_assign`, ☐ `insert_return_type`, ☐ `merge`, ☐ `node_type`, ☐ `try_emplace`
-- **multimap**: ☐ `extract`, ☐ `merge`, ☐ `node_type`
+- Free names: ☑ `pmr::map`, ☑ `pmr::multimap`
+- **map**: ☑ `extract`, ☑ `insert_or_assign`, ☑ `insert_return_type`, ◒ `merge`, ☑ `node_type`, ☑ `try_emplace`
+- **multimap**: ☑ `extract`, ◒ `merge`, ☑ `node_type`
 
 ### `<set>`: 9 names
 
-- Free names: ☐ `pmr::multiset`, ☐ `pmr::set`
-- **multiset**: ☐ `extract`, ☐ `merge`, ☐ `node_type`
-- **set**: ☐ `extract`, ☐ `insert_return_type`, ☐ `merge`, ☐ `node_type`
+- Free names: ☑ `pmr::multiset`, ☑ `pmr::set`
+- **multiset**: ☑ `extract`, ◒ `merge`, ☑ `node_type`
+- **set**: ☑ `extract`, ☑ `insert_return_type`, ◒ `merge`, ☑ `node_type`
 
 ### `<queue>`: 1 name
 
@@ -86,15 +86,15 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<unordered_map>`: 11 names
 
-- Free names: ☐ `pmr::unordered_map`, ☐ `pmr::unordered_multimap`
-- **unordered_map**: ☐ `extract`, ☐ `insert_or_assign`, ☐ `insert_return_type`, ☐ `merge`, ☐ `node_type`, ☐ `try_emplace`
-- **unordered_multimap**: ☐ `extract`, ☐ `merge`, ☐ `node_type`
+- Free names: ☑ `pmr::unordered_map`, ☑ `pmr::unordered_multimap`
+- **unordered_map**: ☑ `extract`, ☑ `insert_or_assign`, ☑ `insert_return_type`, ☑ `merge`, ☑ `node_type`, ☑ `try_emplace`
+- **unordered_multimap**: ☑ `extract`, ☑ `merge`, ☑ `node_type`
 
 ### `<unordered_set>`: 9 names
 
-- Free names: ☐ `pmr::unordered_multiset`, ☐ `pmr::unordered_set`
-- **unordered_multiset**: ☐ `extract`, ☐ `merge`, ☐ `node_type`
-- **unordered_set**: ☐ `extract`, ☐ `insert_return_type`, ☐ `merge`, ☐ `node_type`
+- Free names: ☑ `pmr::unordered_multiset`, ☑ `pmr::unordered_set`
+- **unordered_multiset**: ☑ `extract`, ☑ `merge`, ☑ `node_type`
+- **unordered_set**: ☑ `extract`, ☑ `insert_return_type`, ☑ `merge`, ☑ `node_type`
 
 ### `<charconv>`: 9 names
 

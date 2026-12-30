@@ -14,7 +14,7 @@ How the usual ones work is on the [hash tables](unordered.md) page.
 
 ## Which one to use
 
-- **`unordered`** is a replacement for `std::unordered_map`. Code that does not use `extract` or `merge` should need no other changes.
+- **`unordered`** is a replacement for `std::unordered_map`. It should need no other changes.
 - **`fast`** is for new code that still wants `find`, `begin` and `end`.
 - **`fastfast`** is for new code that only looks things up and changes them. With long strings as keys it does less copying than `fast`.
 
@@ -147,6 +147,46 @@ Of the individual timings, this many are more than 5% slower:
 
 These were measured on one Ryzen 9 9950X3D under WSL. The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordered/README.md) have the method, some timings in nanoseconds and the raw data.
 
+<details>
+<summary>With equal keys: <code>unordered_multiset</code> and <code>unordered_multimap</code></summary>
+
+Time against `std`, below 1 is faster. Averages over 1 to 60,000 elements with integers, strings and an own type as keys, on a cloud Xeon.
+
+| | GCC 15, 1 to 3 equal | GCC 15, 30 to 1,000 equal | Clang 21, 1 to 3 equal | Clang 21, 30 to 1,000 equal |
+|---|---|---|---|---|
+| Insert one by one | 0.48× | 0.33× | 0.54× | 0.35× |
+| Build from a range | 0.46× | 0.31× | 0.52× | 0.35× |
+| Find | 0.66× | 0.74× | 0.72× | 0.82× |
+| Find a missing key | 0.57× | 0.89× | 0.63× | 1.05× |
+| `count` | 0.82× | 0.94× | 0.91× | 0.78× |
+| `equal_range`, and walk it | 0.84× | 0.92× | 0.86× | 0.77× |
+| Iterate | 0.78× | 0.87× | 0.80× | 0.76× |
+| Copy | 0.56× | 0.53× | 0.52× | 0.46× |
+| Erase one, insert one | 0.64× | 0.67× | 0.73× | 0.76× |
+| Erase a key, insert again | 0.62× | 0.64× | 0.61× | 0.61× |
+| Copy, then erase from the front | 0.76× | 0.63× | 0.72× | 0.55× |
+| `clear` and fill | 0.51× | 0.42× | 0.61× | 0.54× |
+| `==`, in the same order | 0.55× | 0.53× | 0.39× | 0.50× |
+| `==`, in another order | 1.04× | 0.85× | 0.99× | 0.86× |
+| `rehash` up and down | 0.69× | 0.09× | 0.82× | 0.10× |
+| **All**, with moves and more | 0.67× | 0.58× | 0.69× | 0.58× |
+
+Not everything is faster. More than 15% slower than `std` are 95 of 1,228 timings with GCC and 130 with Clang:
+
+- erasing and inserting one by one, or erasing all from the front, with 8 to 16 elements, up to 1.6 times the time
+- looking for missing integers among up to 4 elements, up to 1.6 times, and with Clang also among many equal keys, up to 1.4 times
+- `count` of integers with Clang, up to 1.6 times the time
+- `==` on tables that have the same elements in another order, up to 1.8 times the time
+- an explicit `rehash` of integers with few equal keys, with Clang, up to 1.4 times the time
+- moving a table with Clang, a few cycles
+- some walks and copies of 60,000 elements with many equal keys, where the times vary a lot between runs
+
+Walking the buckets one by one with `begin(n)` isn't in the table. It takes many times as long as in `std`. Integers that count up, 0, 1, 2 and so on, aren't either: `std` uses the number itself as the hash, so in large tables it is about 1.4 times as fast at erasing one and inserting one.
+
+The memory of erased elements is used for new ones, but only `clear()` or the end of the container gives it back. So a long run of erasing and inserting doesn't need more and more. The most that such runs needed was 1.0 to 2.1 times the most `std` needed, because the old and the new table exist side by side while it grows.
+
+</details>
+
 ## The new table against the first one and Boost
 
 **In short:** It fills maps 1.2 times as fast, no insertion waits long, and finds of keys that are there are faster too. Missing keys cost 2% more, and finds that wait for each other 5% more. Finds take 4 to 19% longer than in Boost, and for missing keys among millions of elements more than twice as long.
@@ -196,11 +236,11 @@ The [benchmark notes](https://github.com/gkju/stl-vibes/blob/main/bench/unordere
 
 ## Where `unordered` differs from the standard
 
-- **There is no `extract`, `merge` or node handle.** C++17 added those. We follow C++11 here, plus later additions that don't need them, such as `contains` and `try_emplace`.
-- **There is no `unordered_multiset` or `unordered_multimap`** yet.
+- **`extract` and `merge` have a price.** Elements usually share blocks, so a single one can't be handed over. If a program uses node handles with some type, the tables of that type allocate every element by itself, as `std` does. Small tables are then slower to build and copy than `std`'s. Other programs lose nothing. Two kinds of programs have to be built with `-DVIBES_NODE_HANDLES=1`, or `extract` and `merge` can throw `std::logic_error`: those that load plugins at run time, and on macOS and Windows those with global containers that are filled before `main()`.
 - **Buckets are made up.** The table has no chains, so `bucket`, `bucket_size` and `begin(n)` work out which keys would share a bucket. The answers are consistent, but slower to get than in `std`. There are always exactly as many buckets as the table takes elements before it grows.
 - **`max_load_factor(x)` does nothing.** The standard allows that. There is never more than one element per bucket on average.
-- **`begin(n)` and `end(n)`**, which walk through a single bucket, give iterators that stop working when you `swap` or move the container. The standard says they should go on working in the other one. They do survive every insertion, even one that makes the table grow, which is more than the standard asks. The normal iterators, from `begin()` and `find()`, survive all of this.
+- **`begin(n)` and `end(n)`**, which walk through a single bucket, give large and slow iterators. Each step searches the bucket again. They survive a `swap`, a move and every insertion, even one that makes the table grow, which is more than the standard asks.
+- **`unordered_multimap` with many equal keys** still takes one step per element to `count` them or to compare two containers, like `std`.
 - **Memory comes in blocks.** An allocator sees one request for many elements, and erasing an element does not always give memory back.
 - **`vibes::unordered_set s{1, 2, 3}`** without `<int>` doesn't compile, and the types can't be forward-declared like classes. They are aliases.
 
@@ -240,8 +280,12 @@ The container counts its erasures and its moves. An iterator remembers the count
 | `include/vibes/detail/hash_table.hpp` | Hashing, and the table of `unordered`: the two kinds of group, searching, growing |
 | `include/vibes/detail/segments.hpp` | The table of the fast ones: `segments`, its three kinds of line, and `element_store` for large elements |
 | `include/vibes/unordered.hpp` | The blocks (`arena`), the iterators and `stable_table` |
+| `include/vibes/detail/multi_table.hpp` | `unordered_multiset` and `unordered_multimap` |
+| `include/vibes/detail/follower.hpp` | How iterators over one bucket learn that the table has grown |
 | `include/vibes/fast_unordered.hpp` | `flat_table`, which both fast ones share, then `fastfast_table`, `lazy_iterator` and `fast_table` |
 | `tests/unordered/unordered.cpp` | Random operations replayed against `std`, plus exceptions, allocators and the rules below |
+| `tests/unordered/multi.cpp` | The same for the containers with equal keys, and iterators over one bucket |
+| `tests/unordered/nodes.cpp`, `tests/unordered/plugin.cpp` | `extract` and `merge`, and tables shared with a plugin |
 | `tests/unordered/nested.cpp` | Elements and allocators that use the table while it works on them |
 | `bench/unordered/bench.cpp`, `bench/unordered/run.py` | One timing, and the script that runs all of them |
 | `bench/unordered/sizes.cpp`, `bench/unordered/sizes.py` | The same for elements of different sizes, compared with Boost and with an older version of ours |
@@ -274,13 +318,27 @@ The tests check most of these after random operations, in `tests/unordered/inspe
 
 - Every block on the main list has at least one live element. That keeps iteration proportional to the number of elements.
 - Blocks with room are on a second list, and only the first of those may be empty.
-- `bucket_count()` is exactly the number of elements at which an undisturbed table grows, so that the standard's formula, `max_load_factor() * bucket_count()`, is right.
+- `bucket_count()` is exactly the number of elements at which an undisturbed table grows, so that the standard's formula, `max_load_factor() * bucket_count()`, is right. The bucket of a key follows from its home group and the last bits of its tag, or for number keys from its filter bit. So walking a bucket can skip most other keys in its groups without hashing them.
 - Equal keys should have equal hashes, but some programs call almost equal keys equal. The standard forbids that and promises nothing. libstdc++ keeps such keys apart only if it saves the hashes and compares them. It may not save those of a `noexcept` hash function, and among up to 20 elements it doesn't compare those of strings. Then it can take two such keys for one. We compare the hash as well, unless the key is a number or a string and both functions are the standard's (`keys_suffice`). Looking at `std::hash` alone isn't enough, because programs may specialise it for their own types.
 - Among up to 20 elements, a string of more than 128 characters is compared with every key and not hashed, table or not. Comparing mostly ends at the length or the first characters, but hashing reads all of them. libstdc++ does the same.
 - Without a table, `index_` has no memory and just counts the elements. The first insertion past `VIBES_MOST_WITHOUT_HASH` puts all of them in a table, which stays until the container is destroyed or assigned.
 - Erasures can lower that limit, so the table may be rebuilt or even grow while the formula says it can't. Iterators over one bucket must survive that. They go through the bucket in the order of the elements' addresses, and remember how buckets were numbered when they were made.
 - A pointer in the table also holds the element's number in its block, in its top 6 bits, which x86-64 doesn't use for addresses. The two together give the address of the block. So erasing changes the block without reading the element first, and elements need no room for the number. On other processors, the number is stored next to the pointer.
 - Erasing through an iterator must not throw. So the hash is stored with the element, unless the key is a plain number and hashing it can't throw.
+
+**`unordered_multiset` and `unordered_multimap`**
+
+- All elements are in one linked list, with equal keys side by side. The table points at the first element of each key, so an insertion takes one search however many equal keys there are.
+- A new element goes in front of those with its key, as in libstdc++. If there are none, it goes to the end of the list.
+- The pointer to the element before has a mark if the element is the first with its key. So a loop over equal keys never compares keys to find the end.
+- Memory comes in blocks, each larger than the one before, up to 32 KB. Places of erased elements are used again, but the blocks go back only with `clear()` or the container.
+- `rehash` walks the old table if there are many equal elements, and the list otherwise. For up to 256 groups it counts what it has put into each group. Reading tags as a whole right after writing one of them would make the CPU wait.
+- `==` walks both lists side by side as long as the order is the same. From the first difference on, it looks up each key.
+
+**Iterators over one bucket**
+
+- They look into the memory of the table and not at the container, so `swap` and moves need no work.
+- They are on lists, and a table that gets other memory tells those that follow it. A program that never calls `begin(n)` only looks at an empty pointer when a table gives up its old memory.
 
 **The table of `fast` and `fastfast`**
 
@@ -306,7 +364,7 @@ The tests check most of these after random operations, in `tests/unordered/inspe
 <summary>What is left to do</summary>
 
 - A comparison with a tree that orders its elements by hash.
-- `unordered_multiset` and `unordered_multimap`, and node handles for `unordered`.
+- Fast versions of `unordered_multiset` and `unordered_multimap`.
 - Looking up many keys in one call, so that the CPU can fetch several groups at once. This should help large tables most.
 - Huge pages for large tables. In a trial, asking for them made filling a table of 437,000 elements take 14 instead of 25 ms, because most of the time went to page faults.
 - `unordered` still has the older table. It could get the new one too.

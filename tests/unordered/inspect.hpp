@@ -52,6 +52,15 @@ struct inspect {
         CHECK(t.index_.state() == 0);
         std::size_t live = 0, open = 0;
         const typename T::block* before = nullptr;
+        if (t.arena_.alone()) { // Each element has memory of its own, without the rest of a block.
+            for (auto* b = t.arena_.first_; b; b = b->next) {
+                CHECK(b->live == 1 && b->prev == before);
+                ++live;
+                before = b;
+            }
+            CHECK(live == t.size() && t.arena_.last_ == before && !t.arena_.open_);
+            return;
+        }
         for (auto* b = t.arena_.first_; b; b = b->next) {
             CHECK(b->live && !(b->live & ~b->full) && b->prev == before && b->used() == b->live);
             open += b->live != b->full;

@@ -51,18 +51,18 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<algorithm>`: 148 names
 
-- Free names: ☐ `lexicographical_compare_three_way`, ☐ `ranges::adjacent_find`, ☐ `ranges::all_of`, ☐ `ranges::any_of`, ☐ `ranges::binary_search`, ☐ `ranges::binary_transform_result`, ☐ `ranges::clamp`, ☐ `ranges::copy`, ☐ `ranges::copy_backward`, ☐ `ranges::copy_backward_result`, ☐ `ranges::copy_if`, ☐ `ranges::copy_if_result`, ☐ `ranges::copy_n`, ☐ `ranges::copy_n_result`, ☐ `ranges::copy_result`, ☐ `ranges::count`, ☐ `ranges::count_if`, ☐ `ranges::equal`, ☐ `ranges::equal_range`, ☐ `ranges::fill`, ☐ `ranges::fill_n`, ☐ `ranges::find`, ☐ `ranges::find_end`, ☐ `ranges::find_first_of`, ☐ `ranges::find_if`, ☐ `ranges::find_if_not`, ☐ `ranges::for_each`, ☐ `ranges::for_each_n`, ☐ `ranges::for_each_n_result`, ☐ `ranges::for_each_result`, ☐ `ranges::generate`, ☐ `ranges::generate_n`, ☐ `ranges::includes`, ☐ `ranges::inplace_merge`, ☐ `ranges::is_heap`, ☐ `ranges::is_heap_until`, ☐ `ranges::is_partitioned`, ☐ `ranges::is_permutation`, ☐ `ranges::is_sorted`, ☐ `ranges::is_sorted_until`, ☐ `ranges::lexicographical_compare`, ☐ `ranges::lower_bound`, ☐ `ranges::make_heap`, ☐ `ranges::max`, ☐ `ranges::max_element`, ☐ `ranges::merge`, ☐ `ranges::merge_result`, ☐ `ranges::min`, ☐ `ranges::min_element`, ☐ `ranges::minmax`, ☐ `ranges::minmax_element`, ☐ `ranges::minmax_element_result`, ☐ `ranges::minmax_result`, ☐ `ranges::mismatch`, ☐ `ranges::mismatch_result`, ☐ `ranges::move`, ☐ `ranges::move_backward`, ☐ `ranges::move_backward_result`, ☐ `ranges::move_result`, ☐ `ranges::next_permutation`, ☐ `ranges::next_permutation_result`, ☐ `ranges::none_of`, ☐ `ranges::nth_element`, ☐ `ranges::partial_sort`, ☐ `ranges::partial_sort_copy`, ☐ `ranges::partial_sort_copy_result`, ☐ `ranges::partition`, ☐ `ranges::partition_copy`, ☐ `ranges::partition_copy_result`, ☐ `ranges::partition_point`, ☐ `ranges::pop_heap`, ☐ `ranges::prev_permutation`, ☐ `ranges::prev_permutation_result`, ☐ `ranges::push_heap`, ☐ `ranges::remove`, ☐ `ranges::remove_copy`, ☐ `ranges::remove_copy_if`, ☐ `ranges::remove_copy_if_result`, ☐ `ranges::remove_copy_result`, ☐ `ranges::remove_if`, ☐ `ranges::replace`, ☐ `ranges::replace_copy`, ☐ `ranges::replace_copy_if`, ☐ `ranges::replace_copy_if_result`, ☐ `ranges::replace_copy_result`, ☐ `ranges::replace_if`, ☐ `ranges::reverse`, ☐ `ranges::reverse_copy`, ☐ `ranges::reverse_copy_result`, ☐ `ranges::rotate`, ☐ `ranges::rotate_copy`, ☐ `ranges::rotate_copy_result`, ☐ `ranges::sample`, ☐ `ranges::search`, ☐ `ranges::search_n`, ☐ `ranges::set_difference`, ☐ `ranges::set_difference_result`, ☐ `ranges::set_intersection`, ☐ `ranges::set_intersection_result`, ☐ `ranges::set_symmetric_difference`, ☐ `ranges::set_symmetric_difference_result`, ☐ `ranges::set_union`, ☐ `ranges::set_union_result`, ☐ `ranges::shuffle`, ☐ `ranges::sort`, ☐ `ranges::sort_heap`, ☐ `ranges::stable_partition`, ☐ `ranges::stable_sort`, ☐ `ranges::swap_ranges`, ☐ `ranges::swap_ranges_result`, ☐ `ranges::transform`, ☐ `ranges::unary_transform_result`, ☐ `ranges::unique`, ☐ `ranges::unique_copy`, ☐ `ranges::unique_copy_result`, ☐ `ranges::upper_bound`, ☐ `shift_left`, ☐ `shift_right`
-- **ranges::in_found_result** (new): ☐ `(conversion)`, ☐ `found`, ☐ `in`
-- **ranges::in_fun_result** (new): ☐ `(conversion)`, ☐ `fun`, ☐ `in`
-- **ranges::in_in_out_result** (new): ☐ `(conversion)`, ☐ `in1`, ☐ `in2`, ☐ `out`
-- **ranges::in_in_result** (new): ☐ `(conversion)`, ☐ `in1`, ☐ `in2`
-- **ranges::in_out_out_result** (new): ☐ `(conversion)`, ☐ `in`, ☐ `out1`, ☐ `out2`
-- **ranges::in_out_result** (new): ☐ `(conversion)`, ☐ `in`, ☐ `out`
-- **ranges::min_max_result** (new): ☐ `(conversion)`, ☐ `max`, ☐ `min`
+- Free names: ☑ `lexicographical_compare_three_way`, ☑ `ranges::adjacent_find`, ☑ `ranges::all_of`, ☑ `ranges::any_of`, ☑ `ranges::binary_search`, ☑ `ranges::binary_transform_result`, ☑ `ranges::clamp`, ☑ `ranges::copy`, ☑ `ranges::copy_backward`, ☑ `ranges::copy_backward_result`, ☑ `ranges::copy_if`, ☑ `ranges::copy_if_result`, ☑ `ranges::copy_n`, ☑ `ranges::copy_n_result`, ☑ `ranges::copy_result`, ☑ `ranges::count`, ☑ `ranges::count_if`, ☑ `ranges::equal`, ☑ `ranges::equal_range`, ☑ `ranges::fill`, ☑ `ranges::fill_n`, ☑ `ranges::find`, ☑ `ranges::find_end`, ☑ `ranges::find_first_of`, ☑ `ranges::find_if`, ☑ `ranges::find_if_not`, ☑ `ranges::for_each`, ☑ `ranges::for_each_n`, ☑ `ranges::for_each_n_result`, ☑ `ranges::for_each_result`, ☑ `ranges::generate`, ☑ `ranges::generate_n`, ☑ `ranges::includes`, ☑ `ranges::inplace_merge`, ☑ `ranges::is_heap`, ☑ `ranges::is_heap_until`, ☑ `ranges::is_partitioned`, ☑ `ranges::is_permutation`, ☑ `ranges::is_sorted`, ☑ `ranges::is_sorted_until`, ☑ `ranges::lexicographical_compare`, ☑ `ranges::lower_bound`, ☑ `ranges::make_heap`, ☑ `ranges::max`, ☑ `ranges::max_element`, ☑ `ranges::merge`, ☑ `ranges::merge_result`, ☑ `ranges::min`, ☑ `ranges::min_element`, ☑ `ranges::minmax`, ☑ `ranges::minmax_element`, ☑ `ranges::minmax_element_result`, ☑ `ranges::minmax_result`, ☑ `ranges::mismatch`, ☑ `ranges::mismatch_result`, ☑ `ranges::move`, ☑ `ranges::move_backward`, ☑ `ranges::move_backward_result`, ☑ `ranges::move_result`, ☑ `ranges::next_permutation`, ☑ `ranges::next_permutation_result`, ☑ `ranges::none_of`, ☑ `ranges::nth_element`, ☑ `ranges::partial_sort`, ☑ `ranges::partial_sort_copy`, ☑ `ranges::partial_sort_copy_result`, ☑ `ranges::partition`, ☑ `ranges::partition_copy`, ☑ `ranges::partition_copy_result`, ☑ `ranges::partition_point`, ☑ `ranges::pop_heap`, ☑ `ranges::prev_permutation`, ☑ `ranges::prev_permutation_result`, ☑ `ranges::push_heap`, ☑ `ranges::remove`, ☑ `ranges::remove_copy`, ☑ `ranges::remove_copy_if`, ☑ `ranges::remove_copy_if_result`, ☑ `ranges::remove_copy_result`, ☑ `ranges::remove_if`, ☑ `ranges::replace`, ☑ `ranges::replace_copy`, ☑ `ranges::replace_copy_if`, ☑ `ranges::replace_copy_if_result`, ☑ `ranges::replace_copy_result`, ☑ `ranges::replace_if`, ☑ `ranges::reverse`, ☑ `ranges::reverse_copy`, ☑ `ranges::reverse_copy_result`, ☑ `ranges::rotate`, ☑ `ranges::rotate_copy`, ☑ `ranges::rotate_copy_result`, ☑ `ranges::sample`, ☑ `ranges::search`, ☑ `ranges::search_n`, ☑ `ranges::set_difference`, ☑ `ranges::set_difference_result`, ☑ `ranges::set_intersection`, ☑ `ranges::set_intersection_result`, ☑ `ranges::set_symmetric_difference`, ☑ `ranges::set_symmetric_difference_result`, ☑ `ranges::set_union`, ☑ `ranges::set_union_result`, ☑ `ranges::shuffle`, ☑ `ranges::sort`, ☑ `ranges::sort_heap`, ☑ `ranges::stable_partition`, ☑ `ranges::stable_sort`, ☑ `ranges::swap_ranges`, ☑ `ranges::swap_ranges_result`, ☑ `ranges::transform`, ☑ `ranges::unary_transform_result`, ☑ `ranges::unique`, ☑ `ranges::unique_copy`, ☑ `ranges::unique_copy_result`, ☑ `ranges::upper_bound`, ☑ `shift_left`, ☑ `shift_right`
+- **ranges::in_found_result** (new): ☑ `(conversion)`, ☑ `found`, ☑ `in`
+- **ranges::in_fun_result** (new): ☑ `(conversion)`, ☑ `fun`, ☑ `in`
+- **ranges::in_in_out_result** (new): ☑ `(conversion)`, ☑ `in1`, ☑ `in2`, ☑ `out`
+- **ranges::in_in_result** (new): ☑ `(conversion)`, ☑ `in1`, ☑ `in2`
+- **ranges::in_out_out_result** (new): ☑ `(conversion)`, ☑ `in`, ☑ `out1`, ☑ `out2`
+- **ranges::in_out_result** (new): ☑ `(conversion)`, ☑ `in`, ☑ `out`
+- **ranges::min_max_result** (new): ☑ `(conversion)`, ☑ `max`, ☑ `min`
 
 ### `<numeric>`: 1 name
 
-- Free names: ☐ `midpoint`
+- Free names: ☑ `midpoint`
 
 ### `<vector>`: 3 names
 
@@ -84,15 +84,15 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<map>`: 4 names
 
-- Free names: ☐ `erase_if`, ☐ `operator<=>`
-- **map**: ☐ `contains`
-- **multimap**: ☐ `contains`
+- Free names: ☑ `erase_if`, ☑ `operator<=>`
+- **map**: ☑ `contains`
+- **multimap**: ☑ `contains`
 
 ### `<set>`: 4 names
 
-- Free names: ☐ `erase_if`, ☐ `operator<=>`
-- **multiset**: ☐ `contains`
-- **set**: ☐ `contains`
+- Free names: ☑ `erase_if`, ☑ `operator<=>`
+- **multiset**: ☑ `contains`
+- **set**: ☑ `contains`
 
 ### `<queue>`: 1 name
 
@@ -108,15 +108,15 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<unordered_map>`: 3 names
 
-- Free names: ☐ `erase_if`
-- **unordered_map**: ☐ `contains`
-- **unordered_multimap**: ☐ `contains`
+- Free names: ☑ `erase_if`
+- **unordered_map**: ☑ `contains`
+- **unordered_multimap**: ☑ `contains`
 
 ### `<unordered_set>`: 3 names
 
-- Free names: ☐ `erase_if`
-- **unordered_multiset**: ☐ `contains`
-- **unordered_set**: ☐ `contains`
+- Free names: ☑ `erase_if`
+- **unordered_multiset**: ☑ `contains`
+- **unordered_set**: ☑ `contains`
 
 ## Names decided per component
 
