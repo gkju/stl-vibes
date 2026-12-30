@@ -555,7 +555,12 @@ public:
                                          std::conditional_t<remembers, Key, const Key&&>>;
     using difference_type = std::ptrdiff_t;
     using iterator_concept = std::bidirectional_iterator_tag;
+#if defined(_LIBCPP_VERSION) && !defined(__cpp_lib_ranges_zip)
+    // The std::reverse_iterator of libc++ asks for this tag or the concept, which some maps only meet from C++23.
+    using iterator_category = std::conditional_t<is_map, std::bidirectional_iterator_tag, std::input_iterator_tag>;
+#else
     using iterator_category = std::input_iterator_tag; // Older algorithms expect real references from the others.
+#endif
     struct pointer {
         reference value;
         std::remove_reference_t<reference>* operator->() noexcept { return std::addressof(value); }
