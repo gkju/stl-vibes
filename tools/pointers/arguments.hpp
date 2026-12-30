@@ -77,3 +77,15 @@ inline std::vector<std::string> with_standard(std::vector<std::string> args, llv
     if (type != types::TY_INVALID && types::isCXX(type)) args.insert(args.begin() + 1, "-std=gnu++20");
     return args;
 }
+
+// The standard of the switched program. Our headers need C++20.
+inline std::string switched_standard(const std::vector<std::string>& args) {
+    std::string s;
+    for (const auto& a : args) if (a.starts_with("-std=")) s = a.substr(5);
+    return s.find("++2") != s.npos ? s : s.empty() || s.starts_with("gnu") ? "gnu++20" : "c++20";
+}
+// Reads C++ as that, because code that is only there as C++20 may keep pointers too.
+inline std::vector<std::string> as_switched(std::vector<std::string> args) {
+    if (std::any_of(args.begin(), args.end(), [](llvm::StringRef a) { return (a.starts_with("-std=") || a.starts_with("--std=")) && a.contains("++"); })) add(args, {"-std=" + switched_standard(args)});
+    return args;
+}

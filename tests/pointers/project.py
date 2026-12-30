@@ -209,6 +209,19 @@ def same_name_twice(tmp):
     s.expect("keeps it", s.run() != 0 and "part (test 2)" in s.output)
 
 
+def rejected_by_clang(tmp):
+    """GCC takes a vector of an incomplete type as C++20, and Clang does not."""
+    if "clang" in by_name:
+        return
+    text = FILES["main.cpp"].replace("int main", "#include <vector>\nstruct part;\nstruct shape { std::vector<part> parts = {}; };\nstruct part { int id; };\nint main")
+    s = small(tmp, "rejected", **{"main.cpp": text})
+    s.expect("fails", s.run() == 0)
+    s.expect("gives up on a file that only GCC accepts", "vibes::fastmap<" in s.text("names.hpp") and "cannot compile" not in s.output and "not fully checked" not in s.output)
+    s = small(tmp, "newer_code", **{"main.cpp": text.replace("return", "#if __cplusplus > 201703L\n    std::string& first = n.all[0]; n.all[99]; first = \"\";\n    n.all.erase(99);\n#endif\n    return")})
+    s.expect("fails with code for C++20", s.run() == 0)
+    s.expect("misses code that is only there as C++20", "vibes::fastmap<" not in s.text("names.hpp"))
+
+
 def edited_afterwards(tmp):
     s = small(tmp, "edited")
     s.expect("fails", s.run() == 0)
@@ -419,7 +432,7 @@ def profile(tmp):
     profile_does_not_pay_off(tmp)
 
 
-tests = [profile, plain, windows_lines, stable_only, one_file_does_not_build, fast_does_not_build, nothing_builds, a_test_fails, tests_fail_before, all_tests_hang, no_test_passes, fails_once, skipped_before, fails_in_another_way, same_name_twice, edited_afterwards, interrupted, stopped, first_stop_is_lost, cmake_fails_afterwards, not_committed, without_cmake, back_with_git, some_cannot_be_written, folder_deleted, folder_in_use, compiled_files]
+tests = [profile, plain, windows_lines, stable_only, one_file_does_not_build, fast_does_not_build, nothing_builds, a_test_fails, tests_fail_before, all_tests_hang, no_test_passes, fails_once, skipped_before, fails_in_another_way, same_name_twice, rejected_by_clang, edited_afterwards, interrupted, stopped, first_stop_is_lost, cmake_fails_afterwards, not_committed, without_cmake, back_with_git, some_cannot_be_written, folder_deleted, folder_in_use, compiled_files]
 with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(cpu_count()) as pool:
     list(pool.map(lambda t: t(Path(tmp).resolve()), tests))
 print("\n".join(wrong) or f"All {len(tests)} projects end up as expected.")

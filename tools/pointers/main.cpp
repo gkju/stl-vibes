@@ -2,6 +2,7 @@
 // whether it relies on elements staying where they are. See README.md.
 #include "arguments.hpp"
 #include "collect.hpp"
+#include "header.hpp"
 #include "link.hpp"
 #include "rewrite.hpp"
 
@@ -231,6 +232,44 @@ std::string full(const std::string& path, const std::string& from = "") {
     return p.str().str();
 }
 
+struct reading {
+    std::unique_ptr<facts> found = std::make_unique<facts>();
+    replaced_header header; // Used for it.
+    unsigned errors = 0;
+    std::string said, vector;
+
+    reading(const CompilationDatabase& commands, const std::string& file, const options& opts, bool switched, replaced_header h = {}) : header(std::move(h)) {
+        ClangTool tool(commands, file, std::make_shared<clang::PCHContainerOperations>(), llvm::vfs::createPhysicalFileSystem());
+        tool.appendArgumentsAdjuster([switched](const CommandLineArguments& args, llvm::StringRef f) {
+            auto r = with_standard(for_clang(args), f);
+            return switched ? as_switched(std::move(r)) : r;
+        });
+        // Without -fno-caret-diagnostics, Clang also prints how many errors there are.
+        tool.appendArgumentsAdjuster(getInsertArgumentAdjuster({"-w", "-Wno-error", "-ferror-limit=5", "-fno-caret-diagnostics", "-resource-dir", CLANG_RESOURCE_DIR}, ArgumentInsertPosition::END));
+        header.use(tool);
+        llvm::raw_string_ostream out(said);
+#if LLVM_VERSION_MAJOR >= 21
+        clang::DiagnosticOptions how;
+        errors_with_header diagnostics(out, how, vector);
+#else
+        errors_with_header diagnostics(out, new clang::DiagnosticOptions, vector);
+#endif
+        tool.setDiagnosticConsumer(&diagnostics);
+        tool.setPrintErrorMessage(false);
+        const int failed = tool.run(collector(*found, opts).get());
+        errors = std::max(diagnostics.getNumErrors(), failed ? 1u : 0u);
+    }
+};
+
+reading read(const CompilationDatabase& commands, const std::string& file, const options& opts, bool switched) {
+    reading r(commands, file, opts, switched);
+    if (r.vector.empty()) return r;
+    auto h = replaced_header::vector(r.vector);
+    if (!h) return r;
+    reading other(commands, file, opts, switched, std::move(h));
+    return other.errors < r.errors ? std::move(other) : std::move(r);
+}
+
 } // namespace
 
 int main(int argc, const char** argv) {
@@ -267,17 +306,16 @@ int main(int argc, const char** argv) {
     facts all;
     std::vector<std::unique_ptr<facts>> done(files.size());
     std::vector<std::set<std::string>> reads(files.size());
+    std::map<std::string, replaced_header> headers;
     std::size_t next = 0;
     std::mutex lock;
     std::atomic<int> failed = 0;
     const unsigned threads_wanted = jobs ? jobs.getValue() : std::max(1u, std::thread::hardware_concurrency());
     {
         const auto work = [&](std::size_t i) {
-            auto one = std::make_unique<facts>();
-            ClangTool tool(*commands, files[i], std::make_shared<clang::PCHContainerOperations>(), llvm::vfs::createPhysicalFileSystem());
-            tool.appendArgumentsAdjuster([](const CommandLineArguments& args, llvm::StringRef file) { return with_standard(for_clang(args), file); });
-            tool.appendArgumentsAdjuster(getInsertArgumentAdjuster({"-w", "-Wno-error", "-ferror-limit=5", "-resource-dir", CLANG_RESOURCE_DIR}, ArgumentInsertPosition::END));
-            if (tool.run(collector(*one, opts).get())) {
+            auto r = read(*commands, files[i], opts, change);
+            auto one = std::move(r.found);
+            if (r.errors) {
                 ++failed;
                 llvm::StringRef name = files[i];
                 if (!opts.root.empty() && name.starts_with(opts.root)) name = name.drop_front(opts.root.size());
@@ -286,6 +324,8 @@ int main(int argc, const char** argv) {
             for (const auto& [k, s] : one->sites) reads[i].insert(one->text[s.file]);
             for (const auto& e : one->algorithms) reads[i].insert(one->text[e.file]);
             const std::lock_guard hold(lock);
+            if (r.errors) llvm::errs() << r.said << "Error while processing " << files[i] << ".\n";
+            if (r.header) headers[files[i]] = std::move(r.header);
             done[i] = std::move(one);
             for (; next < done.size() && done[next]; ++next) {
                 merge(all, *done[next]);
@@ -303,7 +343,7 @@ int main(int argc, const char** argv) {
         std::vector<std::string> kept;
         for (const auto& f : leave) kept.push_back(full(f, opts.root));
         if (!build.empty() && full(build) + "/" != opts.root) kept.push_back(full(build)); // Generated files.
-        rewrite_options how{full(vibes), opts.root, std::move(kept), {accept.begin(), accept.end()}, stable_only, stable_in_std, pick, tuned, {}, threads_wanted};
+        rewrite_options how{full(vibes), opts.root, std::move(kept), {accept.begin(), accept.end()}, stable_only, stable_in_std, pick, tuned, {}, std::move(headers), threads_wanted};
         if (!measured.empty() && !picks(measured, how.measured)) return 2;
         if (!llvm::sys::fs::exists(how.vibes + "/vibes/fastset.hpp")) {
             llvm::errs() << "No vibes/fastset.hpp in " << how.vibes << ". Give its folder with --vibes.\n";
