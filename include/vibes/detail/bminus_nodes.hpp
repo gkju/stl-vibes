@@ -659,12 +659,15 @@ struct raw_block {
     template<class A>
     using rebound = typename std::allocator_traits<A>::template rebind_alloc<unit>;
 
+    static constexpr std::size_t units_for(std::size_t bytes) noexcept {
+        const std::size_t slack = Align > sizeof(unit) ? Align - sizeof(unit) : 0;
+        return (bytes + slack + sizeof(unit) - 1) / sizeof(unit);
+    }
     template<class A>
     static raw_block allocate(const A& alloc, std::size_t bytes) {
         rebound<A> a(alloc);
-        const std::size_t slack = Align > sizeof(unit) ? Align - sizeof(unit) : 0;
         raw_block b;
-        b.units = (bytes + slack + sizeof(unit) - 1) / sizeof(unit);
+        b.units = units_for(bytes);
         b.start = std::to_address(std::allocator_traits<rebound<A>>::allocate(a, b.units));
         return b;
     }

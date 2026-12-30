@@ -9,12 +9,10 @@ namespace vibes::detail {
 class bit_tree {
     using word = std::uint64_t;
     static constexpr int most = 7;
-    using block = bminus::raw_block<64>;
 
     word* level_[most] = {};
     int levels_ = 0;
     std::size_t places_ = 0;
-    block block_;
 
     static std::size_t words(std::size_t bits) noexcept { return (bits + 63) / 64; }
 
@@ -27,14 +25,7 @@ public:
         for (std::size_t n = words(places); ; n = words(n)) { total += n; if (n <= 1) break; }
         return total * sizeof(word);
     }
-    // All bits are 0 afterwards. The tree held no memory before.
-    template<class A>
-    void allocate(const A& alloc, std::size_t places) {
-        const block b = block::allocate(alloc, bytes_for(places));
-        use(b.aligned(), places);
-        block_ = b;
-    }
-    // The same in memory that the caller gives back, after release().
+    // All bits are 0 afterwards. The memory stays the caller's.
     [[gnu::always_inline]] void use(std::byte* memory, std::size_t places) noexcept {
         word* at = reinterpret_cast<word*>(memory);
         std::uninitialized_fill_n(at, bytes_for(places) / sizeof(word), word{0});
@@ -46,17 +37,20 @@ public:
             if (n <= 1) break;
         }
     }
+    // Every bit at once, as f(place) says. All are 0 before.
+    template<class F>
+    void set_each(F f) noexcept {
+        for (std::size_t i = 0; i < places_; ) {
+            const std::size_t w = i / 64, end = std::min(places_, i + 64);
+            word bits = 0;
+            for (unsigned b = 0; i < end; ++i, ++b) bits |= word{f(i)} << b;
+            level_[0][w] = bits;
+        }
+        for (int l = 1; l < levels_; ++l)
+            for (std::size_t i = 0, n = words_at(l - 1); i < n; ++i) level_[l][i / 64] |= word{level_[l - 1][i] != 0} << (i % 64);
+    }
     // The same bits as a tree of the same size.
     void set_as(const bit_tree& o) noexcept { std::memcpy(level_[0], o.level_[0], bytes_for(places_)); }
-    // The same for trees of up to 64 places.
-    void set_first(const bit_tree& o) noexcept { *level_[0] = *o.level_[0]; }
-    template<class A>
-    void release(const A& alloc) noexcept {
-        block_.deallocate(alloc);
-        *this = bit_tree();
-    }
-    std::size_t bytes() const noexcept { return block_.units * sizeof(block::unit); }
-
     bool test(std::size_t i) const noexcept { return level_[0][i / 64] >> (i % 64) & 1; }
     word low_word(std::size_t w) const noexcept { return level_[0][w]; }
     // Both return whether the bit changed.
@@ -117,6 +111,26 @@ private:
         std::size_t n = words(places_);
         while (l--) n = words(n);
         return n;
+    }
+};
+
+// One that has its own memory.
+class bit_tree_with_memory : public bit_tree {
+    using block = bminus::raw_block<64>;
+    block block_;
+
+public:
+    // The tree held no memory before.
+    template<class A>
+    void allocate(const A& alloc, std::size_t places) {
+        const block b = block::allocate(alloc, bytes_for(places));
+        use(b.aligned(), places);
+        block_ = b;
+    }
+    template<class A>
+    void release(const A& alloc) noexcept {
+        block_.deallocate(alloc);
+        *this = bit_tree_with_memory();
     }
 };
 
