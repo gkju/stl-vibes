@@ -1266,6 +1266,65 @@ void failed_steps() {
     CHECK(failures == 39);
 }
 
+// Iterators keep texts of up to 15 characters in themselves, and longer ones in memory of their own.
+struct own_text_equal { // Not known to the library, so it has to be asked, with a std::string.
+    bool operator()(const std::string& a, const std::string& b) const { return a == b; }
+};
+template<class Equal>
+void kept_texts() {
+    using set = vibes::fast_unordered_set<std::string, std::hash<std::string>, Equal>;
+    using iterator = typename set::iterator;
+    std::vector<std::string> texts{"", std::string(3, '\0'), std::string("a\0b", 3)};
+    for (const std::size_t n : {1, 2, 7, 8, 14, 15, 16, 17, 31, 32, 33, 100, 5000})
+        for (const char c : {'a', 'b'}) texts.push_back(std::string(n - 1, 'x') + c);
+    set s(texts.begin(), texts.end());
+    const std::size_t all = s.size();
+    CHECK(all == texts.size());
+
+    std::vector<iterator> held;
+    for (const auto& a : texts) for (const auto& b : texts) { // Every length after every other.
+        iterator i = s.find(a);
+        const iterator first = i;
+        CHECK(*i == a && i.key() == a && i->size() == a.size() && std::addressof(i.key()) == std::addressof(i.key()));
+        i = s.find(b);
+        CHECK(*i == b && i.key() == b && first.key() == a && (first == i) == (a == b));
+        iterator other(first);
+        std::swap(i, other);
+        CHECK(i.key() == a && other.key() == b);
+        const iterator taken(std::move(other));
+        CHECK(taken.key() == b && *taken == b);
+        other = i;
+        other = *std::addressof(other);
+        CHECK(other == first && other.key() == a);
+        held.push_back(taken);
+    }
+    std::size_t steps = 0;
+    std::set<std::string> seen;
+    for (auto i = s.begin(); i != s.end(); ++steps) {
+        CHECK(i.key() == *i && seen.insert(*i).second);
+        const auto old = i++;
+        CHECK(old.key() == *old && seen.contains(*old) && std::next(old) == i);
+    }
+    CHECK(steps == all);
+
+    // The table grows, so all of them search for their texts.
+    for (int i = 0; i < 3000; ++i) s.insert("number " + std::to_string(i));
+    for (std::size_t i = 0; i < held.size(); ++i) {
+        const std::string& b = texts[i % texts.size()];
+        CHECK(held[i] == s.find(b) && *held[i] == b && held[i].key() == b);
+    }
+    // Erased, a set's iterator shows its own copy.
+    for (const auto& a : texts) CHECK(s.erase(a) == 1);
+    for (std::size_t i = 0; i < held.size(); ++i) {
+        const std::string& b = texts[i % texts.size()];
+        const iterator copy = held[i];
+        CHECK(held[i] != s.end() && *held[i] == b && held[i]->size() == b.size() && held[i].key() == b && *copy == b);
+        CHECK(std::addressof(*held[i]) == std::addressof(held[i].key()) && std::addressof(*copy) != std::addressof(*held[i]));
+        CHECK(!s.contains(*held[i]));
+    }
+    for (auto& i : held) if (++i != s.end()) CHECK(i.key() == *i);
+}
+
 // The returned iterator copies the key. If that throws, nothing has been added or erased, as in std.
 struct rationed {
     int value;
@@ -1472,6 +1531,8 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     texts<vibes::fastfast_unordered_map<std::wstring, roomy>>();
     failed_steps();
     failed_iterators();
+    kept_texts<std::equal_to<std::string>>();
+    kept_texts<own_text_equal>();
     single_numbers<vibes::unordered_map<std::uint32_t, int>>();
     single_numbers<vibes::unordered_map<std::uint64_t, long>>();
     loops_over_holes<vibes::fast_unordered_set<int>>([](int i) { return i; });
