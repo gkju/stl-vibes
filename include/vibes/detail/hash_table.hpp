@@ -327,6 +327,32 @@ protected:
 #endif
         return n;
     }
+    // Writes a lone group from its start. What the group held before doesn't matter. The tags go in at the end, see fill_group().
+    class lone_writer {
+        tags* tags_;
+        Cell* cells_;
+        std::uint64_t first_ = 0, second_ = 0;
+        int n_ = 0;
+
+    public:
+        explicit lone_writer(const tag_groups& to) noexcept : tags_(to.tags_), cells_(to.cells_) {}
+        static constexpr bool needs_hash = true;
+        template<class Key>
+        [[gnu::always_inline]] void put(std::uint64_t h, const Key&, Cell value) noexcept {
+            const std::uint64_t tag = std::uint64_t{probe(h).tag} << n_ % 8 * 8;
+            (n_ < 8 ? first_ : second_) |= tag;
+            cells_[n_++] = value;
+        }
+        [[gnu::always_inline]] void finish() noexcept {
+#if VIBES_HASH_AVX512 || VIBES_HASH_SSE2
+            _mm_store_si128(reinterpret_cast<__m128i*>(tags_), _mm_set_epi64x(static_cast<long long>(second_), static_cast<long long>(first_)));
+#else
+            tags t{};
+            for (int i = 0; i < n_; ++i) t.tag[i] = static_cast<std::uint8_t>((i < 8 ? first_ : second_) >> i % 8 * 8);
+            tags_[0] = t;
+#endif
+        }
+    };
     // A group as in another table, with to(cell) for each cell.
     template<class To>
     void copy_group(std::size_t g, const tag_groups& o, To to) noexcept {
@@ -481,6 +507,20 @@ protected:
         ::new (static_cast<void*>(at.key + i)) Key(k);
         at.marks = marks | (marks + 1);
     }
+    // Writes a lone group from its start. What the group held before doesn't matter.
+    class lone_writer {
+        group& to_;
+        std::size_t n_ = 0;
+
+    public:
+        explicit lone_writer(const key_groups& to) noexcept : to_(to.groups_[0]) {}
+        static constexpr bool needs_hash = false;
+        [[gnu::always_inline]] void put(std::uint64_t, const Key& k, Cell value) noexcept {
+            ::new (static_cast<void*>(to_.key + n_)) Key(k);
+            reinterpret_cast<Cell*>(to_.bytes)[n_++] = value;
+        }
+        [[gnu::always_inline]] void finish() noexcept { to_.marks = static_cast<word>((word{1} << n_) - 1); }
+    };
     // A group as in another table, with to(cell) for each cell.
     template<class To>
     void copy_group(std::size_t g, const key_groups& o, To to) noexcept {
@@ -687,6 +727,13 @@ public:
         if (!this->passed(g, h)) [[likely]] return decltype(this->cell_in(g, 0))(nullptr);
         return seek_on(g, h, k, k);
     }
+    // The position of a plain key that is here.
+    template<class Key>
+    std::size_t find_apart(std::uint64_t h, const Key& k) const noexcept {
+        const std::size_t g = home(h);
+        if (const unsigned m = this->matches_apart(g, k)) [[likely]] return g << shift | static_cast<std::size_t>(std::countr_zero(m));
+        return find(h, k, k);
+    }
     // In a table with one group, a plain key needs no hash.
     template<class Key>
     [[gnu::always_inline]] auto seek_lone(const Key& k) const noexcept { return this->seek_in(0, 0, k, k); }
@@ -712,6 +759,7 @@ public:
             g = (g + ++step) & mask_;
         }
     }
+    using typename Groups::lone_writer;
     // Fills a small table that is still empty. Counting what each group has avoids reading tags or marks
     // that were written just before, which makes the CPU wait.
     class newcomers {
@@ -720,7 +768,7 @@ public:
         explicit newcomers(table& to) noexcept : to_(to) { std::memset(count_, 0, to.groups()); }
         newcomers(const newcomers&) = delete;
         template<class Key, class Cell>
-        void place(std::uint64_t h, const Key& k, Cell value) noexcept {
+        [[gnu::always_inline]] void place(std::uint64_t h, const Key& k, Cell value) noexcept {
             const probe p(h);
             std::size_t g = to_.home(h);
             for (std::size_t step = 0; count_[g] == width; g = (g + ++step) & to_.mask_) to_.set_overflow(g, p);

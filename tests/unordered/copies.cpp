@@ -34,6 +34,24 @@ void operator delete(void* p, std::size_t) noexcept { give(p); }
 void operator delete[](void* p, std::size_t) noexcept { give(p); }
 
 using vibes::detail::hashing::inspect;
+template<class C> inline constexpr bool equal_keys = false; // Whether it takes them.
+template<class... A> inline constexpr bool equal_keys<vibes::unordered_multiset<A...>> = true;
+template<class... A> inline constexpr bool equal_keys<vibes::unordered_multimap<A...>> = true;
+template<class C> const typename C::key_type& key_of(const typename C::value_type& v) {
+    if constexpr (requires { typename C::mapped_type; }) return v.first; else return v;
+}
+template<class C> void check(const C& c) {
+    if constexpr (!equal_keys<C>) inspect::check(c);
+    else {
+        std::size_t n = 0;
+        for (auto at = c.begin(); at != c.end();) { // Equal ones side by side, and the table knows the first.
+            const auto [first, last] = c.equal_range(key_of<C>(*at));
+            CHECK(first == at && first != last);
+            for (; at != last; ++at, ++n) CHECK(c.key_eq()(key_of<C>(*first), key_of<C>(*at)));
+        }
+        CHECK(n == c.size() && c.load_factor() <= 1);
+    }
+}
 std::mt19937 rng(17);
 std::size_t below(std::size_t n) { return rng() % n; }
 
@@ -77,21 +95,19 @@ template<class C> C some(std::size_t n) {
     C c;
     if (below(4) == 0) c.reserve(below(200));
     const std::size_t more = below(3) ? 0 : below(100);
-    const int range = 40 + static_cast<int>(3 * (n + more));
+    const int range = equal_keys<C> ? static_cast<int>((n + more) / (1 + below(5)) + 1) : 40 + static_cast<int>(3 * (n + more));
     while (c.size() < n + more) add(c, static_cast<int>(below(static_cast<std::size_t>(range))));
     if (below(2)) while (c.size() > n) c.erase(c.begin());
     else for (int i = 0; c.size() > n; ++i) c.erase(make<K>(i));
     return c;
 }
 template<class C> void same(const C& a, const C& b) {
-    inspect::check(a);
-    inspect::check(b);
+    check(a);
+    check(b);
     CHECK(a.size() == b.size() && a == b);
     for (const auto& v : a) {
-        const typename C::key_type* k;
-        if constexpr (requires { typename C::mapped_type; }) k = &v.first; else k = &v;
-        const auto at = b.find(*k);
-        CHECK(at != b.end() && *at == v && std::addressof(*at) != std::addressof(v));
+        const auto at = b.find(key_of<C>(v));
+        CHECK(at != b.end() && (equal_keys<C> || *at == v) && std::addressof(*at) != std::addressof(v));
     }
     CHECK(std::equal(a.begin(), a.end(), b.begin(), b.end())); // In the same order.
 }
@@ -104,7 +120,7 @@ template<class C> void change(C& c) {
         else c.erase(make<K>(k)), now[k] = false;
     }
     for (const auto& [k, here] : now) CHECK(c.contains(make<K>(k)) == here);
-    inspect::check(c);
+    check(c);
 }
 
 template<class C> void copies() {
@@ -126,7 +142,7 @@ template<class C> void copies() {
         b = a;
         same(a, b);
         a.clear();
-        inspect::check(a);
+        check(a);
         {
             const long now = in_use;
             const C none(a);
@@ -159,26 +175,26 @@ template<class C> void copies() {
                 else { C c(a); allocations_left = -1; b.swap(c); }
             } catch (const std::bad_alloc&) { done = false; }
             allocations_left = -1;
-            inspect::check(b);
+            check(b);
             if (done) same(a, b);
             change(b);
             if (done) break;
         }
-        inspect::check(a);
+        check(a);
     }
     CHECK(in_use == before);
 }
 
 // Elements that refer to something else are made again and not assigned.
-void references() {
+template<template<class...> class Set> void references() {
     using pair = std::pair<int&, int>;
     struct hash { std::size_t operator()(const pair& p) const noexcept { return static_cast<std::size_t>(p.second); } };
     struct equal { bool operator()(const pair& a, const pair& b) const noexcept { return a.second == b.second; } };
     int x[8] = {0, 1, 2, 3, 4, 5, 6, 7};
-    vibes::unordered_set<pair, hash, equal> a, b;
+    Set<pair, hash, equal> a, b;
     for (int i = 0; i < 4; ++i) a.emplace(x[i], i), b.emplace(x[i + 4], i);
     b = a;
-    inspect::check(b);
+    check(b);
     for (int i = 0; i < 8; ++i) CHECK(x[i] == i);
     for (int i = 0; i < 4; ++i) CHECK(&b.find(pair(x[7], i))->first == &x[i]);
 }
@@ -206,9 +222,9 @@ struct numbered {
     }
     friend bool operator==(const numbered&, const numbered&) = default;
 };
-template<bool Goes> void allocators() {
+template<template<class...> class Set, bool Goes> void allocators() {
     const long before = in_use;
-    using C = vibes::unordered_set<int, std::hash<int>, std::equal_to<int>, numbered<int, Goes>>;
+    using C = Set<int, std::hash<int>, std::equal_to<int>, numbered<int, Goes>>;
     for (int round = 0; round < 400; ++round) {
         C a(numbered<int, Goes>(1)), b(numbered<int, Goes>(static_cast<int>(below(2)) + 1));
         for (std::size_t i = below(80); i; --i) a.insert(static_cast<int>(below(200)));
@@ -229,18 +245,31 @@ int main() {
     copies<vibes::unordered_set<int>>();
     copies<vibes::unordered_map<long long, int>>();
     copies<vibes::unordered_set<int, crowded>>();
-    references();
+    references<vibes::unordered_set>();
 #elif VIBES_TEST_PART == 1
     using str = std::string;
     copies<vibes::unordered_set<str>>();
     copies<vibes::unordered_map<str, str>>();
     copies<vibes::unordered_set<str, crowded>>();
+#elif VIBES_TEST_PART == 3
+    using str = std::string;
+    copies<vibes::unordered_multiset<int>>();
+    copies<vibes::unordered_multimap<long long, int>>();
+    copies<vibes::unordered_multiset<int, crowded>>();
+    copies<vibes::unordered_multiset<str>>();
+    copies<vibes::unordered_multimap<int, str>>();
+    copies<vibes::unordered_multimap<str, int, crowded>>();
+    copies<vibes::unordered_multiset<std::vector<int>, of_vector>>();
+    copies<vibes::unordered_multiset<own, of_own>>();
+    references<vibes::unordered_multiset>();
+    allocators<vibes::unordered_multiset, false>();
+    allocators<vibes::unordered_multiset, true>();
 #else
     copies<vibes::unordered_set<std::pair<int, int>, of_pair>>();
     copies<vibes::unordered_set<std::vector<int>, of_vector>>();
     copies<vibes::unordered_set<own, of_own>>();
-    allocators<false>();
-    allocators<true>();
+    allocators<vibes::unordered_set, false>();
+    allocators<vibes::unordered_set, true>();
 #endif
     std::puts("ok");
 }

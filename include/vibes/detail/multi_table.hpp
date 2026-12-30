@@ -56,9 +56,8 @@ class multi_pool {
     [[gnu::noinline]] void grow(const A& alloc, std::size_t n) {
         if (!newest_) if (const void* c = nodes::wanted_code<Nodes>()) [[unlikely]] be_alone(c);
         if (alone()) [[unlikely]] return put_back(code<A>()->add(alloc));
-        // Not members, because MSVC computes those at once, and an element can still be incomplete then.
-        constexpr std::size_t align = std::max(alignof(Element), std::size_t{16}), most = std::max<std::size_t>(1, 32 * 1024 / sizeof(Element));
-        n = std::min(n, most);
+        constexpr std::size_t align = std::max(alignof(Element), std::size_t{16});
+        n = std::min(n, most());
         void* const b = hashing::allocate(alloc, align + n * sizeof(Element), align);
         while (fresh_ != end_) put_back(fresh()); // The allocator has used the container.
         ::new (b) void*(newest_);
@@ -66,6 +65,9 @@ class multi_pool {
         fresh_ = static_cast<std::byte*>(b) + align;
         end_ = fresh_ + n * sizeof(Element);
     }
+    // Functions, because MSVC computes constants at once, and an element can still be incomplete then.
+    static constexpr std::size_t most() noexcept { return std::max<std::size_t>(1, 32 * 1024 / sizeof(Element)); }
+    std::byte* first_place() const noexcept { return static_cast<std::byte*>(newest_) + std::max(alignof(Element), std::size_t{16}); }
     void put_back(void* e) noexcept { free_ = ::new (e) in_list{free_, 0}; }
     void* fresh() noexcept { return std::exchange(fresh_, fresh_ + sizeof(Element)); }
 
@@ -108,6 +110,23 @@ public:
     }
     template<class A>
     void drop(const A& alloc, Element* e) const noexcept { code<A>()->drop(alloc, e); }
+    // Whether the newest block takes more than n elements. Not if alone().
+    bool has_block_above(std::size_t n) const noexcept { return newest_ && static_cast<std::size_t>(end_ - first_place()) > n * sizeof(Element); }
+    static constexpr bool fit(std::size_t n) noexcept { return n <= most(); }
+    // Places for n elements one after the other, which must fit into a block, or null. Empty means that no
+    // place is used. Then the only block is used again, and more than one go back to the allocator.
+    template<bool Empty, class A>
+    [[gnu::always_inline]] Element* row(const A& alloc, std::size_t n) {
+        if constexpr (Empty) if (newest_) {
+            if (*static_cast<void**>(newest_) || !has_block_above(n - 1)) release(alloc);
+            else free_ = nullptr, fresh_ = first_place();
+        }
+        if (static_cast<std::size_t>(end_ - fresh_) < n * sizeof(Element)) {
+            if (newest_) return nullptr;
+            grow(alloc, n);
+        }
+        return reinterpret_cast<Element*>(std::exchange(fresh_, fresh_ + n * sizeof(Element)));
+    }
 };
 template<class Value, bool SavesHash, class Allocator>
 const void* multi_nodes<Value, SavesHash, Allocator>::code() noexcept {
@@ -243,6 +262,13 @@ public:
 
     multi_table& operator=(const multi_table& o) {
         if (this == std::addressof(o)) return *this;
+        if constexpr (!busy() && std::is_nothrow_copy_assignable_v<Hash> && std::is_nothrow_copy_assignable_v<Equal>) {
+            if (copy_into_places(o)) {
+                hash_ = o.hash_;
+                equal_ = o.equal_;
+                return *this;
+            }
+        }
         if (restless()) clear();
         else destroy();
         if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) alloc_ = o.alloc_;
@@ -595,6 +621,7 @@ private:
         element* at;
 
         explicit vacancy(multi_table& t) : table(t), at(t.pool_.take(t.alloc_, [&] { return t.next_block(); })) {}
+        vacancy(multi_table& t, size_type more) : table(t), at(t.pool_.take(t.alloc_, [&] { return more; })) {}
         ~vacancy() { if (at) table.pool_.give(table.alloc_, at); }
         vacancy(const vacancy&) = delete;
         element* release() noexcept { return std::exchange(at, nullptr); }
@@ -768,7 +795,10 @@ private:
         last_ = e;
     }
     std::size_t position(const element* e) const noexcept {
-        return index_.find(hash_of(e), types::key_of(e->value), [e](const element* c) { return c == e; });
+        const std::uint64_t h = hash_of(e);
+        // Often after an erasure, which has just written the marks.
+        if constexpr (keeps_keys) return index_.find_apart(h, types::key_of(e->value));
+        else return index_.find(h, types::key_of(e->value), [e](const element* c) { return c == e; });
     }
     // Take an element out, but leave it as it is.
     void unlink(element* e) noexcept {
@@ -930,7 +960,140 @@ private:
         }
     }
 
-    void copy_elements(const multi_table& o) { take_elements(o, [](const value_type& v) -> const value_type& { return v; }); }
+    void copy_elements(const multi_table& o) {
+        if constexpr (!busy()) if (copy_into_places(o)) return;
+        take_elements(o, [](const value_type& v) -> const value_type& { return v; });
+    }
+    // Copies all elements into the places that are here and as many new ones as it takes. Strings keep their memory.
+    // Returns false, and has done nothing, if this is no such case.
+    [[gnu::noinline]] bool copy_into_places(const multi_table& o) {
+        const size_type n = o.size();
+        if (!n || nodes::wanted_code<nodes_kind>() || pool_.alone() || o.pool_.alone()) return false;
+        if (size() > 2 * n + 8 || pool_.has_block_above(4 * n + 8)) return false; // Gives memory back.
+        struct guard { // If something throws, the table is left without elements and memory.
+            multi_table* t;
+            element* gone = nullptr; // An element in the list whose value is destroyed.
+            ~guard() { if (t) [[unlikely]] t->drop_all_but(gone); }
+        } now{this};
+        const size_type cells = index_.cells(); // 0 without memory.
+        if (n <= index::limit_of(cells) && (index_.groups() == 1 || cells <= 2 * index::cells_for(n))) {
+            if (index_.groups() > 1) index_.forget_all(); // One group is written as a whole.
+        } else {
+            index_.release(alloc_);
+            if (n > index::width) index_.allocate(alloc_, index::cells_for(n));
+            else if (n > most_unplaced) index_.allocate_unset(alloc_, index::cells_for(n));
+        }
+        // Side by side if nothing here is worth keeping.
+        const bool fits = pool_.fit(n), reset = fits && std::is_trivially_destructible_v<value_type>;
+        if (reset) first_ = nullptr, last_ = nullptr;
+        element *last, *old = nullptr;
+        if (element* const at = first_ || !fits ? nullptr : pool_.template row<std::is_trivially_destructible_v<value_type>>(alloc_, n)) {
+            first_ = side_by_side::known_to_work ? at : nullptr;
+            last = each_copy(o, side_by_side{*this, at}).last;
+        } else {
+            const reusing done = each_copy(o, reusing{*this, n, now.gone, first()});
+            last = done.last;
+            old = done.old;
+        }
+        index_.count_as(n);
+        now.t = nullptr;
+        last->next = nullptr;
+        last_ = last;
+        while (old) {
+            element* const e = std::exchange(old, old->after());
+            alloc_traits::destroy(alloc_, std::addressof(e->value));
+            pool_.give(alloc_, e);
+        }
+        return true;
+    }
+    // Each copies one element after the other. They have no destructors and are passed by value, so that compilers
+    // keep them in registers. The list has all elements that are there at any time, in case a copy throws.
+    struct side_by_side {
+        static constexpr bool known_to_work = std::is_nothrow_copy_constructible_v<value_type>;
+        multi_table& t;
+        element* at;
+        element* last = nullptr;
+        static constexpr bool few = true; // Less than a block.
+
+        [[gnu::always_inline]] element* operator()(const element* from) {
+            element* const e = ::new (static_cast<void*>(at)) element;
+            alloc_traits::construct(t.alloc_, std::addressof(e->value), std::as_const(from->value));
+            ++at;
+            if constexpr (known_to_work) {
+                e->next = at;
+                e->set_before(last, from->leads());
+            } else t.append(e, from->leads());
+            if constexpr (saves_hash) e->hash = from->hash;
+            return last = e;
+        }
+    };
+    struct reusing { // The places of the elements that are here. They stay in the list until it is their turn.
+        multi_table& t;
+        size_type n;
+        element*& gone;
+        element* old;
+        element* last = nullptr;
+        static constexpr bool few = false;
+
+        [[gnu::always_inline]] element* operator()(const element* from) {
+            element* e = old;
+            if (e) {
+                old = e->after();
+                if constexpr (keeps_memory<value_type>) e->value = from->value;
+                else {
+                    if constexpr (!side_by_side::known_to_work) gone = e;
+                    alloc_traits::destroy(t.alloc_, std::addressof(e->value));
+                    alloc_traits::construct(t.alloc_, std::addressof(e->value), std::as_const(from->value));
+                    if constexpr (!side_by_side::known_to_work) gone = nullptr;
+                }
+                e->set_before(last, from->leads());
+            } else e = add(from);
+            if constexpr (saves_hash) e->hash = from->hash;
+            return last = e;
+        }
+        element* add(const element* from) const {
+            vacancy made(t, n);
+            alloc_traits::construct(t.alloc_, std::addressof(made.at->value), std::as_const(from->value));
+            t.append(made.at, from->leads());
+            return made.release();
+        }
+    };
+    // Copies all elements of o, in order, and enters them in the empty table.
+    template<class Copy>
+    [[gnu::always_inline]] Copy each_copy(const multi_table& o, Copy copy) {
+        if (!index_.allocated()) for (const element* from = o.first(); from; from = from->after()) copy(from);
+        else if (index_.groups() == 1) { // No cell overflows.
+            typename index::lone_writer in(index_);
+            for (const element* from = o.first(); from; from = from->after()) {
+                element* const e = copy(from);
+                if (from->leads()) in.put(index::lone_writer::needs_hash ? o.hash_of(from) : 0, types::key_of(e->value), e);
+            }
+            in.finish();
+        } else if (index_.groups() <= index::newcomers::most) {
+            typename index::newcomers in(index_);
+            for (const element* from = o.first(); from; from = from->after()) {
+                element* const e = copy(from);
+                if (from->leads()) in.place(o.hash_of(from), types::key_of(e->value), e);
+            }
+        } else if (Copy::few || index_.groups() <= 4096) {
+            for (const element* from = o.first(); from; from = from->after()) {
+                element* const e = copy(from);
+                if (from->leads()) index_.place(o.hash_of(from), types::key_of(e->value), e);
+            }
+        } else if constexpr (!Copy::few) { // Larger than most second level caches.
+            Copy large = copy; // Has an address, unlike the other one.
+            o.each_hashed(index_, [&](const element* from, std::uint64_t h) {
+                element* const e = large(from);
+                if (from->leads()) index_.place(h, types::key_of(e->value), e);
+            });
+            return large;
+        }
+        return copy;
+    }
+    [[gnu::noinline, gnu::cold]] void drop_all_but(element* gone) noexcept {
+        if (gone) next_of(gone->before()) = gone->next;
+        destroy_rest();
+    }
     void move_elements(multi_table& o) {
         take_elements(o, [](const value_type& v) -> value_type&& { return std::move(const_cast<value_type&>(v)); });
         o.clear();
