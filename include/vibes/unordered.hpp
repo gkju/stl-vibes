@@ -1002,13 +1002,13 @@ public:
         friend class stable_table;
         const_local_iterator(const stable_table& t, size_type bucket) : hash_(t.hash_), shape_(t.shape_now()), bucket_(bucket) {
             if (t.empty()) return;
-            if (!t.index_.allocated()) skip(at_ = t.cbegin());
+            if (!t.index_.allocated()) skip_other_buckets(at_ = t.cbegin());
             else if (step(t.index_)) this->follow(t.index_);
         }
         void advance() {
             if (this->following()) {
                 if (!step(this->template table<index>())) this->leave();
-            } else if (shape_.groups) skip(++at_);
+            } else if (shape_.groups) skip_other_buckets(++at_);
             else at_ = const_iterator();
         }
         // Returns whether there is another one after that.
@@ -1025,7 +1025,7 @@ public:
             shape_.groups = 0; // The next step ends.
             return false;
         }
-        void skip(const_iterator&) {
+        void skip_other_buckets(const_iterator&) {
             while (at_ != const_iterator() && index::bucket(shape_, hash_by(hash_.hash(), at_.get().get())) != bucket_) ++at_;
         }
 
