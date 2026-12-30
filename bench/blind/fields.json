@@ -451,9 +451,7 @@
  },
  "casadi": {
   "kind": "C",
-  "prepare": [
-   "sed -i 's/^if (WITH_QPOASES)/if(TRUE)/' docs/examples/cplusplus/CMakeLists.txt"
-  ],
+  "prepare": "sed -i 's/^if (WITH_QPOASES)/if(TRUE)/' docs/examples/cplusplus/CMakeLists.txt",
   "options": [
    "-DWITH_IPOPT=ON"
   ],
