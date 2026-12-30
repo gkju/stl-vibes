@@ -549,7 +549,7 @@
     "program": "vcffilter",
     "args": [
      "-f",
-     "QUAL > 20",
+     "DP > 10",
      "{input}"
     ],
     "inputs": [
