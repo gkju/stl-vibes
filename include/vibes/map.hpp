@@ -88,7 +88,7 @@ public:
 private:
     // A pointer comes back in a register, unlike the pair of try_emplace().
     template<class K>
-    T* value(K&& k) { return std::addressof(try_emplace(std::forward<K>(k)).first->second); }
+    std::remove_reference_t<T>* value(K&& k) { return std::addressof(try_emplace(std::forward<K>(k)).first->second); }
     template<class Find, class K, class... Args>
     std::pair<iterator, bool> try_at(Find find, K&& k, Args&&... args) {
         return this->insert_at(find, k, std::piecewise_construct, std::forward_as_tuple(std::forward<K>(k)), std::forward_as_tuple(std::forward<Args>(args)...));

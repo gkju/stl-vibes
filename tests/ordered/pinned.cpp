@@ -202,6 +202,26 @@ void element_requirements() {
     CHECK(taken.size() == 1);
 }
 
+// A plain key that is copied into the nodes, but can't be asked for its address with &.
+struct hides_address {
+    int v;
+    void operator&() const = delete;
+    friend bool operator<(hides_address a, hides_address b) { return a.v < b.v; }
+};
+void unusual_types() {
+    vibes::set<hides_address> s;
+    vibes::map<int, int&> m;
+    int values[2000]{};
+    for (int i = 0; i < 2000; ++i) {
+        CHECK(s.insert(hides_address{i * 7 % 2000}).second);
+        CHECK(m.emplace(i * 7 % 2000, values[i * 7 % 2000]).second);
+    }
+    const auto copy = s;
+    CHECK(copy.size() == 2000 && copy.begin()->v == 0);
+    for (int i = 0; i < 2000; ++i) CHECK(copy.contains(hides_address{i}) && std::addressof(m.at(i)) == values + i);
+    CHECK(m.insert({5, values[7]}).first->second == values[5]);
+}
+
 // Assigning a pair with a reference writes to what it refers to, and none can be made without
 // a value. Nodes copy such small keys. std copies elements, but never assigns them.
 template<class S>
@@ -569,6 +589,7 @@ int main() {
         drains();
         lifetimes();
         element_requirements();
+        unusual_types();
         keys_with_references<vibes::set<std::pair<int&, int>>>();
         keys_with_references<vibes::multiset<std::pair<int&, int>>>();
         transparent();
