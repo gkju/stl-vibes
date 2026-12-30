@@ -696,7 +696,7 @@ private:
             else return {look_through([&](const element* e) { return hash_of(e) == h && equal_(types::key_of(e->value), q); })};
         }
         if constexpr (keeps_keys) {
-            element** const c = index_.template lookup_key<true>(h, q);
+            element** const c = index_.seek_apart(h, q);
             return c ? found{*c, c} : found{};
         } else {
             const std::size_t pos = index_.find(h, q, same_as(q, h));

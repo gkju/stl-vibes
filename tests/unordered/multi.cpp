@@ -429,6 +429,28 @@ void rehash(int most) {
     }
 }
 
+// Every place in a group: take a key out, put it back, and add a second one beside it. The search for
+// its equal must find it wherever it is, and must not find the one that was just erased.
+template<class K, class Hash>
+void replace_one_by_one() {
+    for (int n = 1; n <= 70; ++n) {
+        vibes::unordered_multiset<K, Hash> t;
+        for (int i = 0; i < n; ++i) t.insert(make<K>(i));
+        for (int i = 0; i < n; ++i) {
+            const K k = make<K>(i);
+            t.erase(t.find(k));
+            CHECK(!t.contains(k));
+            t.insert(k);
+            CHECK(t.count(k) == 1);
+            t.insert(k);
+            CHECK(t.count(k) == 2);
+            t.erase(t.find(k));
+            CHECK(t.count(k) == 1 && t.size() == static_cast<std::size_t>(n));
+        }
+        for (int i = 0; i < n; ++i) CHECK(t.count(make<K>(i)) == 1);
+    }
+}
+
 // ------------------------------------------------------- local iterators
 
 template<class T>
@@ -879,6 +901,11 @@ int main() {
         rehash<std::string, quick>(3000);
         rehash<std::uint32_t, slow>(400);
         rehash<own, same_for_all>(400);
+        replace_one_by_one<std::uint32_t, quick>();
+        replace_one_by_one<std::uint32_t, same_for_all>();
+        replace_one_by_one<std::uint64_t, quick>();
+        replace_one_by_one<std::uint64_t, same_for_all>();
+        replace_one_by_one<std::string, quick>();
         change_while_walking<vibes::unordered_set<own, same_for_all>>();
         change_while_walking<vibes::unordered_multiset<own, same_for_all>>();
         change_while_walking<vibes::unordered_multiset<std::string, slow>>();

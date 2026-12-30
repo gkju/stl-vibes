@@ -400,6 +400,27 @@ protected:
         // all comparison bits, including the lane containing the marks.
         return m & static_cast<unsigned>(at.marks);
     }
+    // The same, but reads the marks only as one word. Reading them with the keys right after erasing an element,
+    // which writes them, would make the CPU wait.
+    unsigned matches_apart(std::size_t g, const Key& k) const noexcept {
+#if VIBES_HASH_AVX512
+        const Key* const keys = groups_[g].key;
+        constexpr std::size_t second = width - 32 / sizeof(Key);
+        const __m256i low = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(keys));
+        const __m256i high = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(keys + second));
+        unsigned m;
+        if constexpr (sizeof(Key) == 4) {
+            const __m256i q = _mm256_set1_epi32(std::bit_cast<int>(k));
+            m = _mm256_cmpeq_epi32_mask(low, q) | static_cast<unsigned>(_mm256_cmpeq_epi32_mask(high, q)) << second;
+        } else {
+            const __m256i q = _mm256_set1_epi64x(std::bit_cast<long long>(k));
+            m = _mm256_cmpeq_epi64_mask(low, q) | static_cast<unsigned>(_mm256_cmpeq_epi64_mask(high, q)) << second;
+        }
+        return m & static_cast<unsigned>(groups_[g].marks);
+#else
+        return matches(g, k);
+#endif
+    }
     template<class Same>
     int find_in(std::size_t g, const probe&, const Key& k, Same&) const noexcept {
         const unsigned m = matches(g, k);
@@ -607,6 +628,14 @@ public:
         auto* const c = this->seek_in(g, h, k, same);
         if (c || !this->passed(g, h)) [[likely]] return c;
         return seek_on(g, h, k, same);
+    }
+    // For an insertion, which often follows an erasure.
+    template<class Key>
+    auto seek_apart(std::uint64_t h, const Key& k) const noexcept {
+        const std::size_t g = home(h);
+        if (const unsigned m = this->matches_apart(g, k)) return this->cell_in(g, static_cast<std::size_t>(std::countr_zero(m)));
+        if (!this->passed(g, h)) [[likely]] return decltype(this->cell_in(g, 0))(nullptr);
+        return seek_on(g, h, k, k);
     }
     // In a table with one group, a plain key needs no hash.
     template<class Key>
