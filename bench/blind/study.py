@@ -27,7 +27,8 @@ FILTER_AGAIN = {'busy': .9, 'bandwidth': .25}
 LINES = 'r100000865:u' # l2_fill_rsp_src.dram_io_near, by its number because the sandbox has no list of names.
 TARGETS = {'v3': '-march=x86-64-v3', 'zn5': '-march=znver5'}
 SWITCHES = {'compliant': ['--stable-only'], 'relaxed': []}
-EXTRA = {'mold': ('src/mold.h', ' ranges::upper_bound(frag_offsets', ' vibes::ranges::upper_bound(frag_offsets')} # Outside the study, see FIELDS.md: one more build, algorithms-zn5, with a change by hand.
+EXTRA = {'mold': ('src/mold.h', ' ranges::upper_bound(frag_offsets, offset)', ' {}ranges::upper_bound(frag_offsets, (u32)offset)')} # Outside the study, see FIELDS.md: two more builds with a change by hand.
+BY_HAND = {'cast': '', 'algorithms': 'vibes::'} # The first is std, the second starts from the compliant source.
 BUILDS = ['original-v3'] + [f'{source}-{target}' for source in ('cxx20', *SWITCHES) for target in TARGETS]
 BUILD_LIMIT, TOOL_LIMIT, TEST_LIMIT = 2 * 3600, 3600, 1800
 FEATURE = re.compile(r'(BUILD|ENABLE|WITH|RUN).*((?<!LA)TEST|BENCH)|(TEST|BENCH)\w*(BUILD|ENABLE)|(^|_)(TESTS?|TESTING|UNIT_?TESTS|BENCHMARKS?|BENCH)$', re.I)
@@ -281,7 +282,7 @@ def sandbox(study, package, build, command, *, layers=(), binds=(), env={}, limi
         env = env | {'MAKEFLAGS': '-j32 --jobserver-auth=fifo:/study/jobs'}
     for name in ('gcc', 'g++', 'cc', 'c++'):
         argv += ['--ro-bind', HERE / 'cxx.sh', f'/study/cc/{name}']
-    if build.split('-')[0] in (*SWITCHES, 'algorithms'):
+    if build.split('-')[0] in (*SWITCHES, *BY_HAND):
         argv += ['--ro-bind', study.work / 'tool' / 'include', '/study/vibes']
     spent = study.folder(*place) / 'spent'
     spent.write_text('')
@@ -320,7 +321,7 @@ def workload(package):
 
 def source_of(study, package, build):
     kind = build.split('-')[0]
-    return study.work / 'trees' / package / kind if kind in (*SWITCHES, 'algorithms') else study.work / 'projects' / package / 'source'
+    return study.work / 'trees' / package / kind if kind in (*SWITCHES, *BY_HAND) else study.work / 'projects' / package / 'source'
 
 
 # Setting up
@@ -616,17 +617,18 @@ def apply_tool(study, package, kind, options, leave):
     return facts, [str(pathlib.Path(name).relative_to(tree)) for name in re.findall(rf'^\+\+\+ ({re.escape(str(tree))}/[^\t\n]+)', difference, re.M)]
 
 
-def extra(study, package):
-    """The compliant source with one more change, made by hand."""
-    tree, (name, old, new) = study.work / 'trees' / package / 'algorithms', EXTRA[package]
-    if not (study.work / 'builds' / package / 'algorithms-zn5' / 'begun').exists():
+def extra(study, package, kind):
+    """One more change, made by hand, in the source with std or in the compliant one."""
+    tree, (name, old, new) = study.work / 'trees' / package / kind, EXTRA[package]
+    if not (study.work / 'builds' / package / f'{kind}-zn5' / 'begun').exists():
         shutil.rmtree(tree, ignore_errors=True)
-        shutil.copytree(study.work / 'trees' / package / 'compliant', tree, symlinks=True)
+        shutil.copytree(source_of(study, package, 'cxx20-zn5' if kind == 'cast' else 'compliant-zn5'), tree, symlinks=True)
         text = (tree / name).read_text()
         if text.count(old) != 1:
             sys.exit(f'{package}: the place to change is not there once')
-        (tree / name).write_text(text.replace(old, new).replace('#include', '#include <vibes/algorithm.hpp>\n#include', 1))
-    add_build(study, package, 'algorithms-zn5')
+        text = text.replace(old, new.format(BY_HAND[kind]))
+        (tree / name).write_text(text if kind == 'cast' else text.replace('#include', '#include <vibes/algorithm.hpp>\n#include', 1))
+    add_build(study, package, f'{kind}-zn5')
 
 
 def recheck(study, package, kind):
