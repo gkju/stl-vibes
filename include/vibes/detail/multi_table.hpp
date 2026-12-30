@@ -1071,10 +1071,10 @@ private:
     [[gnu::always_inline]] Copy each_copy(const multi_table& o, Copy copy) {
         if (!index_.allocated()) for (const element* from = o.first(); from; from = from->after()) copy(from);
         else if (index_.groups() == 1) { // No cell overflows.
-            typename index::lone_writer in(index_);
+            typename index::lone_writer in(index_); // MSVC takes its name for protected, so only the variable is asked below.
             for (const element* from = o.first(); from; from = from->after()) {
                 element* const e = copy(from);
-                if (from->leads()) in.put(index::lone_writer::needs_hash ? o.hash_of(from) : 0, types::key_of(e->value), e);
+                if (from->leads()) in.put(decltype(in)::needs_hash ? o.hash_of(from) : 0, types::key_of(e->value), e);
             }
             in.finish();
         } else if (index_.groups() <= index::newcomers::most) {
