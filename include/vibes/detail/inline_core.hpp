@@ -528,12 +528,21 @@ private:
         else append_all(o, [](const auto& x) -> const auto& { return x; });
         ++version_;
     }
+    // The same if o has one element and no tree. In append_all(), it would slow GCC's code for the others.
+    template<class Other, class Pass>
+    VIBES_OUT_OF_LINE void append_only(Other& o, Pass pass) {
+        using K = std::conditional_t<std::is_const_v<Other>, const Key, Key>;
+        auto& key = const_cast<K&>(*o.tree_.keys(0));
+        if constexpr (is_map) tree_.append_one(alloc_, o.tree_, pass(key), pass(*values_of(o.tree_, 0)));
+        else tree_.append_one(alloc_, o.tree_, pass(key), none{});
+    }
     template<class Other, class Pass>
     void append_all(Other& o, Pass pass) {
         cursor from, to = past_end();
         bool known = false;
         if (o.empty()) return;
         const guard undo{this};
+        if constexpr (tree::few::fits) if (o.size() == 1 && o.tree_.small()) return append_only(o, pass);
         if (!tree::few::fits || o.size() > capacity) tree_.plant(alloc_);
         else tree_.grow_few(alloc_, tree::few::room_for(static_cast<int>(o.size())));
         const bool small = tree_.small();

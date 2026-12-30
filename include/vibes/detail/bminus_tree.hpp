@@ -628,6 +628,16 @@ public:
         if (o.size_ == 0) return;
         if (o.small()) {
             const int n = static_cast<int>(o.size_);
+            if constexpr (constexpr int room = few::room_for(1); few::fits) if (n <= room) {
+                // Copy all places of the smallest block. A length that the compiler knows needs no call.
+                nodes_ = few::allocate(alloc, room);
+                room_ = room;
+                std::memcpy(static_cast<void*>(few::keys(nodes_, room)), few::keys(o.nodes_, o.room_), sizeof(Key) * room);
+                if constexpr (few::with_slots) std::memcpy(static_cast<void*>(few::slots_of(nodes_)), few::slots_of(o.nodes_), sizeof(typename few::slot) * room);
+                if constexpr (few::with_mapped) std::memcpy(static_cast<void*>(few::mapped(nodes_, room)), few::mapped(o.nodes_, o.room_), sizeof(typename few::Mapped) * room);
+                size_ = o.size_;
+                return;
+            }
             grow_few(alloc, few::room_for(n));
             std::uninitialized_copy_n(few::keys(o.nodes_, o.room_), n, few::keys(nodes_, room_));
             if constexpr (few::with_slots) std::uninitialized_copy_n(few::slots_of(o.nodes_), n, few::slots_of(nodes_));
@@ -1118,6 +1128,28 @@ public:
             if constexpr (few::has_keys) ::new (static_cast<void*>(few::keys(b, room) + i)) slot(keys[i]);
         } while (++done.made < n);
     }
+    // The same for one element. The compiler knows all places in its block.
+    template<class Allocator, class Make>
+    void copy_one(const Allocator& alloc, link* from, const slot* keys, Make make) requires(pinned) {
+        constexpr int room = few::rooms[0];
+        static_assert(room == 1);
+        struct guard {
+            const Allocator& alloc;
+            void* b;
+            ~guard() { if (b) few::block(b, room, room).deallocate(alloc); }
+        } made{alloc, few::allocate(alloc, room, room)};
+        link* e = make(few::place(made.b, room, 0), from);
+        void* b = std::exchange(made.b, nullptr);
+        ::new (b) std::uintptr_t(0);
+        e->home = few::tag(b, room);
+        few::list(b)[0] = e;
+        if constexpr (few::has_keys) ::new (static_cast<void*>(few::keys(b, room))) slot(*keys);
+        rest_ = nullptr;
+        root_ = b;
+        room_ = room;
+        size_ = 1;
+        seal();
+    }
     // To element p. With one more than there are, to where it would go.
     void place(cursor& c, int p) const noexcept {
         first(c);
@@ -1292,20 +1324,34 @@ public:
     // After all others. Key and value are built in place. A temporary would be
     // written in parts and then read as a whole, which makes the CPU wait.
     template<class K, class M>
-    void append_few(K&& k, M&& m) requires(!pinned) {
-        const auto n = size_;
-        Key* key = few::keys(nodes_, room_) + n;
+    void append_few(K&& k, M&& m) requires(!pinned) { append_at(size_, room_, std::forward<K>(k), std::forward<M>(m), nullptr); }
+    // known points to the slot of the key, or is a nullptr. Its type isn't named here, since few needs complete elements.
+    template<class K, class M, class Known>
+    [[gnu::always_inline]] void append_at(std::size_t n, int room, K&& k, M&& m, [[maybe_unused]] Known known) {
+        Key* key = few::keys(nodes_, room) + n;
         ::new (static_cast<void*>(key)) Key(std::forward<K>(k));
         if constexpr (few::with_mapped) {
             struct guard {
                 Key* made;
                 ~guard() { if (made) std::destroy_at(made); }
             } undo{key};
-            ::new (static_cast<void*>(few::mapped(nodes_, room_) + n)) typename few::Mapped(std::forward<M>(m));
+            ::new (static_cast<void*>(few::mapped(nodes_, room) + n)) typename few::Mapped(std::forward<M>(m));
             undo.made = nullptr;
         }
-        if constexpr (few::with_slots) ::new (static_cast<void*>(few::slots_of(nodes_) + n)) typename few::slot(Layout::slot_of(*key));
-        ++size_;
+        if constexpr (few::with_slots) {
+            void* at = few::slots_of(nodes_) + n;
+            if constexpr (std::is_null_pointer_v<Known>) ::new (at) typename few::slot(Layout::slot_of(*key));
+            else ::new (at) typename few::slot(*known);
+        }
+        size_ = n + 1;
+    }
+    // The only element of o, into a container without memory. The compiler knows all places in the block.
+    template<class Allocator, class K, class M>
+    void append_one(const Allocator& alloc, const tree& o, K&& k, M&& m) requires(!pinned) {
+        constexpr int room = few::room_for(1);
+        nodes_ = few::allocate(alloc, room);
+        room_ = room; // If the rest throws, release() has to follow.
+        append_at(0, room, std::forward<K>(k), std::forward<M>(m), few::slots_of(o.nodes_));
     }
 #if defined(__clang__)
     // Otherwise even a single erase pays for a call and a variable gap.

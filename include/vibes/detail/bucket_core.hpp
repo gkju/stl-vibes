@@ -339,28 +339,37 @@ public:
         rest_.clear();
         drop_buckets();
     }
-    // This container is empty.
+    // This container is empty. If this throws, clear() has to follow.
     void copy(const bucket_core& o) {
-        if (o.count_) {
+        if constexpr (all_plain) {
+            if (o.count_ == 1) { // Lengths that the compiler knows need no loops or calls.
+                get_block(1);
+                std::memcpy(static_cast<void*>(buckets_), o.buckets_, sizeof(bucket));
+                if (o.occupied_.test(0)) occupied_.set(0);
+            } else if (o.count_) {
+                get_block(o.count_);
+                std::memcpy(static_cast<void*>(buckets_), o.buckets_, o.count_ * sizeof(bucket));
+                occupied_.set_as(o.occupied_);
+                places_.copy(alloc_, o.places_);
+            }
+            count_ = o.count_;
+            inside_ = o.inside_;
+        } else if (o.count_) {
             make_buckets(o.count_);
             places_.copy(alloc_, o.places_);
-        }
-        for (std::size_t i = o.occupied_.next(0); i != bit_tree::none; i = o.occupied_.next(i + 1)) {
-            const bucket& from = o.buckets_[i];
-            bucket& to = buckets_[i];
-            if constexpr (is_map) for (int p = 0; p < from.count; ++p) {
-                to.mapped.make(p, from.mapped[p]);
-                to.keys[p] = from.keys[p];
-                ++inside_;
-                if (!to.count++) occupied_.set(i); // So that an exception leaves something to destroy.
-            } else {
-                static_cast<key_bucket<bits>&>(to) = from;
-                inside_ += from.count;
-                occupied_.set(i);
+            for (std::size_t i = o.occupied_.next(0); i != bit_tree::none; i = o.occupied_.next(i + 1)) {
+                const bucket& from = o.buckets_[i];
+                bucket& to = buckets_[i];
+                for (int p = 0; p < from.count; ++p) {
+                    to.mapped.make(p, from.mapped[p]);
+                    to.keys[p] = from.keys[p];
+                    ++inside_;
+                    if (!to.count++) occupied_.set(i); // So that an exception leaves something to destroy.
+                }
+                to.spilled = from.spilled;
             }
-            to.spilled = from.spilled;
         }
-        rest_ = o.rest_;
+        if (!o.rest_.empty()) rest_ = o.rest_;
         limit_ = o.limit_;
         spills_ = o.spills_;
         patience_ = o.patience_;
@@ -570,17 +579,21 @@ private:
         fitted_ = false;
     }
     // count empty buckets, in a container that has none.
-    void make_buckets(std::size_t count) {
-        if (count > std::numeric_limits<std::uint32_t>::max()) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
-        const std::size_t size = count * sizeof(bucket);
-        block_ = block::allocate(alloc_, size + bit_tree::bytes_for(count));
-        buckets_ = reinterpret_cast<bucket*>(block_.aligned());
-        occupied_.use(block_.aligned() + size, count);
+    [[gnu::always_inline]] void make_buckets(std::size_t count) {
+        get_block(count);
         for (std::size_t i = 0; i < count; ++i) {
             ::new (static_cast<void*>(buckets_ + i)) bucket;
             buckets_[i].count = buckets_[i].spilled = 0;
         }
         count_ = count;
+    }
+    // The same without making the buckets, and without count_.
+    [[gnu::always_inline]] void get_block(std::size_t count) {
+        if (count > std::numeric_limits<std::uint32_t>::max()) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
+        const std::size_t size = count * sizeof(bucket);
+        block_ = block::allocate(alloc_, size + bit_tree::bytes_for(count));
+        buckets_ = reinterpret_cast<bucket*>(block_.aligned());
+        occupied_.use(block_.aligned() + size, count);
     }
 
     // Room for n keys, at 4.5 keys in a bucket. With refit, the given distribution is

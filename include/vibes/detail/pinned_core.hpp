@@ -1254,11 +1254,13 @@ protected:
             for (int i = 0; i < n; ++i) tree_.insert_few(i, create(value(static_cast<element*>(from[i])->value)));
             return;
         }
-        tree_.copy_few(alloc_, from, keys, n, [&](void* place, link* e) -> link* {
+        const auto make = [&](void* place, link* e) -> link* {
             auto* made = ::new (place) element;
             alloc_traits::construct(alloc_, std::addressof(made->value), value(static_cast<element*>(e)->value));
             return made;
-        });
+        };
+        if (n == 1) tree_.copy_one(alloc_, from[0], keys, make);
+        else tree_.copy_few(alloc_, from, keys, n, make);
     }
     // Without a hint, since programs that insert at all have the code for that already.
     template<class Values>

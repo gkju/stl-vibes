@@ -389,11 +389,26 @@ void counters() {
             else CHECK(a[i].find(k) == a[i].end());
         }
         for (std::size_t i = 0; i < a.size(); ++i) {
+            const Map copy(a[i]); // Many of them had more elements before.
+            check_tree(copy);
+            CHECK(copy == a[i] && copy.size() == m[i].size());
             auto at = m[i].begin();
-            for (auto it = a[i].begin(); it != a[i].end(); ++it, ++at) CHECK(at != m[i].end() && it->first == at->first && it->second == at->second);
+            for (auto it = copy.begin(); it != copy.end(); ++it, ++at) CHECK(at != m[i].end() && it->first == at->first && it->second == at->second);
             CHECK(at == m[i].end());
         }
     }
+}
+
+// A map as a member of its own value type, which is incomplete when the map's class is made.
+struct branch {
+    vibes::map<char, branch> next;
+    int words = 0;
+};
+void branches() {
+    branch a;
+    a.next['x'].next['y'].words = 3;
+    branch b = a;
+    CHECK(b.next.size() == 1 && b.next['x'].next.size() == 1 && b.next['x'].next['y'].words == 3);
 }
 
 // Equal keys, in the order in which they came.
@@ -494,6 +509,7 @@ void copies_without_memory() {
 } // namespace
 
 int main() {
+    branches();
     if (in_part(0)) {
         all_kinds<int>();
         all_kinds<std::uint64_t, std::greater<std::uint64_t>>();

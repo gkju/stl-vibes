@@ -35,7 +35,7 @@ public:
         block_ = b;
     }
     // The same in memory that the caller gives back, after release().
-    void use(std::byte* memory, std::size_t places) noexcept {
+    [[gnu::always_inline]] void use(std::byte* memory, std::size_t places) noexcept {
         word* at = reinterpret_cast<word*>(memory);
         std::uninitialized_fill_n(at, bytes_for(places) / sizeof(word), word{0});
         places_ = places;
@@ -46,6 +46,8 @@ public:
             if (n <= 1) break;
         }
     }
+    // The same bits as a tree of the same size.
+    void set_as(const bit_tree& o) noexcept { std::memcpy(level_[0], o.level_[0], bytes_for(places_)); }
     template<class A>
     void release(const A& alloc) noexcept {
         block_.deallocate(alloc);
