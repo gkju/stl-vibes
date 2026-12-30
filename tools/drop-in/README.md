@@ -55,6 +55,7 @@ What no check sees: plugins loaded with `dlopen` that were built without us, a p
 - **C++20.** Files written for an older standard are compiled as C++20, and a few things mean something else there. `a == b` may call the operator with its sides swapped, `u8"x"` has another type, and code that checks `__cplusplus` takes another path. Build and test the project with `-std=c++20` first, without this command.
 - **Keys that are changed in place.** Our `map` and `set` keep copies of keys for searching. If a program changes a key inside the container, for example with `const_cast`, a search still finds the old one, even if the order stays the same.
 - **Orders that aren't valid**, such as `<=` or `double` keys with NaN. These are errors with `std` too, but the results differ.
+- **`-ffast-math`.** It makes the CPU treat numbers too small for full precision (denormals) as zero. Our sorts and merges move numbers with floating-point instructions, so they can turn them into zeros. `std` usually keeps them.
 - **Elements that insert into their own container** from their constructor, as in `cache.try_emplace(n, n)` whose element calls `cache.try_emplace(n - 1, n - 1)`. With `std` this works. With our `map` and `set` it corrupts memory, so use `--keep=map,set`.
 
 ## How it works

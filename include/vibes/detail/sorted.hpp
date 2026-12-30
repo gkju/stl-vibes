@@ -127,29 +127,27 @@ void merge_blocks(const T* a, const T* ae, const T* b, const T* be, T* out) {
     block_merge<T, Down, Negative>(a, ae, b, be, out).finish();
 }
 
-// Zeros of either sign compare equal, so a merge must keep their order, and the
-// set operations must take them from the right input. Equal numbers are otherwise
-// identical. Handle the numbers before the zeros, the zeros, and the rest in turn.
-// NaN has no place in a sorted range. With Signs the numbers of either sign come
-// apart even if there are no zeros between them.
-template<class T, bool Down, bool Signs = false, class Blocks, class Host>
+template<bool Down, class T>
+std::pair<const T*, const T*> zeros(const T* p, const T* end) {
+    const auto n = static_cast<std::size_t>(end - p);
+    const auto lo = bound<false, Down>(p, n, T{0});
+    return {p + lo, p + lo + bound<true, Down>(p + lo, n - lo, T{0})};
+}
+
+// Zeros of either sign compare equal, so a merge must keep their order. Equal numbers
+// are otherwise identical. Merge the numbers before the zeros, the zeros, and the rest
+// in turn. The numbers of either sign come apart even if there are no zeros between them.
+template<bool Down, class T, class Blocks, class Host>
 void around_zeros(const T* a, const T* ae, const T* b, const T* be, Blocks blocks, Host host) {
     if constexpr (std::floating_point<T>) {
-        const auto zeros = [](const T* p, const T* end) {
-            const auto n = static_cast<std::size_t>(end - p);
-            const auto lo = bound<false, Down>(p, n, T{0});
-            return std::pair{p + lo, p + lo + bound<true, Down>(p + lo, n - lo, T{0})};
-        };
-        const auto [a0, a1] = zeros(a, ae);
-        const auto [b0, b1] = zeros(b, be);
-        if (Signs || a0 != a1 || b0 != b1) {
-            blocks(a, a0, b, b0);
-            host(a0, a1, b0, b1);
-            blocks(a1, ae, b1, be);
-            return;
-        }
+        const auto [a0, a1] = zeros<Down>(a, ae);
+        const auto [b0, b1] = zeros<Down>(b, be);
+        blocks(a, a0, b, b0);
+        host(a0, a1, b0, b1);
+        blocks(a1, ae, b1, be);
+    } else {
+        blocks(a, ae, b, be);
     }
-    blocks(a, ae, b, be);
 }
 
 enum class set_op { intersection, difference, unite, symmetric, includes };
@@ -162,6 +160,40 @@ void emit(T*& dest, __m512i x, bits mask) {
     }
 }
 
+// Lanes that are equal, or where one is NaN.
+template<class T>
+bits matches_or_nan(__m512i a, __m512i b) {
+    if constexpr (std::same_as<T, float>) return _mm512_cmp_ps_mask(_mm512_castsi512_ps(a), _mm512_castsi512_ps(b), _CMP_EQ_UQ);
+    else if constexpr (std::same_as<T, double>) return _mm512_cmp_pd_mask(_mm512_castsi512_pd(a), _mm512_castsi512_pd(b), _CMP_EQ_UQ);
+    else return matches<T>(a, b);
+}
+
+template<std::floating_point T>
+bool any_nan(const T* p, const T* end) {
+    constexpr auto w = std::ptrdiff_t(width<T>);
+    bits found = 0;
+    // One comparison looks at two vectors.
+    for (; end - p >= 2 * w; p += 2 * w) found |= sorting::unordered<T>(_mm512_loadu_si512(p), _mm512_loadu_si512(p + w));
+    const auto n = static_cast<std::size_t>(end - p);
+    const auto some = [](const T* from, std::size_t count) {
+        const bits mask = (bits{1} << count) - 1; // count may be 0.
+        if constexpr (sizeof(T) == 4) return _mm512_maskz_loadu_epi32(static_cast<__mmask16>(mask), from);
+        else return _mm512_maskz_loadu_epi64(static_cast<__mmask8>(mask), from);
+    };
+    if (n <= w) {
+        const auto v = some(p, n);
+        return found | sorting::unordered<T>(v, v);
+    }
+    return found | sorting::unordered<T>(_mm512_loadu_si512(p), some(p + w, n - w));
+}
+
+// In the first four vectors.
+template<std::floating_point T>
+bool any_nan_in_four(const T* p) {
+    const auto v = [p](std::size_t i) { return _mm512_loadu_si512(p + i * width<T>); };
+    return sorting::unordered<T>(v(0), v(1)) | sorting::unordered<T>(v(2), v(3));
+}
+
 template<set_op Op, bool Down, class T>
 auto set_rest(const T* a, const T* ae, const T* b, const T* be, T* out) {
     using order = sorting::order<T, Down>;
@@ -172,17 +204,41 @@ auto set_rest(const T* a, const T* ae, const T* b, const T* be, T* out) {
     if constexpr (Op == set_op::includes) return std::includes(a, ae, b, be, order::before);
 }
 
+template<class T>
+struct set_state {
+    const T *a, *b;
+    T* out;
+    bool included = true;
+};
+
 // Deal with a full window from each input. A window ends at the earlier
 // of the two last keys. This consumes at least one full vector per step.
-// A repeated key, even across a window boundary, needs multiset semantics.
+// Stops before a repeated key, even across a window boundary, because it needs multiset
+// semantics. Also stops before NaN, which has no place in a sorted range. Either
+// way, std would have got to the same place by then and can go on from there.
 template<set_op Op, bool Down, class T>
-auto set_blocks(const T* a, const T* ae, const T* b, const T* be, T* out) {
+[[gnu::always_inline]] inline set_state<T> set_blocks(const T* a, const T* ae, const T* b, const T* be, T* out) {
     using order = sorting::order<T, Down>;
     constexpr auto w = std::ptrdiff_t(width<T>);
     constexpr bool union_like = Op == set_op::unite || Op == set_op::symmetric;
     constexpr bool keep_left = union_like || Op == set_op::difference;
+    const auto has_nan = [](const T* p) {
+        if constexpr (std::floating_point<T>) {
+            const auto v = _mm512_loadu_si512(p);
+            return sorting::unordered<T>(v, v) != 0;
+        } else return false;
+    };
+    // An intersection reads what it skips only to look for NaN. Four blocks at a time, that
+    // costs no more than skipping them one by one without looking.
+    constexpr bool leap = std::floating_point<T> && Op == set_op::intersection;
     while (ae - a > w && be - b > w) {
         if (order::before(a[w - 1], *b)) {
+            if constexpr (leap) if (ae - a > 4 * w && order::before(a[4 * w - 1], *b)) {
+                if (any_nan_in_four(a)) [[unlikely]] break;
+                a += 4 * w;
+                continue;
+            }
+            if (has_nan(a)) [[unlikely]] break;
             if constexpr (keep_left) {
                 _mm512_storeu_si512(out, _mm512_loadu_si512(a));
                 out += w;
@@ -191,7 +247,13 @@ auto set_blocks(const T* a, const T* ae, const T* b, const T* be, T* out) {
             continue;
         }
         if (order::before(b[w - 1], *a)) {
-            if constexpr (Op == set_op::includes) return false;
+            if constexpr (leap) if (be - b > 4 * w && order::before(b[4 * w - 1], *a)) {
+                if (any_nan_in_four(b)) [[unlikely]] break;
+                b += 4 * w;
+                continue;
+            }
+            if (has_nan(b)) [[unlikely]] break;
+            if constexpr (Op == set_op::includes) return {a, b, out, false};
             if constexpr (union_like) {
                 _mm512_storeu_si512(out, _mm512_loadu_si512(b));
                 out += w;
@@ -200,20 +262,24 @@ auto set_blocks(const T* a, const T* ae, const T* b, const T* be, T* out) {
             continue;
         }
         auto x = _mm512_loadu_si512(a), y = _mm512_loadu_si512(b);
-        if (matches<T>(x, _mm512_loadu_si512(a + 1)) ||
-            matches<T>(y, _mm512_loadu_si512(b + 1))) break;
+        if (matches_or_nan<T>(x, _mm512_loadu_si512(a + 1)) ||
+            matches_or_nan<T>(y, _mm512_loadu_si512(b + 1))) break;
         const auto limit = broadcast(order::before(a[w - 1], b[w - 1]) ? a[w - 1] : b[w - 1]);
         const auto left = active(w) & ~order::after(x, limit);
         const auto right = active(w) & ~order::after(y, limit);
         const auto na = std::popcount(left), nb = std::popcount(right);
+        // Before 'includes' compares nb with a count from the merge. After that, Clang
+        // would take the other count, and each step would wait for the last merge.
+        const auto a_next = a + na, b_next = b + nb;
 #ifdef __AVX512VP2INTERSECT__
         if constexpr (!union_like) {
             using mask = std::conditional_t<sizeof(T) == 4, __mmask16, __mmask8>;
             mask ma, mb;
             if constexpr (sizeof(T) == 4) _mm512_2intersect_epi32(x, y, &ma, &mb);
-            else _mm512_2intersect_epi64(x, y, &ma, &mb);
+            else if constexpr (Op == set_op::includes) _mm512_2intersect_epi64(x, y, &ma, &mb);
+            else _mm512_2intersect_epi64(y, x, &mb, &ma); // GCC 15.2 can't compile it if only its first result is used.
             if constexpr (Op == set_op::includes) {
-                if (right & ~bits{mb}) return false;
+                if (right & ~bits{mb}) return {a, b, out, false};
             } else {
                 emit(out, x, left & (Op == set_op::intersection ? bits{ma} : ~bits{ma}));
             }
@@ -232,7 +298,7 @@ auto set_blocks(const T* a, const T* ae, const T* b, const T* be, T* out) {
             const bits second = ((matches<T>(x, prior(x, x)) & ~bits{1}) |
                                  (matches<T>(y, prior(y, x)) << w)) & live;
             if constexpr (Op == set_op::includes) {
-                if (std::popcount(second) != nb) return false;
+                if (std::popcount(second) != nb) return {a, b, out, false};
             } else {
                 const auto keep = Op == set_op::intersection ? second :
                     live & ~(second | (Op == set_op::symmetric ? second >> 1 : 0));
@@ -240,10 +306,50 @@ auto set_blocks(const T* a, const T* ae, const T* b, const T* be, T* out) {
                 emit(out, y, keep >> w);
             }
         }
-        a += na;
-        b += nb;
+        a = a_next;
+        b = b_next;
     }
-    return set_rest<Op, Down>(a, ae, b, be, out);
+    return {a, b, out};
+}
+
+// The set operations must take zeros from the right input, so std gets those. If there
+// are some, the numbers before them, the zeros and the rest are handled in turn. NaN can
+// hide where the zeros are, but only if it is next to a border or in the part before it.
+// The answer is false if a doesn't include b.
+template<set_op Op, bool Down, class T>
+bool set_all(const T* a, const T* ae, const T* b, const T* be, T*& out) {
+    const auto blocks = [&](const T* xe, const T* ye) {
+        const auto now = set_blocks<Op, Down>(a, xe, b, ye, out);
+        a = now.a;
+        b = now.b;
+        out = now.out;
+        return now.included;
+    };
+    const auto rest = [&](const T* x, const T* xe, const T* y, const T* ye) {
+        if constexpr (Op == set_op::includes) return set_rest<Op, Down>(x, xe, y, ye, out);
+        else return out = set_rest<Op, Down>(x, xe, y, ye, out), true;
+    };
+    if constexpr (std::floating_point<T>) {
+        const auto [a0, a1] = zeros<Down>(a, ae);
+        const auto [b0, b1] = zeros<Down>(b, be);
+        if (a0 != a1 || b0 != b1) {
+            const auto nan_at = [](const T* p, const T* end) { return p != end && *p != *p; };
+            const auto only_zeros = [&](const T* p, const T* p1, const T* end) {
+                return !nan_at(p1, end) && (p == p1 || (p1[-1] == 0 && !any_nan(p, p1)));
+            };
+            if (nan_at(a0, ae) || nan_at(b0, be)) return rest(a, ae, b, be);
+            if (!blocks(a0, b0)) return false;
+            if (any_nan(a, a0) || any_nan(b, b0)) return rest(a, ae, b, be);
+            if (!rest(a, a0, b, b0)) return false;
+            a = a0;
+            b = b0;
+            if (!only_zeros(a, a1, ae) || !only_zeros(b, b1, be)) return rest(a, ae, b, be);
+            if (!rest(a, a1, b, b1)) return false;
+            a = a1;
+            b = b1;
+        }
+    }
+    return blocks(ae, be) && rest(a, ae, b, be);
 }
 
 template<class I, class J, class C>
@@ -252,10 +358,16 @@ concept ordered_words = same_lanes<I, J> && ordered_lanes<I, C> && sizeof(std::i
 template<class I, class J>
 concept word_output = same_lanes<I, J>;
 
-// One vector of eight elements on each side is slower than a scalar merge.
-template<class I>
-constexpr bool use_set_blocks(I first, I last) {
-    return use_blocks(first, last) && last - first >= 16;
+// Short inputs are faster with std. Floats need more keys than integers, because they
+// are searched for zeros first. For them the sum of both lengths decides, as a short
+// input lets whole vectors of a long one be skipped.
+template<set_op Op, class I, class J>
+constexpr bool use_set_blocks(I a, I ae, J b, J be) {
+    using T = std::iter_value_t<I>;
+    if (!use_blocks(a, ae) || !use_blocks(b, be)) return false;
+    if (Op != set_op::includes && (ae - a < 16 || be - b < 16)) return false;
+    constexpr auto least = Op == set_op::includes ? 64 : 4 * std::ptrdiff_t(width<T>);
+    return !std::floating_point<T> || (ae - a) + (be - b) > least;
 }
 
 template<set_op Op, class I, class J, class O, class C>
@@ -264,22 +376,8 @@ O set_output(I a, I ae, J b, J be, O out, C) {
     constexpr bool down = sorting::sorts_down<C, T>;
     auto* const p = std::to_address(out);
     auto* end = p;
-    around_zeros<T, down>(std::to_address(a), std::to_address(ae), std::to_address(b), std::to_address(be),
-        [&](const T* x, const T* xe, const T* y, const T* ye) { end = set_blocks<Op, down>(x, xe, y, ye, end); },
-        [&](const T* x, const T* xe, const T* y, const T* ye) { end = set_rest<Op, down>(x, xe, y, ye, end); });
+    set_all<Op, down>(std::to_address(a), std::to_address(ae), std::to_address(b), std::to_address(be), end);
     return end == p ? out : out + (end - p);
-}
-
-template<bool Down, class T>
-bool includes_blocks(const T* a, const T* ae, const T* b, const T* be) {
-    bool all = true;
-    const auto part = [&](const T* x, const T* xe, const T* y, const T* ye) {
-        all = all && set_blocks<set_op::includes, Down>(x, xe, y, ye, static_cast<T*>(nullptr));
-    };
-    around_zeros<T, Down>(a, ae, b, be, part, [&](const T* x, const T* xe, const T* y, const T* ye) {
-        all = all && set_rest<set_op::includes, Down>(x, xe, y, ye, static_cast<T*>(nullptr));
-    });
-    return all;
 }
 
 template<bool Down, class T>
@@ -287,7 +385,7 @@ void merge_all(const T* a, const T* ae, const T* b, const T* be, T* out) {
     const auto host = [&](const T* x, const T* xe, const T* y, const T* ye) {
         out = std::merge(x, xe, y, ye, out, sorting::order<T, Down>::before);
     };
-    around_zeros<T, Down, true>(a, ae, b, be, [&](const T* x, const T* xe, const T* y, const T* ye) {
+    around_zeros<Down>(a, ae, b, be, [&](const T* x, const T* xe, const T* y, const T* ye) {
         constexpr auto w = static_cast<std::ptrdiff_t>(width<T>);
         if (xe - x < w || ye - y < w) return host(x, xe, y, ye);
         if (std::floating_point<T> && *x < 0) merge_blocks<Down, true>(x, xe, y, ye, out);
@@ -339,10 +437,11 @@ template<class I, class J, class C = std::less<>>
 constexpr bool includes(I a, I ae, J b, J be, C comp = {}) {
 #if VIBES_AVX512
     if constexpr (detail::ordered_words<I, J, C>) {
-        if (detail::use_blocks(a, ae) && detail::use_blocks(b, be)) {
+        if (detail::use_set_blocks<detail::set_op::includes>(a, ae, b, be)) {
             using T = std::iter_value_t<I>;
-            return detail::includes_blocks<detail::sorting::sorts_down<C, T>>(
-                std::to_address(a), std::to_address(ae), std::to_address(b), std::to_address(be));
+            T* out = nullptr; // Not used.
+            return detail::set_all<detail::set_op::includes, detail::sorting::sorts_down<C, T>>(
+                std::to_address(a), std::to_address(ae), std::to_address(b), std::to_address(be), out);
         }
     }
 #endif
@@ -353,7 +452,7 @@ template<class I, class J, class O, class C = std::less<>>
 constexpr O set_intersection(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
     if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
-        if (detail::use_set_blocks(a, ae) && detail::use_set_blocks(b, be))
+        if (detail::use_set_blocks<detail::set_op::intersection>(a, ae, b, be))
             return detail::set_output<detail::set_op::intersection>(a, ae, b, be, out, comp);
     }
 #endif
@@ -364,7 +463,7 @@ template<class I, class J, class O, class C = std::less<>>
 constexpr O set_union(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
     if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
-        if (detail::use_set_blocks(a, ae) && detail::use_set_blocks(b, be))
+        if (detail::use_set_blocks<detail::set_op::unite>(a, ae, b, be))
             return detail::set_output<detail::set_op::unite>(a, ae, b, be, out, comp);
     }
 #endif
@@ -375,7 +474,7 @@ template<class I, class J, class O, class C = std::less<>>
 constexpr O set_difference(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
     if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
-        if (detail::use_set_blocks(a, ae) && detail::use_set_blocks(b, be))
+        if (detail::use_set_blocks<detail::set_op::difference>(a, ae, b, be))
             return detail::set_output<detail::set_op::difference>(a, ae, b, be, out, comp);
     }
 #endif
@@ -386,7 +485,7 @@ template<class I, class J, class O, class C = std::less<>>
 constexpr O set_symmetric_difference(I a, I ae, J b, J be, O out, C comp = {}) {
 #if VIBES_AVX512
     if constexpr (detail::ordered_words<I, J, C> && detail::word_output<I, O>) {
-        if (detail::use_set_blocks(a, ae) && detail::use_set_blocks(b, be))
+        if (detail::use_set_blocks<detail::set_op::symmetric>(a, ae, b, be))
             return detail::set_output<detail::set_op::symmetric>(a, ae, b, be, out, comp);
     }
 #endif

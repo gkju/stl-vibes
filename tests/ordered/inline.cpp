@@ -410,6 +410,7 @@ void element_requirements() {
     vibes::fastmap<std::string, std::unique_ptr<int>> n; // Neither keys nor values are copied here.
     CHECK(n.emplace("a", std::make_unique<int>(1)).second && n.emplace(std::pair(std::string("b"), std::make_unique<int>(2))).second);
     CHECK(!n.emplace("b", nullptr).second && *n.at("b") == 2 && n.rbegin()->first == "b");
+    CHECK(std::as_const(n).rbegin()->first == "b" && std::as_const(n).crend() == n.crend());
     std::map<int, int> from{{1, 2}, {3, 4}};
     vibes::fastmap<int, int> to;
     std::copy(from.begin(), from.end(), std::inserter(to, to.end()));

@@ -299,9 +299,9 @@ protected:
     // Whether nothing of the user's runs while an element is made or destroyed. Asked only
     // inside functions, where the types are complete.
     template<class V = value_of<Key, Mapped>>
-    static constexpr bool calm = std_allocator<Allocator> && quiet<V>;
+    static constexpr bool calm() { return std_allocator<Allocator> && quiet<V>; } // Clang 22 rejects variable templates here.
     template<class V = value_of<Key, Mapped>>
-    static constexpr bool calm_end = calm<V> || (std::is_trivially_destructible_v<V> && !requires(Allocator& a, V* v) { a.destroy(v); });
+    static constexpr bool calm_end() { return calm<V>() || (std::is_trivially_destructible_v<V> && !requires(Allocator& a, V* v) { a.destroy(v); }); }
 
     template<class> friend struct inspect; // Defined by the tests.
     template<class, class, class, class, bool> friend class pinned_core; // To merge.
@@ -380,7 +380,7 @@ public:
         clear();
         comp_ = std::move(o.comp_);
         // As in m = map(). An element that is being made or erased keeps its memory.
-        if constexpr (!calm<>) if (tree_.restless() && o.empty() && same_alloc(o)) return *this;
+        if constexpr (!calm()) if (tree_.restless() && o.empty() && same_alloc(o)) return *this;
         if constexpr (alloc_traits::propagate_on_container_move_assignment::value) {
             alloc_ = std::move(o.alloc_);
             steal(o);
@@ -498,7 +498,7 @@ public:
 
     iterator erase(const_iterator pos) noexcept {
         if (!pos.current()) pos.relocate();
-        if constexpr (!calm_end<>) return erase_some<true>(pos, pos);
+        if constexpr (!calm_end()) return erase_some<true>(pos, pos);
         else return erase_run(pos, 1);
     }
     iterator erase(iterator pos) noexcept requires(is_map) { return erase(const_iterator(pos)); }
@@ -508,7 +508,7 @@ public:
             clear();
             return end();
         }
-        if constexpr (!calm_end<>) {
+        if constexpr (!calm_end()) {
             while (first != last) {
                 if (!first.current()) first.relocate();
                 first = erase_some<false>(first, last);
@@ -535,7 +535,7 @@ public:
         }
         cursor c;
         if (!anywhere()(c, k)) return 0;
-        if constexpr (!calm_end<>) {
+        if constexpr (!calm_end()) {
             const std::uint16_t before = tree_.swap_state(1);
             link* e = *cell(c);
             unlist(c);
@@ -624,7 +624,7 @@ public:
 
     // Destructors must not use the container here, as with std.
     void clear() noexcept {
-        if constexpr (!calm<>) if (tree_.restless()) [[unlikely]] return clear_restless();
+        if constexpr (!calm()) if (tree_.restless()) [[unlikely]] return clear_restless();
         constexpr bool by_hand = requires(Allocator& a, value_type* v) { a.destroy(v); };
         if constexpr (!std::is_trivially_destructible_v<value_type> || by_hand) {
             const auto end = [&](link* e) { alloc_traits::destroy(alloc_, std::addressof(static_cast<element*>(e)->value)); };
@@ -699,7 +699,7 @@ protected:
         c.leaf = nullptr;
         c.pos = 0;
         if (tree_.empty()) {
-            if constexpr (!calm<>) if (!tree_.small()) c.leaf = tree_.root();
+            if constexpr (!calm()) if (!tree_.small()) c.leaf = tree_.root();
             return false;
         }
         if (tree_.small()) c.pos = tree_.template rank_few<Inclusive>(k, comp_);
@@ -874,7 +874,7 @@ protected:
         // When the arguments contain the key, look before constructing anything.
         if constexpr (has_key<Key, is_map, std::remove_cvref_t<Args>...>) {
             return insert_at(find, key_in(args...), std::forward<Args>(args)...);
-        } else if constexpr (calm<> && (quiet<Args> && ...)) {
+        } else if constexpr (calm() && (quiet<Args> && ...)) {
             reserve_element();
             listing_guard made{this, create(std::forward<Args>(args)...)};
             cursor c;
@@ -882,7 +882,7 @@ protected:
             if (!tree_.small()) tree_.prepare(alloc_, c);
             put(c, std::exchange(made.e, nullptr));
             return {here(c), true};
-        } else if constexpr (calm<>) {
+        } else if constexpr (calm()) {
             value_type made(std::forward<Args>(args)...);
             return insert_at(find, layout::traits::key(made), std::move(made));
         } else {
@@ -902,12 +902,12 @@ protected:
     // element that has it takes over the new value.
     template<bool Assign, class Find, class... Args>
     [[gnu::always_inline]] std::pair<iterator, bool> add(cursor& c, Find& find, Args&&... args) {
-        if constexpr (calm<> && (quiet<Args> && ...)) {
+        if constexpr (calm() && (quiet<Args> && ...)) {
             if (reserve_element() && !empty()) tree_.place(c, c.pos);
             if (!tree_.small()) tree_.prepare(alloc_, c);
             put(c, create(std::forward<Args>(args)...));
             return {here(c), true};
-        } else if constexpr (calm<>) {
+        } else if constexpr (calm()) {
             // Only the arguments are the user's, so the value can be moved in when it is done.
             value_type made(std::forward<Args>(args)...);
             if (find(c, layout::traits::key(made))) return {taken<Assign>(c, made), false};
@@ -995,7 +995,7 @@ protected:
             calm_down(before);
         }
     }
-    void note_change() noexcept { if constexpr (!calm<>) tree_.note_change(); }
+    void note_change() noexcept { if constexpr (!calm()) tree_.note_change(); }
     template<class A, class... Rest>
     static const Key& key_in(const A& a, const Rest&...) noexcept {
         if constexpr (std::is_same_v<A, Key>) return a;
@@ -1042,13 +1042,13 @@ protected:
     std::pair<iterator, bool> adopt(Find find, element* e, Leave leave) {
         if (!tree_.alone()) {
             if (!empty()) nodes::refuse();
-            if constexpr (!calm<>) if (tree_.restless()) nodes::refuse();
+            if constexpr (!calm()) if (tree_.restless()) nodes::refuse();
             tree_.release(alloc_);
         }
         cursor c;
         const Key& k = layout::key_of(e);
         if (find(c, k)) return {here(c), false};
-        if constexpr (calm<>) {
+        if constexpr (calm()) {
             if (tree_.small() && tree_.prepare_alone(alloc_, false) && !empty()) tree_.place(c, c.pos);
             if (!tree_.small()) tree_.prepare(alloc_, c);
             leave();
@@ -1109,7 +1109,7 @@ protected:
     }
     // The last element of a tree was erased.
     void emptied() noexcept {
-        if constexpr (!calm<>) if (tree_.restless()) return tree_.keep_root();
+        if constexpr (!calm()) if (tree_.restless()) return tree_.keep_root();
         clear();
     }
     // Erase one element or more from a current iterator on, but not last. A destructor can
@@ -1178,7 +1178,7 @@ protected:
     template<class Values>
     void append_all(const pinned_core& o, Values value) {
         if (o.empty()) return;
-        if constexpr (!calm<>) if (tree_.restless()) [[unlikely]] return append_rest(o.begin(), o.end(), value); // It has memory already.
+        if constexpr (!calm()) if (tree_.restless()) [[unlikely]] return append_rest(o.begin(), o.end(), value); // It has memory already.
         cursor to;
         to.leaf = nullptr;
         to.pos = 0;
@@ -1188,7 +1188,7 @@ protected:
                 tree_.insert_few(to.pos, create(value(static_cast<element*>(e)->value)));
                 ++to.pos;
             };
-            if constexpr (!calm<> && !std::is_trivially_copyable_v<value_type>) {
+            if constexpr (!calm() && !std::is_trivially_copyable_v<value_type>) {
                 // Copying an element could change o, whose list may be elsewhere then.
                 if (o.tree_.small()) {
                     for (size_type i = 0, n = o.size(); i < n; ++i) {
@@ -1232,7 +1232,7 @@ protected:
             tree_.reserve_element(alloc_);
             tree_.prepare(alloc_, to);
             known = put(to, create(value(static_cast<element*>(it.item_)->value)));
-            if constexpr (calm<>) it.step(); // Nothing can have changed o.
+            if constexpr (calm()) it.step(); // Nothing can have changed o.
             else ++it;
         }
     }

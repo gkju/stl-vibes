@@ -117,8 +117,8 @@ void calls() {
     check([&] { vibes::remove_copy_if(input.begin(), input.end(), out.begin(), every_third); });
     check([&] { vibes::partition_copy(input.begin(), input.end(), out.begin(), other.begin(), every_third); });
     check([&] { auto v = input; vibes::remove_if(v.begin(), v.end(), every_third); });
-#if defined(_MSC_VER) && !defined(__clang__)
-    { // Without vectors this is std's, and MSVC's works from both ends.
+#if (defined(_MSC_VER) && !defined(__clang__)) || defined(_LIBCPP_VERSION)
+    { // Without vectors this is std's, and those of MSVC and libc++ work from both ends.
         seen.clear();
         auto v = input;
         vibes::stable_partition(v.begin(), v.end(), every_third);

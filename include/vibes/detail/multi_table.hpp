@@ -574,18 +574,18 @@ public:
 
 private:
     // Asked only inside functions, where the types are complete.
-    template<class E = element> static constexpr bool busy = E::busy;
+    template<class E = element> static constexpr bool busy() { return E::busy; } // Clang 22 rejects a variable template here.
 
     // While one exists, code of the user's may run that uses the container, and clear() keeps all memory.
     struct making {
         multi_table& table;
         const unsigned before;
-        explicit making(multi_table& t) noexcept : table(t), before(busy<> ? t.index_.state() : 0) { if constexpr (busy<>) t.index_.set_state(1); }
+        explicit making(multi_table& t) noexcept : table(t), before(busy() ? t.index_.state() : 0) { if constexpr (busy()) t.index_.set_state(1); }
         making(const making&) = delete;
-        ~making() { if constexpr (busy<>) table.index_.set_state(before); }
+        ~making() { if constexpr (busy()) table.index_.set_state(before); }
     };
     bool restless() const noexcept {
-        if constexpr (busy<>) return index_.state() != 0;
+        if constexpr (busy()) return index_.state() != 0;
         else return false;
     }
 
@@ -891,7 +891,7 @@ private:
             ~owner() { table.release(alloc); }
         } fresh{{}, alloc_};
         fresh.table.allocate(alloc_, cells);
-        if constexpr (busy<>) {
+        if constexpr (busy()) {
             // The allocator could have changed the container. Whoever called this then asks again.
             if (cells < index::cells_for(size())) return;
             fresh.table.set_state(index_.state());

@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <limits>
 #include <random>
+#include <ranges>
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic ignored "-Wsign-compare"
@@ -100,13 +101,30 @@ void backwards() {
     }
 }
 
+template<class T>
+struct own_allocator : std::allocator<T> {
+    template<class U> struct rebind { using other = own_allocator<U>; };
+    own_allocator() = default;
+    template<class U> own_allocator(const own_allocator<U>&) {}
+};
+
+template<class A>
 void packed() {
     std::mt19937 rng(9);
     for (int density : {0, 1, 50, 99, 100}) {
         for (int n : {0, 1, 63, 64, 65, 127, 128, 200, 1000}) {
-            std::vector<bool> v(n);
+            std::vector<bool, A> v(n);
             for (int i = 0; i < n; ++i) v[i] = static_cast<int>(rng() % 100) < density;
             const auto& c = v;
+#if __cplusplus > 202002L
+            for (int by : {0, 1, 2, n / 2, n - 1, n}) {
+                if (by < 0 || by > n) continue;
+                auto x = v, y = v, z = v;
+                const auto at = std::rotate(x.begin(), x.begin() + by, x.end()) - x.begin();
+                CHECK(vibes::ranges::rotate(y, y.begin() + by).begin() - y.begin() == at && x == y);
+                CHECK(vibes::ranges::rotate(z.begin(), z.begin() + by, z.end()).begin() - z.begin() == at && x == z);
+            }
+#endif
             CHECK(vibes::ranges::count(v, true) == std::count(v.begin(), v.end(), true));
             CHECK(vibes::ranges::find(c, true) == std::find(c.begin(), c.end(), true));
             for (int i = 0; i <= n; i += 1 + static_cast<int>(rng() % 7)) {
@@ -117,14 +135,31 @@ void packed() {
                     }
                     CHECK(vibes::count(v.begin() + i, v.begin() + j, 1) == std::count(v.begin() + i, v.begin() + j, 1));
                     CHECK(vibes::find(v.begin() + i, v.begin() + j, 2) == v.begin() + j);
+                    CHECK(vibes::ranges::find(v.begin() + i, v.begin() + j, 2) == v.begin() + j);
+                    CHECK(vibes::count(v.begin() + i, v.begin() + j, 2) == 0 && vibes::ranges::count(v, 2) == 0);
+                    CHECK(vibes::find(c.begin() + i, c.begin() + j, 0.5) == c.begin() + j && vibes::count(c.begin(), c.end(), 0.5) == 0);
+                    CHECK(vibes::ranges::find(v.begin() + i, v.begin() + j, 2, std::identity()) == v.begin() + j);
+                    CHECK(vibes::remove(v.begin() + i, v.begin() + j, 2) == v.begin() + j);
                     // The same bits at another offset, then with one of them changed.
-                    std::vector<bool> w(rng() % 70);
+                    std::vector<bool, A> w(rng() % 70);
                     const auto at = static_cast<std::ptrdiff_t>(w.size());
                     w.insert(w.end(), v.begin() + i, v.begin() + j);
-                    CHECK(vibes::equal(v.begin() + i, v.begin() + j, w.cbegin() + at));
+                    const auto same = [&](auto first) {
+                        const auto a = v.begin() + i, b = v.begin() + j;
+                        const auto last = first + (j - i);
+                        const bool r = vibes::equal(a, b, first);
+                        CHECK(vibes::equal(a, b, first, last) == r && vibes::equal(a, b, first, std::equal_to<>()) == r);
+                        CHECK(vibes::equal(a, b, first, last, std::equal_to<bool>()) == r && vibes::ranges::equal(a, b, first, last) == r);
+                        CHECK(vibes::ranges::equal(std::ranges::subrange(a, b), std::ranges::subrange(first, last)) == r);
+#if __cplusplus > 202002L
+                        CHECK(vibes::ranges::ends_with(v.begin(), b, first, last) == r);
+#endif
+                        return r;
+                    };
+                    CHECK(same(w.cbegin() + at));
                     if (i == j) continue;
                     w[at + static_cast<int>(rng() % (j - i))].flip();
-                    CHECK(!vibes::equal(v.begin() + i, v.begin() + j, w.begin() + at));
+                    CHECK(!same(w.begin() + at) && !same(w.cbegin() + at));
                 }
             }
         }
@@ -191,7 +226,8 @@ int main() {
     backwards<std::uint64_t>();
     backwards<float>();
     backwards<double>();
-    packed();
+    packed<std::allocator<bool>>();
+    packed<own_allocator<bool>>();
     byte_sets<char>();
     byte_sets<std::uint8_t>();
     byte_sets<std::int16_t>();

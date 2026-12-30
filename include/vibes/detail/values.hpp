@@ -5,6 +5,14 @@
 #include <type_traits>
 #include <utility>
 
+// Whether a pair of references has a common reference with a pair of values, as from C++23. libc++ had
+// that long before it had all of std::views::zip, which the macro stands for.
+#if defined(__cpp_lib_ranges_zip) || (defined(_LIBCPP_VERSION) && __cplusplus > 202002L)
+#define VIBES_COMMON_PAIRS 1
+#else
+#define VIBES_COMMON_PAIRS 0
+#endif
+
 namespace vibes {
 
 namespace detail::hashing {

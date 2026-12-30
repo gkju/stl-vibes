@@ -20,7 +20,12 @@
 #include <vector>
 
 // The standard has no hash for these strings, so a program may bring its own.
+#ifdef _LIBCPP_VERSION
+struct byte_traits : std::char_traits<char> {}; // It has none for unsigned char.
+using byte_text = std::basic_string<char, byte_traits>;
+#else
 using byte_text = std::basic_string<unsigned char>;
+#endif
 template<>
 struct std::hash<byte_text> {
     static inline int calls = 0;
@@ -500,7 +505,7 @@ void like_std() {
     CHECK(set(std::move(from), alloc) == want);
 
     set s;
-    CHECK(s.bucket_count() >= 1 && s.load_factor() == 0);
+    CHECK((s.bucket_count() >= 1 || std::is_same_v<set, std::unordered_set<int>>) && s.load_factor() == 0); // The one of libc++ has none yet.
     s = {7, 8, 7};
     s.insert({8, 9});
     s.max_load_factor(1);
@@ -1186,7 +1191,11 @@ void references_from_iterators() {
     CHECK(key == name(7) && std::addressof(key) == std::addressof((*m.find(name(7))).first) && std::addressof(value) == std::addressof(m.at(name(7))));
     std::size_t length = 0;
     for (const auto& k : m | std::views::keys) length += k.size();
+#if defined(_LIBCPP_VERSION) && !VIBES_COMMON_PAIRS // See seen_pair.
+    for (const auto& e : std::as_const(m)) length -= e.first.size();
+#else
     for (const auto& k : std::as_const(m) | std::views::keys) length -= k.size();
+#endif
     for (auto&& v : m | std::views::values) v = Mapped(int(v) + 1);
     for (auto&& v : m | std::views::values) v = Mapped(int(v) - 1);
     CHECK(length == 0 && int(m.at(name(7))) == 9);

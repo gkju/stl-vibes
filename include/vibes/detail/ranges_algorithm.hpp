@@ -24,8 +24,8 @@ private:
     }
 
     // partial_sort and nth_element put the middle before the sentinel.
-    template<class First, detail::lane_range I, class... A>
-        requires Middle && std::same_as<std::remove_cvref_t<First>, I> &&
+    template<class First, class I, class... A>
+        requires Middle && (detail::lane_range<I> || (Bits && detail::bit_range<I>)) && std::same_as<std::remove_cvref_t<First>, I> &&
                  std::invocable<decltype(Kernel), I, I, I, A...>
     static constexpr auto run(First&& a, I middle, I b, A&&... args) {
         return Kernel(a, b, middle, std::forward<A>(args)...);
@@ -38,7 +38,20 @@ private:
         return Kernel(std::ranges::begin(r), std::ranges::end(r), std::forward<A>(args)...);
     }
 
-#if VIBES_BIT_VECTOR
+#ifdef _LIBCPP_VERSION
+    // Its own versions take 2 for true, see find. With any projection but std::identity they use a plain loop.
+    template<class First, class S, class T, class P = std::identity>
+        requires Bits && detail::bit_range<std::remove_cvref_t<First>>
+    static constexpr auto run(First&& a, S b, const T& x, P p = {}) {
+        if constexpr (std::same_as<std::remove_cvref_t<First>, S> && std::same_as<P, std::identity>) return Kernel(a, b, x);
+        else return Standard(a, b, x, std::ref(p));
+    }
+    template<std::ranges::range R, class T, class P = std::identity>
+        requires Bits && detail::bit_range<std::ranges::iterator_t<R>>
+    static constexpr auto run(R&& r, const T& x, P p = {}) {
+        return run(std::ranges::begin(r), std::ranges::end(r), x, std::move(p));
+    }
+#elif VIBES_BIT_VECTOR
     template<class R, class... A>
         requires Bits && std::ranges::common_range<R> && detail::bit_range<std::ranges::iterator_t<R>> &&
                  std::invocable<decltype(Kernel), std::ranges::iterator_t<R>, std::ranges::iterator_t<R>, A...>
@@ -203,7 +216,8 @@ VIBES_RANGE_VALUE(minmax, 2)
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::inplace_merge,
     []<class I>(I a, I b, I m) { vibes::inplace_merge(a, m, b); return b; }, true> inplace_merge{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::rotate,
-    []<class I>(I a, I b, I m) { return std::ranges::subrange(vibes::rotate(a, m, b), b); }, true> rotate{};
+    []<class I>(I a, I b, I m) { return std::ranges::subrange(vibes::rotate(a, m, b), b); },
+    true, VIBES_BIT_VECTOR> rotate{}; // That of libstdc++ loses a bit when it rotates by one.
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::rotate_copy,
     []<class I, class O>(I a, I b, I m, O out) requires detail::same_lanes<I, O> {
         return std::ranges::rotate_copy_result<I, O>{b, vibes::rotate_copy(a, m, b, out)};
@@ -287,7 +301,34 @@ struct two_inputs {
         [](auto a, auto ae, auto b, auto be) { return vibes::name(a, ae, b, be); }>{}> name{};
 
 VIBES_RANGE_BINARY(find_first_of)
+#if VIBES_WRONG_BIT_EQUAL
+namespace impl {
+struct standard_equal {
+    template<class... A>
+        requires std::invocable<decltype(std::ranges::equal), A...>
+    constexpr bool operator()(A&&... args) const {
+        if constexpr (requires { bits(std::forward<A>(args)...); }) return bits(std::forward<A>(args)...);
+        else return std::ranges::equal(std::forward<A>(args)...);
+    }
+
+private:
+    template<detail::bit_range I, detail::bit_range J, class P = std::ranges::equal_to, class F = std::identity, class G = std::identity>
+    static constexpr bool bits(I a, I ae, J b, J be, P pred = {}, F f = {}, G g = {}) {
+        return std::ranges::equal(a, ae, b, be, detail::other_type(pred), std::ref(f), std::ref(g));
+    }
+    template<std::ranges::input_range R, std::ranges::input_range S, class P = std::ranges::equal_to, class F = std::identity, class G = std::identity>
+        requires detail::bit_range<std::ranges::iterator_t<R>> && detail::bit_range<std::ranges::iterator_t<S>>
+    static constexpr bool bits(R&& r, S&& s, P pred = {}, F f = {}, G g = {}) {
+        return std::ranges::equal(r, s, detail::other_type(pred), std::ref(f), std::ref(g));
+    }
+};
+inline constexpr standard_equal equal_with_right_bits{};
+} // namespace impl
+[[maybe_unused]] inline constinit impl::algorithm<impl::equal_with_right_bits, impl::two_inputs<
+    [](auto a, auto ae, auto b, auto be) { return vibes::equal(a, ae, b, be); }>{}> equal{};
+#else
 VIBES_RANGE_BINARY(equal)
+#endif
 VIBES_RANGE_BINARY(includes)
 VIBES_RANGE_BINARY(lexicographical_compare)
 #undef VIBES_RANGE_BINARY
@@ -432,11 +473,11 @@ using std::ranges::fold_right_last;
 using std::ranges::in_value_result;
 #endif
 #if __cplusplus > 202002L || (defined(_MSVC_LANG) && _MSVC_LANG > 202002L)
-#ifdef __cpp_lib_ranges_starts_ends_with
+#if defined(__cpp_lib_ranges_starts_ends_with) && !VIBES_WRONG_BIT_EQUAL
 using std::ranges::starts_with;
 using std::ranges::ends_with;
 #else
-// The C++23 prefix/suffix operations are still missing on some hosts.
+// The C++23 prefix/suffix operations are still missing on some hosts, and the suffix is wrong for bits where equal is.
 // A suffix needs the lengths, so a single-pass source must be sized.
 namespace impl {
 template<bool Suffix>
