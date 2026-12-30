@@ -139,6 +139,8 @@ def main():
             known = {package for package in packages if 'profile' in work.state(package)}
             ready = [step for step in found if step[0] != 'profile' and step not in done and step not in running.values()]
             ready.sort(key=lambda step: 0 if step[1] in known or step[0] in ('calibrate', 'tool') else 1 if step[0] == 'candidate' else 2) # Otherwise in the order of the packages.
+            if any(step[1] in known and step[0] != 'test' for step in [*ready, *running.values()]): # Those that can be timed soon come first.
+                ready = [step for step in ready if step[0] != 'candidate']
             if running or ready:
                 wants.touch()
             else:
