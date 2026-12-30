@@ -60,6 +60,8 @@ void extremes() {
 // and nothing else shows it.
 int kernel_calls = 0;
 inline constinit vibes::ranges::impl::algorithm<std::ranges::find, [](auto a, auto b, const auto& x) { ++kernel_calls; return std::find(a, b, x); }> counted{};
+inline constinit vibes::ranges::impl::algorithm<std::ranges::sort,
+    []<class I, vibes::ranges::impl::known_order<I> C = std::ranges::less>(I a, I b, C c = {}) { ++kernel_calls; std::sort(a, b, c); return b; }> counted_sort{};
 struct with_member { int id; };
 
 void dispatch() {
@@ -71,7 +73,17 @@ void dispatch() {
     CHECK(counted(c, two) == c.begin() + 1 && kernel_calls == ++calls);
     CHECK(counted(a.begin(), a.end(), 2) == a.begin() + 1 && kernel_calls == ++calls);
     CHECK(*counted(std::span(a), 2) == 2 && kernel_calls == ++calls);
+    int raw[] = {1, 2, 3};
+    CHECK(counted(raw, 2) == raw + 1 && kernel_calls == ++calls);
+    CHECK(counted(raw, raw + 3, 2) == raw + 1 && kernel_calls == ++calls);
+    counted_sort(a, std::greater{});
+    CHECK(a[0] == 3 && kernel_calls == ++calls);
+    counted_sort(a.begin(), a.end(), std::ranges::less{});
+    CHECK(a[0] == 1 && kernel_calls == ++calls);
     // The rest is the host's work.
+    counted_sort(a, [](int x, int y) { return x > y; });
+    counted_sort(a, std::ranges::less{}, std::identity{});
+    CHECK(a[0] == 1 && kernel_calls == calls);
     CHECK(counted(a, 2, {}) == a.begin() + 1 && kernel_calls == calls);
     std::vector<with_member> m{{1}, {2}};
     CHECK(counted(m, 2, &with_member::id) == m.begin() + 1 && kernel_calls == calls);
@@ -79,8 +91,55 @@ void dispatch() {
     vibes::ranges::sort(a, {});
 }
 
+template<class T>
+void orders() {
+    std::mt19937 rng(31);
+    const auto same_as_std = [&](const std::vector<T>& v, auto order, auto key) {
+        auto x = v, y = v;
+        const auto both = [&](auto&& f, auto&& g) {
+            f(x), g(y);
+            CHECK(x == y);
+        };
+        CHECK(vibes::ranges::min_element(v, order) == std::ranges::min_element(v, order));
+        CHECK(vibes::ranges::max_element(v, order) == std::ranges::max_element(v, order));
+        CHECK(vibes::ranges::minmax_element(v, order).max == std::ranges::minmax_element(v, order).max);
+        const auto middle = static_cast<std::ptrdiff_t>(v.size() / 3);
+        vibes::ranges::nth_element(x, x.begin() + middle, order), std::ranges::nth_element(y, y.begin() + middle, order);
+        CHECK(v.empty() || x[middle] == y[middle]);
+        x = y = v;
+        CHECK(vibes::ranges::partial_sort(x, x.begin() + middle, order) == x.end());
+        std::ranges::partial_sort(y, y.begin() + middle, order);
+        CHECK(std::equal(x.begin(), x.begin() + middle, y.begin()));
+        x = y = v;
+        both([&](auto& a) { CHECK(vibes::ranges::stable_sort(a, order) == a.end()); }, [&](auto& a) { std::ranges::stable_sort(a, order); });
+        x = y = v;
+        both([&](auto& a) { CHECK(vibes::ranges::sort(a.begin(), a.end(), order) == a.end()); }, [&](auto& a) { std::ranges::sort(a, order); });
+        const auto a = vibes::ranges::equal_range(x, key, order), b = std::ranges::equal_range(x, key, order);
+        CHECK(a.begin() == b.begin() && a.end() == b.end());
+        CHECK(vibes::ranges::lower_bound(x, key, order) == b.begin() && vibes::ranges::upper_bound(x.begin(), x.end(), key, order) == b.end());
+        CHECK(vibes::ranges::binary_search(x, key, order) == !b.empty());
+    };
+    for (int n : test_sizes<T>()) {
+        std::vector<T> v(n);
+        for (auto& x : v) x = static_cast<T>(rng() % 90);
+        for (int key : {0, 40, 89, 300}) {
+            same_as_std(v, std::greater{}, static_cast<T>(key));
+            same_as_std(v, std::ranges::greater{}, key);
+            same_as_std(v, std::greater<T>{}, static_cast<T>(key));
+            same_as_std(v, std::less{}, static_cast<long long>(key));
+            same_as_std(v, [](T x, T y) { return static_cast<int>(x) % 7 < static_cast<int>(y) % 7; }, static_cast<T>(key));
+        }
+    }
+}
+
 int main() {
     dispatch();
+    orders<std::uint8_t>();
+    orders<std::int16_t>();
+    orders<std::uint32_t>();
+    orders<std::int64_t>();
+    orders<float>();
+    orders<double>();
     extremes<std::uint8_t>();
     extremes<std::int16_t>();
     extremes<int>();

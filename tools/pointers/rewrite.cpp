@@ -20,6 +20,7 @@
 #include <functional>
 #include <mutex>
 #include <optional>
+#include <regex>
 #include <thread>
 
 using namespace clang::tooling;
@@ -137,6 +138,7 @@ class rewriter {
     std::map<sym, std::pair<sym, sym>> named_;                 // Sites whose type is looked for by name: why, where.
     std::map<sym, sym> unwritten_;                             // Sites with one of facts::references in this file, which may not change.
     std::map<edit, std::string> algorithms_;                   // The replacement.
+    std::optional<std::set<std::string>> ranges_;
     std::map<std::string, std::string> refused_algorithms_;    // Place, why.
 
 public:
@@ -322,6 +324,10 @@ private:
     void choose_algorithms() {
         for (const auto& e : a_.algorithms) {
             if (!changeable(t(e.file))) continue;
+            if (llvm::StringRef name = t(e.to); name.consume_front("ranges::")) {
+                if (ranges().count(name.str())) algorithms_[e] = "algorithm.hpp";
+                continue;
+            }
             for (const char* f : {"sort.hpp", "algorithm.hpp", "numeric.hpp"}) {
                 auto [it, added] = headers_.try_emplace(f);
                 if (added) it->second = read(o_.vibes + "/vibes/" + f);
@@ -337,6 +343,15 @@ private:
                 break;
             }
         }
+    }
+    // The objects in vibes::ranges with code of their own. The others are those of std.
+    const std::set<std::string>& ranges() {
+        if (ranges_) return *ranges_;
+        ranges_.emplace();
+        const std::string all = read(o_.vibes + "/vibes/detail/ranges_algorithm.hpp");
+        for (const std::regex& written : {std::regex("algorithm<std::ranges::(\\w+),"), std::regex("\nVIBES_RANGE_\\w+\\((\\w+)")})
+            for (std::sregex_iterator i(all.begin(), all.end(), written), end; i != end; ++i) ranges_->insert((*i)[1]);
+        return *ranges_;
     }
     void freeze(const std::string& file, const std::string& why) {
         for (auto& g : groups_)
