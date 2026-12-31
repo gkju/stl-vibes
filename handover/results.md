@@ -52,6 +52,7 @@ Raw recordings were removed from the repository to keep it small. They are in it
 
 **Code**
 - **Where the code lies** changes times by several percent in programs and by up to 1.4 times in small loops. For small loops use `-falign-functions=64 -falign-loops=64`, for programs several link orders.
+- **Time `std` against itself** before you believe that a short call loses. In `bench/levels` it lost to itself by 5% or more in all of four runs in up to 17 cases of at most 16 elements, and in 1 to 3 with aligned loops (Zen 3).
 - **Several loops in one function** share registers, so a change to one alters the others. Give each its own `noinline` function.
 - **The compiler removes** lookups whose result nobody uses, and `fork` or counters inside a timed loop change its code.
 - **Inlining flips** at limits. Compare symbol sizes with `nm -S`, and look at `-fdump-ipa-inline` ("growth limit reached").
@@ -59,6 +60,7 @@ Raw recordings were removed from the repository to keep it small. They are in it
 
 **Machine**
 - **glibc cleans up late.** Memory freed by one container makes the next one slow. Call `free(malloc(65536))` before each timing, or use one process for each version. Below its trim threshold it also returns the top of the heap to Linux again and again.
+- **The first round pays for fresh memory.** With one or two rounds of `bench/levels`, `set<int>` of 4 elements seemed to grow at 0.65 of `std`'s speed. With three it is 1.7 times as fast.
 - **Several programs at once** flatter us: by 1.2% on average with six, and one program by far more. Up to three were fine if `std` alone took the same time.
 - **Two core groups:** the 9950X3D has 96 and 32 MB of L3. Which one a virtual machine gets can only be found by timing random reads.
 - **The clock drifts** by up to 30% in the cloud. Run versions in turns and take the median of ratios. The minimum rewards one lucky moment.
@@ -85,6 +87,8 @@ So that nobody tries them again without a new reason. Level B or C unless noted.
 | Checking for exactly one key first | 0.33 of `std`'s speed when sizes mix |
 | Priority queues with 8 children, as B-trees or like Fibonacci heaps | Slower than the heap of sorted runs on the branch `priority-queue` |
 | `optional`, `variant`, `shared_ptr`, `tuple`, locks, paths | No gain. `any` and `function` trade speed for size |
+| The vector search behind `find`, `find_if`, `all_of` and `is_partitioned` as a `noinline` function (Clang 21, AVX2, Zen 3) | Finding every match in ranges of 5 to 12 numbers 1.1 to 1.25 times as fast, but searches of 16 to 30 took 10 to 40% longer |
+| The same only for the search inside `compact()` | With aligned loops `remove_if` of 16 to 64 numbers took 7 to 27% less time, because Clang then inlines `compact()`. Removing nothing from 12 numbers took up to 1.47 times as long and fell behind `std`. With `compact()` kept apart too, most sizes from 16 on got slower |
 | Allocators of our own as a default | Up to 2.3 times the memory. glibc's own huge pages (`GLIBC_TUNABLES=glibc.malloc.hugetlb=1`) give as much |
 
 ## Ideas that looked good and aren't finished

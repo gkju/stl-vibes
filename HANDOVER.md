@@ -29,7 +29,7 @@ for t in unordered sequence; do
 done
 
 # 2. A first look, then every operation that loses to std here. The full one takes a while, so try part 1 first.
-python3 bench/levels/run.py --work /tmp/levels --march x86-64-v3 --compilers g++-15 --parts 1 --cpus 2 --rounds 1 --below 0.95
+python3 bench/levels/run.py --work /tmp/levels --march x86-64-v3 --compilers g++-15 --parts 1 --cpus 2 --rounds 3 --below 0.95
 python3 bench/levels/run.py --work /tmp/levels --march x86-64-v3 --compilers g++-15,clang++-21 --cpus 2 --below 0.95
 ```
 
@@ -78,7 +78,7 @@ In this order. Tasks 1 to 3 were chosen by the owner. The rest is a judgement by
 | 6 | Less code for each container type ([gaps](handover/gaps.md#code-size)) | A `map<int, int>` is 36 KB against 3. Probably the cause of our largest loss, SymEngine's `expand7` | A large change. Neither of the two small patches was timed |
 | 7 | [Branches that only lack a timing](#unmerged-branches) | Reviewed, gains measured in the cloud | Cloud timings were wrong by a factor of 2 before |
 
-Later: finds of strings, pairs and pointers in hash tables ([targets](handover/targets.md#3-finding-strings-pairs-and-pointers-in-hash-tables)), how memory is laid out over the banks of the DRAM (`bench/allocators/memory.cpp` on the branch `allocators`, asked for by the owner and never run), and Clang with libc++, where a good 60 of std's own tests still fail. About 50 check details of libc++.
+Later: `find` of 5 to 12 elements with AVX-512 and Clang, which is about 1 ns behind `std`. With the vector search in a function of its own it took 15 to 36% less time on a cloud Xeon. With AVX2 that [cost more than it won](handover/results.md#tried-and-dropped), so time 16 to 30 elements too, on a Zen 5. Also finds of strings, pairs and pointers in hash tables ([targets](handover/targets.md#3-finding-strings-pairs-and-pointers-in-hash-tables)), how memory is laid out over the banks of the DRAM (`bench/allocators/memory.cpp` on the branch `allocators`, asked for by the owner and never run), and Clang with libc++, where a good 60 of std's own tests still fail. About 50 check details of libc++.
 
 ### 1. Small sets and maps
 
