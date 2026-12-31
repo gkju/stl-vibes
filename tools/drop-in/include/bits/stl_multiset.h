@@ -26,8 +26,14 @@ public:
     multiset() = default;
 };
 }
+#include "../vibes_drop_in/another.h"
 
 namespace std {
+#ifdef VIBES_DROP_IN_ALLOCATOR
+template<class K, class Compare = std::less<K>, class A = vibes::drop_in::another<K>>
+using multiset = VIBES_DROP_IN_FROM::multiset<K, Compare, A>;
+#else
 using vibes::multiset;
+#endif
 }
 #endif

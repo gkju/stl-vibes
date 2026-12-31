@@ -26,8 +26,14 @@ public:
     set() = default;
 };
 }
+#include "../vibes_drop_in/another.h"
 
 namespace std {
+#ifdef VIBES_DROP_IN_ALLOCATOR
+template<class K, class Compare = std::less<K>, class A = vibes::drop_in::another<K>>
+using set = VIBES_DROP_IN_FROM::set<K, Compare, A>;
+#else
 using vibes::set;
+#endif
 }
 #endif

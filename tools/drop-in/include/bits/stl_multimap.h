@@ -27,8 +27,14 @@ public:
     multimap() = default;
 };
 }
+#include "../vibes_drop_in/another.h"
 
 namespace std {
+#ifdef VIBES_DROP_IN_ALLOCATOR
+template<class K, class T, class Compare = std::less<K>, class A = vibes::drop_in::another<std::pair<const K, T>>>
+using multimap = VIBES_DROP_IN_FROM::multimap<K, T, Compare, A>;
+#else
 using vibes::multimap;
+#endif
 }
 #endif

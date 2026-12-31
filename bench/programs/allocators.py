@@ -3,7 +3,7 @@
 
     allocators.py run WORK CPU ROUNDS OUT.csv [--budget SECONDS] [--groups "draco bedtools"] [--versions "std ours"] [--libs FOLDER]
     allocators.py count WORK CPU OUT.csv ...      the same once with perf counters instead of a clock
-    allocators.py table OUT.csv [REFERENCE]       medians of the ratios
+    allocators.py table OUT.csv [REFERENCE]       medians of the ratios. counts does it for the counters
 
 In every round all versions run once, in random order and one at a time. A run is written down as soon as it is over, so the same
 command goes on where it stopped, and --budget lets others have the processor in between. A run is repeated later if other programs
@@ -27,7 +27,10 @@ def versions(libs):
     return v
 MOST_BUSY = 3.0
 COLUMNS = ["project", "input", "version", "round", "seconds", "user", "system", "peak_kb", "faults", "busy"]
-COUNTERS = ["cycles:u", "instructions:u", "l2_cache_misses_from_dc_misses:u", "ls_any_fills_from_sys.mem_io_local:u", "ls_l1_d_tlb_miss.all_l2_miss:u"]
+# The third and the fourth together are the cache lines that the program reads from memory, also by prefetching and before it writes to them.
+# For reads and writes of a known size they were right to within 20%, mostly 5%. What is written back to memory, what the kernel does and
+# writes past the caches can't be counted in WSL, which doesn't pass on the counters of the memory controller.
+COUNTERS = ["cycles:u", "instructions:u", "ls_any_fills_from_sys.mem_io_local:u", "l2_pf_miss_l2_l3:u", "l2_cache_misses_from_dc_misses:u", "l2_dtlb_misses:u"]
 
 def jobs(W, T, groups):
     for group, items in workloads(W, T).items():
@@ -68,16 +71,22 @@ def run(a):
 
 def count(a):
     W, out = os.path.abspath(a.work), pathlib.Path(a.out); os.sched_setaffinity(0, {a.cpu}); table = {n: v for n, v in versions(a.libs).items() if n != "std again" and (not a.versions or n in a.versions)}
+    done = {(r["project"], r["input"], r["version"]) for r in csv.DictReader(out.open())} if out.exists() else set()
+    if not out.exists(): out.write_text("project,input,version,cycles,instructions,read,l2_misses,tlb_misses\n")
+    end = time.monotonic() + a.budget
     with tempfile.TemporaryDirectory(dir="/dev/shm") as T, out.open("a", newline="") as file:
         for group, item, command, n in jobs(W, T, a.groups):
             for name, (build, extra) in table.items():
+                if (group, item, name) in done or time.monotonic() > end: continue
                 argv, env = command_of(W, group, build, command, extra)
                 if not argv: continue
                 # perf itself runs with the usual allocator
                 words = [f"{k}={v}" for k, v in extra.items()]
                 p = subprocess.run(["perf", "stat", "-x", ",", "-e", ",".join(COUNTERS), "-o", T + "/perf", "env", *words, *argv], env={k: v for k, v in env.items() if k not in extra}, cwd=W + "/src/cppcheck", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 got = {f[2]: f[0] for f in (l.split(",") for l in open(T + "/perf")) if len(f) > 3}
-                csv.writer(file, lineterminator="\n").writerow([group, item, name, *(got.get(c, "") for c in COUNTERS)]); file.flush()
+                if any(c not in got for c in COUNTERS): print("no counters", group, item, name); continue
+                c = [int(got[c]) for c in COUNTERS]
+                csv.writer(file, lineterminator="\n").writerow([group, item, name, c[0], c[1], c[2] + c[3], c[4], c[5]]); file.flush()
 
 def table(a):
     rows = [r for r in csv.DictReader(open(a.out)) if float(r["busy"]) <= MOST_BUSY]; t = collections.defaultdict(dict); order = []
@@ -97,10 +106,20 @@ def table(a):
     mean = lambda x: math.exp(sum(map(math.log, x)) / len(x))
     print(f"{'mean of inputs':32}" + "".join(f"{mean(speed[v]):>9.3f}x {mean(memory[v]):>5.2f} mem {len(speed[v]):>2}" for v in order))
 
+def counts(a):
+    rows = list(csv.DictReader(open(a.out))); base = {(r["project"], r["input"]): r for r in rows if r["version"] == a.reference}
+    kinds = ["cycles", "instructions", "read", "l2_misses", "tlb_misses"]; mean = collections.defaultdict(list)
+    print(f"{'relative to ' + a.reference:60}" + "".join(f"{k:>14}" for k in kinds))
+    for r in rows:
+        b = base[r["project"], r["input"]]; q = [int(r[k]) / max(1, int(b[k])) for k in kinds]; mean[r["version"]].append(q)
+        print(f"{r['project'] + ' ' + r['input']:32}{r['version']:28}" + "".join(f"{x:>14.2f}" for x in q))
+    for v, q in mean.items(): print(f"{'mean of inputs':32}{v:28}" + "".join(f"{math.exp(sum(math.log(max(x, 1e-9)) for x in c) / len(c)):>14.2f}" for c in zip(*q)))
+
 p = argparse.ArgumentParser(); s = p.add_subparsers(dest="what", required=True)
 for name in ("run", "count"):
     q = s.add_parser(name); q.add_argument("work"); q.add_argument("cpu", type=int)
-    if name == "run": q.add_argument("rounds", type=int); q.add_argument("--budget", type=float, default=100)
+    if name == "run": q.add_argument("rounds", type=int)
+    q.add_argument("--budget", type=float, default=100)
     q.add_argument("out"); q.add_argument("--groups", type=str.split); q.add_argument("--versions", type=lambda x: x.split("; ")); q.add_argument("--libs")
-q = s.add_parser("table"); q.add_argument("out"); q.add_argument("reference", nargs="?", default="std")
-a = p.parse_args(); sys.exit(0 if {"run": run, "count": count, "table": table}[a.what](a) is None else 0)
+for name in ("table", "counts"): q = s.add_parser(name); q.add_argument("out"); q.add_argument("reference", nargs="?", default="std")
+a = p.parse_args(); sys.exit(0 if {"run": run, "count": count, "table": table, "counts": counts}[a.what](a) is None else 0)

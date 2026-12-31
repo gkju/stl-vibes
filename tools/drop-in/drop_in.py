@@ -30,6 +30,8 @@ def read_options():
     p.add_argument("--keep-algorithms", action="store_true", help="leave std::sort and the other algorithms alone")
     p.add_argument("--native", action="store_true", help="compile everything with -march=native. Floating point results may change")
     p.add_argument("--trust", type=names, default=[], metavar="NAME", help="link with this library although it uses std's containers")
+    p.add_argument("--allocator", choices=["pool", "huge", "local"], help="for measurements: containers get this allocator instead of std's")
+    p.add_argument("--original", action="store_true", help="for measurements: std's own containers, with --allocator")
     p.add_argument("command", nargs=argparse.REMAINDER, help="the build, or the command that configures it")
     o = p.parse_args()
     if o.command[:1] == ["--"]: del o.command[0]
@@ -88,7 +90,7 @@ def main():
         if part and os.path.isdir(part) and before not in ("-I", "-L", "-isystem", "-D"): project.add(os.path.realpath(part))
     project = sorted(project - {"/", "/usr", "/usr/local", "/opt"})
 
-    key = json.dumps([str(ROOT), project, sorted(o.keep), o.keep_algorithms, o.native, sorted(o.trust), compilers], sort_keys=True)
+    key = json.dumps([str(ROOT), project, sorted(o.keep), o.keep_algorithms, o.native, o.allocator, o.original, sorted(o.trust), compilers], sort_keys=True)
     cache = Path(environment.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "stl-vibes"
     folder = cache / hashlib.sha256(key.encode()).hexdigest()[:16]
     links = folder / "bin"
@@ -106,7 +108,7 @@ def main():
     else: first = next((n for n in ("c++", "g++", "clang++") if n in compilers), next(iter(compilers)))
 
     kernels = None if o.keep_algorithms else build_kernels(cache, compilers[first])
-    settings = {"compilers": compilers, "keep": sorted(o.keep), "native": o.native, "trust": o.trust, "kernels": kernels, "project": project}
+    settings = {"compilers": compilers, "keep": sorted(o.keep), "native": o.native, "allocator": o.allocator, "original": o.original, "trust": o.trust, "kernels": kernels, "project": project}
     (folder / "settings.json").write_text(json.dumps(settings, indent=2))
     # A file for each set of options, not a link to one file: ccache tells compilers apart by their
     # time and size, and must not hand out an object that was built with other options.

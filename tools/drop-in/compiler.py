@@ -95,6 +95,8 @@ def extra_flags(command, settings, keep=None):
     if set(keep) != set(NAMES):
         flags += ["-isystem", str(HERE / "include")]
         flags += [f"-DVIBES_KEEP_{name.upper()}" for name in keep]
+        if settings.get("allocator"): flags.append(f"-DVIBES_DROP_IN_ALLOCATOR={['pool', 'huge', 'local'].index(settings['allocator']) + 1}")
+        if settings.get("original"): flags.append("-DVIBES_DROP_IN_ORIGINAL")
     if settings["kernels"]: flags += ["-isystem", str(ROOT / "shim" / "include")]
     return flags + ["-isystem", str(ROOT / "include")]
 

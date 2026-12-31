@@ -38,9 +38,17 @@ public:
     multi_table() = default;
 };
 }
+#include "../vibes_drop_in/another.h"
 
 namespace std {
+#ifdef VIBES_DROP_IN_ALLOCATOR
+template<class K, class Hash = std::hash<K>, class Equal = std::equal_to<K>, class A = vibes::drop_in::another<K>>
+using unordered_set = VIBES_DROP_IN_FROM::unordered_set<K, Hash, Equal, A>;
+template<class K, class Hash = std::hash<K>, class Equal = std::equal_to<K>, class A = vibes::drop_in::another<K>>
+using unordered_multiset = VIBES_DROP_IN_FROM::unordered_multiset<K, Hash, Equal, A>;
+#else
 using vibes::unordered_set;
 using vibes::unordered_multiset;
+#endif
 }
 #endif
