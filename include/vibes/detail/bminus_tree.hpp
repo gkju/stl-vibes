@@ -175,24 +175,11 @@ public:
     // The same for contains(). It returns the comparison itself, or GCC branches on it.
     [[gnu::always_inline]] bool has_exact(const Key& k) const requires(exact && !lazy) {
         handle n = root_;
-        int h = height_;
-#if VIBES_NARROW == 32
-        if constexpr (pinned && sizeof(Key) == 8) {
-            if (h > 0) {
-                const auto& root = inner_at(n);
-                n = root.children[narrow::rank_root<false, dir == direction::up>(root.keys.at, root.keys.count, k)];
-                --h;
-            }
-        }
-#endif
-        while (h-- > 0) n = inner_at(n).children[rank_number<false>(inner_at(n).keys, k)];
+        for (int h = height_; h-- > 0;) n = inner_at(n).children[rank_number<false>(inner_at(n).keys, k)];
         const auto& keys = at(n).keys;
 #if VIBES_NARROW == 32
         if constexpr (pinned && sizeof(Key) == 8) {
-            // The padding value can itself be a key. Only that query
-            // needs to wait for the live count to exclude empty cells.
-            if (k == padding<Key, dir>()) [[unlikely]] return keys.count && keys.at[keys.count - 1] == k;
-            return narrow::has_qword(keys.at, k);
+            return narrow::has_qword(keys.at, k, keys.count);
         }
 #endif
         return matching_keys(keys, k) != 0;
@@ -250,9 +237,7 @@ public:
             return;
         }
         const auto code = code_of(q);
-        // Share the insertion instantiation unless the root probe actually differs.
-        constexpr bool short_root = VIBES_NARROW == 32 && pinned && exact && coded<Q> && sizeof(Key) == 8;
-        walk_down<Inclusive, short_root>(c, q, code, comp);
+        walk_down<Inclusive>(c, q, code, comp);
         c.pos = rank_leaf<Inclusive>(c.leaf, q, code, comp);
     }
     // From where seek<false> ended to where seek<true> would.
@@ -1756,24 +1741,10 @@ private:
         if constexpr (pinned && Inclusive) if (same_text(std::string_view(stored(hi - 1)), std::string_view(q))) [[likely]] return hi;
         return rank_compare<Inclusive>(lo, hi, q, comp, stored);
     }
-    template<bool Inclusive, bool Bound = false, class Q, class Code, class Compare>
+    template<bool Inclusive, class Q, class Code, class Compare>
     void walk_down(cursor& c, const Q& q, const Code& code, const Compare& comp) const {
         handle n = root_;
-        int h = height_;
-#if VIBES_NARROW == 32
-        // Inserts and erases often just changed a separator. Reading a
-        // full vector then can stall while that store is still pending.
-        if constexpr (Bound) {
-            if (h > 0) {
-                const auto& root = inner_at(n);
-                const int i = narrow::rank_root<Inclusive, dir == direction::up>(root.keys.at, root.keys.count, code);
-                c.node[--h] = n;
-                c.slot[h] = static_cast<std::uint8_t>(i);
-                n = root.children[i];
-            }
-        }
-#endif
-        while (h-- > 0) {
+        for (int h = height_; h-- > 0;) {
             const inner& in = inner_at(n);
             const int i = rank<inner_guide, Inclusive, true>(in.keys, q, code, comp, [&](int s) -> const Key& { return separator(in, s); });
             c.node[h] = n;

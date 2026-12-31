@@ -29,48 +29,24 @@ std::uint32_t match_cells(const T* a, T q) noexcept {
 }
 
 #if VIBES_NARROW == 32
-// Each 64-bit comparison has identical 32-bit halves. Pack them down
-// to one byte per cell. For rank and presence the order of the bits
-// does not matter, provided the final cell stays last.
-template<class Test>
-[[gnu::always_inline]] inline std::uint32_t mask_qwords(Test test) noexcept {
-    const auto eight = [&](int i) { return pack4(test(i), test(i + 4)); };
-    const auto first = pack4(eight(0), eight(8));
-    const auto last = pack4(eight(16), eight(24));
-    return static_cast<std::uint32_t>(_mm256_movemask_epi8(pack2(first, last)));
-}
-
-// The root can have very few children. Compare its live groups in
-// parallel without waiting for a scalar search to select a group.
-template<bool Inclusive, bool Up, class T>
-[[gnu::always_inline]] inline int rank_root(const T* a, int count, T q) noexcept {
-    static_assert(sizeof(T) == 8);
-    using order = before<T, Inclusive, Up>;
-    const auto v = comparable<T>(splat(q));
-    const auto test = [&](int i) { return order::test(comparable<T>(load(a + i)), v); };
-    int rank;
-    if (count <= 8) {
-        const auto mask = cells_of<T, 8, false>(test);
-        rank = std::popcount(order::inverts ? mask ^ 255u : mask);
-    } else if (count <= 16) {
-        // Two bytes per comparison after two packs.
-        const auto first = pack4(test(0), test(4));
-        const auto last = pack4(test(8), test(12));
-        const auto mask = static_cast<std::uint32_t>(_mm256_movemask_epi8(pack4(first, last)));
-        rank = std::popcount(order::inverts ? ~mask : mask) / 2;
-    } else {
-        const auto mask = mask_qwords(test);
-        rank = std::popcount((order::inverts ? ~mask : mask) & 0x7fffffffu);
-    }
-    return Inclusive ? std::min(rank, count) : rank;
-}
-
+// Only membership matters. The last vector repeats key 27 so it ends
+// just before the count. The packs keep the two 128-bit halves separate.
 template<class T>
-[[gnu::always_inline]] inline bool has_qword(const T* a, T q) noexcept {
+[[gnu::always_inline]] inline bool has_qword(const T (&a)[31], T q, int count) noexcept {
     static_assert(sizeof(T) == 8);
     const auto v = splat(q);
-    const auto mask = mask_qwords([&](int i) { return equal<T>(load(a + i), v); });
-    return (mask & 0x7fffffffu) != 0; // The last cell holds the count.
+    const auto hit = [&](int i) { return equal<T>(load(a + i), v); };
+    const auto eight = [&](int i) { return pack4(hit(i), hit(i + 4)); };
+    const auto first = pack4(eight(0), eight(8));
+    const auto last = pack4(eight(16), pack4(hit(24), hit(27)));
+    const auto any = pack2(first, last);
+    // Each half has two keys from each input vector. Check live slots
+    // in the same order, since the padding value can itself be a key.
+    const auto slots = _mm256_setr_epi8(
+        0, 1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25, 27, 28,
+        2, 3, 6, 7, 10, 11, 14, 15, 18, 19, 22, 23, 26, 27, 29, 30);
+    const auto live = _mm256_cmpgt_epi8(_mm256_set1_epi8(static_cast<char>(count)), slots);
+    return _mm256_movemask_epi8(_mm256_and_si256(any, live)) != 0;
 }
 #endif
 
