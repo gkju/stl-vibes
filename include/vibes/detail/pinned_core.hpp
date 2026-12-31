@@ -361,8 +361,9 @@ public:
     pinned_core(pinned_core&& o) noexcept(std::is_nothrow_copy_constructible_v<Compare>) : comp_(o.comp_), alloc_(std::move(o.alloc_)), tree_(std::move(o.tree_)) {}
     pinned_core(pinned_core&& o, const std::type_identity_t<Allocator>& alloc)
         noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_copy_constructible_v<Compare>) : pinned_core(o.comp_, alloc) {
+        // With interchangeable allocators a move-only key need never move from const.
         if (same_alloc(o)) steal(o);
-        else append_move(o);
+        else if constexpr (!alloc_traits::is_always_equal::value) append_move(o);
     }
     ~pinned_core() { clear(); }
 
@@ -385,7 +386,7 @@ public:
             alloc_ = std::move(o.alloc_);
             steal(o);
         } else if (same_alloc(o)) steal(o);
-        else append_move(o);
+        else if constexpr (!alloc_traits::is_always_equal::value) append_move(o);
         return *this;
     }
 
