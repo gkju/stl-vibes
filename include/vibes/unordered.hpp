@@ -1002,13 +1002,13 @@ public:
         friend class stable_table;
         const_local_iterator(const stable_table& t, size_type bucket) : hash_(t.hash_), shape_(t.shape_now()), bucket_(bucket) {
             if (t.empty()) return;
-            if (!t.index_.allocated()) skip(at_ = t.cbegin());
+            if (!t.index_.allocated()) skip_other_buckets(at_ = t.cbegin());
             else if (step(t.index_)) this->follow(t.index_);
         }
         void advance() {
             if (this->following()) {
                 if (!step(this->template table<index>())) this->leave();
-            } else if (shape_.groups) skip(++at_);
+            } else if (shape_.groups) skip_other_buckets(++at_);
             else at_ = const_iterator();
         }
         // Returns whether there is another one after that.
@@ -1025,7 +1025,7 @@ public:
             shape_.groups = 0; // The next step ends.
             return false;
         }
-        void skip(const_iterator&) {
+        void skip_other_buckets(const_iterator&) {
             while (at_ != const_iterator() && index::bucket(shape_, hash_by(hash_.hash(), at_.get().get())) != bucket_) ++at_;
         }
 
@@ -1283,12 +1283,12 @@ private:
     }
     // The same without a call for the first element. Many maps never get a second one.
     [[gnu::always_inline]] place_of look_before_first(const Key& k, std::uint64_t& h) const {
-        if constexpr (!only_keys && saves_hash)
-            if (empty()) {
-                h = hash_with(hash_, k);
-                return {};
-            }
-        return look_before_adding(k, h);
+        if constexpr (!only_keys && saves_hash) {
+            // A user hash may insert even into an initially empty table.
+            h = hash_with(hash_, k);
+            if (empty()) return {};
+            return few() ? look_for(k, h) : look_up(k, h);
+        } else return look_before_adding(k, h);
     }
     template<class F>
     void for_each(F f) const {
@@ -1309,13 +1309,16 @@ private:
     // Many small maps have one element or none, and are not worth a call.
     template<class It>
     [[gnu::always_inline]] It find_own(const Key& k) const {
+        if (empty()) return It();
+        // Take the singleton address only after the call to user code.
+        const auto h = hash_with(hash_, k);
         if (size() < 2) {
             const auto [b, i] = single();
             if (!b) return It();
             const element& x = *b->at(i);
-            return x.hash == hash_with(hash_, k) && equal_(types::key_of(x.value), k) ? It(b, i) : It();
+            return x.hash == h && equal_(types::key_of(x.value), k) ? It(b, i) : It();
         }
-        const place_of e = look_up(k);
+        const place_of e = few() ? look_for(k, h) : look_up(k, h);
         return e.get() ? It(e) : It();
     }
     template<class It>

@@ -35,7 +35,8 @@ concept not_allocator = !allocator<C>;
 template<class H>
 concept hash = !allocator<H> && !std::is_integral_v<H>;
 template<class I>
-concept iterator = requires { typename std::iterator_traits<I>::iterator_category; };
+concept iterator = std::convertible_to<typename std::iterator_traits<I>::iterator_category, std::input_iterator_tag> &&
+                   !std::is_void_v<typename std::iterator_traits<I>::value_type>;
 
 template<class I> using element_t = typename std::iterator_traits<I>::value_type;
 template<class V> using key_t = std::remove_const_t<std::tuple_element_t<0, V>>; // Of a pair, or a tuple with two elements.

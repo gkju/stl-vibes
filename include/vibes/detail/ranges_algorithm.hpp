@@ -17,8 +17,12 @@ namespace impl {
 template<auto& Standard, auto Kernel, bool Middle = false, bool Bits = false>
 struct algorithm : std::remove_cvref_t<decltype(Standard)> {
 private:
+    // An array and a pointer can also start a range call with a projection.
+    // Check the iterator overload before trying the classic kernel's body.
     template<class First, detail::lane_range I, class... A>
-        requires std::same_as<std::decay_t<First>, I> && (!Middle && std::invocable<decltype(Kernel), I, I, A...>)
+        requires std::same_as<std::decay_t<First>, I> && (!Middle) &&
+                 std::invocable<decltype(Standard), I, I, A...> &&
+                 std::invocable<decltype(Kernel), I, I, A...>
     static constexpr auto run(First&& a, I b, A&&... args) {
         return Kernel(a, b, std::forward<A>(args)...);
     }
@@ -26,6 +30,7 @@ private:
     // partial_sort and nth_element put the middle before the sentinel.
     template<class First, class I, class... A>
         requires Middle && (detail::lane_range<I> || (Bits && detail::bit_range<I>)) && std::same_as<std::decay_t<First>, I> &&
+                 std::invocable<decltype(Standard), I, I, I, A...> &&
                  std::invocable<decltype(Kernel), I, I, I, A...>
     static constexpr auto run(First&& a, I middle, I b, A&&... args) {
         return Kernel(a, b, middle, std::forward<A>(args)...);
@@ -153,11 +158,15 @@ constexpr auto extremes(I a, I b) {
 template<auto& Standard, auto Kernel>
 struct takes_list : algorithm<Standard, Kernel> {
     using algorithm<Standard, Kernel>::operator();
+#if !defined(_MSVC_STL_VERSION) || !defined(__clang__) || !defined(__cpp_static_call_operator)
+    // With clang-cl the Microsoft STL has static list overloads. They
+    // have no implicit object parameter to break the tie with ours.
     template<class T> requires std::invocable<decltype(Standard), std::initializer_list<T>>
     constexpr auto operator()(std::initializer_list<T> list) {
         if constexpr (detail::lane_range<const T*>) return Kernel(list.begin(), list.end());
         else return Standard(list);
     }
+#endif
 };
 } // namespace impl
 #define VIBES_RANGE_VALUE(name, part) \
@@ -313,23 +322,29 @@ struct two_inputs {
 VIBES_RANGE_BINARY(find_first_of)
 #if VIBES_WRONG_BIT_EQUAL
 namespace impl {
+// Keep the defaulted predicate in both signatures. A forwarding pack
+// cannot deduce a bare {} before one or both projections.
 struct standard_equal {
-    template<class... A>
-        requires std::invocable<decltype(std::ranges::equal), A...>
-    constexpr bool operator()(A&&... args) const {
-        if constexpr (requires { bits(std::forward<A>(args)...); }) return bits(std::forward<A>(args)...);
-        else return std::ranges::equal(std::forward<A>(args)...);
+    template<std::input_iterator I, std::sentinel_for<I> S, std::input_iterator J, std::sentinel_for<J> E,
+             class P = std::ranges::equal_to, class F = std::identity, class G = std::identity>
+        requires std::indirectly_comparable<I, J, P, F, G>
+    constexpr bool operator()(I a, S ae, J b, E be, P pred = {}, F f = {}, G g = {}) const {
+        if constexpr (detail::bit_range<I> && detail::bit_range<J>)
+            return std::ranges::equal(std::move(a), std::move(ae), std::move(b), std::move(be),
+                                      detail::other_type(pred), std::ref(f), std::ref(g));
+        else
+            return std::ranges::equal(std::move(a), std::move(ae), std::move(b), std::move(be),
+                                      std::move(pred), std::move(f), std::move(g));
     }
 
-private:
-    template<detail::bit_range I, detail::bit_range J, class P = std::ranges::equal_to, class F = std::identity, class G = std::identity>
-    static constexpr bool bits(I a, I ae, J b, J be, P pred = {}, F f = {}, G g = {}) {
-        return std::ranges::equal(a, ae, b, be, detail::other_type(pred), std::ref(f), std::ref(g));
-    }
-    template<std::ranges::input_range R, std::ranges::input_range S, class P = std::ranges::equal_to, class F = std::identity, class G = std::identity>
-        requires detail::bit_range<std::ranges::iterator_t<R>> && detail::bit_range<std::ranges::iterator_t<S>>
-    static constexpr bool bits(R&& r, S&& s, P pred = {}, F f = {}, G g = {}) {
-        return std::ranges::equal(r, s, detail::other_type(pred), std::ref(f), std::ref(g));
+    template<std::ranges::input_range R, std::ranges::input_range S, class P = std::ranges::equal_to,
+             class F = std::identity, class G = std::identity>
+        requires std::indirectly_comparable<std::ranges::iterator_t<R>, std::ranges::iterator_t<S>, P, F, G>
+    constexpr bool operator()(R&& r, S&& s, P pred = {}, F f = {}, G g = {}) const {
+        if constexpr (detail::bit_range<std::ranges::iterator_t<R>> && detail::bit_range<std::ranges::iterator_t<S>>)
+            return std::ranges::equal(r, s, detail::other_type(pred), std::ref(f), std::ref(g));
+        else
+            return std::ranges::equal(r, s, std::move(pred), std::move(f), std::move(g));
     }
 };
 inline constexpr standard_equal equal_with_right_bits{};
@@ -480,6 +495,12 @@ using std::ranges::fold_left_with_iter;
 using std::ranges::fold_left_with_iter_result;
 using std::ranges::fold_right;
 using std::ranges::fold_right_last;
+using std::ranges::in_value_result;
+#elif defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 210000 && __cplusplus > 202002L
+// libc++ 21 provides these two left folds before the complete C++23 set.
+using std::ranges::fold_left;
+using std::ranges::fold_left_with_iter;
+using std::ranges::fold_left_with_iter_result;
 using std::ranges::in_value_result;
 #endif
 #if __cplusplus > 202002L || (defined(_MSVC_LANG) && _MSVC_LANG > 202002L)
