@@ -20,3 +20,7 @@ Written on 31 December 2026, before any program below was picked, downloaded, bu
 **Versions** are those of `allocators.py`. `x86-64-v3`, the program's own release flags, at least seven rounds. "std again" against `std` shows the noise.
 
 **The result** is the geometric mean over the inputs of a program, then over the programs, with all losses listed. Peak memory stands beside every time.
+
+## Changes
+
+31 December 2026, before anything was downloaded, built, profiled or timed, but after the order was seen: `fields.csv` also lists packages that were passed over for their size without ever being used, among them z3. Only those with the verdict "yes" count as used. So z3 can be picked.
