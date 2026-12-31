@@ -48,7 +48,7 @@ Speed is `std`'s time over ours with the types that keep all guarantees, on Zen 
 | mold 2.40.4 | 33% | 0.1% | One `std::ranges::upper_bound` of a signed 64-bit key in unsigned 32-bit numbers | 1.01 / 1.00 | **Cheapest next step:** with PR 122 our search and the tool take that call. Switch again and time it |
 | CVC4 1.8 | 30% | – | Hash tables 28%, in many places. `NodeManager::poolLookup` 4%, with pointers as keys | Isn't valid C++20 | Try cvc5 |
 | BamTools 2.5.3 | 30% | 3% | One `std::stable_sort` of whole records, 27% | 0.99 / 0.99 | [Sorting records](#1-sorting-records) |
-| Binaryen 120 | 26% | 26% | `IString::interned`, a hash set of texts: 9%, and 26% in one input. Maps from names and pointers | 1.11 / 1.09, **not confirmed** | Ten rounds with nothing else running, then the `fast*` types (157 containers, build not finished) |
+| Binaryen 120 | 26% | 26% | `IString::interned`, a hash set of texts: 9%, and 26% in one input. Maps from names and pointers | 1.08 to 1.12, 1.02 to 1.04 without one input | The `fast*` types (157 containers, build not finished) |
 | Ceres 2.2.0 | 13% | 11% | `unordered_map::find` with 64-bit keys 3%, `std::map` from pointers 2%, `std::sort` 2.5% | 0.99 / 0.99, `fast*` types 1.00 / 0.98 | A larger problem file. It uses 40% of the memory bandwidth that one core gets, so part of its time is waiting |
 | vcflib 1.0.12 | 13% | 13% | `map<string, map<string, …>>` in `Variant::parse`: 7.5%. 47 outer names, most of 35 letters, 5 short inner ones | 1.00 / **0.98** | [Small ordered maps](#2-small-ordered-maps) with text keys |
 | GATB-Core 1.4.2 | 9.5% | ? | `std::sort` of pairs of 64-bit numbers with an own comparison, 8% | – | [Sorting records](#1-sorting-records) |
@@ -60,7 +60,7 @@ Speed is `std`'s time over ours with the types that keep all guarantees, on Zen 
 | LDC, lib2geom, Netgen, toulbar2, GetDP, PROJ, primesieve | up to 0.5% | ? | Nothing | – | Nothing |
 | PCL 1.15.1, Qbs 3.1.2, SFCGAL 2.2.0 | ? | ? | Builds not finished | – | Profile them |
 
-- **Binaryen** gains in one input of three, `limit-segments` (1.31 and 1.28). In that input the control run of `std` was 5.7% off, and the rule allows 5%. Don't quote a gain before it is repeated. Its own tests give the same result with our standard types as with `std`: 568 of 583 pass.
+- **Binaryen** gains in one input of three, `limit-segments` (1.31 and 1.28). A first run missed its control. Repeated on 31 December, all three together gave 1.08 to 1.12, and 1.02 to 1.04 without `limit-segments`, so say that beside the number. Its own tests give the same result with our standard types as with `std`: 568 of 583 pass.
 - **How far to trust it:** ten rounds, good to 1 to 2% for these inputs. Each project has one to three inputs, mostly small ones that come with it. Five timed projects say nothing about how often switching helps. All were expected to use containers a lot. One PC.
 
 **What the 19 have in common.** The share is the mean over all 19:
@@ -109,12 +109,13 @@ First step: write down element size, comparator and length at the hot calls of t
 SymEngine, Cppcheck and Gmsh make and destroy maps of 1 to 8 elements. LFortran and CasADi do it with constant ones. vcflib finds one of 5 short and one of 47 long names 235 times for each record, and nearly always the key is there. `map::find` or `operator[]` is among the hottest calls of 10 of the 19 projects, with short text or pointers as keys.
 
 - **Start with vcflib's pattern as a benchmark,** because a whole program shows it: the same few strings found again and again, and a map that is cleared and filled with 16 short keys. With AVX2 it is 2% slower than `std`, and the program is 2.1 times as large.
+- [How many allocations they take](../bench/allocations/README.md) is counted, and has a list of what to try.
 - [Code size](gaps.md#code-size) and [the first block](gaps.md#memory) probably matter more here than the search. No counter has shown yet which of them costs vcflib its gain.
 - Whether its long names start alike wasn't checked. If they do, the branch `strings-with-a-common-start` is made for them.
 
 ### 3. Finding strings, pairs and pointers in hash tables
 
-The largest part that is left in fastBPE (26%), then SymEngine, Assimp and GEOS. CVC4 (28%, pointers) and Binaryen (20%, texts and names) have more, and were never timed or not confirmed. fastBPE looks up strings, and pairs of strings or numbers, in large tables. So the rest is probably cache misses and hashing, but no counter has confirmed that.
+The largest part that is left in fastBPE (26%), then SymEngine, Assimp and GEOS. CVC4 (28%, pointers) and Binaryen (20%, texts and names) have more, and CVC4 was never timed. fastBPE looks up strings, and pairs of strings or numbers, in large tables. So the rest is probably cache misses and hashing, but no counter has confirmed that.
 
 - 32-bit element numbers instead of pointers in `unordered_*`: a prototype filled 5 to 15% and found 7 to 18% faster with 174,000 strings.
 - With numbers as keys, stay on the current design. Twelve hash tables were compared, and none was better throughout.

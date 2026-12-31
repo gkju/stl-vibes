@@ -12,10 +12,13 @@
 
 | Result | Level | What limits it |
 | --- | --- | --- |
-| 11 real programs, 1.11× on average, median 1.05× ([bench](../bench/README.md)) | A | Library 61e7db0, GCC 15.2, `-march=znver5`. The programs were picked because they use the STL a lot. One input of HiGHS carries much: without it 1.10×. Without fastBPE, SymEngine and Assimp it is 1.05×, and drawing 11 again from these 11 gives 1.05× to 1.19×. Half of the inputs vary by more than 6% between rounds. fastBPE's `learnbpe` breaks ties in table order, so 35 of its 40,000 pairs differ. To repeat it on another PC, use the branch `repeat-real-programs`. **No result for AVX2** |
+| 11 real programs, 1.11× on average, median 1.05× ([bench](../bench/README.md)) | A | Library 61e7db0, GCC 15.2, `-march=znver5`. The programs were picked because they use the STL a lot. One input of HiGHS carries much: without it 1.10×. Without fastBPE, SymEngine and Assimp it is 1.05×, and drawing 11 again from these 11 gives 1.05× to 1.19×. Half of the inputs vary by more than 6% between rounds. fastBPE's `learnbpe` breaks ties in table order, so 35 of its 40,000 pairs differ. To repeat it on another PC, use the branch `repeat-real-programs`. **No result for AVX2, and no run of all 11 after 61e7db0** |
+| `contains` of `set` and `map` with 64-bit keys and AVX2 (PR 131) | B | Before over after: 1.2 to 1.35 at 49 to 4,096 keys, 1.1 at 65,536, level up to 32. Zen 5, GCC 15.2 and Clang 21, five link orders. GCC is behind `std` if the same largest key is asked for again and again, down to 0.55 |
+| `std` over ours after PR 132: SymEngine `series` 1.51× with AVX2 and 1.50× on Zen 5, `expand6` 1.38× and 1.40×, `expand2` 1.09× and 1.08×, `expand7` **0.98× and 0.97×** | B | Nine link orders, GCC 15.2. SymEngine was tuned on. PR 130 is a fix that costs `series` about 1% on Zen 5 |
+| fastBPE 1.29× to 1.30× after PR 132 | B | A short job, 3.5 s with `std`. **Not comparable with the 1.46× above,** which is another and much longer job. That job was never timed again after 61e7db0, so nobody knows if it changed |
 | 23 classic programs, 1.79×, best versions 1.83× ([classic](../bench/classic/README.md)) | A | Short textbook programs that do little but use containers. One link order. The average says nothing about real software |
 | 5 established projects switched by our tool, chosen by a rule: mold, vcflib, Ceres and BamTools 0.98× to 1.01× ([targets](targets.md#projects-that-were-not-published)) | A | Library 654f349, ten rounds, Zen 5 and `x86-64-v3`. The fairest test so far, and it confirms no gain. One to three small inputs each, so no average for software in general |
-| Binaryen, the fifth: 1.11× on Zen 5, 1.09× with `x86-64-v3` | C | **Not confirmed.** One input of three carries it (about 1.3×), and there `std` alone was 5.7% off in the control run, where 5% is allowed. Needs ten rounds alone |
+| Binaryen, the fifth: 1.08× to 1.12× on Zen 5 and with `x86-64-v3` | B | Repeated on 31 December on two cores with three link orders, after two controls had failed at first. One input of three, `limit-segments`, gives 83 to 89% of it. **Without that input 1.02× to 1.04×** |
 | 23 popular packages at random: none spends 10% in the STL without being limited by something else | A | One workload each, some chosen by us from what the source has |
 | pogo++: bedtools intersect 1.19× of the same program with the compiler's PGO | B | `intersect` is also its training input. Changed 1 of 11 programs. The published picture is of ff42d03, where Assimp had an added `reserve(64)` and OpenFst two changed `throw` statements. The same comparison of `std` and stl-vibes with PGO at 61e7db0 gives 1.118 on average, with fewer rounds and without `learnbpe` |
 | Containers beside `std`, 1 to 1M elements: 91% of 5,280 cells over 10% faster, 6% over 10% slower | A | 654f349, 3 rounds, synthetic random keys. Nearly all losses have 1 to 8 elements. Copies of one element look worse than they are, because glibc gives memory back in between |
@@ -28,7 +31,9 @@
 | `distset`, `distmap` ([distribution](../bench/distribution/README.md)) | B | Keys made to fit or not to fit. How often real keys fit is known for few programs |
 | `parallel_sort`, 5 to 7 times `sort` on 16 cores | B | One machine, random keys, from 16M on. At 1M only 2 to 3 times. It needs idle cores |
 | Copies of large sets and maps (PR 124) | B | 14 rounds, AVX-512 only, 16 to 20,000 elements. Assigning takes 0.37 of the time before, copying about half. With 16 strings and GCC an assignment takes 1.2 to 1.4 times as long as before, still less than with `std` |
-| Relaxed containers, priority queue, allocators | C | See each branch |
+| Priority queue: Dijkstra 2.5 times as fast as `std` on average | B | AVX-512, branch `priority-queue-avx2`, two turns on one core. The first cloud numbers, 2.1 to 4.6, were too high. [Losses](../HANDOVER.md#4-priority-queue) |
+| Allocations and bytes of small containers ([allocations](../bench/allocations/README.md)) | A | Counted, not timed |
+| Relaxed containers, allocators | C | See each branch |
 | Node handles cost nothing if unused | A | Cycles of `main` with and without, 0.99 to 1.01 |
 | std's own tests | – | C++23 on `main` with PR 98: 1,090 of libstdc++'s pass with GCC, with 33 known failures, and 1,031 with Clang, with 36. Of libc++'s 1,015 and 1,008 passed on an older `main`. The workflow `Standard` repeats them on every pull request that changes the headers. With Clang on libc++ 78 more fail, about 50 of them check libc++ itself, the rest look like real compile errors. `fast*`, `dist*` and threads aren't covered |
 
@@ -75,6 +80,9 @@ So that nobody tries them again without a new reason. Level B or C unless noted.
 | `is_sorted` with AVX2 on very short ranges | Won 1 ns on repeating input, lost 2.5 to 4 right after writing |
 | A branch for containers with exactly one key | Faster for one, 4 times dearer when sizes 1 and 2 mix |
 | Samplesort on one thread | Slower than `sort` nearly everywhere |
+| Turning `contains` into one test with a branch for the largest key (AVX2) | Faster on random keys, 0.86 of the speed if the largest key is asked for often |
+| A special step at the root of small AVX2 trees | `upper_bound` with one key 11% slower with Clang, building a map with one string 7% slower with GCC |
+| Checking for exactly one key first | 0.33 of `std`'s speed when sizes mix |
 | Priority queues with 8 children, as B-trees or like Fibonacci heaps | Slower than the heap of sorted runs on the branch `priority-queue` |
 | `optional`, `variant`, `shared_ptr`, `tuple`, locks, paths | No gain. `any` and `function` trade speed for size |
 | Allocators of our own as a default | Up to 2.3 times the memory. glibc's own huge pages (`GLIBC_TUNABLES=glibc.malloc.hugetlb=1`) give as much |

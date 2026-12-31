@@ -1,6 +1,6 @@
 # For agents and new maintainers
 
-stl-vibes is a header-only C++20 library: `vibes::set`, `map`, `unordered_*`, `sort` and algorithms that replace those of `std` and should be faster. **Read [HANDOVER.md](HANDOVER.md) first.** It has the goal, the next two tasks and the map of the repository. [ROADMAP.md](ROADMAP.md) has the long-term plan.
+stl-vibes is a header-only C++20 library: `vibes::set`, `map`, `unordered_*`, `sort` and algorithms that replace those of `std` and should be faster. **Read [HANDOVER.md](HANDOVER.md) first.** It has the goal, the next tasks in order and the map of the repository. [ROADMAP.md](ROADMAP.md) has the long-term plan.
 
 ## Build and test
 
