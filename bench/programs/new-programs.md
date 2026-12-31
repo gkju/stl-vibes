@@ -24,3 +24,27 @@ Written on 31 December 2026, before any program below was picked, downloaded, bu
 ## Changes
 
 31 December 2026, before anything was downloaded, built, profiled or timed, but after the order was seen: `fields.csv` also lists packages that were passed over for their size without ever being used, among them z3. Only those with the verdict "yes" count as used. So z3 can be picked.
+
+## The programs
+
+Picked on 31 December 2026 from the first 80 of the order. "Uses" is the number of times that 1,000 lines name the STL parts. Nothing was profiled or timed before.
+
+| Place | Program | Lines of C++ | Uses | |
+| --: | --- | --: | --: | --- |
+| 1 | toybrot | 22,770 | 1.36 | Passed over: needs SDL2 |
+| 2 | **stressapptest** 1.0.9 | 10,305 | 1.26 | Runs for a given time, so its own rate is the measure |
+| 3 | **Quicksilver** | 10,895 | 3.67 | |
+| 15 | **Tungsten** | 47,502 | 1.73 | |
+| 21 | **z3** 4.12.1 | 562,124 | 1.09 | |
+| 29 | webp2 | 115,174 | 0.70 | Passed over: needs libjpeg |
+| 31 | lczero | 51,610 | 1.53 | Passed over: needs Meson and a BLAS |
+| 42 | **jpegxl** 0.10.1 | 152,669 | 0.54 | |
+| 50 | **oneDNN** 3.8.1 | 908,986 | 1.01 | |
+| 64 | open-porous-media | 121,166 | 1.71 | Passed over: needs Boost, DUNE, MPI and others |
+| 66 | nekrs | 38,387 | 1.90 | Passed over: needs MPI |
+| 69 | mnn | 1,685,937 | 0.58 | Passed over: more than 1,000,000 lines |
+| 71 | **HPCG** 3.1 | 5,130 | 2.34 | Built without MPI. Runs for a given time, so its own rate is the measure |
+| 72 | yafaray | 57,110 | 2.10 | Passed over: needs libxml2, FreeType and others |
+| 79 | **TNN** 0.3.0 | 231,449 | 4.01 | |
+
+All others up to place 79 are mostly not C++, have fewer than 5,000 lines, use the STL less than 0.5 times in 1,000 lines, need more than 1 GB, were used before, or could not be downloaded with the right checksum (srslte, build-mplayer, aircrack-ng).
