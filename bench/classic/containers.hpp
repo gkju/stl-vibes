@@ -2,9 +2,9 @@
 // The one file that changes between libraries. The programs name only these.
 // LIBRARY picks what they mean:
 //   0 std        1 EASTL
-//   2 vibes      containers that follow the standard, and vibes::sort
-//   3 fast       lazy iterators, and vibes::sort
-//   4 fastfast   no iterators, and vibes::sort
+//   2 vibes      containers that follow the standard, vibes::priority_queue and vibes::sort
+//   3 fast       lazy iterators, vibes::priority_queue and vibes::sort
+//   4 fastfast   no iterators, vibes::priority_queue and vibes::sort
 //   5 sort only  std containers and vibes::sort
 //   6 recorded   std containers that write a trace for tools/profile, and vibes::sort
 //   7 fitted     distset and distmap with the distribution DISTRIBUTION, and vibes::sort
@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <queue>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
@@ -22,6 +23,7 @@
 #include <EASTL/hash_map.h>
 #include <EASTL/hash_set.h>
 #include <EASTL/map.h>
+#include <EASTL/priority_queue.h>
 #include <EASTL/set.h>
 #include <EASTL/sort.h>
 #include <new>
@@ -35,6 +37,7 @@ void* operator new[](std::size_t n, std::size_t align, std::size_t, const char*,
 #include <vibes/fastmap.hpp>
 #include <vibes/fastset.hpp>
 #include <vibes/map.hpp>
+#include <vibes/priority_queue.hpp>
 #include <vibes/set.hpp>
 #include <vibes/sort.hpp>
 #include <vibes/unordered.hpp>
@@ -89,10 +92,17 @@ using std::unordered_set;
 #endif
 
 #if LIBRARY == 0
+using std::priority_queue;
 using std::sort;
 #elif LIBRARY == 1
+using eastl::priority_queue;
 using eastl::sort;
 #else
 using vibes::sort;
+#if LIBRARY >= 2 && LIBRARY <= 4
+using vibes::priority_queue;
+#else
+using std::priority_queue;
+#endif
 #endif
 } // namespace dsa
