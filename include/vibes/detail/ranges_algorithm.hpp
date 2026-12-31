@@ -158,11 +158,15 @@ constexpr auto extremes(I a, I b) {
 template<auto& Standard, auto Kernel>
 struct takes_list : algorithm<Standard, Kernel> {
     using algorithm<Standard, Kernel>::operator();
+#if !defined(_MSVC_STL_VERSION) || !defined(__clang__) || !defined(__cpp_static_call_operator)
+    // With clang-cl the Microsoft STL has static list overloads. They
+    // have no implicit object parameter to break the tie with ours.
     template<class T> requires std::invocable<decltype(Standard), std::initializer_list<T>>
     constexpr auto operator()(std::initializer_list<T> list) {
         if constexpr (detail::lane_range<const T*>) return Kernel(list.begin(), list.end());
         else return Standard(list);
     }
+#endif
 };
 } // namespace impl
 #define VIBES_RANGE_VALUE(name, part) \
