@@ -65,6 +65,8 @@ outputs(){ # version: what each program writes, into out/check/v<version>-g++
   for m in large-int-bounds.lp bell5.mps gesa2.mps dcmulti.mps issue-3451.mps; do $b/highs/bin/highs src/highs/check/instances/$m --parallel off --options_file out/check/hopt --solution_file $o/$m.sol > /dev/null; done
   $b/fastbpe/fast applybpe $o/applied data/enwik8 out/codes40k > /dev/null 2>&1; }
 check(){ # learnbpe is left out: it breaks ties in the order of its hash tables, so with another table some of its 40,000 pairs come in another order.
-  outputs 2; python3 $H/same_output.py out/check/v0-g++ out/check/v2-g++ $(ls out/check/v0-g++) && echo "all $(ls out/check/v0-g++ | wc -l) outputs are the same as with std"; }
+  # VERSIONS picks others than 2, and FILES some of the outputs
+  local v files=${FILES:-$(ls out/check/v0-g++)}; for v in ${VERSIONS:-2}; do outputs $v
+  python3 $H/same_output.py out/check/v0-g++ out/check/v$v-g++ $files && echo "$v: all $(echo $files | wc -w) outputs are the same as with std"; done; }
 time_(){ python3 $H/compare.py $W ${CPU:-2} ${ROUNDS:-7} $W/times.csv; }
 for s; do case $s in time) time_;; fetch|build|inputs|check) $s;; *) echo "no step $s"; exit 1;; esac; done

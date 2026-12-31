@@ -16,6 +16,11 @@
 #include_next <bits/unordered_map.h>
 #include "../vibes_drop_in/close.h"
 
+// Its searchers name std::unordered_map, which doesn't exist yet if a file includes <unordered_map> first.
+#define unordered_map __standard::unordered_map
+#include <functional>
+#undef unordered_map
+
 #include "../vibes_drop_in/unordered.h"
 #include <vibes/unordered.hpp>
 
