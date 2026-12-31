@@ -25,7 +25,7 @@ What was never profiled or looked at closely, which containers are bloated, and 
 | Searches (`lower_bound`, `find`, `mismatch`) | Yes, AVX-512 | Few | Yes | Outside the cache 1.15 to 1.35 times `std` (M). `mismatch` and `equal` of 8-byte numbers there 3 to 10 ns behind, cause unknown (M) |
 | Filters, `partition` | Yes, AVX-512 | Few | Yes | 8 to 24 elements up to 2.7 ns behind on inputs that the CPU has seen (M) |
 | `numeric`, `rotate`, shifts, `replace`, `reverse` | No | No | Yes | Unknown. Compilers do well on many of them |
-| **All AVX2 and SSE4.2 code** | **No** | **No** | Zen 5 and a Xeon | **Probably the most** (G). Also: 64-bit keys look at 8 of 31 places at once (R) |
+| **All AVX2 and SSE4.2 code** | `contains` of 64-bit keys in `set` and `map` (PR 131) | The same | Zen 5 and a Xeon, never a processor without AVX-512 | **Probably the most** (G). `find`, bounds and the `fast*` types still look at 8 of 31 places at once with 64-bit keys (R) |
 | Switching tool, checker | – | – | – | Large projects take long. Not profiled |
 
 Never looked at for speed at all: `-O2` builds, GCC before 14, MSVC, ARM, any Intel laptop, programs with many threads, latency of single slow operations (except growing), and behaviour after hours of random changes (fragmented heaps).
@@ -99,6 +99,7 @@ In the algorithms: the exact element on ties (`min_element`, `minmax_element`), 
 
 ## Losses that nobody has explained
 
+- One key: `find` in a `set` with Clang and AVX2 has down to 0.12 of `std`'s speed. In 104 of 816 cases ours is behind `std`, all with 49 keys or fewer.
 - `map::emplace` of a key that is there, in maps of up to 8 elements: 1.2 to 3.8 times `std` (cloud).
 - GEOS's coverage union: 1.33 times the wrong branches of `std` in one function, `extractSegments`, which walks hash tables.
 - `bedtools jaccard` with the compiler's PGO: 0.97 to 0.99.
