@@ -788,6 +788,9 @@ protected:
         }
 #endif
         if (tree_.small()) return tree_.lookup_few(p, k, comp_);
+#if VIBES_NARROW == 32
+        if constexpr (tree::exact && sizeof(Key) == 8) return !tree_.empty() && tree_.has_exact(k);
+#endif
         return tree_.lookup(k, comp_, p) != nullptr;
     }
     bool called_has(const Key& k) const { return has(k); }

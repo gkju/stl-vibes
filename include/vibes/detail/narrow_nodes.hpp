@@ -28,6 +28,52 @@ std::uint32_t match_cells(const T* a, T q) noexcept {
     return cells_of<word, N, true>([&](int i) { return equal<word>(load(a + i), v); });
 }
 
+#if VIBES_NARROW == 32
+// Each 64-bit comparison has identical 32-bit halves. Pack them down
+// to one byte per cell. For rank and presence the order of the bits
+// does not matter, provided the final cell stays last.
+template<class Test>
+[[gnu::always_inline]] inline std::uint32_t mask_qwords(Test test) noexcept {
+    const auto eight = [&](int i) { return pack4(test(i), test(i + 4)); };
+    const auto first = pack4(eight(0), eight(8));
+    const auto last = pack4(eight(16), eight(24));
+    return static_cast<std::uint32_t>(_mm256_movemask_epi8(pack2(first, last)));
+}
+
+// The root can have very few children. Compare its live groups in
+// parallel without waiting for a scalar search to select a group.
+template<bool Inclusive, bool Up, class T>
+[[gnu::always_inline]] inline int rank_root(const T* a, int count, T q) noexcept {
+    static_assert(sizeof(T) == 8);
+    using order = before<T, Inclusive, Up>;
+    const auto v = comparable<T>(splat(q));
+    const auto test = [&](int i) { return order::test(comparable<T>(load(a + i)), v); };
+    int rank;
+    if (count <= 8) {
+        const auto mask = cells_of<T, 8, false>(test);
+        rank = std::popcount(order::inverts ? mask ^ 255u : mask);
+    } else if (count <= 16) {
+        // Two bytes per comparison after two packs.
+        const auto first = pack4(test(0), test(4));
+        const auto last = pack4(test(8), test(12));
+        const auto mask = static_cast<std::uint32_t>(_mm256_movemask_epi8(pack4(first, last)));
+        rank = std::popcount(order::inverts ? ~mask : mask) / 2;
+    } else {
+        const auto mask = mask_qwords(test);
+        rank = std::popcount((order::inverts ? ~mask : mask) & 0x7fffffffu);
+    }
+    return Inclusive ? std::min(rank, count) : rank;
+}
+
+template<class T>
+[[gnu::always_inline]] inline bool has_qword(const T* a, T q) noexcept {
+    static_assert(sizeof(T) == 8);
+    const auto v = splat(q);
+    const auto mask = mask_qwords([&](int i) { return equal<T>(load(a + i), v); });
+    return (mask & 0x7fffffffu) != 0; // The last cell holds the count.
+}
+#endif
+
 // Where the block of 8 among 32 sorted cells starts that q belongs in. Its last cell is not
 // before q, unless it is the 32nd. The three cells load at the same time, so this takes no
 // longer than one step of a binary search. As wide as a pointer, or each step of a search
