@@ -29,7 +29,7 @@ for t in unordered sequence; do
 done
 
 # 2. A first look, then every operation that loses to std here. The full one takes a while, so try part 1 first.
-python3 bench/levels/run.py --work /tmp/levels --march x86-64-v3 --compilers g++-15 --parts 1 --cpus 2 --rounds 1 --below 0.95
+python3 bench/levels/run.py --work /tmp/levels --march x86-64-v3 --compilers g++-15 --parts 1 --cpus 2 --rounds 3 --below 0.95
 python3 bench/levels/run.py --work /tmp/levels --march x86-64-v3 --compilers g++-15,clang++-21 --cpus 2 --below 0.95
 ```
 

@@ -52,6 +52,7 @@ Raw recordings were removed from the repository to keep it small. They are in it
 
 **Code**
 - **Where the code lies** changes times by several percent in programs and by up to 1.4 times in small loops. For small loops use `-falign-functions=64 -falign-loops=64`, for programs several link orders.
+- **Time `std` against itself** before you believe that a short call loses. In `bench/levels` it lost to itself by 5% or more in all of four runs in up to 17 cases of at most 16 elements, and in 1 to 3 with aligned loops (Zen 3).
 - **Several loops in one function** share registers, so a change to one alters the others. Give each its own `noinline` function.
 - **The compiler removes** lookups whose result nobody uses, and `fork` or counters inside a timed loop change its code.
 - **Inlining flips** at limits. Compare symbol sizes with `nm -S`, and look at `-fdump-ipa-inline` ("growth limit reached").
@@ -59,6 +60,7 @@ Raw recordings were removed from the repository to keep it small. They are in it
 
 **Machine**
 - **glibc cleans up late.** Memory freed by one container makes the next one slow. Call `free(malloc(65536))` before each timing, or use one process for each version. Below its trim threshold it also returns the top of the heap to Linux again and again.
+- **The first round pays for fresh memory.** With one or two rounds of `bench/levels`, `set<int>` of 4 elements seemed to grow at 0.65 of `std`'s speed. With three it is 1.7 times as fast.
 - **Several programs at once** flatter us: by 1.2% on average with six, and one program by far more. Up to three were fine if `std` alone took the same time.
 - **Two core groups:** the 9950X3D has 96 and 32 MB of L3. Which one a virtual machine gets can only be found by timing random reads.
 - **The clock drifts** by up to 30% in the cloud. Run versions in turns and take the median of ratios. The minimum rewards one lucky moment.
