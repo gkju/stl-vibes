@@ -44,7 +44,8 @@ for cxx in COMPILERS:
         expect(name, both(lambda: run(*TOOL, *flags, cxx, "-O1", *([] if "--native" in flags else ["-Wall", "-Wextra", "-Werror"]), HERE / "uses.cpp", "-o", name, CXX=cxx),
                           lambda: run(WORK / name)), 0)
 
-    expect(f"unordered_set first, {cxx}", both(lambda: run(*TOOL, "--unordered", cxx, HERE / "set_first.cpp", "-o", "first", CXX=cxx), lambda: run(WORK / "first")), 0)
+    for first in "set", "map":
+        expect(f"unordered_{first} first, {cxx}", both(lambda: run(*TOOL, "--unordered", cxx, HERE / f"{first}_first.cpp", "-o", "first", CXX=cxx), lambda: run(WORK / "first")), 0)
 
     p = copy(f"cmake-{cxx}")
     before = {f: f.read_bytes() for f in p.iterdir()}
