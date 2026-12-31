@@ -25,6 +25,16 @@ template<class C, class T>
 inline constexpr bool sorts_down = std::same_as<C, std::greater<>> || std::same_as<C, std::greater<T>> ||
                                    std::same_as<C, std::ranges::greater>;
 
+// Call f with the constants 0 to N - 1. A plain loop over many rows is not always
+// unrolled, and then every row takes a detour through memory.
+template<std::size_t N, class F>
+VIBES_SORT_INLINE void repeat(F f) {
+    const auto all = [&]<std::size_t... I>(std::index_sequence<I...>) {
+        VIBES_SORT_HERE (f(std::integral_constant<std::size_t, I>{}), ...);
+    };
+    VIBES_SORT_HERE all(std::make_index_sequence<N>{});
+}
+
 #if VIBES_SORT_AVX512
 
 template<class I, class C, class T = std::iter_value_t<I>>
@@ -225,16 +235,6 @@ template<>
 inline constexpr auto network<8> = std::to_array<comparator>({
     {0, 2}, {1, 3}, {4, 6}, {5, 7}, {0, 4}, {1, 5}, {2, 6}, {3, 7}, {0, 1}, {2, 3}, {4, 5}, {6, 7},
     {2, 4}, {3, 5}, {1, 4}, {3, 6}, {1, 2}, {3, 4}, {5, 6}});
-
-// Call f with the constants 0 to N - 1. A plain loop over many rows is not always
-// unrolled, and then every row takes a detour through memory.
-template<std::size_t N, class F>
-VIBES_SORT_INLINE void repeat(F f) {
-    const auto all = [&]<std::size_t... I>(std::index_sequence<I...>) {
-        VIBES_SORT_HERE (f(std::integral_constant<std::size_t, I>{}), ...);
-    };
-    VIBES_SORT_HERE all(std::make_index_sequence<N>{});
-}
 
 // Run a network on single keys or on whole rows of keys.
 template<class O, class Key, std::size_t N>

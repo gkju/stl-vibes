@@ -1,5 +1,6 @@
 #pragma once
 
+#include "narrow.hpp"
 #include "sort_simd.hpp"
 
 #include <array>
@@ -18,7 +19,7 @@
 // into exactly the same one. Numbers, pointers, and pairs, tuples and arrays of them
 // have such a code if it fits into 128 bits.
 
-#if VIBES_SORT_AVX512 && defined(__SIZEOF_INT128__)
+#if (VIBES_SORT_AVX512 || (VIBES_NARROW == 32 && defined(__x86_64__))) && defined(__SIZEOF_INT128__)
 #define VIBES_VECTOR_QUEUE 1
 namespace vibes::detail::queue {
 

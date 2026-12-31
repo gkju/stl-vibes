@@ -122,6 +122,25 @@ Time as a multiple of the library's, GCC / Clang, geometric mean. Above 1 is slo
 
 The choices that differ by 2% or less here may well turn out differently on another processor. Run it there before changing `struct tuning` in [run_heap.hpp](../../include/vibes/detail/run_heap.hpp).
 
+### Without AVX-512
+
+Processors without AVX-512 get AVX2 code with nodes of four registers. The same program built with `-march=x86-64-v3`, GCC 14.2 / Clang 18.1, one run on a cloud machine that other users share. Time of `std::priority_queue` as a multiple of the library's, so above 1 the library is faster:
+
+| Workload | Time of `std` |
+| --- | --: |
+| Dijkstra, seven graphs and element types | 1.12 to 1.93 / 1.50 to 2.42 |
+| Discrete events | 1.05 to 1.31 / 1.48 to 1.66 |
+| Merge 8 lists | 1.66 / 1.97 |
+| Running median | 3.30 / 3.17 |
+| Huffman, 256 symbols | 0.55 / 0.76 |
+| Huffman, 100,000 symbols | 1.26 / 1.53 |
+| 2 million falling pushes, 10 pops | 0.96 / 0.56 |
+| Pop and push, one 4-byte number | 0.52 / 0.50 |
+| Pop and push, 2 and 3 pairs | 0.67 and 0.85 / 1.47 and 1.72 |
+| All workloads, geometric mean | 1.52 / 1.92 |
+
+The same code timed twice differed by up to 5% on average and by 30% in one row with GCC, so only the large differences count.
+
 ## Where it is slower
 
 - **Queues of 1 element:** 1.8 to 2.7 times the time of `std` for a push into a new queue and its pop. Popping and pushing in turns takes 2 to 12 ns instead of 0.6 to 8.

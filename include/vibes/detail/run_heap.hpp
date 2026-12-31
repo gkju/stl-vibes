@@ -1,5 +1,6 @@
 #pragma once
 
+#include "queue_avx2.hpp"
 #include "queue_code.hpp"
 #include "sort_base.hpp"
 
@@ -49,6 +50,7 @@ VIBES_SORT_INLINE std::pair<C, C> in_order(C a, C b) {
 
 // The vector operations for one kind of code. A part is one register of codes in memory.
 // Only the parts of large queues are aligned.
+#if VIBES_SORT_AVX512
 template<class C>
 struct lanes {
     using order = sorting::order<C, false>;
@@ -144,6 +146,9 @@ struct wide_lanes {
 };
 template<> struct lanes<wide> : wide_lanes<wide> {};
 template<> struct lanes<keyed> : wide_lanes<keyed> {};
+#else
+template<class C> struct lanes : avx2_lanes<C> {};
+#endif
 
 // Sorted runs of R registers.
 template<class L, std::size_t R>
@@ -221,7 +226,7 @@ private:
 
 // The choices that decide the speed. bench/queue/variants.cpp compares others.
 struct tuning {
-    static constexpr std::size_t registers = 2;      // in a node, a power of two
+    static constexpr std::size_t registers = VIBES_SORT_AVX512 ? 2 : 4; // in a node, a power of two
     static constexpr std::size_t few = 8;            // Shorter fronts are changed code by code.
     static constexpr std::size_t aligned_nodes = 8;  // Smaller blocks are not aligned.
     static constexpr std::size_t far = 32768;        // bytes from the root, from where nodes are prefetched
