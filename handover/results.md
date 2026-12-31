@@ -87,8 +87,8 @@ So that nobody tries them again without a new reason. Level B or C unless noted.
 | Checking for exactly one key first | 0.33 of `std`'s speed when sizes mix |
 | Priority queues with 8 children, as B-trees or like Fibonacci heaps | Slower than the heap of sorted runs on the branch `priority-queue` |
 | `optional`, `variant`, `shared_ptr`, `tuple`, locks, paths | No gain. `any` and `function` trade speed for size |
-| The vector search behind `find`, `find_if`, `all_of` and `is_partitioned` as a `noinline` function (Clang 21, AVX2, Zen 3) | Finding every match in ranges of 5 to 12 numbers 1.1 to 1.2 times as fast, but searches of 16 to 30 took 10 to 40% longer |
-| The same only for the search inside `compact()` | `remove_if` of 16 to 64 numbers took 7 to 27% less time, because Clang then inlines `compact()`. Removing nothing from 12 numbers took up to 1.47 times as long and fell behind `std`. With `compact()` kept apart too, most sizes from 16 on got slower |
+| The vector search behind `find`, `find_if`, `all_of` and `is_partitioned` as a `noinline` function (Clang 21, AVX2, Zen 3) | Finding every match in ranges of 5 to 12 numbers 1.1 to 1.25 times as fast, but searches of 16 to 30 took 10 to 40% longer |
+| The same only for the search inside `compact()` | With aligned loops `remove_if` of 16 to 64 numbers took 7 to 27% less time, because Clang then inlines `compact()`. Removing nothing from 12 numbers took up to 1.47 times as long and fell behind `std`. With `compact()` kept apart too, most sizes from 16 on got slower |
 | Allocators of our own as a default | Up to 2.3 times the memory. glibc's own huge pages (`GLIBC_TUNABLES=glibc.malloc.hugetlb=1`) give as much |
 
 ## Ideas that looked good and aren't finished
