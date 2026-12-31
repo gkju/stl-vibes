@@ -22,7 +22,9 @@ fetch(){ local n url commit p # renames the containers, then applies the other c
 
 cm(){ local n=$1 tg=$2; shift 2; cmake -G Ninja -S swap/$n -B $B/$n -DCMAKE_C_COMPILER=$CC -DCMAKE_CXX_COMPILER=$CXX -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=20 -DCMAKE_CXX_FLAGS="$F" -DCMAKE_C_FLAGS="$C -w" "$@" && cmake --build $B/$n -j$J --target $tg; }
 one(){ # program, version: 0 is std, 2 ours, 0nc and 6nc the same for Gmsh, whose mesh depends on fused multiply-add and on the order of std's hash tables
-  B=$W/build/v$2-g++; mkdir -p $B; F="$C -w -DSWAP=${2%nc} -I$L -include $H/swap.hpp"; [ $1 = gmsh ] && F="$F -ffp-contract=off"
+  # A letter at the end picks the allocator of the containers: p pool_allocator, h huge_allocator, l local_allocator (swap.hpp).
+  local a=0; case $2 in *p) a=1;; *h) a=2;; *l) a=3;; esac
+  B=$W/build/v$2-g++; mkdir -p $B; F="$C -w -DSWAP=${2:0:1} -DSWAP_ALLOC=$a -I$L -include $H/swap.hpp"; [ $1 = gmsh ] && F="$F -ffp-contract=off"
   case $1 in
     draco) cm draco "draco_encoder draco_decoder";;
     geos) cm geos "perf_coverage_union perf_grid_intersection perf_iterated_buffer perf_voronoi geos_c" -DBUILD_BENCHMARKS=ON -DBUILD_SHARED_LIBS=OFF -DBUILD_GEOSOP=OFF;;
@@ -36,7 +38,8 @@ one(){ # program, version: 0 is std, 2 ours, 0nc and 6nc the same for Gmsh, whos
     openfst) mkdir -p $B/openfst && cd $B/openfst && { [ -f Makefile ] || $W/swap/openfst-1.8.4/configure CC=$CC CXX=$CXX CFLAGS="$C -w" CXXFLAGS="-std=gnu++20 $F" --enable-shared --disable-static > /dev/null; } && make -j$J;;
     bedtools) make -s -C dep/bzip2-1.0.8 libbz2.a CC=$CC && mkdir -p $B/bedtools && rsync -a swap/bedtools/ $B/bedtools/ && cd $B/bedtools && make -j$J CC=$CC CXX=$CXX CPPFLAGS="-I$W/dep/bzip2-1.0.8" CXXFLAGS="$F" CFLAGS="$C -w" LDFLAGS="-L$W/dep/bzip2-1.0.8";;
   esac; }
-build(){ local n v vs s; for n in draco geos assimp symengine highs cppcheck fastbpe clipper2 openfst bedtools gmsh; do vs="0 2"; [ $n = gmsh ] && vs="0nc 6nc"; for v in $vs; do [ -e build/$n-$v.ok ] && continue
+build(){ # PROGRAMS and VERSIONS pick some, such as VERSIONS="0 0p 2 2p"
+  local n v vs s; for n in ${PROGRAMS:-draco geos assimp symengine highs cppcheck fastbpe clipper2 openfst bedtools gmsh}; do vs=${VERSIONS:-0 2}; [ $n = gmsh ] && vs=$(echo $vs | sed -E 's/\b2/6/g; s/\b([06])/\1nc/g'); for v in $vs; do [ -e build/$n-$v.ok ] && continue
   s=$SECONDS; (one $n $v) > build/$n-$v.log 2>&1 && touch build/$n-$v.ok && echo "built $n $v in $((SECONDS - s)) s" || echo "FAIL $n $v, see $W/build/$n-$v.log"; done; done; }
 
 fst(){ local b=$1 t=$2; shift 2; LD_LIBRARY_PATH=$b/openfst/src/lib/.libs:$b/openfst/src/script/.libs $b/openfst/src/bin/.libs/$t "$@"; }
@@ -50,12 +53,13 @@ inputs(){ # Made with the std builds only. The BED files are bedtools' own.
 
 outputs(){ # version: what each program writes, into out/check/v<version>-g++
   local v=$1 b=$W/build/v$1-g++ o=$O/check/v$1-g++ g=$W/build/v0nc-g++ x=$W/build/checks/$1 bt m; [ $v = 0 ] || g=$W/build/v6nc-g++; bt=$b/bedtools/bin/bedtools; mkdir -p $o
+  local sa=0; case $v in *p) sa=1;; *h) sa=2;; *l) sa=3;; esac
   $b/draco/draco_encoder -i $D/dragon_recon/dragon_vrip.ply -o $o/d.drc > /dev/null; $b/draco/draco_decoder -i $o/d.drc -o $o/d.ply > /dev/null
   $b/assimp/bin/assimp export $D/dragon_recon/dragon_vrip.ply $o/dragon.obj -cfull > /dev/null; $b/assimp/bin/assimp export $o/dragon.obj $o/dragon.glb -fglb2 -cfull > /dev/null
   (cd data; $bt sort -i gerp.chr1.bed > $o/sort; $bt merge -i gerp.chr1.bed > $o/merge; $bt intersect -a gerp.chr1.bed -b simpleRepeats.chr1.bed > $o/intersect; $bt closest -a refseq.sorted.bed -b aluY.sorted.bed > $o/closest; $bt cluster -i gerp.chr1.bed > $o/cluster; $bt jaccard -a gerp.chr1.bed -b simpleRepeats.chr1.bed > $o/jaccard)
   fst $b fstdeterminize out/lex.fst $o/det.fst; fst $b fstminimize $o/det.fst $o/min.fst; fst $b fstcompose out/lstar2.fst out/gram.fst $o/LG.fst; $b/drv/clipper2 > $o/clipper2.txt 2> /dev/null
   $CXX -O2 -I$b/geos/capi -Iswap/geos/include -I$b/geos/include $H/inputs/geos.cpp $b/geos/lib/libgeos_c.a $b/geos/lib/libgeos.a -o $x-geos && $x-geos > $o/geos.txt
-  $CXX -std=gnu++20 -O2 -w -DSWAP=$v -I$L -include $H/swap.hpp -Iswap/symengine -I$b/symengine -Iswap/symengine/symengine/utilities/teuchos -I$b/symengine/symengine/utilities/teuchos $H/inputs/sym.cpp $b/symengine/symengine/libsymengine.a -lgmp -o $x-sym && $x-sym > $o/sym.txt
+  $CXX -std=gnu++20 -O2 -w -DSWAP=${v:0:1} -DSWAP_ALLOC=$sa -I$L -include $H/swap.hpp -Iswap/symengine -I$b/symengine -Iswap/symengine/symengine/utilities/teuchos -I$b/symengine/symengine/utilities/teuchos $H/inputs/sym.cpp $b/symengine/symengine/libsymengine.a -lgmp -o $x-sym && $x-sym > $o/sym.txt
   (cd src/cppcheck; ls lib/*.cpp | awk 'NR % 8 == 0' | xargs $b/cppcheck/bin/cppcheck --enable=all --inconclusive -q -j1 -Ilib -Iexternals/simplecpp -Iexternals/tinyxml2 > $o/cppcheck.txt 2>&1)
   for m in PHX vulp5 CoilAboveACrack eddyblade3d-1 lam3d_shell2_indxz; do $g/gmsh/gmsh -3 -nt 1 -v 1 -o $o/$m.msh src/gmsh/benchmarks/3d/$m.geo > /dev/null 2>&1; done
   for m in large-int-bounds.lp bell5.mps gesa2.mps dcmulti.mps issue-3451.mps; do $b/highs/bin/highs src/highs/check/instances/$m --parallel off --options_file out/check/hopt --solution_file $o/$m.sol > /dev/null; done
