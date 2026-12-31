@@ -208,22 +208,14 @@ struct lane_test {
     }
 };
 
-// With this inside, find() and find_if() are too large for Clang to inline, and the short calls that
-// only run the host's loop pay for a call. GCC already keeps first_match() apart.
-template<bool Invert, class T, class P>
-#if defined(__clang__)
-[[gnu::noinline]]
-#endif
-std::size_t scan_lanes(const T* p, std::size_t n, P pred) noexcept {
-    const lane_test<T, P> test(pred);
-    return narrow::first_match<Invert, T>(n, [&](std::size_t i) { return test(narrow::load(p + i)); });
-}
 template<bool Invert, class T, class P>
 std::size_t scan(const T* p, std::size_t n, P pred) noexcept {
     if constexpr (sizeof(T) == 1 && !Invert && std::same_as<P, equal_to<T>>) {
         const auto hit = std::memchr(p, static_cast<unsigned char>(pred.value), n);
         return hit ? static_cast<std::size_t>(static_cast<const T*>(hit) - p) : n;
-    } else return scan_lanes<Invert>(p, n, pred);
+    }
+    const lane_test<T, P> test(pred);
+    return narrow::first_match<Invert, T>(n, [&](std::size_t i) { return test(narrow::load(p + i)); });
 }
 
 template<class T>
