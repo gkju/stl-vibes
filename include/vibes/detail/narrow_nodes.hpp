@@ -28,6 +28,28 @@ std::uint32_t match_cells(const T* a, T q) noexcept {
     return cells_of<word, N, true>([&](int i) { return equal<word>(load(a + i), v); });
 }
 
+#if VIBES_NARROW == 32
+// Only membership matters. The last vector repeats key 27 so it ends
+// just before the count. The packs keep the two 128-bit halves separate.
+template<class T>
+[[gnu::always_inline]] inline bool has_qword(const T (&a)[31], T q, int count) noexcept {
+    static_assert(sizeof(T) == 8);
+    const auto v = splat(q);
+    const auto hit = [&](int i) { return equal<T>(load(a + i), v); };
+    const auto eight = [&](int i) { return pack4(hit(i), hit(i + 4)); };
+    const auto first = pack4(eight(0), eight(8));
+    const auto last = pack4(eight(16), pack4(hit(24), hit(27)));
+    const auto any = pack2(first, last);
+    // Each half has two keys from each input vector. Check live slots
+    // in the same order, since the padding value can itself be a key.
+    const auto slots = _mm256_setr_epi8(
+        0, 1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21, 24, 25, 27, 28,
+        2, 3, 6, 7, 10, 11, 14, 15, 18, 19, 22, 23, 26, 27, 29, 30);
+    const auto live = _mm256_cmpgt_epi8(_mm256_set1_epi8(static_cast<char>(count)), slots);
+    return _mm256_movemask_epi8(_mm256_and_si256(any, live)) != 0;
+}
+#endif
+
 // Where the block of 8 among 32 sorted cells starts that q belongs in. Its last cell is not
 // before q, unless it is the 32nd. The three cells load at the same time, so this takes no
 // longer than one step of a binary search. As wide as a pointer, or each step of a search

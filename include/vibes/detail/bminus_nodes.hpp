@@ -759,8 +759,8 @@ public:
 template<std::size_t Size, std::size_t Align, std::size_t First, std::size_t MaxBytes>
 class fixed_blocks {
     static constexpr std::size_t align = std::max(Align, alignof(void*));
-    static constexpr std::size_t stride = (Size + align - 1) / align * align;
     static constexpr std::size_t header = (sizeof(raw_block<align>) + align - 1) / align * align;
+    static constexpr std::size_t stride = (Size + align - 1) / align * align;
     static constexpr std::size_t largest = std::max<std::size_t>(First, MaxBytes / stride);
 
     raw_block<align> newest_; // Each block starts with the one before it.
@@ -769,6 +769,22 @@ class fixed_blocks {
 
 public:
     std::size_t left() const noexcept { return left_; }
+    std::size_t total() const noexcept { return total_; }
+    static constexpr std::size_t apart() noexcept { return stride; }
+    // Room for n things side by side, when none of the old ones is needed any more.
+    template<class A>
+    std::byte* row(const A& alloc, std::size_t n) {
+        const bool one = newest_.start && !std::launder(reinterpret_cast<raw_block<align>*>(newest_.aligned()))->start;
+        if (one && total_ >= n) {
+            bump_ = newest_.aligned() + header;
+            left_ = total_;
+        } else {
+            release(alloc);
+            grow(alloc, n);
+        }
+        left_ -= n;
+        return std::exchange(bump_, bump_ + n * stride);
+    }
     void* take() noexcept {
         --left_;
         return std::exchange(bump_, bump_ + stride);
@@ -871,6 +887,14 @@ public:
     // ask for n places in one block.
     template<class A>
     void reserve_all(const A& alloc, std::size_t n) { blocks_.grow(alloc, n); }
+    // Places for n elements side by side. All that there were are gone.
+    template<class A>
+    std::byte* row(const A& alloc, std::size_t n) {
+        free_ = nullptr;
+        return blocks_.row(alloc, n);
+    }
+    static constexpr std::size_t apart() noexcept { return decltype(blocks_)::apart(); }
+    std::size_t places() const noexcept { return blocks_.total(); }
     template<class A>
     void reserve(const A& alloc) { if (used_up()) [[unlikely]] blocks_.grow(alloc, 1); }
     bool used_up() const noexcept { return !free_ && !blocks_.left(); }

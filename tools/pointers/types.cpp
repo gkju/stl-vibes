@@ -206,6 +206,7 @@ public:
             order(d, me, args, c, c->getExprLoc());
             if (d) handed_over(d, me, args);
             if (d) algorithm(c, d);
+            if (const auto* o = dyn_cast<CXXOperatorCallExpr>(c); o && o->getOperator() == OO_Call) range_algorithm(o);
         } else overloaded(d, c->getExprLoc()), given(d, me, args, c->getExprLoc());
         if (d && !f_.foreign(d)) for (std::size_t i = 0; i < args.size() && i < d->getNumParams(); ++i) tie({{of(d->getParamDecl(static_cast<unsigned>(i))), d->getParamDecl(static_cast<unsigned>(i))->getType()}, {in(args[i]), args[i]->getType()}});
         return true;
@@ -746,6 +747,7 @@ private:
         int ranges = 0;
         for (const auto* a : c->arguments()) {
             QualType t = a->getType().getNonReferenceType();
+            if (undefined(a)) return;
             if (const auto* r = record(t)) {
                 if (r->getIdentifier() && in_order(r)) continue;
                 if (!r->getIdentifier() || !::in(r->getName(), {"__normal_iterator", "__wrap_iter"})) { if (file::iterator_like(r)) return; continue; }
@@ -758,9 +760,138 @@ private:
         }
         if (ranges < 2) return;
         if (d->getName() == "sort" && c->getNumArgs() == 3 && !in_order(record(c->getArg(2)->getType()))) return;
-        const auto at = f_.sm.getDecomposedLoc(callee->getLocation());
+        algorithm_at(callee, d->getName().str());
+    }
+    // With what is written before the name: std::, ::std::ranges::, or an alias of such a namespace.
+    void algorithm_at(const DeclRefExpr* callee, const std::string& ours) {
+        if (callee->getBeginLoc().isMacroID()) return;
+        const auto begin = f_.sm.getDecomposedLoc(callee->getBeginLoc()), at = f_.sm.getDecomposedLoc(callee->getLocation());
         const sym name = file_name(at.first);
-        if (name) out_.algorithms.insert({name, with_scope(f_.sm.getBufferData(at.first), at.second), at.second + static_cast<unsigned>(d->getName().size()), f_.text(d->getName().str())});
+        if (name && begin.first == at.first) out_.algorithms.insert({name, begin.second, at.second + static_cast<unsigned>(callee->getDecl()->getName().size()), f_.text(ours)});
+    }
+
+    // The same for std::ranges::sort, which is an object with a call operator. Its elements
+    // must be numbers too, and what else it is given must be something that ours can use.
+    // Otherwise ours would only call std's.
+    void range_algorithm(const CXXOperatorCallExpr* c) {
+        const auto* callee = dyn_cast<DeclRefExpr>(c->getArg(0)->IgnoreParenImpCasts());
+        const auto* object = callee ? dyn_cast<VarDecl>(callee->getDecl()) : nullptr;
+        if (!object || !object->getIdentifier() || callee->getLocation().isMacroID() || !in_std_ranges(object->getDeclContext())) return;
+        const auto name = object->getName();
+        const bool sorts = ::in(name, {"sort", "stable_sort", "partial_sort", "nth_element"});
+        const bool takes_order = sorts || ::in(name, {"lower_bound", "upper_bound", "equal_range", "binary_search", "min_element", "max_element", "minmax_element"});
+        bool takes_function = ::in(name, {"count_if", "copy_if", "remove_copy_if", "remove_if", "partition", "stable_partition", "partition_copy", "transform"});
+        if (dangling(c->getType())) return; // Ours leaves temporaries whose iterators are returned to std.
+        QualType all;
+        std::vector<QualType> keys, orders, iterators(c->getNumArgs()); // Null for what isn't an iterator.
+        int ends = 0;
+        const auto numbers = [&](QualType t, int n) {
+            if (t.isNull() || t.isVolatileQualified() || !t->isArithmeticType() || t->isBooleanType()) return false;
+            t = t.getCanonicalType().getUnqualifiedType();
+            const auto size = f_.ast.getTypeSize(t);
+            if (size > 64 || (size == 8 && sorts) || (!all.isNull() && t != all)) return false;
+            all = t, ends += n;
+            return true;
+        };
+        for (unsigned i = 1; i < c->getNumArgs(); ++i) {
+            const auto* a = c->getArg(i);
+            if (isa<CXXDefaultArgExpr>(a)) continue;
+            // Braces only fit std's own operator.
+            const auto at = f_.sm.getDecomposedLoc(f_.sm.getFileLoc(a->getBeginLoc()));
+            if (f_.sm.getBufferData(at.first).substr(at.second).starts_with("{")) return;
+            const QualType t = a->getType().getNonReferenceType();
+            if (t->isArithmeticType()) {
+                if (packed(a) || undefined(a)) return;
+                keys.push_back(t.getCanonicalType().getUnqualifiedType());
+                continue;
+            }
+            if (const auto* array = f_.ast.getAsArrayType(t)) {
+                if (!numbers(array->getElementType(), 2)) return;
+                continue;
+            }
+            if (t->isPointerType() && !t->isFunctionPointerType()) {
+                if (!numbers(t->getPointeeType(), 1)) return;
+                iterators[i] = t.getCanonicalType().getUnqualifiedType();
+                continue;
+            }
+            const auto* r = record(t);
+            if (r && r->getIdentifier() && r->isInStdNamespace() && ::in(r->getName(), {"vector", "array", "basic_string", "basic_string_view", "span"})) {
+                if (!numbers(type_arg(r, 0), 2)) return;
+                continue;
+            }
+            if (file::iterator_like(r) || (r && r->getIdentifier() && r->getName() == "__wrap_iter")) {
+                const QualType p = ::in(r->getName(), {"__normal_iterator", "__wrap_iter"}) ? type_arg(r, 0) : QualType();
+                if (p.isNull() || !p->isPointerType() || !numbers(p->getPointeeType(), 1)) return;
+                iterators[i] = t.getCanonicalType().getUnqualifiedType();
+                continue;
+            }
+            if (takes_order && r && r->getIdentifier() && ::in(r->getName(), {"less", "greater"}) && (r->isInStdNamespace() || in_std_ranges(r->getDeclContext()))) {
+                orders.push_back(type_arg(r, 0)); // Null for std::ranges::less.
+                continue;
+            }
+            if (!takes_function || (!r && !t->isFunctionType() && !t->isFunctionPointerType())) return;
+            takes_function = false; // The next one is a projection.
+        }
+        if (ends < 2 || !same_ends(name, iterators) || !known_keys(name, keys, all)) return;
+        for (QualType o : orders) if (!o.isNull() && !o->isVoidType() && o.getCanonicalType().getUnqualifiedType() != all) return;
+        algorithm_at(callee, "ranges::" + name.str());
+    }
+    // Ours takes no v.begin() with v.cend().
+    static bool same_ends(llvm::StringRef name, const std::vector<QualType>& iterators) {
+        const auto differ = [&](std::size_t i) {
+            return i + 1 < iterators.size() && !iterators[i].isNull() && !iterators[i + 1].isNull() && iterators[i] != iterators[i + 1];
+        };
+        if (differ(1)) return false;
+        if (::in(name, {"partial_sort", "nth_element", "inplace_merge", "rotate", "rotate_copy"})) return iterators[1].isNull() || !differ(2);
+        if (::in(name, {"search", "find_end", "find_first_of", "equal", "includes", "lexicographical_compare", "mismatch", "merge", "set_union", "set_intersection",
+                        "set_difference", "set_symmetric_difference", "swap_ranges", "partial_sort_copy", "transform"})) return !differ(3);
+        return true;
+    }
+    // Whether ours compares the elements with keys of these types, or stores them.
+    bool known_keys(llvm::StringRef name, std::vector<QualType> keys, QualType all) const {
+        if (name == "search_n" && keys.size() > 1) keys.erase(keys.begin()); // How many.
+        if (std::any_of(keys.begin(), keys.end(), [&](QualType k) { return k != keys[0]; })) return false;
+        const bool same = ::in(name, {"fill", "search_n", "replace_copy", "replace_copy_if"});
+        const bool bound = ::in(name, {"lower_bound", "upper_bound", "equal_range", "binary_search"});
+        return std::all_of(keys.begin(), keys.end(), [&](QualType k) {
+            if (k == all) return true;
+            if (same || (k->isFloatingType() && all->isIntegerType()) || f_.ast.getTypeSize(k) > 64) return false;
+            // An order in which negative elements come last is left to std.
+            const auto size = f_.ast.getTypeSize(k);
+            return !bound || !all->isIntegerType() || !(k->isBooleanType() || (all->isSignedIntegerType() && k->isUnsignedIntegerType() && size >= 32 && size >= f_.ast.getTypeSize(all)));
+        });
+    }
+    // Ours takes keys by reference, which GCC refuses for a field of a packed struct.
+    static bool packed(const Expr* e) {
+        for (const auto* m = dyn_cast<MemberExpr>(e->IgnoreParenImpCasts()); m; m = dyn_cast<MemberExpr>(m->getBase()->IgnoreParenImpCasts()))
+            if (const auto* d = m->getMemberDecl(); d->hasAttr<PackedAttr>() || cast<Decl>(d->getDeclContext())->hasAttr<PackedAttr>()) return true;
+        return false;
+    }
+    // A constant that a class declares but no file defines here. std's versions are small
+    // enough to need no address of it, and with ours the program may not link.
+    static bool undefined(const Expr* e) {
+        e = e->IgnoreParenImpCasts();
+        const ValueDecl* d = nullptr;
+        if (const auto* r = dyn_cast<DeclRefExpr>(e)) d = r->getDecl();
+        else if (const auto* m = dyn_cast<MemberExpr>(e)) d = m->getMemberDecl();
+        const auto* v = dyn_cast_or_null<VarDecl>(d);
+        return v && v->isStaticDataMember() && !v->getDefinition();
+    }
+    // std::ranges::dangling, or a result with one, such as in_out_result.
+    static bool dangling(QualType t) {
+        const auto* r = record(t);
+        if (!r || !r->getIdentifier() || !in_std_ranges(r->getDeclContext())) return false;
+        if (r->getName() == "dangling") return true;
+        const auto* s = dyn_cast<ClassTemplateSpecializationDecl>(r);
+        return s && std::any_of(s->getTemplateArgs().asArray().begin(), s->getTemplateArgs().asArray().end(), [](const TemplateArgument& a) { return a.getKind() == TemplateArgument::Type && dangling(a.getAsType()); });
+    }
+    static bool in_std_ranges(const DeclContext* c) {
+        c = c->getRedeclContext();
+        while (const auto* n = dyn_cast<NamespaceDecl>(c)) {
+            if (!n->isInline()) return n->getIdentifier() && n->getName() == "ranges" && n->isInStdNamespace();
+            c = n->getParent()->getRedeclContext();
+        }
+        return false;
     }
     static bool in_order(const CXXRecordDecl* r) { return r && r->isInStdNamespace() && r->getIdentifier() && ::in(r->getName(), {"less", "greater"}); }
 };

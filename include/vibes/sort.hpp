@@ -40,6 +40,10 @@ VIBES_SORT_INLINE constexpr void sort(I first, I last, Compare comp) {
 }
 
 template<class I>
-VIBES_SORT_INLINE constexpr void sort(I first, I last) { vibes::sort(first, last, std::less<>{}); }
+VIBES_SORT_INLINE constexpr void sort(I first, I last) {
+    // The host can have a different default comparison for proxy references.
+    if constexpr (std::contiguous_iterator<I>) vibes::sort(first, last, std::less<>{});
+    else std::sort(first, last);
+}
 
 } // namespace vibes

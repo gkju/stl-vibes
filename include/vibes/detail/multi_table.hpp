@@ -235,8 +235,9 @@ public:
         : hash_(o.hash_), equal_(o.equal_), alloc_(std::move(o.alloc_)) { steal(o); }
     multi_table(multi_table&& o, const std::type_identity_t<Allocator>& alloc)
         noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_copy_constructible_v<Hash> && std::is_nothrow_copy_constructible_v<Equal>) : multi_table(0, o.hash_, o.equal_, alloc) {
+        // With interchangeable allocators a move-only key need never move from const.
         if (same_alloc(o)) steal(o);
-        else move_elements(o);
+        else if constexpr (!alloc_traits::is_always_equal::value) move_elements(o);
     }
 
     ~multi_table() { destroy(); }
@@ -267,7 +268,7 @@ public:
             alloc_ = std::move(o.alloc_);
             steal(o);
         } else if (same_alloc(o)) steal(o);
-        else move_elements(o);
+        else if constexpr (!alloc_traits::is_always_equal::value) move_elements(o);
         return *this;
     }
     multi_table& operator=(std::initializer_list<value_type> values) {

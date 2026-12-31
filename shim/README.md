@@ -77,7 +77,7 @@ For OpenCV a separate check sorted matrices of seven element types and five size
 
 ## Short inputs
 
-These timings and the ones above are from December 2026, with an earlier version of the kernels. [bench/shim.cpp](../bench/shim.cpp) compares each kernel with the standard template in programs built with plain `-O2` and `-O3`. [Every case](../bench/9950x3d-shim.csv) is recorded for two rounds. Other single-threaded work may have run on other CPUs. From the minimum sizes up, 2,159 of 2,368 cases are over 5% faster in both rounds and 88 are over 5% slower:
+These timings and the ones above are from December 2026, with an earlier version of the kernels. [bench/shim.cpp](../bench/shim.cpp) compares each kernel with the standard template in programs built with plain `-O2` and `-O3`. [Every case](https://github.com/gkju/stl-vibes/blob/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench/9950x3d-shim.csv) is recorded for two rounds. Other single-threaded work may have run on other CPUs. From the minimum sizes up, 2,159 of 2,368 cases are over 5% faster in both rounds and 88 are over 5% slower:
 
 - **`find` with a hit in the first 21 elements** costs up to 2.5 ns more.
 - **`sort` on ordered 64-bit keys**, mostly 96 to 512 of them, drops to 0.59× at worst. This comes from the [baseline sort](../bench/sort/README.md), which has changed since.

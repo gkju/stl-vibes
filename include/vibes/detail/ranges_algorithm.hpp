@@ -17,15 +17,20 @@ namespace impl {
 template<auto& Standard, auto Kernel, bool Middle = false, bool Bits = false>
 struct algorithm : std::remove_cvref_t<decltype(Standard)> {
 private:
+    // An array and a pointer can also start a range call with a projection.
+    // Check the iterator overload before trying the classic kernel's body.
     template<class First, detail::lane_range I, class... A>
-        requires std::same_as<std::remove_cvref_t<First>, I> && (!Middle && std::invocable<decltype(Kernel), I, I, A...>)
+        requires std::same_as<std::decay_t<First>, I> && (!Middle) &&
+                 std::invocable<decltype(Standard), I, I, A...> &&
+                 std::invocable<decltype(Kernel), I, I, A...>
     static constexpr auto run(First&& a, I b, A&&... args) {
         return Kernel(a, b, std::forward<A>(args)...);
     }
 
     // partial_sort and nth_element put the middle before the sentinel.
     template<class First, class I, class... A>
-        requires Middle && (detail::lane_range<I> || (Bits && detail::bit_range<I>)) && std::same_as<std::remove_cvref_t<First>, I> &&
+        requires Middle && (detail::lane_range<I> || (Bits && detail::bit_range<I>)) && std::same_as<std::decay_t<First>, I> &&
+                 std::invocable<decltype(Standard), I, I, I, A...> &&
                  std::invocable<decltype(Kernel), I, I, I, A...>
     static constexpr auto run(First&& a, I middle, I b, A&&... args) {
         return Kernel(a, b, middle, std::forward<A>(args)...);
@@ -67,6 +72,10 @@ public:
                  requires(A&&... args) { { run(std::forward<A>(args)...) } -> std::same_as<std::invoke_result_t<decltype(Standard), A...>>; }
     constexpr auto operator()(A&&... args) { return run(std::forward<A>(args)...); }
 };
+
+// An order of std on numbers. The classic algorithms know these too.
+template<class C, class I>
+concept known_order = detail::sorting::sorts_up<C, std::iter_value_t<I>> || detail::sorting::sorts_down<C, std::iter_value_t<I>>;
 } // namespace impl
 
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::find,
@@ -94,8 +103,6 @@ VIBES_RANGE_PREDICATE(partition_point, bound_comparison)
     [[maybe_unused]] inline constinit impl::algorithm<std::ranges::name, \
         [](auto a, auto b) { return vibes::name(a, b); }> name{};
 
-VIBES_RANGE_DEFAULT(min_element)
-VIBES_RANGE_DEFAULT(max_element)
 VIBES_RANGE_DEFAULT(adjacent_find)
 VIBES_RANGE_DEFAULT(is_sorted)
 VIBES_RANGE_DEFAULT(is_sorted_until)
@@ -103,9 +110,17 @@ VIBES_RANGE_DEFAULT(is_heap)
 VIBES_RANGE_DEFAULT(is_heap_until)
 #undef VIBES_RANGE_DEFAULT
 
+#define VIBES_RANGE_ORDER(name) \
+    [[maybe_unused]] inline constinit impl::algorithm<std::ranges::name, \
+        []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, C c = {}) { return vibes::name(a, b, c); }> name{};
+
+VIBES_RANGE_ORDER(min_element)
+VIBES_RANGE_ORDER(max_element)
+#undef VIBES_RANGE_ORDER
+
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::minmax_element,
-    []<class I>(I a, I b) {
-        auto [lo, hi] = vibes::minmax_element(a, b);
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, C c = {}) {
+        auto [lo, hi] = vibes::minmax_element(a, b, c);
         return std::ranges::minmax_element_result<I>{lo, hi};
     }> minmax_element{};
 
@@ -143,11 +158,15 @@ constexpr auto extremes(I a, I b) {
 template<auto& Standard, auto Kernel>
 struct takes_list : algorithm<Standard, Kernel> {
     using algorithm<Standard, Kernel>::operator();
+#if !defined(_MSVC_STL_VERSION) || !defined(__clang__) || !defined(__cpp_static_call_operator)
+    // With clang-cl the Microsoft STL has static list overloads. They
+    // have no implicit object parameter to break the tie with ours.
     template<class T> requires std::invocable<decltype(Standard), std::initializer_list<T>>
     constexpr auto operator()(std::initializer_list<T> list) {
         if constexpr (detail::lane_range<const T*>) return Kernel(list.begin(), list.end());
         else return Standard(list);
     }
+#endif
 };
 } // namespace impl
 #define VIBES_RANGE_VALUE(name, part) \
@@ -159,16 +178,16 @@ VIBES_RANGE_VALUE(minmax, 2)
 #undef VIBES_RANGE_VALUE
 
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::lower_bound,
-    [](auto a, auto b, const auto& key) { return vibes::lower_bound(a, b, key); }> lower_bound{};
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, const auto& key, C c = {}) { return vibes::lower_bound(a, b, key, c); }> lower_bound{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::upper_bound,
-    [](auto a, auto b, const auto& key) { return vibes::upper_bound(a, b, key); }> upper_bound{};
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, const auto& key, C c = {}) { return vibes::upper_bound(a, b, key, c); }> upper_bound{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::equal_range,
-    [](auto a, auto b, const auto& key) {
-        const auto [lo, hi] = vibes::equal_range(a, b, key);
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, const auto& key, C c = {}) {
+        const auto [lo, hi] = vibes::equal_range(a, b, key, c);
         return std::ranges::subrange(lo, hi);
     }> equal_range{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::binary_search,
-    [](auto a, auto b, const auto& key) { return vibes::binary_search(a, b, key); }> binary_search{};
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, const auto& key, C c = {}) { return vibes::binary_search(a, b, key, c); }> binary_search{};
 
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::copy_if,
     []<class I, class O, class P>(I a, I b, O out, P p)
@@ -252,13 +271,13 @@ VIBES_RANGE_SPLIT(remove_if)
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::fill,
     [](auto a, auto b, const auto& x) { vibes::fill(a, b, x); return b; }> fill{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::sort,
-    [](auto a, auto b) { vibes::sort(a, b); return b; }> sort{};
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, C c = {}) { vibes::sort(a, b, c); return b; }> sort{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::stable_sort,
-    [](auto a, auto b) { vibes::stable_sort(a, b); return b; }> stable_sort{};
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, C c = {}) { vibes::stable_sort(a, b, c); return b; }> stable_sort{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::partial_sort,
-    []<class I>(I a, I b, I middle) { vibes::partial_sort(a, middle, b); return b; }, true> partial_sort{};
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, I middle, C c = {}) { vibes::partial_sort(a, middle, b, c); return b; }, true> partial_sort{};
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::nth_element,
-    []<class I>(I a, I b, I nth) { vibes::nth_element(a, nth, b); return b; }, true> nth_element{};
+    []<class I, impl::known_order<I> C = std::ranges::less>(I a, I b, I nth, C c = {}) { vibes::nth_element(a, nth, b, c); return b; }, true> nth_element{};
 
 [[maybe_unused]] inline constinit impl::algorithm<std::ranges::search_n,
     []<class I>(I a, I b, std::iter_difference_t<I> n, const auto& key) {
@@ -303,23 +322,29 @@ struct two_inputs {
 VIBES_RANGE_BINARY(find_first_of)
 #if VIBES_WRONG_BIT_EQUAL
 namespace impl {
+// Keep the defaulted predicate in both signatures. A forwarding pack
+// cannot deduce a bare {} before one or both projections.
 struct standard_equal {
-    template<class... A>
-        requires std::invocable<decltype(std::ranges::equal), A...>
-    constexpr bool operator()(A&&... args) const {
-        if constexpr (requires { bits(std::forward<A>(args)...); }) return bits(std::forward<A>(args)...);
-        else return std::ranges::equal(std::forward<A>(args)...);
+    template<std::input_iterator I, std::sentinel_for<I> S, std::input_iterator J, std::sentinel_for<J> E,
+             class P = std::ranges::equal_to, class F = std::identity, class G = std::identity>
+        requires std::indirectly_comparable<I, J, P, F, G>
+    constexpr bool operator()(I a, S ae, J b, E be, P pred = {}, F f = {}, G g = {}) const {
+        if constexpr (detail::bit_range<I> && detail::bit_range<J>)
+            return std::ranges::equal(std::move(a), std::move(ae), std::move(b), std::move(be),
+                                      detail::other_type(pred), std::ref(f), std::ref(g));
+        else
+            return std::ranges::equal(std::move(a), std::move(ae), std::move(b), std::move(be),
+                                      std::move(pred), std::move(f), std::move(g));
     }
 
-private:
-    template<detail::bit_range I, detail::bit_range J, class P = std::ranges::equal_to, class F = std::identity, class G = std::identity>
-    static constexpr bool bits(I a, I ae, J b, J be, P pred = {}, F f = {}, G g = {}) {
-        return std::ranges::equal(a, ae, b, be, detail::other_type(pred), std::ref(f), std::ref(g));
-    }
-    template<std::ranges::input_range R, std::ranges::input_range S, class P = std::ranges::equal_to, class F = std::identity, class G = std::identity>
-        requires detail::bit_range<std::ranges::iterator_t<R>> && detail::bit_range<std::ranges::iterator_t<S>>
-    static constexpr bool bits(R&& r, S&& s, P pred = {}, F f = {}, G g = {}) {
-        return std::ranges::equal(r, s, detail::other_type(pred), std::ref(f), std::ref(g));
+    template<std::ranges::input_range R, std::ranges::input_range S, class P = std::ranges::equal_to,
+             class F = std::identity, class G = std::identity>
+        requires std::indirectly_comparable<std::ranges::iterator_t<R>, std::ranges::iterator_t<S>, P, F, G>
+    constexpr bool operator()(R&& r, S&& s, P pred = {}, F f = {}, G g = {}) const {
+        if constexpr (detail::bit_range<std::ranges::iterator_t<R>> && detail::bit_range<std::ranges::iterator_t<S>>)
+            return std::ranges::equal(r, s, detail::other_type(pred), std::ref(f), std::ref(g));
+        else
+            return std::ranges::equal(r, s, std::move(pred), std::move(f), std::move(g));
     }
 };
 inline constexpr standard_equal equal_with_right_bits{};
@@ -470,6 +495,12 @@ using std::ranges::fold_left_with_iter;
 using std::ranges::fold_left_with_iter_result;
 using std::ranges::fold_right;
 using std::ranges::fold_right_last;
+using std::ranges::in_value_result;
+#elif defined(_LIBCPP_VERSION) && _LIBCPP_VERSION >= 210000 && __cplusplus > 202002L
+// libc++ 21 provides these two left folds before the complete C++23 set.
+using std::ranges::fold_left;
+using std::ranges::fold_left_with_iter;
+using std::ranges::fold_left_with_iter_result;
 using std::ranges::in_value_result;
 #endif
 #if __cplusplus > 202002L || (defined(_MSVC_LANG) && _MSVC_LANG > 202002L)

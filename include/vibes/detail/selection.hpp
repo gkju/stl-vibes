@@ -190,7 +190,7 @@ constexpr void nth_element(I first, I nth, I last, C comp = {}) {
 #elif VIBES_NARROW == 32
     using T = std::iter_value_t<I>;
     if constexpr (detail::narrow::sortable<I> && (detail::sorting::sorts_up<C, T> || detail::sorting::sorts_down<C, T>)) {
-        if (!std::is_constant_evaluated())
+        if (!std::is_constant_evaluated() && last - first > 1)
             return detail::narrow::select_nth<detail::narrow::order<T, detail::sorting::sorts_down<C, T>>>(
                 std::to_address(first), static_cast<std::size_t>(last - first), static_cast<std::size_t>(nth - first));
     }
@@ -227,7 +227,7 @@ constexpr O partial_sort_copy(I first, I last, O out, O end, C comp = {}) {
 }
 
 template<class I, class C = std::less<>>
-void stable_sort(I first, I last, C comp = {}) {
+void stable_sort(I first, I last, C comp) {
 #if VIBES_AVX512
     // Equal numbers cannot be told apart, except for zeros of either sign.
     // Keep the host algorithm for those, for records and for custom orders.
@@ -241,6 +241,12 @@ void stable_sort(I first, I last, C comp = {}) {
     }
 #endif
     std::stable_sort(first, last, comp);
+}
+
+template<class I>
+void stable_sort(I first, I last) {
+    if constexpr (std::contiguous_iterator<I>) vibes::stable_sort(first, last, std::less<>{});
+    else std::stable_sort(first, last);
 }
 
 template<class I, class C = std::less<>>
