@@ -177,6 +177,11 @@ public:
         handle n = root_;
         for (int h = height_; h-- > 0;) n = inner_at(n).children[rank_number<false>(inner_at(n).keys, k)];
         const auto& keys = at(n).keys;
+#if VIBES_NARROW == 32
+        if constexpr (pinned && sizeof(Key) == 8) {
+            return narrow::has_qword(keys.at, k, keys.count);
+        }
+#endif
         return matching_keys(keys, k) != 0;
     }
     // How many of these keys are in the tree. Up to 32 searches go down side by side, so
