@@ -55,10 +55,10 @@ def new_workloads(W, T):
         "stressapptest": {f"{m} MB": (f"src/stressapptest -m 1 -M {m} -s 5", "BUILD/", (r"Stats: Completed: .* ([0-9.]+)MB/s", None)) for m in (64, 256, 1024)},
         # The input files with fewer steps, since they overrule the command line, and a tenth of the usual particles
         "quicksilver": {n: (f"src/qs -n 100000 -i {D}/quicksilver/{i}.inp", "BUILD/src/", None) for n, i in (("CORAL2 P1", "Coral2_P1"), ("CORAL2 P2", "Coral2_P2"), ("CTS2", "CTS2"))},
-        "tungsten": {n: (f"tungsten -t 1 --spp {spp} -r -d {T} {D}/scenes/{n}/scene.json", "BUILD/", None) for n, spp in (("hair", 1), ("non-exponential", 1), ("volumetric-caustic", 1))},
+        "palabos": {f"{n}^3": (f"cavity3d {n}", "BUILD/", None) for n in (100, 400)},
         "z3": {n: (f"build/z3 {D}/z3/{n}", "BUILD/", None) for n in ("1.smt2", "2.smt2")},
         "jpegxl": {f"{n} -q {q}": (f"tools/cjxl {o}{D}/jxl/{f} {T}/o.jxl -q {q} --num_reps 1 --num_threads 0", "BUILD/", None)
-                   for n, f, o in (("JPEG", "sample-photo-6000x4000.JPG", "--lossless_jpeg=0 "), ("PNG", "sample-4.png", "")) for q in (80, 90, 100)},
+                   for n, f, o in (("PNG", "sample-4.png", ""),) for q in (80, 90, 100)},
         "onednn": {n: (f"tests/benchdnn/benchdnn --engine=cpu --mode=P --fix-times-per-prb=1 --{o}", "BUILD/tests/benchdnn/", None)
                    for n, o in (("conv shapes_auto", "conv --batch=inputs/conv/shapes_auto"), ("ip shapes_1d", "ip --batch=inputs/ip/shapes_1d"), ("ip shapes_3d", "ip --batch=inputs/ip/shapes_3d"))},
         "hpcg": {f"{n}^3": (f"bin/xhpcg --nx={n} --ny={n} --nz={n} --rt=5", "BUILD/bin/", (r"GFLOP/s rating of=([0-9.]+)", "HPCG-Benchmark*.txt")) for n in (32, 56, 80)},

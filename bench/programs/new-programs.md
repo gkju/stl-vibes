@@ -25,6 +25,20 @@ Written on 31 December 2026, before any program below was picked, downloaded, bu
 
 31 December 2026, before anything was downloaded, built, profiled or timed, but after the order was seen: `fields.csv` also lists packages that were passed over for their size without ever being used, among them z3. Only those with the verdict "yes" count as used. So z3 can be picked.
 
+Also on 31 December 2026, after the first builds and before any of these programs was timed with ours: Tungsten turned out not to build as C++20, which rule 3 asks for and which should have been tried before it was picked. So Palabos, the next in the order, takes its place. "Unchanged source" allows compiler flags: `-include cstdint` for stressapptest, Quicksilver and TNN, whose files forget that header, and `-Wno-template-body` for z3 and Palabos, which have mistakes in templates that are never used.
+
+"The middle" of an even number of options is the later of the two. Work that was cut down with `std` alone:
+
+| Program | Inputs |
+| --- | --- |
+| stressapptest | 64, 256 and 1024 MB, five seconds. 2 MB, the first option, is too little for it to start |
+| Quicksilver | Its three problems with 100,000 particles and 10, 3 and 1 steps |
+| oneDNN | One round for each problem instead of three seconds. The two recurrent ones take more than 20 seconds, so 3D inner products are the last input |
+| HPCG | 32, 56 and 80 points in each direction, five seconds. Its three options take more than 20 seconds |
+| JPEG XL | One repetition. Its JPEG inputs need libjpeg, which isn't installed, so only the PNG |
+| Palabos | 100 and 400. It has no setting for less work and takes over a minute, so it gets three rounds |
+| TNN | One, 10 and 30 rounds instead of 60 |
+
 ## The programs
 
 Picked on 31 December 2026 from the first 80 of the order. "Uses" is the number of times that 1,000 lines name the STL parts. Nothing was profiled or timed before.
@@ -34,7 +48,7 @@ Picked on 31 December 2026 from the first 80 of the order. "Uses" is the number 
 | 1 | toybrot | 22,770 | 1.36 | Passed over: needs SDL2 |
 | 2 | **stressapptest** 1.0.9 | 10,305 | 1.26 | Runs for a given time, so its own rate is the measure |
 | 3 | **Quicksilver** | 10,895 | 3.67 | |
-| 15 | **Tungsten** | 47,502 | 1.73 | |
+| 15 | Tungsten | 47,502 | 1.73 | Passed over: isn't C++20, with `std` either. It takes `pointer` from `std::allocator`, which C++20 removed |
 | 21 | **z3** 4.12.1 | 562,124 | 1.09 | |
 | 29 | webp2 | 115,174 | 0.70 | Passed over: needs libjpeg |
 | 31 | lczero | 51,610 | 1.53 | Passed over: needs Meson and a BLAS |
@@ -46,5 +60,6 @@ Picked on 31 December 2026 from the first 80 of the order. "Uses" is the number 
 | 71 | **HPCG** 3.1 | 5,130 | 2.34 | Built without MPI. Runs for a given time, so its own rate is the measure |
 | 72 | yafaray | 57,110 | 2.10 | Passed over: needs libxml2, FreeType and others |
 | 79 | **TNN** 0.3.0 | 231,449 | 4.01 | |
+| 80 | **Palabos** | 517,757 | 1.47 | Built without MPI |
 
-All others up to place 79 are mostly not C++, have fewer than 5,000 lines, use the STL less than 0.5 times in 1,000 lines, need more than 1 GB, were used before, or could not be downloaded with the right checksum (srslte, build-mplayer, aircrack-ng).
+All others up to place 80 are mostly not C++, have fewer than 5,000 lines, use the STL less than 0.5 times in 1,000 lines, need more than 1 GB, were used before, or could not be downloaded with the right checksum (srslte, build-mplayer, aircrack-ng).
