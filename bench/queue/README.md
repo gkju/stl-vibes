@@ -120,6 +120,8 @@ Time as a multiple of the library's, GCC / Clang, geometric mean. Above 1 is slo
 | Prefetching one more level ahead | `far pref` | 1.00 / 1.00 |
 | The same again, which shows how much timings vary | `few 8` | 0.99 / 0.99 |
 
+This table is from before the library took over the exchange by minimum and maximum, so `minimum` is the library itself today. On a Ryzen 9 9950X3D that change took the Dijkstra programs from 2.30 to 2.54 times the speed of `std` with GCC 15.2, and from 2.40 to 2.59 with Clang 21. No other value of `struct tuning` was more than 1.4% better there.
+
 The choices that differ by 2% or less here may well turn out differently on another processor. Run it there before changing `struct tuning` in [run_heap.hpp](../../include/vibes/detail/run_heap.hpp).
 
 ### Without AVX-512

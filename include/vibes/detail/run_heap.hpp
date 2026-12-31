@@ -123,25 +123,32 @@ struct wide_lanes {
     static reg insert(reg here, reg next, reg x) {
         return pick(before(next, x), pick(before(here, x), here, x), next);
     }
-    static void exchange(reg& a, reg& b) {
-        const auto m = before(b, a);
-        const auto low = pick(m, a, b);
-        b = pick(m, b, a);
-        a = low;
-    }
     static reg shift(reg a, reg b) { return {_mm512_alignr_epi64(b.high, a.high, 1), _mm512_alignr_epi64(b.low, a.low, 1)}; }
     static reg reverse(reg v) { return {sorting::swap_lanes<half, w - 1>(v.high), sorting::swap_lanes<half, w - 1>(v.low)}; }
+
+    static constexpr bool whole = std::same_as<C, wide>;
+    static void exchange(reg& a, reg& b) {
+        const auto first = _mm512_min_epu64(a.high, b.high), last = _mm512_max_epu64(a.high, b.high);
+        const auto moved = _mm512_cmpneq_epi64_mask(first, a.high);
+        auto low_a = _mm512_mask_blend_epi64(moved, a.low, b.low), low_b = _mm512_mask_blend_epi64(moved, b.low, a.low);
+        if constexpr (whole) {
+            const auto same = _mm512_cmpeq_epi64_mask(a.high, b.high);
+            low_a = _mm512_mask_min_epu64(low_a, same, a.low, b.low);
+            low_b = _mm512_mask_max_epu64(low_b, same, a.low, b.low);
+        }
+        a = {first, low_a};
+        b = {last, low_b};
+    }
     template<std::size_t X, std::size_t High> static reg exchange_lanes(reg v) {
         constexpr __mmask8 upper = High == 1 ? 0xaa : High == 2 ? 0xcc : 0xf0;
-        const reg other{sorting::swap_lanes<half, X>(v.high), sorting::swap_lanes<half, X>(v.low)};
-        if constexpr (!std::same_as<C, wide>) {
-            // Equal keys have to stay where they are in both lanes.
-            auto down = _mm512_mask_cmplt_epu64_mask(static_cast<__mmask8>(~upper), other.high, v.high);
-            // Clang would join both masks in a vector register, which takes longer.
-            __asm__("" : "+Yk"(down));
-            return pick(static_cast<__mmask8>(down | _mm512_mask_cmplt_epu64_mask(upper, v.high, other.high)), v, other);
+        const reg other{sorting::swap_lanes<std::uint64_t, X>(v.high), sorting::swap_lanes<std::uint64_t, X>(v.low)};
+        const auto high = _mm512_mask_max_epu64(_mm512_min_epu64(v.high, other.high), upper, v.high, other.high);
+        auto low = _mm512_mask_blend_epi64(_mm512_cmpneq_epi64_mask(high, v.high), v.low, other.low);
+        if constexpr (whole) {
+            const auto best = _mm512_mask_max_epu64(_mm512_min_epu64(v.low, other.low), upper, v.low, other.low);
+            low = _mm512_mask_blend_epi64(_mm512_cmpeq_epi64_mask(v.high, other.high), low, best);
         }
-        return pick(static_cast<__mmask8>(before(other, v) ^ upper), v, other);
+        return {high, low};
     }
 };
 template<> struct lanes<wide> : wide_lanes<wide> {};
