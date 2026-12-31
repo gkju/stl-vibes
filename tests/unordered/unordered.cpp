@@ -1434,9 +1434,9 @@ struct counted { // A value that runs code when it is copied, which takes anothe
     counted& operator=(const counted& o) { value = o.value; return *this; }
     friend bool operator==(const counted&, const counted&) = default;
 };
-// A single integer needs no table. The second one brings it, and nothing that refers to the first may notice.
+// References and iterators into the first block survive a later allocation of the index.
 template<class Map>
-void single_numbers() {
+void small_numbers() {
     using K = typename Map::key_type;
     for (const K first : {K(0), K(7), std::numeric_limits<K>::max()}) {
         for (int way = 0; way < 4; ++way) {
@@ -1452,7 +1452,7 @@ void single_numbers() {
             Map assigned;
             for (K i = 10; i < 30; ++i) assigned[i] = 1;
             assigned = m;
-            CHECK(copy.bucket_count() == 1 && assigned.bucket_count() == 1); // Neither has a table.
+            CHECK(copy.bucket_count() == Map().bucket_count() && assigned.bucket_count() == copy.bucket_count()); // Neither has a table.
             CHECK(copy == m && assigned == m && copy.at(first) == 5 && copy.size() == 1 && assigned.size() == 1);
             switch (way) {
             case 0: m[K(3)] = 1; break;
@@ -1560,12 +1560,12 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     failed_iterators();
     kept_texts<std::equal_to<std::string>>();
     kept_texts<own_text_equal>();
-    single_numbers<vibes::unordered_map<std::uint32_t, int>>();
-    single_numbers<vibes::unordered_map<std::uint64_t, long>>();
+    small_numbers<vibes::unordered_map<std::uint32_t, int>>();
+    small_numbers<vibes::unordered_map<std::uint64_t, long>>();
     loops_over_holes<vibes::fast_unordered_set<int>>([](int i) { return i; });
     loops_over_holes<vibes::fast_unordered_set<long long>>([](int i) { return static_cast<long long>(i) << 33; });
     loops_over_holes<vibes::fast_unordered_set<std::string>>([](int i) { return std::string(static_cast<std::size_t>(i % 20), 'x') + std::to_string(i); });
-    single_numbers<vibes::unordered_map<std::uint64_t, counted>>();
+    small_numbers<vibes::unordered_map<std::uint64_t, counted>>();
     references_from_set_iterators<int>();
     references_from_set_iterators<std::string>();
     references_from_iterators<int>();
