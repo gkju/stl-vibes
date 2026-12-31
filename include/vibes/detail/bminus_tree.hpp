@@ -250,7 +250,9 @@ public:
             return;
         }
         const auto code = code_of(q);
-        walk_down<Inclusive, true>(c, q, code, comp);
+        // Share the insertion instantiation unless the root probe actually differs.
+        constexpr bool short_root = VIBES_NARROW == 32 && pinned && exact && coded<Q> && sizeof(Key) == 8;
+        walk_down<Inclusive, short_root>(c, q, code, comp);
         c.pos = rank_leaf<Inclusive>(c.leaf, q, code, comp);
     }
     // From where seek<false> ended to where seek<true> would.
@@ -1761,7 +1763,7 @@ private:
 #if VIBES_NARROW == 32
         // Inserts and erases often just changed a separator. Reading a
         // full vector then can stall while that store is still pending.
-        if constexpr (Bound && pinned && exact && coded<Q> && sizeof(Key) == 8) {
+        if constexpr (Bound) {
             if (h > 0) {
                 const auto& root = inner_at(n);
                 const int i = narrow::rank_root<Inclusive, dir == direction::up>(root.keys.at, root.keys.count, code);
