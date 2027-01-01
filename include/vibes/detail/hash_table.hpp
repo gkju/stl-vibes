@@ -508,6 +508,12 @@ protected:
     template<class To>
     void copy_group(std::size_t g, const key_groups& o, To to) noexcept {
         static_cast<line&>(groups_[g]) = o.groups_[g];
+        const unsigned used = o.used(g);
+        if (!(used & (used + 1))) {
+            const auto count = static_cast<std::size_t>(std::popcount(used));
+            for (std::size_t i = 0; i < count; ++i) *cell_in(g, i) = to(*o.cell_in(g, i));
+            return;
+        }
         for (unsigned m = o.used(g); m; m &= m - 1) {
             const auto i = static_cast<std::size_t>(std::countr_zero(m));
             *cell_in(g, i) = to(*o.cell_in(g, i));
