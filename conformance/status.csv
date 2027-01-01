@@ -39,6 +39,8 @@ map,map::merge,api,,"can run out of memory for its lists, which the standard rul
 map,multimap::merge,api,,"can run out of memory for its lists, which the standard rules out"
 set,set::merge,api,,"can run out of memory for its lists, which the standard rules out"
 set,multiset::merge,api,,"can run out of memory for its lists, which the standard rules out"
+queue,,wip,tests/queue,priority_queue only
+queue,priority_queue,wip,tests/queue,the vector heap lacks the protected members c and comp
 unordered_map,,done,tests/standard,
 unordered_map,unordered_map::lookup,todo,,C++29
 unordered_set,,done,tests/standard,

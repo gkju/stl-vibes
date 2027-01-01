@@ -78,7 +78,7 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<queue>`: 1 name
 
-- **priority_queue**: ☐ `value_compare`
+- **priority_queue**: ◐ `value_compare`
 
 ### `<forward_list>`: 1 name
 
