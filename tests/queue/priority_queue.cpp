@@ -428,6 +428,20 @@ void by_a_part() {
     static_assert(!is_vector<large, by<&large::name>>); // The key is not a number.
     static_assert(!is_vector<large, by<&large::key, backwards>>);
     static_assert(!is_vector<large, by<[](const large& x) { return std::pair(x.key, long(x.id)); }>>); // The key is too long.
+    struct entry {
+        int key, id;
+        entry() { throw 1; }
+        entry(int k, int v) : key(k), id(v) {}
+        entry(const entry&) = default;
+        entry& operator=(entry&&) = default;
+        void operator&() const = delete;
+    };
+    vibes::priority_queue<entry, std::vector<entry>, by<&entry::key>> entries;
+    entries.emplace(5, 6);
+    auto copy = entries;
+    auto more = std::move(copy);
+    CHECK(more.top().key == 5 && more.top().id == 6);
+
     constexpr by<&small::key> less;
     static_assert(less(small{9, 1}, small{1, 2}) && !less(small{1, 2}, small{9, 1}));
     vibes::priority_queue<only_moves, std::vector<only_moves>, by<&only_moves::key>> q;

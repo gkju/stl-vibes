@@ -101,26 +101,35 @@ struct split : key_code<T, Compare> {
     using base = key_code<T, Compare>;
     using typename base::half, typename base::code, typename base::coder;
     static constexpr bool owns = false;
-    T top{};
+    static constexpr bool eager = std::is_trivially_default_constructible_v<T>;
+    union { T top; };
+
+    split() noexcept {
+        if constexpr (eager) std::construct_at(std::addressof(top));
+    }
     void show(const code& c) {
         half parts[2];
         const auto at = key_of<T, Compare>::place(top) / sizeof(half);
         const auto key = coder::from(static_cast<typename coder::code>(base::high(c)));
         std::memcpy(&parts[at], &key, sizeof(half));
         parts[1 - at] = base::low(c);
-        std::memcpy(static_cast<void*>(&top), parts, sizeof(T));
+        std::memcpy(static_cast<void*>(std::addressof(top)), parts, sizeof(T));
     }
     const T& first() const noexcept { return top; }
-    template<class Heap> code put(const T& x, const Heap&) {
+    template<class Heap> code put(const T& x, const Heap& heap) {
+        // show() needs a live object to locate the key. Avoid calling a user
+        // constructor when creating or moving an empty queue.
+        if constexpr (!eager) if (heap.empty()) std::construct_at(std::addressof(top), x);
         half parts[2];
-        std::memcpy(parts, &x, sizeof(T));
+        std::memcpy(parts, std::addressof(x), sizeof(T));
         return base::make(coder::to(key_of<T, Compare>::get(x)), parts[1 - key_of<T, Compare>::place(x) / sizeof(half)]);
     }
 };
 // The key has to be a member that fills one half. Its alignment shows that it doesn't lie
 // across the middle, as a pair of short between two others would.
 template<class T, class Compare, class Key = typename key_of<T, Compare>::key, class Half = typename key_code<T, Compare>::half>
-inline constexpr bool can_split = std::is_trivially_copyable_v<T> && std::is_default_constructible_v<T> && key_of<T, Compare>::is_member &&
+inline constexpr bool can_split = std::is_trivially_copyable_v<T> && key_of<T, Compare>::is_member &&
+                                  (std::is_trivially_default_constructible_v<T> || std::is_trivially_copy_constructible_v<T>) &&
                                   sizeof(T) == 2 * sizeof(Half) && sizeof(Key) == sizeof(Half) && alignof(Key) == sizeof(Half) && alignof(T) >= sizeof(Half);
 
 template<class T, class Compare>
