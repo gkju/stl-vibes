@@ -17,10 +17,14 @@ template<class T>
 struct avx2 { // lanes of 32 or 64 bits
     static constexpr std::size_t w = 32 / sizeof(T);
     using vec = __m256i;
-    static vec flip(vec v) { return _mm256_xor_si256(v, _mm256_set1_epi64x(static_cast<long long>(0x8000000000000000u))); }
-    static vec less(vec a, vec b) { // unsigned, for 64 bits
-        return _mm256_cmpgt_epi64(flip(b), flip(a));
+    static constexpr std::uint64_t sign = std::uint64_t{1} << 63;
+    // In registers, bias 64-bit codes once for the signed comparison in every
+    // step of the sorting network. AVX2 has unsigned min/max for 32-bit lanes.
+    static vec flip(vec v) {
+        if constexpr (w == 8) return v;
+        else return _mm256_xor_si256(v, _mm256_set1_epi64x(static_cast<long long>(sign)));
     }
+    static vec less(vec a, vec b) { return _mm256_cmpgt_epi64(b, a); }
     static vec first(vec a, vec b) {
         if constexpr (w == 8) return _mm256_min_epu32(a, b);
         else return _mm256_blendv_epi8(a, b, less(b, a));
@@ -63,14 +67,16 @@ struct avx2 { // lanes of 32 or 64 bits
     }
     static T lowest(vec v) {
         if constexpr (w == 8) return static_cast<T>(_mm256_cvtsi256_si32(v));
-        else return static_cast<T>(_mm_cvtsi128_si64(_mm256_castsi256_si128(v)));
+        else return static_cast<T>(_mm_cvtsi128_si64(_mm256_castsi256_si128(v))) ^ sign;
     }
     static vec fill(T x) {
         if constexpr (w == 8) return _mm256_set1_epi32(static_cast<int>(x));
-        else return _mm256_set1_epi64x(static_cast<long long>(x));
+        else return _mm256_set1_epi64x(static_cast<long long>(x ^ sign));
     }
-    static vec load(const T* p) { return _mm256_loadu_si256(reinterpret_cast<const vec*>(p)); }
-    static void store(T* p, vec v) { _mm256_storeu_si256(reinterpret_cast<vec*>(p), v); }
+    static vec load(const T* p, vec live = _mm256_set1_epi32(-1)) {
+        return flip(_mm256_and_si256(_mm256_loadu_si256(reinterpret_cast<const vec*>(p)), live));
+    }
+    static void store(T* p, vec v) { _mm256_storeu_si256(reinterpret_cast<vec*>(p), flip(v)); }
 };
 
 template<class C>
@@ -84,7 +90,7 @@ struct avx2_lanes {
     static void set(part& p, std::size_t i, C c) { p.at[i] = c; }
     static reg load(const part& p) { return V::load(p.at); }
     static void store(part& p, reg v) { V::store(p.at, v); }
-    static reg load_from(const part& p, std::size_t first) { return _mm256_and_si256(load(p), V::lanes_from(first)); }
+    static reg load_from(const part& p, std::size_t first) { return V::load(p.at, V::lanes_from(first)); }
     static reg fill(C c) { return V::fill(c); }
     static reg fill_from(reg v, std::size_t first, reg x) { return _mm256_blendv_epi8(v, x, V::lanes_from(first)); }
     static C lowest(reg v) { return V::lowest(v); }
@@ -113,7 +119,7 @@ struct avx2_lanes<C> {
     static void store(part& p, reg v) { V::store(p.high, v.high); V::store(p.low, v.low); }
     static reg load_from(const part& p, std::size_t first) {
         const auto m = V::lanes_from(first);
-        return {_mm256_and_si256(V::load(p.high), m), _mm256_and_si256(V::load(p.low), m)};
+        return {V::load(p.high, m), V::load(p.low, m)};
     }
     static reg fill(C c) { return {V::fill(c.high), V::fill(c.low)}; }
     static reg fill_from(reg v, std::size_t first, reg x) { return pick(V::lanes_from(first), v, x); }
