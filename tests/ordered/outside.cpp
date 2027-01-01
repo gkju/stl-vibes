@@ -98,7 +98,7 @@ void changes(int n, int steps, std::uint64_t seed) {
             if (model.empty()) break;
             in[id_of(key_in(*model.begin()))] = false;
             if constexpr (walks) {
-                CHECK(id_of(key_in(*s.begin())) == id_of(key_in(*model.begin())));
+                CHECK(id_at(s, s.begin()) == id_at(model, model.begin()));
                 s.erase(s.begin());
             } else CHECK(s.erase(key_in(*model.begin())));
             model.erase(model.begin());
