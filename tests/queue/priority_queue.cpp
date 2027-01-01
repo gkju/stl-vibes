@@ -326,6 +326,13 @@ void interface() {
 
 void deduction() {
     const std::vector<int> v{3, 1, 2};
+#ifdef __cpp_lib_containers_ranges
+    using queue = vibes::priority_queue<int>;
+    static_assert(std::constructible_from<queue, std::from_range_t, std::vector<short>>);
+    static_assert(!std::constructible_from<queue, std::from_range_t, std::vector<std::string>>);
+    const auto accepts = []<class R>(R&& r) { return requires(queue& q) { q.push_range(r); }; };
+    static_assert(accepts(v) && !accepts(std::vector<std::string>{}));
+#endif
     vibes::priority_queue a(std::less<int>{}, v);
     static_assert(std::same_as<decltype(a), vibes::priority_queue<int>>);
     vibes::priority_queue b(v.begin(), v.end());
