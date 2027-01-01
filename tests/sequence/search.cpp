@@ -5,6 +5,8 @@
 #include <array>
 #include <cstdint>
 #include <forward_list>
+#include <functional>
+#include <limits>
 #include <list>
 #include <numeric>
 #include <random>
@@ -100,13 +102,52 @@ void equal_runs(Compare comp) {
         std::sort(v.begin(), v.end(), comp);
         for (int i = 0; i < 12; ++i) {
             const T key = v.empty() || i < 2 ? static_cast<T>(i * 121) : v[rng() % v.size()];
-            CHECK(vibes::equal_range(v.begin(), v.end(), key, comp) == std::equal_range(v.begin(), v.end(), key, comp));
+            const auto expected = std::equal_range(v.begin(), v.end(), key, comp);
+            CHECK(vibes::lower_bound(v.begin(), v.end(), key, comp) == expected.first);
+            CHECK(vibes::upper_bound(v.begin(), v.end(), key, comp) == expected.second);
+            CHECK(vibes::equal_range(v.begin(), v.end(), key, comp) == expected);
             CHECK(vibes::equal_range(v.begin(), v.end(), static_cast<int>(key), comp) == std::equal_range(v.begin(), v.end(), static_cast<int>(key), comp));
         }
         if constexpr (std::floating_point<T>) {
             const T nan = std::numeric_limits<T>::quiet_NaN();
+            CHECK(vibes::lower_bound(v.begin(), v.end(), nan, comp) == v.begin());
+            CHECK(vibes::upper_bound(v.begin(), v.end(), nan, comp) == v.end());
             CHECK(vibes::equal_range(v.begin(), v.end(), nan, comp) == std::equal_range(v.begin(), v.end(), nan, comp));
         }
+    }
+}
+
+// Every possible split, including a partial last vector and lengths on
+// either side of the AVX2 cutoff at 256 KiB.
+template<class T>
+void long_bounds() {
+    constexpr int limit = (1 << 18) / sizeof(T);
+    for (int n : {65, 127, 128, 129, 1001, limit - 1, limit, limit + 1}) {
+        std::vector<T> v(n);
+        std::iota(v.begin(), v.end(), std::numeric_limits<T>::max() - n);
+        CHECK(vibes::ranges::upper_bound(v, T{0}) == v.begin());
+        CHECK(vibes::ranges::lower_bound(v, std::numeric_limits<T>::max()) == v.end());
+        for (int i = 0; i < n; ++i) {
+            const auto key = v[i];
+            CHECK(vibes::ranges::lower_bound(v, key) == v.begin() + i);
+            CHECK(vibes::ranges::upper_bound(v, key) == v.begin() + i + 1);
+        }
+    }
+}
+
+void mixed_bounds() {
+    for (int n : {65, 4097, 32767, 65535, 65536, 65537}) {
+        std::vector<std::uint32_t> v(n);
+        for (int i = 0; i < n; ++i) v[i] = 0x7fff'ffffu + i / 7;
+        const auto check = [&](auto comp) {
+            for (auto key : std::array<std::int64_t, 5>{-1, 0x7fff'ffff, 0x8000'0000, v[n / 2], 0x1'0000'0000}) {
+                CHECK(vibes::ranges::lower_bound(v, key, comp) == std::ranges::lower_bound(v, key, comp));
+                CHECK(vibes::ranges::upper_bound(v, key, comp) == std::ranges::upper_bound(v, key, comp));
+            }
+        };
+        check(std::ranges::less{});
+        std::reverse(v.begin(), v.end());
+        check(std::ranges::greater{});
     }
 }
 
@@ -129,6 +170,9 @@ void check_strings() {
 
 int main() {
     check_strings();
+    long_bounds<std::uint32_t>();
+    long_bounds<std::uint64_t>();
+    mixed_bounds();
     equal_runs<std::uint8_t>(std::less<>{});
     equal_runs<std::int16_t>(std::greater<>{});
     equal_runs<std::uint32_t>(std::less<>{});

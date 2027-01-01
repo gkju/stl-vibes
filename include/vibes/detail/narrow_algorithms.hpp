@@ -558,22 +558,7 @@ template<bool Down, class T>
 template<class T>
 constexpr bool use_bound(std::ptrdiff_t n) { return static_cast<std::size_t>(n) <= (std::size_t{1} << 18) / sizeof(T); }
 
-// How many of the vector at a are before the key, when the elements are in order. Stated
-// without equality for floats, so that a NaN key gives the answer std gives.
-template<bool Upper, bool Down, class T>
-std::size_t count_before(const T* a, T key) noexcept {
-    using order = narrow::before<T, Upper, !Down>;
-    const auto v = narrow::comparable<T>(narrow::load(a)), k = narrow::comparable<T>(narrow::splat(key));
-    std::uint32_t mask;
-    if constexpr (std::is_floating_point_v<T> && Upper) mask = ~narrow::bytes_of(Down ? narrow::below<T>(v, k) : narrow::below<T>(k, v));
-    else mask = order::inverts ? ~narrow::bytes_of(order::test(v, k)) : narrow::bytes_of(order::test(v, k));
-    return static_cast<std::size_t>(std::popcount(mask)) / sizeof(T);
-}
-
-// Up to so many elements every one is compared. So no load waits for a comparison, no branch
-// depends on the key, and a search in a few cache lines loads them all at once. Looking for both
-// bounds takes twice the comparisons, so there std's branches are ahead earlier.
-inline constexpr std::size_t bound_end = 64;
+// For short equal_range calls, compare every element with both bounds at once.
 template<class T>
 inline constexpr std::ptrdiff_t bounds_end = sizeof(T) >= 4 ? 8 * narrow::width<T> : 0;
 
@@ -608,32 +593,42 @@ std::size_t count_short(const T* a, std::size_t size, Test test) noexcept {
 
 } // namespace narrow
 
-// Halve down to one register, then count.
+// Leave one to two registers for the final count. With fewer elements than
+// a register, scalar loads can forward from individual stores.
 template<bool Upper, bool Down, class T>
-std::size_t bound(const T* a, std::size_t size, T key) noexcept {
+[[gnu::always_inline]] inline std::size_t bound(const T* a, std::size_t size, T key) noexcept {
     constexpr std::size_t w = narrow::width<T>;
     const auto before = [key](T x) {
-        std::size_t yes = Upper ? !(Down ? x < key : key < x) : (Down ? key < x : x < key);
-#if defined(__GNUC__)
-        asm("" : "+r"(yes)); // Or it may become a branch.
-#endif
-        return yes;
+        return Upper ? !(Down ? x < key : key < x) : (Down ? key < x : x < key);
     };
-    if (sizeof(T) >= 4 && size >= (sizeof(T) == 8 ? w : 2 * w + 1) && size <= bound_end) {
-        const auto k = narrow::comparable<T>(narrow::splat(key));
-        const auto count = narrow::count_short(a, size, [k](narrow::reg v) { return Down == Upper ? narrow::below<T>(v, k) : narrow::below<T>(k, v); });
-        return Upper ? size - count : count;
-    }
-    std::size_t lo = 0, n = size;
-    for (const std::size_t enough = size < w ? 1 : w; n > enough;) {
-        const std::size_t half = n / 2;
-        lo += half & (std::size_t{0} - before(a[lo + half - 1]));
+
+    const T* p = a;
+    auto n = size;
+    const auto enough = size < w ? 1 : 2 * w;
+    while (n > enough) {
+        const auto half = n / 2;
+        const T* mid = p + half;
+        // Both addresses are ready before the load. A conditional move
+        // puts the next load closer than masking and adding an offset.
+#if defined(__clang__)
+        p = __builtin_unpredictable(before(mid[-1])) ? mid : p;
+#else
+        p = before(mid[-1]) ? mid : p;
+#endif
         n -= half;
     }
-    if (size < w) return n ? lo + before(a[lo]) : 0;
-    // Everything ahead of lo is before the key, so it may be counted again.
-    const std::size_t from = std::min(lo, size - w);
-    return from + count_before<Upper, Down>(a + from, key);
+    if (size < w) return size ? (p - a) + before(*p) : 0;
+
+    // Overlapping lanes set the same bit. Count the complement for upper_bound
+    // so that a NaN key puts every element before the bound.
+    const auto k = narrow::comparable<T>(narrow::splat(key));
+    const auto bits = [k](const T* at) {
+        const auto v = narrow::comparable<T>(narrow::load(at));
+        return narrow::lanes_of<T>(Down == Upper ? narrow::below<T>(v, k) : narrow::below<T>(k, v));
+    };
+    const auto shift = n - w;
+    const auto count = std::popcount(bits(p) | (std::uint64_t{bits(p + shift)} << shift));
+    return (p - a) + (Upper ? n - count : count);
 }
 
 // Both bounds, in ranges of at least one vector and up to 65535 elements.
