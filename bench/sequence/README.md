@@ -1,6 +1,6 @@
 # Sequential algorithms
 
-Compile as C++20 with a consistent ISA across translation units. Set `VIBES_DISABLE_SIMD` for scalar code. The SIMD path needs AVX-512F, BW, VL and POPCNT. Input may be unaligned, and constant evaluation uses the scalar path.
+Compile as C++20 with a consistent ISA across translation units. Set `VIBES_DISABLE_SIMD` for scalar code. The widest paths need AVX-512F, BW, VL and POPCNT. Some algorithms, including binary searches, also use AVX2. Input may be unaligned, and constant evaluation uses the scalar path.
 
 ```cpp
 #include <vibes/algorithm.hpp>
@@ -29,7 +29,7 @@ The table describes AVX-512 builds. With AVX2 only, [fewer have vector code](../
 | `mismatch`, `adjacent_find`, `is_sorted[_until]` | Integers and floating point. Sortedness checks support both directions |
 | `equal` | Floating point and `vector<bool>`. Integers use the library, which calls `memcmp` |
 | `min_element`, `max_element`, `minmax_element`, lexicographic comparisons | Integers and floating point, including NaN and zeros of both signs. Extrema preserve first minimum, first maximum and the last maximum for `minmax_element`. On ranges with a NaN, which the standard does not define, `min_element` and `max_element` still agree with libstdc++, but `minmax_element` may not. Unsigned bytes compare with the host's `memcmp`. `ranges::min`, `max` and `minmax` use the same code |
-| `lower_bound`, `upper_bound`, `equal_range`, `binary_search`, `partition_point` | Branch-free binary search over integers and floating point, ending in a masked vector. The bounds also take keys of other types if the order keeps its meaning. Use `vibes::less_than` for `partition_point` |
+| `lower_bound`, `upper_bound`, `equal_range`, `binary_search`, `partition_point` | Binary search over integers and floating point. The bounds finish with a masked vector on AVX-512 and overlapping vectors on AVX2 when there are enough elements. They also take keys of other types if the order keeps its meaning. Use `vibes::less_than` for `partition_point` |
 | Filtering, removal, `unique[_copy]`, `partition_copy` | Stable compression of integers and floating point under any predicate, and removal of values of other types. 8/16-bit lanes require VBMI2 |
 | `partition`, `stable_partition` | Any predicate. If it throws, elements may be lost or repeated, where `std::partition` keeps them all. A two-ended partitioner works in place, and the stable version keeps the rejected stream in scratch space. Up to two vectors are partitioned in registers |
 | Replacement, `fill[_n]`, `reverse[_copy]`, `swap_ranges`, `rotate` | Integer and floating-point blocks. `fill` starts at 256 bytes and leaves 8-bit elements to the host. Large rotations reuse reversal, equal halves use a swap |
@@ -97,12 +97,13 @@ The large factors for filters and `lower_bound` come from branches that a predic
 
 ## Binary searches followed by a load
 
-Timing the index alone can miss a loss in a program. Several independent searches can be in flight while one waits for a load. If the index leads to a pointer and then to another load, a slow search can delay both. [bounds.cpp](bounds.cpp) measures `ranges::lower_bound` and `ranges::upper_bound` in three settings.
+Timing the index alone can miss a loss in a program. Several independent searches can be in flight while one waits for a load. If the index leads to a pointer and then to another load, a slow search can delay both. [bounds.cpp](bounds.cpp) measures `ranges::lower_bound` and `ranges::upper_bound` in four settings.
 
 | Mode | Work in one call |
 | --- | --- |
 | `warm` | Search one array and add the index to a sum. The same array serves 100,000 calls. Whether it fits in cache depends on its size. |
 | `cold` | Search a different copy each time, in shuffled order. The copies have random gaps and are flushed before each timed loop. The working set limits the number of calls, so inspect the `calls` column. |
+| `serial` | As for `cold`, with an `lfence` after each search to limit overlap. The time includes the fence. |
 | `follow` | Use the index to load a pointer and read through it into 64 MiB of scattered values. Change arrays after as many calls as there are elements. |
 
 ```sh
@@ -110,9 +111,12 @@ g++ -std=c++20 -O3 -march=x86-64-v3 -falign-functions=64 -falign-loops=64 -Iincl
 taskset -c 2 ./bounds mixed warm random 7 65 1000 29037 50000
 taskset -c 2 ./bounds mixed follow random 7 65 1000 29037 50000
 taskset -c 2 ./bounds u64 cold repeat 7 65 1000 4000
+taskset -c 2 ./bounds u64 serial random 7 8 9 16 17 32 33 64 65
 ```
 
 The arguments are type, mode, key order, rounds and one or more lengths. Use `u32` or `u64` for unsigned numbers or `mixed` for a signed 64-bit key in unsigned 32-bit numbers. The keys are elements drawn at random (`random`), a cycle of 512 such keys (`repeat`), one fixed key (`one`) or successive elements, starting over at the end (`rising`). The two versions alternate which runs first. A warm-up round is discarded and the sums must match. Compare the median of the per-round ratios of nanoseconds per call. Collect counters in separate runs.
+
+The cold copies together take about 128 MiB at most, with at least one full array. Flushing them uses x86 `clflush` outside the timed loop. At large sizes there may be too few calls to learn a cycle of 512 keys or even to measure a difference reliably. Use `warm random` as well for a single array much larger than the last-level cache. For the loss that led to this benchmark see [AVX2 bounds in mold](../../handover/results.md#avx2-bounds-in-mold).
 
 ## Elements written just before
 

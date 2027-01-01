@@ -1,4 +1,4 @@
-// bounds u32|u64|mixed warm|cold|follow random|repeat|one|rising ROUNDS SIZE...
+// bounds u32|u64|mixed warm|cold|serial|follow random|repeat|one|rising ROUNDS SIZE...
 // See README.md for the difference between returning an index and using it.
 #include <vibes/algorithm.hpp>
 
@@ -19,6 +19,12 @@ namespace {
 using std::size_t;
 using word = std::uint64_t;
 
+enum class finish { index, pointer, fence };
+
+bool flushed(std::string_view mode) {
+    return mode == "cold" || mode == "serial";
+}
+
 template<class T, class K>
 struct inputs {
     struct query { size_t start; K key; };
@@ -38,8 +44,8 @@ inputs<T, K> make(size_t n, std::string_view mode, std::string_view order) {
     // Keep the search ranks the same across arrays. Vary their spacing so
     // a power-of-two length doesn't force them into the same cache sets.
     size_t calls = mode == "follow" ? 1 << 20 : 100000;
-    if (mode == "cold") calls = std::clamp<size_t>((128 << 20) / (n * sizeof(T) + 128), 1, calls);
-    const size_t per_copy = mode == "cold" ? 1 : mode == "follow" ? n : calls;
+    if (flushed(mode)) calls = std::clamp<size_t>((128 << 20) / (n * sizeof(T) + 128), 1, calls);
+    const size_t per_copy = flushed(mode) ? 1 : mode == "follow" ? n : calls;
     const size_t copies = (calls + per_copy - 1) / per_copy;
     inputs<T, K> in;
     std::vector<size_t> starts;
@@ -67,14 +73,15 @@ inputs<T, K> make(size_t n, std::string_view mode, std::string_view order) {
     return in;
 }
 
-template<bool Follow, class T, class K, class Search>
+template<finish End, class T, class K, class Search>
 [[gnu::noinline]] word run(const inputs<T, K>& in, size_t n, Search& search) {
     word sum = 0;
     for (auto [start, key] : in.queries) {
         const T* a = in.values.data() + start;
         const auto pos = search(a, a + n, key) - a;
-        if constexpr (Follow) sum += *in.pointers[start + pos];
+        if constexpr (End == finish::pointer) sum += *in.pointers[start + pos];
         else sum += pos;
+        if constexpr (End == finish::fence) _mm_lfence();
     }
     return sum;
 }
@@ -83,14 +90,16 @@ template<class T, class K = T>
 void measure(size_t n, int rounds, const char* type, std::string_view mode, const char* order) {
     const auto in = make<T, K>(n, mode, order);
     auto time = [&](auto& search) {
-        if (mode == "cold") {
+        if (flushed(mode)) {
             for (size_t i = 0; i < in.values.size(); i += 64 / sizeof(T)) _mm_clflush(&in.values[i]);
             _mm_clflush(&in.values.back());
             _mm_mfence();
         }
         using clock = std::chrono::steady_clock;
         const auto begin = clock::now();
-        const auto sum = mode == "follow" ? run<true>(in, n, search) : run<false>(in, n, search);
+        const auto sum = mode == "follow" ? run<finish::pointer>(in, n, search)
+                       : mode == "serial" ? run<finish::fence>(in, n, search)
+                                          : run<finish::index>(in, n, search);
         const auto elapsed = std::chrono::duration<double, std::nano>(clock::now() - begin);
         return std::pair{sum, elapsed.count() / in.queries.size()};
     };
@@ -114,7 +123,7 @@ int main(int argc, char** argv) {
     if (argc < 6) return 1;
     const std::string_view type = argv[1], mode = argv[2], order = argv[3];
     const int rounds = std::atoi(argv[4]);
-    if (rounds < 1 || (mode != "warm" && mode != "cold" && mode != "follow") ||
+    if (rounds < 1 || (mode != "warm" && !flushed(mode) && mode != "follow") ||
         (order != "random" && order != "repeat" && order != "one" && order != "rising")) return 1;
     std::puts("type,mode,order,op,size,calls,round,std,ours");
     for (int i = 5; i < argc; ++i) {
