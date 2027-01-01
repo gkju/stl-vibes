@@ -53,14 +53,18 @@ void count_all(const char* name) {
     for (const std::size_t n : {1, 2, 3, 4, 8, 16, 32}) {
         std::mt19937 random(7);
         const auto fill = [&](C& c) { while (c.size() < n) add(c, key<K>(random())); };
-        const auto print = [&](const char* what, long c, long l) { std::printf("%s,%zu,%zu,%s,%ld,%ld\n", name, sizeof(C), n, what, c, l); };
+        const auto print = [&](const char* what, const C& container, long before) {
+            // GCC can otherwise report zero allocations for a one-key unordered copy.
+            asm volatile("" : : "g"(&container) : "memory");
+            std::printf("%s,%zu,%zu,%s,%ld,%ld\n", name, sizeof(C), n, what, calls, live - before);
+        };
         const long none = live;
-        { calls = 0; C a; fill(a); print("fill", calls, live - none); }
+        { calls = 0; C a; fill(a); print("fill", a, none); }
         C a, b;
         fill(a);
         fill(b);
-        { const long before = live; calls = 0; C c(a); print("copy", calls, live - before); }
-        { const long before = live; calls = 0; b = a; print("assign", calls, live - before); }
+        { const long before = live; calls = 0; C c(a); print("copy", c, before); }
+        { const long before = live; calls = 0; b = a; print("assign", b, before); }
         std::vector<K> old, fresh;
         for (int i = 0; i < 100; ++i) fresh.push_back(key<K>(random()));
         for (const auto& x : a) {
@@ -71,7 +75,7 @@ void count_all(const char* name) {
         const long before = live;
         calls = 0;
         for (std::size_t i = 0; i < 100; ++i) { a.erase(old[i]); add(a, fresh[i]); }
-        print("change", calls, live - before);
+        print("change", a, before);
     }
 }
 
