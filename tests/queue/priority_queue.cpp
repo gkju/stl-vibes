@@ -119,6 +119,15 @@ struct whole_number { // Its smallest and largest keys look like unused places o
     int id;
     bool operator==(const whole_number& o) const { return key == o.key; }
 };
+#if VIBES_VECTOR_QUEUE && VIBES_TEST_PART == 5
+struct no_prepend : vibes::detail::queue::tuning { static constexpr bool prepends = false; };
+void zero_key() {
+    using compare = vibes::by<&whole_number::key, std::greater<>>;
+    vibes::detail::queue::vector_queue<whole_number, std::vector<whole_number>, compare, no_prepend> q;
+    for (int i = 8; i >= 0; --i) q.push({static_cast<std::uint64_t>(i), i + 1});
+    CHECK(q.top().key == 0 && q.top().id == 1);
+}
+#endif
 struct key_in_the_middle {
     std::int16_t before;
     std::pair<std::int16_t, std::int16_t> key;
@@ -653,6 +662,7 @@ int main() {
     random_calls<key_in_the_middle, vibes::by<&key_in_the_middle::key>>(6);
     random_calls<large, vibes::by<[](const large& x) { return static_cast<double>(x.key); }, std::ranges::greater>>(6);
 #if VIBES_VECTOR_QUEUE // std::priority_queue may lose an element when a copy fails.
+    zero_key();
     failing_calls<fragile, vibes::by<&fragile::key>>([] { return fragile(static_cast<int>(below(1000)), static_cast<int>(rng())); });
     failing_moves();
     failing_calls<int, std::less<>>([] { return static_cast<int>(rng()); });
