@@ -102,7 +102,7 @@ Timing the index alone can miss a loss in a program. Several independent searche
 | Mode | Work in one call |
 | --- | --- |
 | `warm` | Search one array and add the index to a sum. The same array serves 100,000 calls. Whether it fits in cache depends on its size. |
-| `cold` | Search a different copy each time, in shuffled order. The copies have random gaps and are flushed before each timed loop. The working set limits the number of calls, so inspect the `calls` column. |
+| `cold` | Search a different copy each time, in shuffled order. The copies have random gaps of at least 64 bytes and are flushed before each timed loop. The working set limits the number of calls, so inspect the `calls` column. |
 | `serial` | As for `cold`, with an `lfence` after each search to limit overlap. The time includes the fence. |
 | `follow` | Use the index to load a pointer and read through it into 64 MiB of scattered values. Change arrays after as many calls as there are elements. |
 

@@ -41,17 +41,18 @@ inputs<T, K> make(size_t n, std::string_view mode, std::string_view order) {
     T x = 0;
     for (auto& v : sorted) v = x += 1 + random() % (std::numeric_limits<T>::max() / n);
 
-    // Keep the search ranks the same across arrays. Vary their spacing so
-    // a power-of-two length doesn't force them into the same cache sets.
+    // Keep the search ranks the same across arrays. Vary the spacing
+    // without letting two cold searches share a cache line.
     size_t calls = mode == "follow" ? 1 << 20 : 100000;
     if (flushed(mode)) calls = std::clamp<size_t>((128 << 20) / (n * sizeof(T) + 128), 1, calls);
     const size_t per_copy = flushed(mode) ? 1 : mode == "follow" ? n : calls;
     const size_t copies = (calls + per_copy - 1) / per_copy;
     inputs<T, K> in;
     std::vector<size_t> starts;
-    in.values.reserve(copies * (n + 128 / sizeof(T)));
+    constexpr size_t line = 64 / sizeof(T);
+    in.values.reserve(copies * (n + 2 * line));
     for (size_t i = 0; i < copies; ++i) {
-        in.values.resize(in.values.size() + 1 + random() % (128 / sizeof(T)));
+        in.values.resize(in.values.size() + line + random() % line);
         starts.push_back(in.values.size());
         in.values.insert(in.values.end(), sorted.begin(), sorted.end());
     }
