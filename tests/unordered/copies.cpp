@@ -216,6 +216,17 @@ template<class C> void reuse_segment() {
 void same_prefix() {
     using C = vibes::fast_unordered_map<int, std::pair<int&, std::string>>;
     for (bool larger : {false, true}) {
+        vibes::fast_unordered_map<long long, int> source, dest;
+        (larger ? source : dest).reserve(7);
+        source.emplace(1, 23);
+        dest.emplace(2, 45);
+        if constexpr (!vibes::detail::always_move) allocations_left = 0;
+        dest = source;
+        allocations_left = -1;
+        CHECK(dest == source);
+        for (int i = 2; i < 10; ++i) dest.emplace(i, -i);
+        inspect::check(dest);
+
         int x = 1, y = 2;
         C a, b;
         (larger ? a : b).reserve(7);
@@ -273,6 +284,11 @@ void sparse_segments() {
         b = a;
         CHECK(b == a);
         inspect::check(b);
+
+        // A copy must give back even a partially filled directory.
+        allocations_left = limit;
+        try { C c(a); CHECK(false); } catch (const std::bad_alloc&) {}
+        allocations_left = -1;
     }
     CHECK(in_use == before);
 }

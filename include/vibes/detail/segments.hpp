@@ -259,6 +259,15 @@ private:
     template<class A>
     static void drop(const A& alloc, std::byte* s) noexcept { hashing::deallocate(alloc, s - 64); }
     template<class A>
+    [[gnu::noinline]] void release_directory(const A& alloc, std::byte** dir, std::size_t slots) const noexcept {
+        for (std::size_t i = 0; i < slots;) {
+            auto* const s = dir[i];
+            i += span(s);
+            drop(alloc, s);
+        }
+        hashing::deallocate(alloc, dir);
+    }
+    template<class A>
     static std::byte** create_directory(const A& alloc, unsigned depth) {
         return static_cast<std::byte**>(hashing::allocate(alloc, sizeof(std::byte*) << depth, alignof(std::byte*)));
     }
@@ -503,8 +512,8 @@ public:
 
     template<class A>
     void release(const A& alloc) noexcept {
-        if (allocated()) each_segment([&](std::byte* s) { drop(alloc, s); });
-        if (dir_) hashing::deallocate(alloc, dir_);
+        if (dir_) [[unlikely]] release_directory(alloc, dir_, std::size_t{1} << depth_);
+        else if (allocated()) drop(alloc, one_);
         *this = segments();
     }
     void forget_all() noexcept { // Every cell is free again. The memory stays.
@@ -523,10 +532,9 @@ public:
             if (mask_) return reuse::whole;
             // A lone group may be short. Equal occupied prefixes fit even
             // when the groups have different amounts of room left.
-            if constexpr (!copies_bytes) {
-                const unsigned used = Line::used(one_);
-                if (!(used & (used + 1)) && used == Line::used(o.one_)) return reuse::prefix;
-            }
+            const unsigned used = Line::used(one_);
+            if (used == Line::used(o.one_) && std::has_single_bit(used + 1))
+                return reuse::prefix;
             return head(one_).limit == head(o.one_).limit ? reuse::whole : reuse::none;
         }
         // Each segment must cover the same run of directory slots.
@@ -535,11 +543,16 @@ public:
         return reuse::whole;
     }
     void copy_over(const segments& o, reuse how) {
-        if constexpr (!copies_bytes) if (how == reuse::prefix) return copy_prefix(o);
+        if (how == reuse::prefix) {
+            if constexpr (copies_bytes) std::memcpy(one_, o.one_, bytes(1, size_));
+            else copy_prefix(o);
+            return;
+        }
         each_pair(o, [&](std::byte* to, std::byte* from) {
             if constexpr (cell_bytes && !std::is_trivially_destructible_v<cell>)
                 each_in(to, [](spot at, std::size_t) { std::destroy_at(cell_at(at)); });
-            copy_lines(to, from, mask_ + 1);
+            head(to).size = head(from).size;
+            copy_lines(to, from, bytes(mask_ + 1, head(from).limit));
         });
         copy_cells<false>(o);
     }
@@ -547,35 +560,18 @@ public:
     template<bool Move, class A>
     void copy_all(const A& alloc, const segments& o) {
         if (!o.size_) return;
-        segments fresh;
-        const owner<A> guard{fresh, alloc};
         const std::size_t groups = o.mask_ + 1;
         if (!o.depth_) {
-            fresh.one_ = copy_segment(alloc, o.one_, groups);
-        } else {
-            lender<A> l{alloc};
-            l.dir = create_directory(alloc, o.depth_);
-            std::size_t i = 0;
-            VIBES_TRY {
-                while (i < std::size_t{1} << o.depth_) {
-                    std::byte* const s = copy_segment(alloc, o.dir_[i], groups);
-                    for (std::size_t n = o.span(s); n; --n) l.dir[i++] = s;
-                }
-            } VIBES_CATCH(...) {
-                for (std::size_t j = 0; j < i;) {
-                    std::byte* const s = l.dir[j];
-                    j += o.span(s);
-                    drop(alloc, s);
-                }
-                VIBES_THROW_AGAIN;
-            }
-            fresh.dir_ = std::exchange(l.dir, nullptr);
-            fresh.one_ = fresh.dir_[0];
+            one_ = copy_segment(alloc, o.one_, groups);
+        } else copy_directory(alloc, o, groups);
+        mask_ = o.mask_;
+        set_depth(o.depth_);
+        VIBES_TRY {
+            copy_cells<Move>(o);
+        } VIBES_CATCH(...) {
+            release(alloc);
+            VIBES_THROW_AGAIN;
         }
-        fresh.mask_ = o.mask_;
-        fresh.set_depth(o.depth_);
-        fresh.template copy_cells<Move>(o);
-        std::swap(*this, fresh);
     }
 
     // The directory can have 2^31 slots, as only 32 bits of a hash are for it. Nobody may ask for more than half of that.
@@ -811,6 +807,7 @@ private:
         const auto n = size_;
         cell* const to = cell_at({one_, 0});
         const cell* const from = cell_at({o.one_, 0});
+        std::memcpy(one_, o.one_, std::size_t{64});
         std::destroy_n(to, n);
         VIBES_TRY {
             std::uninitialized_copy_n(from, n, to);
@@ -818,19 +815,34 @@ private:
             forget_all();
             VIBES_THROW_AGAIN;
         }
-        std::memcpy(one_, o.one_, std::size_t{64});
     }
-    static void copy_lines(std::byte* to, std::byte* s, std::size_t groups) noexcept {
-        ::new (static_cast<void*>(&head(to))) segment_head(head(s));
-        if constexpr (copies_bytes) std::memcpy(to, s, bytes(groups, head(s).limit));
-        else for (std::size_t g = 0; g < groups; ++g)
-            std::memcpy(to + g * stride, s + g * stride, std::size_t{64});
+    static void copy_lines(std::byte* to, const std::byte* s, std::size_t n) noexcept {
+        if constexpr (copies_bytes) std::memcpy(to, s, n);
+        else for (std::size_t at = 0; at < n; at += stride)
+            std::memcpy(to + at, s + at, std::size_t{64});
+    }
+    template<class A>
+    [[gnu::noinline]] void copy_directory(const A& alloc, const segments& o, std::size_t groups) {
+        auto** const dir = create_directory(alloc, o.depth_);
+        std::size_t i = 0;
+        VIBES_TRY {
+            while (i < std::size_t{1} << o.depth_) {
+                std::byte* const s = copy_segment(alloc, o.dir_[i], groups);
+                for (std::size_t n = o.span(s); n; --n) dir[i++] = s;
+            }
+        } VIBES_CATCH(...) {
+            o.release_directory(alloc, dir, i);
+            VIBES_THROW_AGAIN;
+        }
+        dir_ = dir;
+        one_ = dir_[0];
     }
     template<class A>
     static std::byte* copy_segment(const A& alloc, std::byte* s, std::size_t groups) {
         const std::size_t n = bytes(groups, head(s).limit);
         std::byte* const to = static_cast<std::byte*>(hashing::allocate(alloc, 64 + n, 64)) + 64;
-        copy_lines(to, s, groups);
+        ::new (static_cast<void*>(&head(to))) segment_head(head(s));
+        copy_lines(to, s, n);
         return to;
     }
     template<bool Move>
