@@ -133,6 +133,12 @@ void long_bounds() {
             CHECK(vibes::ranges::lower_bound(v, key) == v.begin() + i);
             CHECK(vibes::ranges::upper_bound(v, key) == v.begin() + i + 1);
         }
+
+        // Only the partition at the key matters. Each side can be unsorted.
+        const int split = n / 3;
+        for (int i = 0; i < n; ++i) v[i] = (i < split ? 0 : 3) + i % 2;
+        CHECK(vibes::ranges::lower_bound(v, T{2}) == v.begin() + split);
+        CHECK(vibes::ranges::upper_bound(v, T{2}) == v.begin() + split);
     }
 }
 
