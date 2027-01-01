@@ -52,7 +52,7 @@ inputs(){ # Made with the std builds only. The BED files are bedtools' own.
   [ -s out/codes40k ] || $STD/fastbpe/fast learnbpe 40000 data/enwik8 > out/codes40k 2> /dev/null; outputs 0; }
 
 outputs(){ # version: what each program writes, into out/check/v<version>-g++
-  local v=$1 b=$W/build/v$1-g++ o=$O/check/v$1-g++ g=$W/build/v0nc-g++ x=$W/build/checks/$1 bt m; [ $v = 0 ] || g=$W/build/v6nc-g++; bt=$b/bedtools/bin/bedtools; mkdir -p $o
+  local v=$1 b=$W/build/v$1-g++ o=$O/check/v$1-g++ g=$W/build/v6nc${1:1}-g++ x=$W/build/checks/$1 bt m; [ ${v:0:1} != 0 ] || g=$W/build/v0nc${1:1}-g++; bt=$b/bedtools/bin/bedtools; mkdir -p $o
   local sa=0; case $v in *p) sa=1;; *h) sa=2;; *l) sa=3;; esac
   $b/draco/draco_encoder -i $D/dragon_recon/dragon_vrip.ply -o $o/d.drc > /dev/null; $b/draco/draco_decoder -i $o/d.drc -o $o/d.ply > /dev/null
   $b/assimp/bin/assimp export $D/dragon_recon/dragon_vrip.ply $o/dragon.obj -cfull > /dev/null; $b/assimp/bin/assimp export $o/dragon.obj $o/dragon.glb -fglb2 -cfull > /dev/null
