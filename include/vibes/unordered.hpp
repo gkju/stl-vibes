@@ -98,24 +98,30 @@ template<> struct taken_places<false> {};
 // Every block on the main list has a live element, so walking that list costs
 // time in proportion to the elements, however many were erased.
 template<class Element>
-struct block : taken_places<Element::busy> {
-    block *open_next, *open_prev; // Blocks with room.
-    std::uint64_t full;
-    // An element with memory of its own has only these in front.
-    block *next, *prev;           // All blocks, oldest first.
-    std::uint64_t live;           // Close to the first element, which is often on the same cache line.
+struct block {
+    // A node handle has only these fields. Links must point inside the allocation
+    // even when there is no index holding pointers to the elements.
+    block *next, *prev;
+    std::uint64_t live;
 
+    // Blocks with several places have an extra header in front.
+    struct space : taken_places<Element::busy> {
+        block *next, *prev;
+        std::uint64_t full;
+    };
     static constexpr std::size_t align = std::max(alignof(Element), std::size_t{16});
-    static constexpr std::size_t header() noexcept { return (sizeof(block) + align - 1) / align * align; }
+    static constexpr std::size_t header() noexcept { return (sizeof(space) + sizeof(block) + align - 1) / align * align; }
+    static constexpr std::size_t prefix() noexcept { return header() - sizeof(block); }
+    space& room() noexcept { return *reinterpret_cast<space*>(reinterpret_cast<std::byte*>(this) - prefix()); }
+    const space& room() const noexcept { return const_cast<block*>(this)->room(); }
 
-    Element* at(std::size_t i) noexcept { return reinterpret_cast<Element*>(reinterpret_cast<std::byte*>(this) + header()) + i; }
-    // The places that a new element can't have.
+    Element* at(std::size_t i) noexcept { return reinterpret_cast<Element*>(this + 1) + i; }
     std::uint64_t used() const noexcept {
-        if constexpr (Element::busy) return this->taken;
+        if constexpr (Element::busy) return room().taken;
         else return live;
     }
     static block* of(located<Element> e) noexcept {
-        return reinterpret_cast<block*>(reinterpret_cast<std::byte*>(e.get() - e.place()) - header());
+        return reinterpret_cast<block*>(reinterpret_cast<std::byte*>(e.get() - e.place()) - sizeof(block));
     }
 };
 
@@ -124,8 +130,8 @@ struct block : taken_places<Element::busy> {
 template<class Value, class Allocator>
 struct lone {
     using plain = element<Value, false, Allocator>;
-    static constexpr std::size_t align = std::max(alignof(Value), sizeof(void*));
-    static constexpr std::size_t links = block<plain>::header() - sizeof(block<plain>) + 2 * sizeof(void*) + sizeof(std::uint64_t); // From next on.
+    static constexpr std::size_t align = std::max(alignof(Value), sizeof(std::uint64_t));
+    static constexpr std::size_t links = sizeof(block<plain>);
     static constexpr std::size_t before = (align + links + align - 1) / align * align;
     struct alignas(align) memory { std::byte bytes[(before + sizeof(Value) + align - 1) / align * align]; };
     using traits = typename std::allocator_traits<Allocator>::template rebind_traits<memory>;
@@ -184,8 +190,8 @@ public:
         block* const b = open_;
         const auto i = static_cast<std::size_t>(std::countr_zero(~b->used()));
         if constexpr (Element::busy) {
-            b->taken |= std::uint64_t{1} << i;
-            if (b->taken == b->full) close(b);
+            b->room().taken |= std::uint64_t{1} << i;
+            if (b->room().taken == b->room().full) close(b);
         }
         ::new (static_cast<void*>(b->at(i))) Element;
         return {b, i};
@@ -207,14 +213,14 @@ public:
             }
         }
         b->live |= std::uint64_t{1} << at.place;
-        if (!Element::busy && b->live == b->full) close(b);
+        if (!Element::busy && b->live == b->room().full) close(b);
     }
     template<class A>
     void remove(const A& alloc, const spot<Element>& at) noexcept {
         block* b = at.in;
         const std::uint64_t before = b->live, left = before & ~(std::uint64_t{1} << at.place);
         if (!left) [[unlikely]] return remove_last(alloc, b);
-        if (before == b->full) open(b);
+        if (before == b->room().full) open(b);
         b->live = left;
     }
     // For busy elements the same in two steps, before and after one is destroyed.
@@ -227,9 +233,9 @@ public:
     void give_back(const A& alloc, const spot<Element>& at) noexcept {
         block* b = at.in;
         if (alone()) [[unlikely]] return code<A>()->drop(alloc, b);
-        if (b->taken == b->full) open(b);
-        b->taken &= ~(std::uint64_t{1} << at.place);
-        if (!b->taken) [[unlikely]] give_up(alloc, b);
+        if (b->room().taken == b->room().full) open(b);
+        b->room().taken &= ~(std::uint64_t{1} << at.place);
+        if (!b->room().taken) [[unlikely]] give_up(alloc, b);
     }
     // Frees the blocks of an arena that holds nothing and ends here.
     template<class A>
@@ -250,41 +256,42 @@ public:
         block* const b = first_;
         if (!b || alone()) return release(alloc);
         first_ = b->next;
-        if (open_ == b) open_ = b->open_next; // release() only looks at whether the first one is empty.
+        if (open_ == b) open_ = b->room().next; // release() only looks at whether the first one is empty.
         release(alloc);
         b->live = 0;
-        if constexpr (Element::busy) b->taken = 0;
-        b->open_next = b->open_prev = nullptr;
+        if constexpr (Element::busy) b->room().taken = 0;
+        b->room().next = b->room().prev = nullptr;
         open_ = b;
     }
 
     // The table now owns the keys that used to follow the elements.
     void extend(block* b, std::size_t n) noexcept {
-        if (b->live == b->full) open(b);
-        b->full = (std::uint64_t{1} << n) - 1;
+        if (b->live == b->room().full) open(b);
+        b->room().full = (std::uint64_t{1} << n) - 1;
     }
 
     // The only block if it has room for n elements, else null.
     block* only(std::size_t n) const noexcept {
         block* const b = first_;
-        return b && b == last_ && !spare_ && (!open_ || (open_ == b && !b->open_next)) && b->full >> (n - 1) ? b : nullptr;
+        return b && b == last_ && !spare_ && (!open_ || (open_ == b && !b->room().next)) && b->room().full >> (n - 1) ? b : nullptr;
     }
     bool has_memory() const noexcept { return first_ || open_ || spare_; }
     // Fills an arena without blocks with one that has n places.
     template<class A>
     static block* make_block(const A& alloc, std::size_t n, std::size_t extra = 0) {
-        block* const b = static_cast<block*>(allocate_block(alloc, block::header() + n * sizeof(Element) + extra));
-        ::new (static_cast<void*>(b)) block;
-        if constexpr (Element::busy) b->taken = 0;
+        void* const raw = allocate_block(alloc, block::header() + n * sizeof(Element) + extra);
+        ::new (raw) typename block::space;
+        block* const b = ::new (static_cast<std::byte*>(raw) + block::prefix()) block;
+        if constexpr (Element::busy) b->room().taken = 0;
         b->live = 0;
-        b->full = ~std::uint64_t{0} >> (64 - n);
+        b->room().full = ~std::uint64_t{0} >> (64 - n);
         return b;
     }
     void use_only(block* b, std::uint64_t live) noexcept {
         b->live = live;
-        b->next = b->prev = b->open_next = b->open_prev = nullptr;
+        b->next = b->prev = b->room().next = b->room().prev = nullptr;
         first_ = last_ = b;
-        open_ = live == b->full ? nullptr : b;
+        open_ = live == b->room().full ? nullptr : b;
     }
     // For a larger copy: takes out all blocks that have elements and frees the others.
     template<class A>
@@ -299,7 +306,7 @@ public:
         (last_ ? last_->next : first_) = b;
         last_ = b;
     }
-    void open_all() noexcept { for (block* b = first_; b; b = b->next) if (b->live != b->full) open(b); }
+    void open_all() noexcept { for (block* b = first_; b; b = b->next) if (b->live != b->room().full) open(b); }
     template<class A>
     static void give_back_block(const A& alloc, block* b) noexcept { deallocate(alloc, b); }
     static constexpr std::size_t most_in_block() noexcept { return most(); }
@@ -348,8 +355,8 @@ private:
     }
     template<class A>
     static void deallocate(const A& alloc, block* b) noexcept {
-        if constexpr (direct<A>) ::operator delete(b);
-        else hashing::deallocate(alloc, b);
+        if constexpr (direct<A>) ::operator delete(&b->room());
+        else hashing::deallocate(alloc, &b->room());
     }
     template<class A>
     const alone_code<A>* code() const noexcept { return reinterpret_cast<const alone_code<A>*>(reinterpret_cast<std::uintptr_t>(spare_) - 1); }
@@ -361,7 +368,7 @@ private:
     [[gnu::noinline]] void remove_last(const A& alloc, block* b) noexcept {
         unlink(b);
         if (alone()) [[unlikely]] return code<A>()->drop(alloc, b);
-        if (b->live == b->full) open(b);
+        if (b->live == b->room().full) open(b);
         b->live = 0;
         give_up(alloc, b);
     }
@@ -383,7 +390,7 @@ private:
     // Nothing is left in an open block.
     template<class A>
     void give_up(const A& alloc, block* b) noexcept {
-        if (b == open_ && !b->open_next) return; // Still the block to fill next.
+        if (b == open_ && !b->room().next) return; // Still the block to fill next.
         close(b);
         keep(alloc, b);
     }
@@ -408,14 +415,14 @@ private:
     // Only the first open block may be empty, so release() can find it.
     void open(block* b) noexcept {
         block* before = open_ && !open_->used() ? open_ : nullptr;
-        b->open_prev = before;
-        b->open_next = before ? before->open_next : open_;
-        if (b->open_next) b->open_next->open_prev = b;
-        (before ? before->open_next : open_) = b;
+        b->room().prev = before;
+        b->room().next = before ? before->room().next : open_;
+        if (b->room().next) b->room().next->room().prev = b;
+        (before ? before->room().next : open_) = b;
     }
     void close(block* b) noexcept {
-        (b->open_prev ? b->open_prev->open_next : open_) = b->open_next;
-        if (b->open_next) b->open_next->open_prev = b->open_prev;
+        (b->room().prev ? b->room().prev->room().next : open_) = b->room().next;
+        if (b->room().next) b->room().next->room().prev = b->room().prev;
     }
     // A call, so that reserve() stays small enough to inline.
     template<class A, class Make>
@@ -535,9 +542,9 @@ class stable_table : public stable_types<Key, Mapped> {
     static constexpr bool saves_hash = hashing::saves_hash<Key, Hash, Equal>;
 
     // Until the first table, index_ just counts the elements. Eight 32-bit keys
-    // fit in one AVX2 register. Keep the smaller first block for larger values.
-    static constexpr bool compact = keeps_keys && sizeof(Key) == 4 && std::is_integral_v<Key>;
-    static constexpr std::size_t first_block = compact && (!is_map || std::is_scalar_v<Mapped>) ? 8 : 4;
+    // fit in one AVX2 register. Keep the usual growth policy for larger values.
+    static constexpr bool compact = keeps_keys && sizeof(Key) == 4 && std::is_integral_v<Key> && (!is_map || std::is_scalar_v<Mapped>);
+    static constexpr std::size_t first_block = compact ? 8 : 4;
     static constexpr std::size_t most_unplaced = compact ? first_block : keeps_keys ? 1 : most_few;
     static constexpr std::uint64_t full_block = (1u << first_block) - 1;
 
@@ -1238,7 +1245,7 @@ private:
     // A failed insertion into a full block can leave a second one open. Node handles
     // have individual allocations without a full block header.
     bool together(block* b) const noexcept {
-        return !arena_.alone() && !b->next && b->full == full_block;
+        return !arena_.alone() && !b->next && b->room().full == full_block;
     }
     static unsigned matching(block* b, const Key& k) noexcept {
         const Key* all = keys(b);
@@ -1667,7 +1674,7 @@ private:
         arena_.template commit<Copying>(at);
         if (placed) [[likely]] place(index_, at.packed(), h, types::key_of(at.e->value));
         else {
-            if constexpr (packed_keys()) if (!arena_.alone() && at.in->full == full_block)
+            if constexpr (packed_keys()) if (!arena_.alone() && at.in->room().full == full_block)
                 keys(at.in)[at.place] = types::key_of(at.e->value);
             index_.count_one();
         }
@@ -1825,7 +1832,7 @@ private:
                 std::memcpy(static_cast<void*>(to->at(at)), const_cast<block*>(from)->at(0), n * sizeof(element));
                 live |= from->live << at;
             };
-            if (sizeof(element) <= 16 && places <= first_block && !first->next && first->full & to->full & (1u << (first_block - 1)))
+            if (sizeof(element) <= 16 && places <= first_block && !first->next && first->room().full & to->room().full & (1u << (first_block - 1)))
                 copy(first, 0, first_block); // Without a call.
             else {
                 std::size_t at = 0;
@@ -1854,8 +1861,8 @@ private:
         now.t = nullptr;
         arena_.use_only(to, live);
         if (!index_.allocated()) {
-            if constexpr (packed_keys()) if (to->full == full_block) {
-                if (!first->next && first->full == full_block)
+            if constexpr (packed_keys()) if (to->room().full == full_block) {
+                if (!first->next && first->room().full == full_block)
                     std::memcpy(keys(to), keys(const_cast<block*>(first)), first_block * sizeof(Key));
                 else for_each([&](place_of e) { keys(to)[e.place()] = types::key_of(e->value); });
             }
@@ -1945,7 +1952,7 @@ private:
             std::size_t n = width(b);
             const block* end = b->next;
             for (; end && n + width(end) <= arena_.most_in_block(); end = end->next) n += width(end);
-            while (have.b && !(have.b->full >> (n - 1))) have.drop();
+            while (have.b && !(have.b->room().full >> (n - 1))) have.drop();
             block* const to = have.b ? std::exchange(have.b, have.b->next) : arena_.make_block(alloc_, arena_.most_in_block());
             const std::uint64_t old = assigns() ? to->live : 0;
             to->live = old; // While it is filled, the elements that it has.

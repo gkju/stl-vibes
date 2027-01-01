@@ -55,6 +55,8 @@ struct inspect {
         if (t.arena_.alone()) { // Each element has memory of its own, without the rest of a block.
             for (auto* b = t.arena_.first_; b; b = b->next) {
                 CHECK(b->live == 1 && b->prev == before);
+                const auto value = reinterpret_cast<std::uintptr_t>(std::addressof(b->at(0)->value));
+                CHECK(value - reinterpret_cast<std::uintptr_t>(b) <= T::lone::before);
                 ++live;
                 before = b;
             }
@@ -64,15 +66,15 @@ struct inspect {
             return;
         }
         for (auto* b = t.arena_.first_; b; b = b->next) {
-            CHECK(b->live && !(b->live & ~b->full) && b->prev == before && b->used() == b->live);
-            open += b->live != b->full;
+            CHECK(b->live && !(b->live & ~b->room().full) && b->prev == before && b->used() == b->live);
+            open += b->live != b->room().full;
             live += static_cast<std::size_t>(std::popcount(b->live));
             before = b;
         }
         CHECK(live == t.size() && t.arena_.last_ == before);
         const typename T::block* last_open = nullptr;
-        for (auto* b = t.arena_.open_; b; b = b->open_next) {
-            CHECK(b->live != b->full && b->open_prev == last_open && b->used() == b->live);
+        for (auto* b = t.arena_.open_; b; b = b->room().next) {
+            CHECK(b->live != b->room().full && b->room().prev == last_open && b->used() == b->live);
             CHECK(b->live || !last_open);
             open -= b->live != 0;
             last_open = b;
