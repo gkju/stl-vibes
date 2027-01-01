@@ -158,6 +158,23 @@ struct pinned_layout {
         l.items.move_up(p, l.keys.count, n);
     }
     static void close(leaf& l, int p, int n) noexcept {
+        if (p + n == l.keys.count) return;
+#if VIBES_NARROW == 32
+        if constexpr ((leaf_guide == guide::number || leaf_guide == guide::prefix) &&
+                      moves_as_vectors<inner_slot, capacity>) if (p == 0 && n == 1) {
+            // The keys and links are padded. Leave the count and parent link in place.
+            auto first = []<class S>(S* a) {
+                constexpr int step = 32 / sizeof(S);
+                constexpr int tail = (capacity - 1) / step * step;
+#pragma GCC unroll 8
+                for (int i = 0; i < tail; i += step) std::memmove(a + i, a + i + 1, 32);
+                std::memmove(a + tail, a + tail + 1, (capacity - 1 - tail) * sizeof(S));
+            };
+            first(l.keys.at);
+            first(l.items.at);
+            return;
+        }
+#endif
         l.keys.move_down(p + n, l.keys.count, n);
         l.items.move_down(p + n, l.keys.count, n);
     }

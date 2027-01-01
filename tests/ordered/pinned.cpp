@@ -120,7 +120,8 @@ void drains() {
         while (!s.empty()) {
             const auto it = order < 2 ? s.begin() : std::prev(s.end());
             CHECK(*it == (order < 2 ? 20000 - expected : expected - 1));
-            s.erase(it);
+            const auto next = s.erase(it);
+            CHECK(next == (order < 2 ? s.begin() : s.end()));
             if (--expected % 512 == 0) check_tree(s);
         }
         s.insert(5);
