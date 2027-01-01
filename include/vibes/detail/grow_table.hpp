@@ -79,8 +79,18 @@ template<class Mark>
 [[gnu::always_inline]] inline unsigned match(const std::byte* line, Mark m) noexcept {
 #if VIBES_HASH_AVX512
     const __m512i v = _mm512_load_si512(line);
-    if constexpr (sizeof(Mark) == 4) return _mm512_cmpeq_epi32_mask(v, _mm512_set1_epi32(static_cast<int>(m)));
-    else return _mm512_cmpeq_epi64_mask(v, _mm512_set1_epi64(static_cast<long long>(m)));
+    __mmask16 mask;
+    if constexpr (sizeof(Mark) == 4) mask = _mm512_cmpeq_epi32_mask(v, _mm512_set1_epi32(static_cast<int>(m)));
+    else mask = _mm512_cmpeq_epi64_mask(v, _mm512_set1_epi64(static_cast<long long>(m)));
+#if defined(__GNUC__) && !defined(__clang__) && __GNUC__ == 14 && __GNUC_MINOR__ <= 2
+    // GCC 14.2 can spill a byte or word and reload four bytes, turning misses into hits.
+    // Moving directly from a mask register clears the high bits for either width.
+    unsigned bits;
+    __asm__("kmovw {%1, %0|%0, %1}" : "=r"(bits) : "k"(mask));
+    return bits;
+#else
+    return mask;
+#endif
 #elif VIBES_HASH_SSE2
     const auto* v = reinterpret_cast<const __m128i*>(line);
     unsigned found = 0;

@@ -33,9 +33,20 @@ Measured to decide which promises are worth giving up. **Times are from a shared
 - `smallmap` with 3 to 8 elements: 0.8 to 1.4 times `std::map` or `std::unordered_map` from making to freeing, and `find` with 3 elements twice `std::map`.
 - `lazymap` against `std::map`: `find` with 1 to 3 elements 1.5 times.
 
+## False hits in growmap with GCC 14.2
+
+On a Ryzen 9 9950X3D, Ubuntu GCC 14.2.0-4ubuntu2 at `-O3 -march=x86-64-v4` turned two
+failed searches into hits. In `grow_0` it spilled the zero comparison mask for a short
+key with `kmovw`. In `grow_1` it used `kmovb` for a double key. Both reloaded four
+bytes. The high bits came from unrelated stack contents. Zero-extending just those
+loads fixed both tests. Debian GCC 14.2.0-19 passed with either set of headers.
+
+Converting the mask with an intrinsic still produced the bad spills. On GCC 14 through
+14.2, `match` now moves it directly into an integer register. All 18 relaxed tests
+passed with both builds of GCC 14.2 on that processor.
+
 ## Open
 
-- **`grow_0` and `grow_1` of `tests/relaxed` fail** with GCC 14.2, `-O3 -march=x86-64-v4`, on `growmap<short, int>`: an old iterator has the wrong key (`grow.cpp`, `kept`). They pass with `-O2`, with `-fno-tree-pre`, with `-march=x86-64-v3`, with `-march=native` on an Ice Lake Xeon, with Clang 18, and were reported to pass with GCC 15.2. So either the compiler is wrong or the code has undefined behaviour that no sanitizer has shown. Nobody knows which.
 - The commits "Look up moved elements of lazyset without sorting", "Keep GCC from splitting ..." and "Time only some rows ..." have been read by a second person but not tested by them. Missing: a random test of many old iterators through inserts, erases, clears, moves and swaps against `std`, and readers in several threads under ThreadSanitizer.
 - `walk_8` of `lazyset` with GCC took 1.36 times as long after the first of these with aligned loops, and 0.77 without, at the same number of instructions.
 - `VIBES_CHECK_POINTERS` and `tools/pointers` don't know these types.
