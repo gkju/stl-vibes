@@ -249,14 +249,19 @@ private:
     // ------------------------------------------------------- memory
 
     template<class A>
+    static std::byte* allocate_segment(const A& alloc, std::size_t n) {
+        constexpr std::size_t prefix = sizeof(segment_head);
+        return static_cast<std::byte*>(hashing::allocate<prefix>(alloc, prefix + n, 64)) + prefix;
+    }
+    template<class A>
     static std::byte* create(const A& alloc, std::size_t groups, std::size_t limit, unsigned depth) {
-        std::byte* s = static_cast<std::byte*>(hashing::allocate(alloc, 64 + bytes(groups, limit), 64)) + 64;
+        std::byte* s = allocate_segment(alloc, bytes(groups, limit));
         ::new (static_cast<void*>(&head(s))) segment_head{0, static_cast<std::uint32_t>(limit), depth};
         for (std::size_t g = 0; g < groups; ++g) Line::clear(s + g * stride);
         return s;
     }
     template<class A>
-    static void drop(const A& alloc, std::byte* s) noexcept { hashing::deallocate(alloc, s - 64); }
+    static void drop(const A& alloc, std::byte* s) noexcept { hashing::deallocate(alloc, &head(s)); }
     template<class A>
     static std::byte** create_directory(const A& alloc, unsigned depth) {
         return static_cast<std::byte**>(hashing::allocate(alloc, sizeof(std::byte*) << depth, alignof(std::byte*)));
@@ -792,7 +797,7 @@ private:
     static std::byte* copy_segment(const A& alloc, const std::byte* s, std::size_t groups) {
         const segment_head& from = reinterpret_cast<const segment_head*>(s)[-1];
         const std::size_t n = bytes(groups, from.limit);
-        std::byte* const to = static_cast<std::byte*>(hashing::allocate(alloc, 64 + n, 64)) + 64;
+        std::byte* const to = allocate_segment(alloc, n);
         ::new (static_cast<void*>(&head(to))) segment_head(from);
         if constexpr (copies_bytes) std::memcpy(to, s, n);
         else for (std::size_t g = 0; g < groups; ++g) {
