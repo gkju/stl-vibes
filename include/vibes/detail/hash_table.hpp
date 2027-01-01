@@ -168,16 +168,14 @@ static_assert(sizeof(origin) == 16);
 template<class A>
 using unit_traits = typename std::allocator_traits<A>::template rebind_traits<unit>;
 
-// Align the data after the first Prefix bytes, which may hold a header.
-template<std::size_t Prefix = 0, class A>
+template<class A>
 void* allocate(const A& alloc, std::size_t bytes, std::size_t align) {
-    static_assert(Prefix % sizeof(unit) == 0);
     typename unit_traits<A>::allocator_type a(alloc);
     const std::size_t slack = align > 16 ? align - 16 : 0;
     const std::size_t units = 1 + (slack + bytes + 15) / 16;
     unit* raw = std::to_address(unit_traits<A>::allocate(a, units));
     auto at = reinterpret_cast<std::uintptr_t>(raw + 1);
-    at = ((at + Prefix + slack) & ~static_cast<std::uintptr_t>(std::max<std::size_t>(align, 16) - 1)) - Prefix;
+    at = (at + slack) & ~static_cast<std::uintptr_t>(std::max<std::size_t>(align, 16) - 1);
     ::new (reinterpret_cast<void*>(at - 16)) origin{raw, units};
     return reinterpret_cast<void*>(at);
 }

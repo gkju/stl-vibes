@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <memory_resource>
+#include <new>
 #include <random>
 #include <ranges>
 #include <set>
@@ -622,10 +623,59 @@ template<class A> using stable_text = vibes::unordered_map<std::string, std::str
 template<class A> using fast_ints = vibes::fast_unordered_map<int, std::string, std::hash<int>, std::equal_to<int>, rebound<A, std::pair<const int, std::string>>>;
 template<class A> using fast_text = vibes::fastfast_unordered_map<std::string, std::string, std::hash<std::string>, std::equal_to<std::string>, rebound<A, std::pair<const std::string, std::string>>>;
 
+// Exercise all four positions of a 16-byte allocation within a cache line.
+template<class T>
+struct shifted {
+    using value_type = T;
+    std::size_t offset;
+    explicit shifted(std::size_t n) : offset(n) {}
+    template<class U> shifted(const shifted<U>& o) noexcept : offset(o.offset) {}
+    friend bool operator==(const shifted&, const shifted&) = default;
+
+    static constexpr std::align_val_t align{std::max<std::size_t>(64, alignof(T))};
+    std::size_t prefix() const noexcept { return alignof(T) > 16 ? static_cast<std::size_t>(align) : offset; }
+    T* allocate(std::size_t n) {
+        auto* p = static_cast<std::byte*>(::operator new(prefix() + n * sizeof(T), align)) + prefix();
+        ::new (p - sizeof(n)) std::size_t(n);
+        return reinterpret_cast<T*>(p);
+    }
+    void deallocate(T* p, std::size_t n) noexcept {
+        auto* start = reinterpret_cast<std::byte*>(p) - prefix();
+        CHECK(reinterpret_cast<std::uintptr_t>(start) % 64 == 0);
+        CHECK(*reinterpret_cast<std::size_t*>(start + prefix() - sizeof(n)) == n);
+        ::operator delete(start, align);
+    }
+};
+
+struct alignas(64) in_line { int i; friend bool operator==(const in_line&, const in_line&) = default; };
+
+template<class V, class Hash = std::hash<int>> void segment_alignment() {
+    using A = shifted<std::pair<const int, V>>;
+    using C = vibes::fast_unordered_map<int, V, Hash, std::equal_to<int>, A>;
+    for (std::size_t offset : {16u, 32u, 48u, 64u}) {
+        C a{A(offset)}, b{A(16 + offset % 64)};
+        for (int i = 0; i != 100; ++i) {
+            a[i] = V{i};
+            CHECK(reinterpret_cast<std::uintptr_t>(&a.at(i)) % alignof(V) == 0);
+            if (i == 0 || i == 3 || i == 7 || i == 14 || i == 99) {
+                C c(a, b.get_allocator());
+                b = a;
+                CHECK(a == b && a == c);
+                inspect::check(b);
+                inspect::check(c);
+            }
+        }
+    }
+}
+
 struct alignas(128) wide { std::uint64_t v; friend bool operator==(const wide&, const wide&) = default; };
 struct wide_hash { std::size_t operator()(const wide& w) const noexcept { return w.v; } };
 
 void alignment() {
+    segment_alignment<int>();
+    segment_alignment<in_line>();
+    segment_alignment<int, high_bits_only>();
+    segment_alignment<in_line, high_bits_only>();
     vibes::unordered_set<wide, wide_hash> a;
     vibes::fast_unordered_set<wide, wide_hash> b;
     vibes::fastfast_unordered_map<std::uint64_t, wide> c;

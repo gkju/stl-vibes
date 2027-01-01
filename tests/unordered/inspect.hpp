@@ -118,6 +118,7 @@ struct inspect {
         CHECK(n == in.size());
         std::size_t covered = 0;
         if (in.allocated()) in.each_segment([&](std::byte* s) {
+            CHECK(reinterpret_cast<std::uintptr_t>(s) % line::alignment == 0);
             const auto& head = in.head(s);
             covered += in.span(s);
             CHECK(head.size == in_segment[s] && head.size <= head.limit && head.depth <= in.depth_);

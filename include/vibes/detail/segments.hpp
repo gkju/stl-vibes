@@ -43,6 +43,7 @@ namespace vibes::detail::hashing {
 template<unsigned Width>
 struct line_marks {
     static constexpr unsigned width = Width;
+    static constexpr std::size_t alignment = 64;
     static constexpr unsigned all = (1u << Width) - 1;
 
     static std::uint64_t& marks(std::byte* g) noexcept { return reinterpret_cast<std::uint64_t*>(g)[7]; }
@@ -109,6 +110,8 @@ struct line_of_keys : line_marks<56 / sizeof(Key)> {
 
 template<class Cell>
 struct line_of_tags : line_marks<28> {
+    // The aligned SSE2 loads need 16 bytes. The cells may need more.
+    static constexpr std::size_t alignment = std::max<std::size_t>(16, alignof(Cell));
     static constexpr bool has_keys = false;
     using cell = Cell;
     static constexpr std::size_t cells_at = 64;
@@ -118,7 +121,7 @@ struct line_of_tags : line_marks<28> {
     static unsigned match(std::byte* g, std::uint64_t h, const Key&) noexcept {
         const auto tag = static_cast<std::uint16_t>(h >> 48);
 #if VIBES_HASH_AVX512
-        return _mm512_cmpeq_epi16_mask(_mm512_load_si512(g), _mm512_set1_epi16(static_cast<short>(tag))) & used(g);
+        return _mm512_cmpeq_epi16_mask(_mm512_loadu_si512(g), _mm512_set1_epi16(static_cast<short>(tag))) & used(g);
 #elif VIBES_HASH_SSE2
         const auto* v = reinterpret_cast<const __m128i*>(g);
         const __m128i t = _mm_set1_epi16(static_cast<short>(tag));
@@ -163,9 +166,12 @@ struct line_of_numbers : line_marks<7> {
 // ---------------------------------------------------------------- segments
 
 // In front of the groups of a segment.
-struct alignas(16) segment_head { std::uint32_t size, limit, depth; };
+struct segment_head { std::uint32_t size, limit, depth; };
+// The offset belongs to the allocation. A copy can replace the head but must leave it alone.
+struct alignas(16) segment_prefix { segment_head head; std::uint32_t offset; };
+static_assert(sizeof(segment_prefix) == 16);
 // What a table without memory points at: a group with nothing in it and no room.
-struct alignas(64) no_segment { std::byte pad[64 - sizeof(segment_head)]; segment_head head; std::byte group[64]; };
+struct alignas(64) no_segment { std::byte pad[64 - sizeof(segment_prefix)]; segment_prefix prefix; std::byte group[64]; };
 inline constexpr no_segment nowhere{};
 
 // Finds, places and removes cells. The container on top constructs and destroys
@@ -201,7 +207,8 @@ private:
 
     friend struct inspect;
 
-    static segment_head& head(std::byte* s) noexcept { return reinterpret_cast<segment_head*>(s)[-1]; }
+    static segment_prefix& prefix(std::byte* s) noexcept { return reinterpret_cast<segment_prefix*>(s)[-1]; }
+    static segment_head& head(std::byte* s) noexcept { return prefix(s).head; }
     static std::size_t home(std::uint64_t h, std::size_t mask) noexcept { return static_cast<std::size_t>(h) & mask; }
     std::size_t slot(std::uint64_t h) const noexcept { return std::size_t{static_cast<std::uint32_t>(h)} >> down_; }
     void set_depth(unsigned d) noexcept { depth_ = d, down_ = 32 - d; }
@@ -249,19 +256,34 @@ private:
     // ------------------------------------------------------- memory
 
     template<class A>
-    static std::byte* allocate_segment(const A& alloc, std::size_t n) {
-        constexpr std::size_t prefix = sizeof(segment_head);
-        return static_cast<std::byte*>(hashing::allocate<prefix>(alloc, prefix + n, 64)) + prefix;
+    static constexpr bool direct = std::is_same_v<A, std::allocator<typename A::value_type>> &&
+        alignof(segment_prefix) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__;
+
+    template<class A>
+    static std::byte* allocate_segment(const A& alloc, std::size_t n, segment_head h) {
+        // The raw allocation is 16-byte aligned, so rounding up past the
+        // prefix costs at most one line, including the prefix itself.
+        constexpr std::size_t align = Line::alignment;
+        void* p;
+        if constexpr (direct<A>) p = ::operator new(n + align);
+        else p = hashing::allocate(alloc, n + align, alignof(segment_prefix));
+        const auto offset = static_cast<std::uint32_t>(align - (reinterpret_cast<std::uintptr_t>(p) & (align - 1)));
+        auto* const s = static_cast<std::byte*>(p) + offset;
+        ::new (static_cast<void*>(s - sizeof(segment_prefix))) segment_prefix{h, offset};
+        return s;
     }
     template<class A>
     static std::byte* create(const A& alloc, std::size_t groups, std::size_t limit, unsigned depth) {
-        std::byte* s = allocate_segment(alloc, bytes(groups, limit));
-        ::new (static_cast<void*>(&head(s))) segment_head{0, static_cast<std::uint32_t>(limit), depth};
+        auto* const s = allocate_segment(alloc, bytes(groups, limit), {0, static_cast<std::uint32_t>(limit), depth});
         for (std::size_t g = 0; g < groups; ++g) Line::clear(s + g * stride);
         return s;
     }
     template<class A>
-    static void drop(const A& alloc, std::byte* s) noexcept { hashing::deallocate(alloc, &head(s)); }
+    static void drop(const A& alloc, std::byte* s) noexcept {
+        auto* const raw = s - prefix(s).offset;
+        if constexpr (direct<A>) ::operator delete(raw);
+        else hashing::deallocate(alloc, raw);
+    }
     template<class A>
     static std::byte** create_directory(const A& alloc, unsigned depth) {
         return static_cast<std::byte**>(hashing::allocate(alloc, sizeof(std::byte*) << depth, alignof(std::byte*)));
@@ -794,11 +816,9 @@ private:
         split(alloc, h, hash_of);
     }
     template<class A>
-    static std::byte* copy_segment(const A& alloc, const std::byte* s, std::size_t groups) {
-        const segment_head& from = reinterpret_cast<const segment_head*>(s)[-1];
-        const std::size_t n = bytes(groups, from.limit);
-        std::byte* const to = allocate_segment(alloc, n);
-        ::new (static_cast<void*>(&head(to))) segment_head(from);
+    static std::byte* copy_segment(const A& alloc, std::byte* s, std::size_t groups) {
+        const std::size_t n = bytes(groups, head(s).limit);
+        std::byte* const to = allocate_segment(alloc, n, head(s));
         if constexpr (copies_bytes) std::memcpy(to, s, n);
         else for (std::size_t g = 0; g < groups; ++g) {
             std::memcpy(to + g * stride, s + g * stride, std::size_t{64});
