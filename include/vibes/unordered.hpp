@@ -1694,8 +1694,10 @@ private:
     // In one group every key has the same home. No hash or overflow bit is needed.
     [[gnu::noinline]] void place_first() {
         if constexpr (compact) {
-            index_.allocate(alloc_, index::width);
-            for_each([&](place_of e) { index_.place_here(0, types::key_of(e->value), e); });
+            index_.allocate_unset(alloc_, index::width);
+            index_.fill([&](auto put) {
+                for_each([&](place_of e) { put(types::key_of(e->value), e); });
+            });
             if constexpr (packed_keys()) {
                 block* b = arena_.first();
                 if (together(b)) arena_.extend(b, first_block + first_block * sizeof(Key) / sizeof(element));
