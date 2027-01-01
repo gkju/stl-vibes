@@ -149,6 +149,7 @@ void sizes() {
             auto left = m;
             for (const K& k : order) {
                 CHECK(t.erase(k));
+                CHECK(!t.contains(k));
                 CHECK(!t.erase(k));
                 left.erase(k);
                 equal(t, left);

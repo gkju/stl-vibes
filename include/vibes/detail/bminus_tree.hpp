@@ -940,7 +940,7 @@ public:
             p = find_some<few::limit>(codes, n, code); // The first of those with the same prefix.
             return find_text<false>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
         } else return find_few_here(p, k, comp); // Clang doesn't inline find_few, which costs over 1 ns.
-        return p < n;
+        return p != 64; // find_some returns 64 on a miss. Clang can test the mask directly.
     }
 
     // Make room for one more. Returns whether there is a tree now, in which place()
