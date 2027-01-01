@@ -137,10 +137,7 @@ public:
 
     inline_core& operator=(const inline_core& o) {
         if (this == std::addressof(o) || refill(o)) return *this;
-        clear();
-        if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) alloc_ = o.alloc_;
-        comp_ = o.comp_;
-        copy(o);
+        assign_other(o);
         return *this;
     }
     inline_core& operator=(inline_core&& o) noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_move_assignable_v<Compare>) {
@@ -532,13 +529,7 @@ private:
     bool refill(const inline_core& o) {
         if constexpr (!tree::few::fits || !std::is_nothrow_copy_assignable_v<Compare>) return false;
         else {
-            if (!tree_.can_refill(o.tree_)) return false;
-            if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) {
-                if (!same_alloc(o)) return false;
-                alloc_ = o.alloc_;
-            }
-            comp_ = o.comp_;
-            ++version_;
+            if (!tree_.can_refill(o.tree_) || !prepare_refill(o)) return false;
             if constexpr (layout::all_plain) tree_.refill(o.tree_);
             else {
                 const guard undo{this};
@@ -553,6 +544,32 @@ private:
             }
             return true;
         }
+    }
+    bool prepare_refill(const inline_core& o) {
+        if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) {
+            if (!same_alloc(o)) return false;
+            alloc_ = o.alloc_;
+        }
+        comp_ = o.comp_;
+        ++version_;
+        return true;
+    }
+    VIBES_OUT_OF_LINE void assign_other(const inline_core& o) {
+        if constexpr (!always_move && !tree::lazy && std::is_nothrow_copy_assignable_v<Compare>) {
+            if (tree_.can_refill_tree(o.tree_) && prepare_refill(o)) {
+                VIBES_TRY {
+                    tree_.refill_tree(o.tree_);
+                } VIBES_CATCH(...) {
+                    clear();
+                    VIBES_THROW_AGAIN;
+                }
+                return;
+            }
+        }
+        clear();
+        if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) alloc_ = o.alloc_;
+        comp_ = o.comp_;
+        copy(o);
     }
     // As append_all(), if o has one element and no tree. In append_all(), it would slow GCC's code for the others.
     template<class Other, class Pass>

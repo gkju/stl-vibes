@@ -643,12 +643,61 @@ public:
         plant(alloc);
         rest().leaves.copy(alloc, o.rest().leaves);
         rest().inners.copy(alloc, o.rest().inners);
-        nodes_ = rest().leaves.data();
-        inners_ = rest().inners.data();
-        root_ = o.root_;
-        rest().front = o.rest().front;
-        height_ = o.height_;
-        size_ = o.size_;
+        copy_root(o);
+    }
+    bool can_refill_tree(const tree& o) const noexcept requires(!pinned) {
+        // Erasing most of a tree can leave large arrays behind.
+        return size_ && size_ == o.size_ && (small() ? !o.small() : !rest().leaves.sparse());
+    }
+    // A row or a leaf can have the same number of elements as a tree.
+    // Keep the destination's leaf boundaries and renew its separators.
+    void refill_tree(const tree& o) requires(!pinned && !lazy) {
+        if constexpr (Layout::all_plain && std::is_trivially_copyable_v<Key> && std::is_trivially_copyable_v<typename Layout::mapped_type>) {
+            if (!small() && !o.small() && rest().leaves.fits(o.rest().leaves) && rest().inners.fits(o.rest().inners)) {
+                rest().leaves.refill(o.rest().leaves);
+                rest().inners.refill(o.rest().inners);
+                return copy_root(o);
+            }
+        }
+        cursor from, to;
+        o.first(from);
+        first(to);
+        do {
+            const int end = count(to.leaf);
+            auto* const dst = const_cast<Key*>(keys(to.leaf));
+            std::destroy_n(dst, end);
+            if constexpr (few::with_mapped) std::destroy_n(mapped(to.leaf), end);
+            // On failure clear() must see just the completed copies in this leaf.
+            const auto mark = [&](int n) {
+                if (small()) size_ = static_cast<std::size_t>(n);
+                else at(to.leaf).keys.count = static_cast<std::uint8_t>(n);
+            };
+            mark(0);
+            do {
+                const int last = o.count(from.leaf);
+                const int n = std::min(last - from.pos, end - to.pos);
+                if constexpr (few::with_slots) {
+                    const auto* in = o.small() ? few::slots_of(o.nodes_) : o.at(from.leaf).keys.at;
+                    auto* out = small() ? few::slots_of(nodes_) : at(to.leaf).keys.at;
+                    std::uninitialized_copy_n(in + from.pos, n, out + to.pos);
+                }
+                std::uninitialized_copy_n(o.keys(from.leaf) + from.pos, n, dst + to.pos);
+                if constexpr (few::with_mapped) {
+                    const auto* values = o.mapped(from.leaf);
+                    VIBES_TRY {
+                        std::uninitialized_copy_n(values + from.pos, n, mapped(to.leaf) + to.pos);
+                    } VIBES_CATCH(...) {
+                        std::destroy_n(dst + to.pos, n);
+                        VIBES_THROW_AGAIN;
+                    }
+                }
+                to.pos += n;
+                mark(to.pos);
+                from.pos += n;
+                if (from.pos == last) o.next_leaf(from);
+            } while (to.pos != end);
+            if (height_ > 0) set_separator(to, 0, to.slot[0], to.leaf);
+        } while (next_leaf(to));
     }
     // The same into the memory that is there, if can_refill().
     void refill(const tree& o) noexcept requires(!pinned) {
@@ -747,6 +796,14 @@ public:
     handle root() const noexcept { return root_; }
 
 private:
+    void copy_root(const tree& o) noexcept requires(!pinned) {
+        nodes_ = rest().leaves.data();
+        inners_ = rest().inners.data();
+        root_ = o.root_;
+        rest().front = o.rest().front;
+        height_ = o.height_;
+        size_ = o.size_;
+    }
     void give_inners(handle n, int h) noexcept requires(pinned) {
         if (h > 1) for (int i = 0; i <= inner_at(n).keys.count; ++i) give_inners(inner_at(n).children[i], h - 1);
         rest().inners.give(n);

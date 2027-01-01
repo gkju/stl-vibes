@@ -736,16 +736,25 @@ public:
         free_ = i;
         ++free_count_;
     }
+    bool fits(const node_array& o) const noexcept { return o.used_ <= room_; }
+    bool sparse() const noexcept { return room_ / 4 > used_ - free_count_; }
+    void refill(const node_array& o) noexcept {
+        for (index i = used_; i < o.used_; ++i) ::new (static_cast<void*>(data_ + i)) Node;
+        used_ = o.used_;
+        free_ = o.free_;
+        free_count_ = o.free_count_;
+        pace_ = o.pace_;
+        if (used_) std::memcpy(static_cast<void*>(data_), static_cast<const void*>(o.data_), std::size_t{used_} * sizeof(Node));
+    }
     // Become a byte for byte copy. This array is empty and nodes hold plain data.
     template<class A>
     void copy(const A& alloc, const node_array& o) {
         if (!o.used_) return;
         const auto block = raw_block<align>::allocate(alloc, std::size_t{o.used_} * sizeof(Node));
-        *this = o;
         block_ = block;
         data_ = reinterpret_cast<Node*>(block.aligned());
-        room_ = used_;
-        std::memcpy(static_cast<void*>(data_), static_cast<const void*>(o.data_), std::size_t{used_} * sizeof(Node));
+        room_ = o.used_;
+        refill(o);
     }
     template<class A>
     void release(const A& alloc) noexcept {

@@ -1,17 +1,21 @@
 // Copies and assignments of sets and maps with a tree, which take over the memory and the leaves that are there.
 #include "inspect.hpp"
 
+#include <vibes/fastmap.hpp>
+#include <vibes/fastset.hpp>
 #include <vibes/map.hpp>
 #include <vibes/set.hpp>
 
 #include <cstddef>
 #include <cstdlib>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <new>
 #include <random>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -248,6 +252,124 @@ void long_texts() {
     }
 }
 
+// Ascending and descending insertions can give equal sizes different leaf counts.
+template<class C>
+void reuse_nodes() {
+    if constexpr (vibes::detail::always_move) return;
+    const auto put = [](C& c, int i) {
+        if constexpr (std::is_same_v<typename C::key_type, std::string>) c.emplace(std::to_string(10000 + i), i);
+        else if constexpr (requires { typename C::mapped_type; }) c.emplace(i, -i);
+        else c.insert(i);
+    };
+    for (int n = 1; n <= 32; ++n) for (bool reverse : {false, true}) {
+        C a, b;
+        for (int i = 0; i != n; ++i) {
+            put(a, reverse ? i : n - i);
+            put(b, reverse ? 4 * n - i : 2 * n + i);
+        }
+        allocations_left = 0;
+        b = a;
+        b = a;
+        allocations_left = -1;
+        CHECK(a == b);
+        check_tree(b);
+        put(b, 5 * n);
+        CHECK(a.size() + 1 == b.size());
+        check_tree(b);
+    }
+}
+
+template<class C> void both_forms() {
+    if constexpr (vibes::detail::always_move) return;
+    for (int n : {22, 29, 30, 31, 32, 35, 40}) {
+        C a, b;
+        const auto put = [](C& c, int i) {
+            if constexpr (std::is_same_v<typename C::key_type, int>) c.insert(i);
+            else c.emplace(std::to_string(i), i);
+        };
+        for (int i = 0; i != n; ++i) put(a, i), put(b, i + 100);
+        for (int i = 0; i != 10; ++i) put(b, i + 300);
+        for (int i = 0; i != 10; ++i) b.erase(b.begin());
+        allocations_left = 0;
+        a = b;
+        b = a;
+        allocations_left = -1;
+        CHECK(a == b);
+        check_tree(a);
+        check_tree(b);
+        put(b, 456);
+        check_tree(b);
+    }
+}
+
+// Every long key and every mapped value needs memory. Stop between them,
+// and part way through a leaf whose bounds need not match the source's.
+void throwing_values() {
+    const auto before = in_use;
+    for (int n : {25, 70}) for (bool growing : {false, true})
+    for (long limit = 0;; ++limit) {
+        CHECK(limit < 4 * n);
+        vibes::fastmap<std::string, std::string> a, b;
+        for (int i = 0; i != n; ++i) {
+            a.emplace(std::string(100, 'a') + std::to_string(i), std::string(100, 'b'));
+            b.emplace(std::to_string(n - i), "short");
+        }
+        auto& tall = growing ? a : b;
+        for (int i = 0; i != 10; ++i) tall.emplace("extra" + std::to_string(i), "value");
+        for (int i = 0; i != 10; ++i) tall.erase("extra" + std::to_string(i));
+        allocations_left = limit;
+        bool failed = false;
+        try { b = a; } catch (const std::bad_alloc&) { failed = true; }
+        allocations_left = -1;
+        check_tree(b);
+        CHECK(static_cast<std::size_t>(std::distance(b.begin(), b.end())) == b.size());
+        if (!failed) {
+            CHECK(a == b);
+            break;
+        }
+        b = a;
+        CHECK(b == a);
+        check_tree(b);
+    }
+    CHECK(in_use == before);
+}
+
+void after_shrinking() {
+    vibes::fastset<int> a;
+    for (int i = 0; i != 100; ++i) a.insert(i);
+    const auto before = bytes;
+    const auto copy = a;
+    const auto fresh = bytes - before;
+    vibes::fastset<int> b;
+    for (int i = 0; i != 10000; ++i) b.insert(-i);
+    while (b.size() > a.size()) b.erase(b.begin());
+    b = a;
+    CHECK(bytes - before <= 3 * fresh && b == copy);
+    check_tree(b);
+}
+
+struct direction {
+    bool reverse;
+    bool operator()(int a, int b) const noexcept { return reverse ? b < a : a < b; }
+};
+
+void other_order() {
+    vibes::fastmap<int, std::string, direction> a(direction{true}), b(direction{false});
+    for (int i = 0; i != 2000; ++i) {
+        a.emplace(i, std::to_string(i));
+        b.emplace((i * 197) % 2000, "old");
+    }
+    b = a;
+    CHECK(b.key_comp().reverse && b == a);
+    check_tree(b);
+    for (int i = 0; i != 2000; ++i) CHECK(b.at(i) == std::to_string(i));
+    for (int i = 0; i != 1000; ++i) CHECK(b.erase(i * 2) == 1);
+    check_tree(b);
+    a = b;
+    check_tree(a);
+    CHECK(b == a);
+}
+
 int main() {
     const int rounds = sanitized ? 120 : 400;
 #if VIBES_TEST_PART == 0
@@ -258,6 +380,9 @@ int main() {
     memory();
     memory_after<int>(100);
     memory_after<int>(4000);
+    reuse_nodes<vibes::fastset<int>>();
+    after_shrinking();
+    both_forms<vibes::fastset<int>>();
 #elif VIBES_TEST_PART == 1
     sets<std::string>(rounds);
     sets<std::vector<int>>(rounds);
@@ -271,6 +396,11 @@ int main() {
     maps<int, std::string>(rounds);
     maps<std::string, int>(rounds);
     maps<int, int>(rounds);
+    reuse_nodes<vibes::fastmap<int, int>>();
+    reuse_nodes<vibes::fastmap<std::string, int>>();
+    throwing_values();
+    both_forms<vibes::fastmap<std::string, int>>();
+    other_order();
     large<vibes::map<int, std::string>, std::map<int, std::string>>();
 #endif
     std::puts("ok");
