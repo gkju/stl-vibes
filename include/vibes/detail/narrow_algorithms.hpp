@@ -553,11 +553,6 @@ template<bool Down, class T>
 
 // ---- Binary search ----
 
-// Beyond this size a search waits for memory. With branches, the processor guesses and
-// starts to load what it needs next, which then beats doing without them.
-template<class T>
-constexpr bool use_bound(std::ptrdiff_t n) { return static_cast<std::size_t>(n) <= (std::size_t{1} << 18) / sizeof(T); }
-
 // For short equal_range calls, compare every element with both bounds at once.
 template<class T>
 inline constexpr std::ptrdiff_t bounds_end = sizeof(T) >= 4 ? 8 * narrow::width<T> : 0;
@@ -593,19 +588,28 @@ std::size_t count_short(const T* a, std::size_t size, Test test) noexcept {
 
 } // namespace narrow
 
-// Leave one to two registers for the final count. With fewer elements than
-// a register, scalar loads can forward from individual stores.
+// Two overlapping registers finish a long search. Below one register,
+// scalar loads can forward from individual stores.
 template<bool Upper, bool Down, class T>
-[[gnu::always_inline]] inline std::size_t bound(const T* a, std::size_t size, T key) noexcept {
+[[gnu::always_inline]] inline std::size_t bound(const T* a, std::size_t n, T key) noexcept {
     constexpr std::size_t w = narrow::width<T>;
     const auto before = [key](T x) {
         return Upper ? !(Down ? x < key : key < x) : (Down ? key < x : x < key);
     };
+    const auto k = narrow::comparable<T>(narrow::splat(key));
+    const auto test = [k](narrow::reg v) {
+        return Down == Upper ? narrow::below<T>(v, k) : narrow::below<T>(k, v);
+    };
+
+    // Let all the loads start together, even on a cold array. Testing this
+    // before n < w keeps Clang from unrolling the count four ways.
+    if (sizeof(T) >= 4 && n > 2 * w && n <= 64) {
+        const auto count = narrow::count_short(a, n, test);
+        return Upper ? n - count : count;
+    }
 
     const T* p = a;
-    auto n = size;
-    const auto enough = size < w ? 1 : 2 * w;
-    while (n > enough) {
+    const auto halve = [&] {
         const auto half = n / 2;
         const T* mid = p + half;
         // Both addresses are ready before the load. A conditional move
@@ -616,18 +620,50 @@ template<bool Upper, bool Down, class T>
         p = before(mid[-1]) ? mid : p;
 #endif
         n -= half;
+    };
+    if (n < w) {
+        if (!n) return 0;
+        while (n > 2) halve();
+        // Both loads are in range even at n == 1. Count the duplicate once.
+        const auto last = n - 1;
+        return (p - a) + before(*p) + last * before(p[last]);
     }
-    if (size < w) return size ? (p - a) + before(*p) : 0;
+
+    // A predicted branch can start a distant load early.
+    const auto probe = [&] {
+        const auto half = n / 2;
+        const T* mid = p + half;
+        if (before(*mid)) {
+            p = mid + 1;
+            n -= half + 1;
+        } else n = half;
+    };
+    constexpr auto cutoff = (std::size_t{1} << 18) / sizeof(T);
+#if defined(__clang__)
+    // For integers Clang turns probe into several conditional moves.
+    // The pointer loop below needs only one.
+    const bool predict = std::floating_point<T> && n > cutoff;
+#else
+    const bool predict = n > cutoff;
+    if (!predict) {
+        // Reserve a step for the pointer loop for each predicted step.
+        for (auto limit = 8 * w; n > limit; limit *= 2) probe();
+    }
+#endif
+    if (predict) {
+        do probe(); while (n > 2 * w);
+    }
+    while (n > 2 * w) halve();
 
     // Overlapping lanes set the same bit. Count the complement for upper_bound
     // so that a NaN key puts every element before the bound.
-    const auto k = narrow::comparable<T>(narrow::splat(key));
-    const auto bits = [k](const T* at) {
-        const auto v = narrow::comparable<T>(narrow::load(at));
-        return narrow::lanes_of<T>(Down == Upper ? narrow::below<T>(v, k) : narrow::below<T>(k, v));
+    const auto bits = [test](const T* at) {
+        return narrow::lanes_of<T>(test(narrow::comparable<T>(narrow::load(at))));
     };
     const auto shift = n - w;
-    const auto count = std::popcount(bits(p) | (std::uint64_t{bits(p + shift)} << shift));
+    std::uint64_t mask = bits(p);
+    if (shift) mask |= std::uint64_t{bits(p + shift)} << shift;
+    const auto count = std::popcount(mask);
     return (p - a) + (Upper ? n - count : count);
 }
 

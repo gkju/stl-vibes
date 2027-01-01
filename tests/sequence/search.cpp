@@ -96,7 +96,8 @@ void equal_runs(Compare comp) {
     std::mt19937 rng(77);
     for (int trial = 0; trial < 3000; ++trial) {
         std::vector<T> v;
-        const std::size_t n = rng() % (trial % 4 ? 90 : 1500);
+        // Include a range just over 256 KiB for each element type.
+        const std::size_t n = trial == 0 ? (1 << 18) / sizeof(T) + 1 : rng() % (trial % 4 ? 90 : 1500);
         for (int x = 1; v.size() < n; ++x) v.insert(v.end(), rng() % (trial % 3 ? 9 : 400), static_cast<T>(x % 120));
         if (std::floating_point<T> && trial % 5 == 0) v.insert(v.end(), rng() % 40, T(0)), v.insert(v.end(), rng() % 40, -T(0));
         std::sort(v.begin(), v.end(), comp);
@@ -118,11 +119,11 @@ void equal_runs(Compare comp) {
 }
 
 // Every possible split, including a partial last vector and lengths on
-// either side of the AVX2 cutoff at 256 KiB.
+// either side of the change in strategy at 256 KiB.
 template<class T>
 void long_bounds() {
     constexpr int limit = (1 << 18) / sizeof(T);
-    for (int n : {65, 127, 128, 129, 1001, limit - 1, limit, limit + 1}) {
+    for (int n : {65, 127, 128, 129, 1001, limit - 1, limit, limit + 1, limit + 2, 2 * limit - 3}) {
         std::vector<T> v(n);
         std::iota(v.begin(), v.end(), std::numeric_limits<T>::max() - n);
         CHECK(vibes::ranges::upper_bound(v, T{0}) == v.begin());
@@ -146,8 +147,12 @@ void mixed_bounds() {
             }
         };
         check(std::ranges::less{});
+        check(std::less<>{});
+        check(std::less<std::uint32_t>{});
         std::reverse(v.begin(), v.end());
         check(std::ranges::greater{});
+        check(std::greater<>{});
+        check(std::greater<std::uint32_t>{});
     }
 }
 
