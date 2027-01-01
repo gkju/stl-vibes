@@ -85,6 +85,10 @@ class vector_queue {
     void take(const Container& c) {
         if (!c.empty()) assign(c.size(), [at = c.data()]() mutable -> const T& { return *at++; });
     }
+    void take(Container&& c) {
+        Container moved(std::move(c));
+        if (!moved.empty()) assign(moved.size(), [at = moved.data()]() mutable -> T&& { return std::move(*at++); });
+    }
     template<class I, class S>
     void take(I first, S last) {
         if constexpr (std::forward_iterator<I> && std::sized_sentinel_for<S, I>) {
@@ -133,12 +137,15 @@ public:
     // The comparison has no state, and the allocator is always std::allocator.
     explicit vector_queue(const Compare&) {}
     vector_queue(const Compare&, const Container& c) { take(c); }
+    vector_queue(const Compare&, Container&& c) { take(std::move(c)); }
     // A range can throw after some pushes. Delegate so the destructor drops
     // the elements already in the heap.
     template<std::input_iterator I>
     vector_queue(I first, I last, const Compare& = Compare()) : vector_queue() { take(std::move(first), std::move(last)); }
     template<std::input_iterator I>
-    vector_queue(I first, I last, const Compare&, const Container& c) : vector_queue() { take(c); append(std::move(first), std::move(last)); }
+    vector_queue(I first, I last, const Compare& comp, const Container& c) : vector_queue(comp, c) { append(std::move(first), std::move(last)); }
+    template<std::input_iterator I>
+    vector_queue(I first, I last, const Compare& comp, Container&& c) : vector_queue(comp, std::move(c)) { append(std::move(first), std::move(last)); }
 
     // Deduce the allocator so {} can still name the comparator or container.
     // The allocator is stateless but converting the argument to it can throw.
@@ -149,6 +156,8 @@ public:
     template<allocator_for<Container> A>
     vector_queue(const Compare&, const Container& c, const A& a) : vector_queue(a) { take(c); }
     template<allocator_for<Container> A>
+    vector_queue(const Compare&, Container&& c, const A& a) : vector_queue(a) { take(std::move(c)); }
+    template<allocator_for<Container> A>
     vector_queue(const vector_queue& o, const A& a) : vector_queue(a) { *this = o; }
     template<allocator_for<Container> A>
     vector_queue(vector_queue&& o, const A& a) noexcept(std::is_nothrow_convertible_v<const A&, const allocator&>) : vector_queue(a) { swap(o); }
@@ -158,6 +167,8 @@ public:
     vector_queue(I first, I last, const Compare&, const A& a) : vector_queue(std::move(first), std::move(last), a) {}
     template<std::input_iterator I, allocator_for<Container> A>
     vector_queue(I first, I last, const Compare& comp, const Container& c, const A& a) : vector_queue(comp, c, a) { append(std::move(first), std::move(last)); }
+    template<std::input_iterator I, allocator_for<Container> A>
+    vector_queue(I first, I last, const Compare& comp, Container&& c, const A& a) : vector_queue(comp, std::move(c), a) { append(std::move(first), std::move(last)); }
 
 #ifdef __cpp_lib_containers_ranges
     template<elements_of<T> R>
