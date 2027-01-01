@@ -1,6 +1,6 @@
 # Containers and allocators apart
 
-**On these programs our own allocators add almost nothing to our containers. The huge pages of glibc's own `malloc` add more than all of them, for 12 to 13% more memory.** First batch, measured on 31 December 2026. fastBPE and the programs of [new-programs.md](new-programs.md) follow.
+**On these programs our own allocators add almost nothing to our containers. The huge pages of glibc's own `malloc` add more than all of them, for 12 to 13% more memory.** Measured on 31 December 2026. All of these programs were picked because they use the STL a lot. In the eight of [new-programs.md](new-programs.md), which a rule picked, neither our containers nor our allocators change anything.
 
 | | |
 |---|---|
@@ -35,6 +35,24 @@
 Peak memory is relative to `std`. A program starts at about 7.5 MB with this way of measuring, so small ones look more alike than they are.
 
 `large-int-bounds.lp` is a special case: 25 variables, and one loop over a `std::multimap`. Published for the same four programs, on a Zen 5: 1.25x, 1.09x, 1.01x and 1.14x, so 1.12x on average, and HiGHS 1.02x without that file. These programs were chosen because they use the STL a lot, and the library was tuned on them. So they say how much of a gain is the allocator's, not what other software gains.
+
+## fastBPE
+
+Three rounds, 40,000 codes from the first 100 MB of Wikipedia, and then their use on the same text. Published, on a Zen 5: 1.46x for both together.
+
+| | learnbpe | applybpe | Mean | Peak memory |
+| --- | --: | --: | --: | --: |
+| std again | 1.00x | 1.01x | 1.00x | 1.00, 1.00 |
+| std, pool | 1.17x | 1.11x | 1.14x | 0.92, 0.98 |
+| std, glibc huge pages | 1.17x | 1.16x | 1.17x | 1.00, 1.00 |
+| std, mimalloc | 1.09x | 1.09x | 1.09x | 0.90, 0.98 |
+| ours | 1.48x | 1.38x | 1.43x | 0.86, 0.97 |
+| ours, pool | 1.52x | 1.36x | 1.44x | 0.94, 0.97 |
+| ours, local | 1.51x | 1.45x | 1.48x | 0.95, 0.98 |
+| ours, glibc huge pages | 1.65x | 1.57x | 1.61x | 0.86, 0.97 |
+| ours, mimalloc | 1.43x | 1.38x | 1.40x | 0.96, 0.99 |
+
+The output of `applybpe` is the same for every version. Peak memory is `learnbpe`'s and `applybpe`'s, relative to `std`.
 
 ## Why glibc's huge pages help
 
