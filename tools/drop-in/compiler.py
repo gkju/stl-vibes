@@ -95,6 +95,7 @@ def extra_flags(command, settings, keep=None):
     if set(keep) != set(NAMES):
         flags += ["-isystem", str(HERE / "include")]
         flags += [f"-DVIBES_KEEP_{name.upper()}" for name in keep]
+        if settings.get("priority_queue") and "priority_queue" not in keep: flags.append("-DVIBES_USE_PRIORITY_QUEUE")
     if settings["kernels"]: flags += ["-isystem", str(ROOT / "shim" / "include")]
     return flags + ["-isystem", str(ROOT / "include")]
 
@@ -182,7 +183,7 @@ def check_link(command, settings, folder, real):
         name = re.sub(r"^lib|\.(o|a|so[\d.]*)$", "", Path(path).name)
         if name in settings["trust"]: continue
         for where, text in symbols(path).items():
-            found = {m for m in ("plain", "avx512", "debug") if MARK + m in text}
+            found = {m for m in ("plain", "avx2", "avx512", "debug") if MARK + m in text}
             for m in found: marks.setdefault(m, where or path)
             if found and ".so" not in Path(path).name: ours.append((path, where))
             if not found and standard.search(text):
@@ -193,13 +194,13 @@ def check_link(command, settings, folder, real):
         fail("some files of this program are compiled with _GLIBCXX_DEBUG, which has containers of its own, and some are not:\n"
              + "".join(f"    {m}: {w}\n" for m, w in marks.items()))
     if len(marks) > 1:
-        fail("some files of this program are compiled for AVX-512 and some are not, and our containers may differ between them:\n"
+        fail("files use different instruction sets (plain, AVX2, AVX-512) and our containers may differ between them:\n"
              + "".join(f"    {m}: {w}\n" for m, w in marks.items())
-             + "Keep std's containers with --keep=map,set,unordered.")
+             + "Keep std's containers with --keep=map,set,unordered,priority_queue.")
     if not foreign: return
     inside = [w or p for p, w in foreign if is_inside(os.path.realpath(p), settings["project"] + [os.getcwd()])]
     if inside:
-        fail("this was built without our containers, so it would disagree with the rest about what std::map is:\n"
+        fail("this was built without our containers, so it could disagree with the rest about the container types:\n"
              + "".join(f"    {w}\n" for w in inside[:10])
              + "Rebuild it through the same command. If it never exchanges containers with the rest, add --trust=NAME.")
     headers, known = set(), set()
@@ -273,6 +274,10 @@ def run(line, environment=None):
 def main():
     folder = Path(sys.argv[0]).absolute().parent.parent
     settings = json.loads((folder / "settings.json").read_text())
+    # Old build folders and default builds leave priority_queue alone.
+    if settings.get("priority_queue"):
+        STANDARD["priority_queue"] = r"St14priority_queue"
+        NAMES["priority_queue"] = "priority_queue"
     real = settings["compilers"][Path(sys.argv[0]).name]
     arguments = sys.argv[1:]
     command = Command(expand(arguments))

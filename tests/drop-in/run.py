@@ -44,6 +44,11 @@ for cxx in COMPILERS:
         expect(name, both(lambda: run(*TOOL, *flags, cxx, "-O1", *([] if "--native" in flags else ["-Wall", "-Wextra", "-Werror"]), HERE / "uses.cpp", "-o", name, CXX=cxx),
                           lambda: run(WORK / name)), 0)
 
+    for flags, replaced in [([], 0), (["--priority-queue"], 1), (["--priority-queue", "--keep=priority_queue"], 0)]:
+        expect(f"priority queue {flags}, {cxx}", both(
+            lambda: run(*TOOL, *flags, cxx, f"-DREPLACED={replaced}", HERE / "priority.cpp", "-o", "priority", CXX=cxx),
+            lambda: run(WORK / "priority")), 0)
+
     expect(f"unordered_set first, {cxx}", both(lambda: run(*TOOL, "--unordered", cxx, HERE / "set_first.cpp", "-o", "first", CXX=cxx), lambda: run(WORK / "first")), 0)
 
     p = copy(f"cmake-{cxx}")
@@ -104,7 +109,17 @@ expect("AVX-512 in some files only", both(lambda: run(*TOOL, "g++", "-c", "index
                                            lambda: run(*TOOL, "g++", "-c", "app.cpp", "-march=x86-64", folder=p),
                                            lambda: run(*TOOL, "g++", "app.o", "index.o", "-o", "app", folder=p)), 1, "AVX-512")
 
+# A priority queue can have different layouts with and without AVX2.
+(p / "queue.cpp").write_text("#include <queue>\nstd::priority_queue<int> q;\n")
+(p / "use.cpp").write_text("#include <queue>\nextern std::priority_queue<int> q;\nint main() { q.push(1); }\n")
+queue = [*TOOL, "--priority-queue", "g++"]
+expect("AVX2 in some files only", both(lambda: run(*queue, "-c", "queue.cpp", "-march=x86-64-v3", folder=p),
+                                        lambda: run(*queue, "-c", "use.cpp", "-march=x86-64", folder=p),
+                                        lambda: run(*queue, "queue.o", "use.o", "-o", "mixed", folder=p)), 1, "AVX2")
+
 debug = ["-D_GLIBCXX_DEBUG", "-c"]
+expect("priority queue in debug mode", both(lambda: run(*queue, *debug, "use.cpp", "-march=x86-64-v3", folder=p),
+                                             lambda: run(*queue, "queue.o", "use.o", "-o", "mixed", folder=p)), 1, "_GLIBCXX_DEBUG")
 expect("libstdc++'s debug mode keeps its containers", both(lambda: run(*TOOL, "g++", *debug, "index.cpp", "-o", "d1.o", folder=p), lambda: run(*TOOL, "g++", *debug, "app.cpp", "-o", "d2.o", folder=p),
                                                          lambda: run(*TOOL, "g++", "d1.o", "d2.o", "-o", "debug", folder=p), lambda: run(p / "debug")), 0, STD)
 

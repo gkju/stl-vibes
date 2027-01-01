@@ -20,8 +20,15 @@ It needs Python 3, and GCC 13 or later or Clang 18 or later, with GCC's standard
 | `map`, `multimap`, `set`, `multiset` | [`vibes::map`](../../include/vibes/map.hpp) and so on | Elements stay where they are, and the order is the same |
 | `sort`, `find`, `count`, `min_element`, `accumulate` and [some others](../../shim/README.md#what-it-replaces) | Our kernels | For numbers in contiguous memory. Only on a CPU with AVX-512, checked when the program starts |
 | `unordered_map`, `unordered_multimap`, `unordered_set`, `unordered_multiset` | [`vibes::unordered_map`](../../include/vibes/unordered.hpp) and so on | Only with `--unordered`, as programs that walk through one see another order |
+| `priority_queue` | [`vibes::priority_queue`](../../include/vibes/priority_queue.hpp) | Only with [`--priority-queue`](#priority-queues) |
 
 Containers with an allocator of their own stay as they are, because ours ask an allocator for more than one node at a time. It never uses our `fast` types, whose elements may move. [`switch.py`](../README.md) does that where it can prove that it's safe, but it edits the code.
+
+## Priority queues
+
+`std::priority_queue` stays in the standard library unless you ask for `--priority-queue`. `--keep=priority_queue` takes precedence. On AVX2 or AVX-512 the vector heap handles numbers, pointers and certain combinations of them. Custom allocators, containers and comparisons still use the standard heap. `std::queue` is unchanged.
+
+Check small and mostly push-only queues before using this option. Both can take longer. The vector heap omits the protected members `c` and `comp`. Leave this option off for code that uses them or formats the adaptor with `std::format`.
 
 ## Options
 
@@ -30,6 +37,7 @@ They go before the command.
 | Option | Effect |
 | --- | --- |
 | `--unordered` | Replace the hash tables too |
+| `--priority-queue` | Also replace `std::priority_queue`. See the [limits](#priority-queues) |
 | `--keep=map,set` | Leave these in `std`. `map` covers `multimap` and `set` covers `multiset` |
 | `--keep-algorithms` | Leave `std::sort` and the others |
 | `--native` | Compile with `-march=native`, which lets our containers use AVX-512. Floating point results may change |
@@ -41,7 +49,7 @@ If one part of a program thinks `std::map` is ours and another thinks it's the o
 
 - **Different linker names.** A function that takes or returns one of our containers has another name, so it can't be linked with the original by accident.
 - **A check before each link.** A library that was built with `std`'s containers is refused if a header from outside the project mentions them. This catches the case that names miss, a class with a container inside. Boost.Program_options and GoogleTest from a Linux distribution are examples. Build such a library from source in the same build, or use `--keep`.
-- **The same CPU options.** Files compiled with AVX-512 can't be linked with files compiled without it.
+- **The same CPU options.** Use the same AVX-512 setting for all files. With `--priority-queue`, the AVX2 setting must also agree.
 
 A program may also use something that ours don't have. That is a compile error, and the message names the option to use:
 

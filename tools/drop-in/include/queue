@@ -1,0 +1,22 @@
+#pragma GCC system_header
+#ifdef VIBES_USE_PRIORITY_QUEUE
+#include "vibes_drop_in/config.h"
+#endif
+
+#if !defined(VIBES_USE_PRIORITY_QUEUE) || defined(_GLIBCXX_DEBUG)
+#include_next <queue>
+#elif !defined(VIBES_DROP_IN_PRIORITY_QUEUE)
+#define VIBES_DROP_IN_PRIORITY_QUEUE
+
+// The adaptors have no separate debug namespace. Keep the original heap for
+// custom comparisons and containers, and leave the FIFO queue alone.
+#pragma push_macro("priority_queue")
+#undef priority_queue
+#define priority_queue __standard_priority_queue
+#include_next <queue>
+#pragma pop_macro("priority_queue")
+
+namespace vibes { template<class, class, class> class VIBES_DROP_IN_TAG priority_queue; }
+namespace std { using vibes::priority_queue; }
+#include <vibes/priority_queue.hpp>
+#endif
