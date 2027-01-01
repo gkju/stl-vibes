@@ -52,6 +52,19 @@ if output != run(here, *sources[::-1], "--", *flags):
     wrong.append("The output depends on the order of the files.")
 answers = len(wanted)
 
+# Keep a queue out of the choices, even next to an ordered container of the same key type.
+with tempfile.TemporaryDirectory() as tmp:
+    source = Path(tmp, "queues.cpp")
+    source.write_text("#include <queue>\n#include <set>\n"
+                      "int main() { std::priority_queue<int> q; std::set<int> s; q.push(1); s.insert(q.top()); }\n", encoding="utf-8")
+    report = Path(tmp, "report.json")
+    run(tmp, "--rewrite", "--pick", f"--report={report}", source, "--", *flags)
+    found = {c["name"]: c for c in json.loads(report.read_text(encoding="utf-8"))["containers"]}
+    check("Priority queue", "stable", found["q"]["verdict"])
+    check("No automatic queue replacement", "std", found["q"]["becomes"])
+    check("Set beside the queue", "fast", found["s"]["verdict"])
+answers += 3
+
 # cases.cpp
 start, *cases = re.split(r"^//# (\S+): (.*)\n", (here / "cases.cpp").read_text(encoding="utf-8"), flags=re.M)
 cases = list(zip(cases[::3], cases[1::3], cases[2::3]))
