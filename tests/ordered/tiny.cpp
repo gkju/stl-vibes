@@ -446,6 +446,24 @@ void branches() {
     CHECK(b.next.size() == 1 && b.next['x'].next.size() == 1 && b.next['x'].next['y'].words == 3);
 }
 
+// Keep the first key and erase through leaf boundaries until the root collapses.
+template<class Set>
+void erase_across_leaves() {
+    Set s;
+    constexpr int n = 2048;
+    for (int i = 0; i < n; ++i) s.insert(i);
+    auto it = std::next(s.begin());
+    for (int i = 1; i < n;) {
+        const int count = std::min(n - i, 1 + i % 37);
+        it = s.erase(it, std::next(it, count));
+        i += count;
+        CHECK(s.size() == static_cast<std::size_t>(n - i + 1));
+        CHECK(*s.begin() == 0 && it == std::next(s.begin()));
+        CHECK(i == n ? it == s.end() : it != s.end() && *it == i);
+        check_tree(s);
+    }
+}
+
 // Equal keys, in the order in which they came.
 template<class K, class C = std::less<K>>
 void equal_keys() {
@@ -551,6 +569,8 @@ void copies_without_memory() {
 int main() {
     branches();
     if (in_part(0)) {
+        erase_across_leaves<vibes::set<int>>();
+        erase_across_leaves<vibes::fastset<int>>();
         all_kinds<int>();
         all_kinds<std::uint64_t, std::greater<std::uint64_t>>();
         all_kinds<short>();

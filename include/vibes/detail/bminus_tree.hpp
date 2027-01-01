@@ -1852,7 +1852,7 @@ private:
 
     // Move n elements from the end or the start of one leaf into another that
     // has room at p, and set both counts.
-    void shift(handle to, int p, handle from, int i, int n) noexcept {
+    VIBES_OUT_OF_LINE void shift(handle to, int p, handle from, int i, int n) noexcept {
         leaf &t = at(to), &f = at(from);
         Layout::move(t, p, f, i, n, to);
         if (i == 0) Layout::close(f, 0, n);
@@ -1891,7 +1891,7 @@ private:
     // ---------------------------------------------------------- growing
 
     // Child c.slot[h] was split. s separates it from right, its second half.
-    VIBES_OUT_OF_LINE
+    VIBES_RARE
     void add_child(const cursor& c, int h, slot s, item e, handle right) noexcept {
         // Not recursive, since GCC makes a copy of this for each of the first levels then.
         for (; h != height_; ++h) {
@@ -1969,44 +1969,29 @@ private:
             Layout::order(at(right));
         }
         const int a = at(left).keys.count, b = at(right).keys.count;
-        if (a + b <= leaf_capacity) {
-            shift(left, a, right, 0, b);
-            rest().leaves.give(right);
-            if (c.leaf == right) {
-                c.leaf = left;
-                c.pos += a;
-            }
-            drop_child(in, i);
-            set_separator(c, 0, i, left);
-            balance_inner(c, 1);
-            return;
+        const bool merge = a + b <= leaf_capacity;
+        const int want = merge ? a + b : (a + b) / 2;
+        // The position across the two leaves stays the same, even at the end.
+        const int pos = c.leaf == left ? c.pos : a + c.pos;
+        if (a <= want) shift(left, a, right, 0, want - a);
+        else {
+            Layout::open(at(right), 0, a - want);
+            shift(right, 0, left, want, a - want);
         }
-        const int want = (a + b) / 2;
-        if (a < want) {
-            const int n = want - a;
-            shift(left, a, right, 0, n);
-            if (c.leaf == right) {
-                if (c.pos < n) {
-                    c.leaf = left;
-                    c.pos += a;
-                } else c.pos -= n;
-            }
-        } else {
-            const int n = a - want;
-            Layout::open(at(right), 0, n);
-            shift(right, 0, left, want, n);
-            if (c.leaf == right) c.pos += n;
-            else if (c.pos >= want) {
-                c.leaf = right;
-                c.pos -= want;
-            }
+        const bool first = merge || pos < want;
+        c.leaf = first ? left : right;
+        c.pos = first ? pos : pos - want;
+        if (merge) {
+            rest().leaves.give(right);
+            drop_child(in, i);
         }
         set_separator(c, 0, i, left);
-        set_separator(c, 0, i + 1, right);
+        if (merge) balance_inner(c, 1);
+        else set_separator(c, 0, i + 1, right);
     }
 
     // The node at level h - 1 lost a child. The same for inner nodes.
-    VIBES_OUT_OF_LINE
+    VIBES_RARE
     void balance_inner(const cursor& c, int h) noexcept {
         const handle low = c.node[h - 1];
         inner& in = inner_at(low);
@@ -2026,28 +2011,22 @@ private:
         const int a = l.keys.count + 1, b = r.keys.count + 1; // Children.
         const slot s = up.keys[i];
         const item e = up.items[i];
-        if (a + b <= capacity) {
-            l.keys.make(a - 1, s);
-            l.items.make(a - 1, e);
-            l.keys.take(a, r.keys, 0, b - 1);
-            l.items.take(a, r.items, 0, b - 1);
-            move_children(l, left, a, r, 0, b, h - 1);
-            l.keys.count = static_cast<std::uint8_t>(a + b - 1);
-            rest().inners.give(right);
-            drop_child(up, i);
-            balance_inner(c, h + 1);
-            return;
-        }
-        const int want = (a + b) / 2;
+        const int want = a + b <= capacity ? a + b : (a + b) / 2;
         if (a < want) {
             const int n = want - a;
             l.keys.make(a - 1, s);
             l.items.make(a - 1, e);
             l.keys.take(a, r.keys, 0, n - 1);
             l.items.take(a, r.items, 0, n - 1);
+            move_children(l, left, a, r, 0, n, h - 1);
+            if (n == b) {
+                l.keys.count = static_cast<std::uint8_t>(want - 1);
+                rest().inners.give(right);
+                drop_child(up, i);
+                return balance_inner(c, h + 1);
+            }
             up.keys.make(i, r.keys[n - 1]);
             up.items.make(i, r.items[n - 1]);
-            move_children(l, left, a, r, 0, n, h - 1);
             r.keys.move_down(n, b - 1, n);
             r.items.move_down(n, b - 1, n);
             std::memmove(r.children, r.children + n, sizeof(handle) * static_cast<std::size_t>(b - n));
