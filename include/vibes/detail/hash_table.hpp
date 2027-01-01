@@ -354,7 +354,13 @@ protected:
     template<class To>
     void copy_group(std::size_t g, const tag_groups& o, To to) noexcept {
         tags_[g] = o.tags_[g];
-        for (unsigned m = o.used(g); m; m &= m - 1) {
+        const unsigned used = o.used(g);
+        if (!(used & (used + 1))) {
+            const auto count = static_cast<std::size_t>(std::popcount(used));
+            for (std::size_t j = 0; j < count; ++j) cells_[g * width + j] = to(o.cells_[g * width + j]);
+            return;
+        }
+        for (unsigned m = used; m; m &= m - 1) {
             const std::size_t i = g * width + static_cast<std::size_t>(std::countr_zero(m));
             cells_[i] = to(o.cells_[i]);
         }
@@ -504,6 +510,17 @@ protected:
         ::new (static_cast<void*>(at.key + i)) Key(k);
         at.marks = marks | (marks + 1);
     }
+    // In a single group we can place consecutive keys and set their marks once.
+    template<class Each>
+    std::size_t fill_group(Each each) noexcept {
+        std::size_t n = 0;
+        each([&](const Key& k, Cell value) {
+            ::new (static_cast<void*>(groups_[0].key + n)) Key(k);
+            *cell_in(0, n++) = value;
+        });
+        groups_[0].marks = (word{1} << n) - 1;
+        return n;
+    }
     // A group as in another table, with to(cell) for each cell.
     template<class To>
     void copy_group(std::size_t g, const key_groups& o, To to) noexcept {
@@ -514,7 +531,7 @@ protected:
             for (std::size_t i = 0; i < count; ++i) *cell_in(g, i) = to(*o.cell_in(g, i));
             return;
         }
-        for (unsigned m = o.used(g); m; m &= m - 1) {
+        for (unsigned m = used; m; m &= m - 1) {
             const auto i = static_cast<std::size_t>(std::countr_zero(m));
             *cell_in(g, i) = to(*o.cell_in(g, i));
         }

@@ -1714,14 +1714,14 @@ private:
         take_elements(o, [](const value_type& v) -> const value_type& { return v; });
     }
     static std::size_t width(const block* b) noexcept { return static_cast<std::size_t>(std::bit_width(b->live)); }
-    // Copies up to 64 elements into one block and leaves each key where it is in the table, so nothing is searched.
+    // Copy up to 64 elements. Try the live slots on assignment before
+    // combining the source blocks into a single destination block.
     // Uses the memory that is here if it fits. Returns false, and has done nothing, if this is no such case.
     [[gnu::noinline]] bool copy_as_it_is(const stable_table& o) {
         if (o.size() > arena_.most_in_block() || nodes::wanted_code<nodes_kind>() || arena_.alone() || o.arena_.alone()) return false;
         const block* const first = o.arena_.first();
         if (!first) return false;
-        if (first->next && size() == o.size() && index_.allocated() && index_.cells() == o.index_.cells() && copy_matching(o))
-            return true;
+        if (size() == o.size() && index_.cells() <= 8 * size() + 64 && refill(o)) return true;
         std::size_t places = width(first);
         for (const block* b = first->next; b; b = b->next) if ((places += width(b)) > arena_.most_in_block()) return false;
         if (places > 2 * o.size() + 4) return false;
@@ -1779,10 +1779,17 @@ private:
         }
         now.t = nullptr;
         arena_.use_only(to, live);
-        if (!index_.allocated()) index_.count_as(o.size());
-        else if (!first->next) index_.copy_places(o.index_, [w = place_of::between(const_cast<block*>(first)->at(0), to->at(0), 0)](place_of e) { return e.moved(w); });
-        else copy_joined(o, to);
+        copy_index(o);
         return true;
+    }
+    void copy_index(const stable_table& o) noexcept {
+        block* const first = o.arena_.first();
+        block* const to = arena_.first();
+        if (!index_.allocated()) index_.count_as(o.size());
+        else if (!first->next) {
+            const auto way = place_of::between(first->at(0), to->at(0), 0);
+            index_.copy_places(o.index_, [way](place_of e) { return e.moved(way); });
+        } else copy_joined(o, to);
     }
     // Whether elements that are still in the memory for a copy take the new values. Functions, because a value may be a class that holds this table.
     static constexpr bool assigns() noexcept { return keeps_memory<value_type>; }
@@ -1807,36 +1814,69 @@ private:
             made |= bit;
         }
     }
-    // Equal live masks let assignment leave both lists and all block headers untouched.
-    bool copy_matching(const stable_table& o) {
-        block* d = arena_.first();
-        for (const block* b = o.arena_.first(); b; b = b->next, d = d->next)
-            if (!d || b->live != d->live) return false;
-        if (d) return false;
-        d = arena_.first();
-        for (block* b = o.arena_.first(); b; b = b->next, d = d->next) {
-            if constexpr (plain_copies()) {
-                const auto copy = [&](std::size_t n) {
-                    std::memcpy(static_cast<void*>(d->at(0)), b->at(0), n * sizeof(element));
-                };
-                if (sizeof(element) <= 16 && width(b) <= 4 && (b->full & d->full & 8)) copy(4);
-                else if (sizeof(element) <= 16 && width(b) <= 8 && (b->full & d->full & 128)) copy(8);
-                else copy(width(b));
-            }
-            else {
-                const auto old = assigns() ? d->live : 0;
-                if constexpr (!assigns()) destroy_in(d, d->live);
-                std::uint64_t made = old, live = 0;
-                VIBES_TRY { copy_values(b, d, 0, old, made, live); }
-                VIBES_CATCH(...) {
-                    for (auto m = d->live & ~made; m; m &= m - 1)
-                        arena_.remove(alloc_, spot(d, static_cast<std::size_t>(std::countr_zero(m))));
-                    destroy_rest();
-                    VIBES_THROW_AGAIN;
-                }
+    void replace(place_of to, const element& from) {
+        if constexpr (saves_hash) to->hash = from.hash;
+        if constexpr (assigns()) assign_in_place(to->value, from.value);
+        else {
+            auto* const value = std::addressof(to->value);
+            alloc_traits::destroy(alloc_, value);
+            VIBES_TRY { alloc_traits::construct(alloc_, value, from.value); }
+            VIBES_CATCH(...) {
+                // All values except this one are still alive.
+                arena_.remove(alloc_, spot(to));
+                VIBES_THROW_AGAIN;
             }
         }
-        copy_joined(o, arena_.first());
+    }
+    bool matching_blocks(const stable_table& o) const noexcept {
+        if (index_.cells() != o.index_.cells()) return false;
+        const block* to = arena_.first();
+        for (const block* b = o.arena_.first(); b; b = b->next, to = to->next)
+            if (!to || b->live != to->live) return false;
+        // The sizes match and every listed block has at least one live slot.
+        return true;
+    }
+    // With equal live masks the headers and both block lists can stay as they are.
+    void replace_block(block* to, block* from) {
+        const auto copy = [&](std::size_t i) { replace(place_of(to->at(i), i), *from->at(i)); };
+        if (from->live & (from->live + 1)) {
+            for (auto m = from->live; m; m &= m - 1) copy(static_cast<std::size_t>(std::countr_zero(m)));
+        } else {
+            const auto n = static_cast<std::size_t>(std::popcount(from->live));
+            if constexpr (plain_copies() && std::is_copy_constructible_v<element>)
+                std::uninitialized_copy_n(static_cast<const element*>(from->at(0)), n, to->at(0));
+            else for (std::size_t i = 0; i != n; ++i) copy(i);
+        }
+    }
+    // Fill the slots in iteration order. When the blocks differ the index
+    // needs rebuilding, so the hashes must be saved or known to the library.
+    bool refill(const stable_table& o) {
+        const bool same = matching_blocks(o);
+        if (!same && !only_keys && !saves_hash) return false;
+        VIBES_TRY {
+            if (same) {
+                block* to = arena_.first();
+                for (block* b = o.arena_.first(); b; b = b->next, to = to->next) replace_block(to, b);
+            } else {
+                auto to = begin();
+                o.for_each([&](place_of from) { replace(to.get(), *from.get()); ++to; });
+            }
+        } VIBES_CATCH(...) {
+            destroy_rest();
+            VIBES_THROW_AGAIN;
+        }
+        if (index_.allocated() && (keeps_keys || saves_hash) && index_.groups() == 1) {
+            index_.fill([&](auto put) {
+                for_each([&](place_of e) {
+                    if constexpr (keeps_keys) put(types::key_of(e->value), e);
+                    else put(hash_of(e.get()), e);
+                });
+            });
+        } else if (same || !index_.allocated()) copy_index(o);
+        else {
+            index_.forget_all();
+            for_each([&](place_of e) { index_.place_here(o.hash_of(e.get()), types::key_of(e->value), e); });
+        }
         return true;
     }
     // Finds the way for each block of a table that is copied.
@@ -1929,17 +1969,16 @@ private:
             if (to->next) to = to->next;
             else at += width(b);
         }
-        for (std::size_t i = n; i < 8; ++i) from[i] = nullptr, way[i] = {};
         // Which of many an element is in can't be guessed, so all are compared. Their number is fixed for the compiler.
         constexpr std::size_t few = 8;
         if (n == 2) {
-            const auto upper = std::uintptr_t(from[0]) > std::uintptr_t(from[1]) ? 0u : 1u;
-            const auto split = std::uintptr_t(from[upper]);
             index_.copy_places(o.index_, [&](place_of e) {
-                return e.moved(std::uintptr_t(e.get()) < split ? way[1 - upper] : way[upper]);
+                return e.moved(block::of(e) == from[0] ? way[0] : way[1]);
             });
+            return;
         }
-        else if (n <= 4) index_.copy_places(o.index_, [&](place_of e) {
+        for (std::size_t i = n; i < few; ++i) from[i] = nullptr, way[i] = {};
+        if (n <= 4) index_.copy_places(o.index_, [&](place_of e) {
             const block* const b = block::of(e);
             auto w = way[0];
             for (std::size_t i = 1; i < 4; ++i) if (b == from[i]) w = way[i];

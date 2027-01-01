@@ -3,11 +3,13 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <new>
 #include <random>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -183,6 +185,63 @@ void references() {
     for (int i = 0; i < 4; ++i) CHECK(&b.find(pair(x[7], i))->first == &x[i]);
 }
 
+// Copying must keep iteration order even if the two arenas have
+// different numbers of blocks or holes in different places.
+template<class C> void reuse_blocks() {
+    if constexpr (vibes::detail::nodes::always) return;
+    const auto put = [](C& c, int i) {
+        if constexpr (std::is_same_v<typename C::key_type, std::string>) {
+            if constexpr (requires { typename C::mapped_type; }) c.emplace(std::to_string(i), i);
+            else c.emplace(std::to_string(i));
+        }
+        else add(c, i);
+    };
+    for (int n = 1; n <= 32; ++n) for (int extra : {0, 3, 10}) {
+        C a, b;
+        for (int i = 0; i != n + extra; ++i) put(a, i), put(b, i + 100);
+        for (int i = 0; i != extra; ++i) {
+            a.erase(a.begin());
+            b.erase(std::next(b.begin(), 1));
+        }
+        auto assign = [&] {
+            allocations_left = 0;
+            b = a;
+            allocations_left = -1;
+            same(a, b);
+        };
+        assign();
+        a.reserve(static_cast<std::size_t>(n + 10));
+        assign();
+        b.reserve(static_cast<std::size_t>(n + 7));
+        assign();
+        put(b, 1000);
+        CHECK(b.size() == a.size() + 1);
+        inspect::check(b);
+    }
+}
+
+// Exercise a throwing construction in each block, including its first slot.
+void failed_assignment() {
+    using C = vibes::unordered_map<int, std::string>;
+    const long before = in_use;
+    constexpr int n = 32;
+    for (int extra : {0, 3}) for (int limit = 0; limit != n; ++limit) {
+        C a, b;
+        for (int i = 0; i != n + extra; ++i) {
+            a.emplace(i, std::string(80, 'a'));
+            b.emplace(n + i, std::string(80, 'b'));
+        }
+        for (int i = 0; i != extra; ++i) a.erase(i), b.erase(n + 7 + i);
+        allocations_left = limit;
+        try { b = a; CHECK(false); } catch (const std::bad_alloc&) {}
+        allocations_left = -1;
+        inspect::check(b);
+        b = a;
+        same(a, b);
+    }
+    CHECK(in_use == before);
+}
+
 // Allocators that aren't equal, and go along with an assignment or don't.
 struct alignas(16) owner { int id; }; // In front of the memory. std::max_align_t has only 8 bytes with MSVC.
 template<class T, bool Goes>
@@ -230,8 +289,15 @@ int main() {
     copies<vibes::unordered_map<long long, int>>();
     copies<vibes::unordered_set<int, crowded>>();
     references();
+    reuse_blocks<vibes::unordered_set<int>>();
+    reuse_blocks<vibes::unordered_map<int, int>>();
+    reuse_blocks<vibes::unordered_map<long long, int>>();
+    reuse_blocks<vibes::unordered_set<long long>>();
 #elif VIBES_TEST_PART == 1
     using str = std::string;
+    reuse_blocks<vibes::unordered_map<str, int>>();
+    reuse_blocks<vibes::unordered_set<str>>();
+    failed_assignment();
     copies<vibes::unordered_set<str>>();
     copies<vibes::unordered_map<str, str>>();
     copies<vibes::unordered_set<str, crowded>>();
