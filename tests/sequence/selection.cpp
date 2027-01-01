@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <numeric>
 #include <random>
 #include <vector>
@@ -75,7 +76,30 @@ void exercise(C comp) {
     }
 }
 
+void stable_records() {
+    struct record {
+        int key;
+        std::unique_ptr<int> position;
+        std::array<unsigned, 64> payload;
+    };
+    std::mt19937 rng(217);
+    for (int n : {0, 1, 2, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 255, 257, 4097}) {
+        std::vector<record> a;
+        std::vector<std::pair<int, int>> expected;
+        for (int i = 0; i < n; ++i) {
+            const int k = static_cast<int>(rng() % 17);
+            a.push_back({k, std::make_unique<int>(i), {}});
+            expected.emplace_back(k, i);
+        }
+        std::sort(expected.begin(), expected.end());
+        vibes::stable_sort(a.begin(), a.end(), [](const record& x, const record& y) { return x.key < y.key; });
+        for (int i = 0; i < n; ++i)
+            CHECK(a[i].key == expected[i].first && a[i].position && *a[i].position == expected[i].second);
+    }
+}
+
 int main() {
+    stable_records();
     exercise<unsigned>(std::less<>{});
     exercise<std::int64_t>(std::greater<>{});
     exercise<std::uint16_t>(std::less<>{});

@@ -4,6 +4,12 @@
 #include "predicate.hpp"
 #include "search.hpp"
 
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <new>
+#include <utility>
+
 namespace vibes::detail {
 
 #if VIBES_AVX512
@@ -121,6 +127,76 @@ VIBES_SORT_APART I stable_partition_any(I first, I last, P pred) {
     return first + k;
 }
 #endif
+
+// Merge the indices into dst. Each half finishes in src.
+template<class T, class C>
+void stable_positions(T* a, C& comp, std::uint32_t* src, std::uint32_t* dst,
+                      std::size_t first, std::size_t last) {
+    const auto less = [&](std::uint32_t i, std::uint32_t j) -> bool { return std::invoke(comp, a[i], a[j]); };
+    if (last - first <= 8) {
+        for (auto i = first; i < last; ++i) {
+            const auto v = static_cast<std::uint32_t>(i);
+            auto j = i;
+            while (j > first && less(v, dst[j - 1])) {
+                dst[j] = dst[j - 1];
+                --j;
+            }
+            dst[j] = v;
+        }
+        return;
+    }
+    const auto middle = first + (last - first) / 2;
+    detail::stable_positions(a, comp, dst, src, first, middle);
+    detail::stable_positions(a, comp, dst, src, middle, last);
+    auto i = first, j = middle;
+    auto* out = dst + first;
+    if (less(src[j], src[j - 1])) {
+        while (i < middle && j < last) {
+#if defined(__GNUC__) || defined(__clang__)
+            // The index streams are sequential but the records can be far apart.
+            constexpr std::size_t ahead = 8;
+            if (i + ahead < middle) __builtin_prefetch(a + src[i + ahead]);
+            if (j + ahead < last) __builtin_prefetch(a + src[j + ahead]);
+#endif
+            if (less(src[j], src[i])) *out++ = src[j++];
+            else *out++ = src[i++];
+        }
+    }
+    out = std::copy(src + i, src + middle, out);
+    std::copy(src + j, src + last, out);
+}
+
+// Sort 32-bit positions, then move the records along permutation cycles.
+template<class T, class C>
+VIBES_SORT_APART bool stable_records(T* a, std::size_t n, C& comp) {
+    using index = std::uint32_t;
+    if (n > UINT32_MAX || n > PTRDIFF_MAX / (2 * sizeof(index))) return false;
+    if (std::is_sorted(a, a + n, std::ref(comp))) return true;
+    index local[64];
+    std::unique_ptr<index[]> heap;
+    auto* src = local;
+    if (2 * n > std::size(local)) {
+        heap.reset(new (std::nothrow) index[2 * n]);
+        if (!heap) return false;
+        src = heap.get();
+    }
+    detail::stable_positions(a, comp, src + n, src, 0, n);
+
+    // A fixed point marks a record already visited on a permutation cycle.
+    for (std::size_t i = 0; i < n; ++i) {
+        if (src[i] == i) continue;
+        T saved(std::move(a[i]));
+        auto j = static_cast<index>(i);
+        while (src[j] != i) {
+            const index from = std::exchange(src[j], j);
+            a[j] = std::move(a[from]);
+            j = from;
+        }
+        a[j] = std::move(saved);
+        src[j] = j;
+    }
+    return true;
+}
 } // namespace vibes::detail
 
 namespace vibes {
@@ -230,7 +306,7 @@ template<class I, class C = std::less<>>
 void stable_sort(I first, I last, C comp) {
 #if VIBES_AVX512
     // Equal numbers cannot be told apart, except for zeros of either sign.
-    // Keep the host algorithm for those, for records and for custom orders.
+    // Keep the host algorithm for those and for custom numeric orders.
     if constexpr (detail::sorting::vector_sortable<I, C>) {
         if constexpr (std::floating_point<std::iter_value_t<I>>) {
             if (detail::use_blocks(first, last) && !detail::mixed_zeros(std::to_address(first), last - first))
@@ -240,6 +316,15 @@ void stable_sort(I first, I last, C comp) {
         }
     }
 #endif
+    if constexpr (std::contiguous_iterator<I>) {
+        using T = std::iter_value_t<I>;
+        if constexpr (sizeof(T) >= 128 && !std::is_trivially_copyable_v<T> &&
+                      std::same_as<std::iter_reference_t<I>, T&> &&
+                      std::is_nothrow_move_constructible_v<T> && std::is_nothrow_move_assignable_v<T>) {
+            if (first == last ||
+                detail::stable_records(std::to_address(first), static_cast<std::size_t>(last - first), comp)) return;
+        }
+    }
     std::stable_sort(first, last, comp);
 }
 
