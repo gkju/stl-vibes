@@ -630,33 +630,44 @@ template<bool Upper, bool Down, class T>
     }
 
     // A predicted branch can start a distant load early.
-    const auto probe = [&] {
-        const auto half = n / 2;
+    const auto probe = [&](std::size_t half) {
         const T* mid = p + half;
-        if (before(*mid)) {
-            p = mid + 1;
-            n -= half + 1;
+        if (before(mid[-1])) {
+            p = mid;
+            n -= half;
         } else n = half;
     };
     constexpr auto cutoff = (std::size_t{1} << 18) / sizeof(T);
 #if defined(__clang__)
     // For integers Clang turns probe into several conditional moves.
     // The pointer loop below needs only one.
-    const bool predict = std::floating_point<T> && n > cutoff;
+    const bool branch_to_end = std::floating_point<T> && n > cutoff;
 #else
-    const bool predict = n > cutoff;
-    if (!predict) {
-        // Reserve a step for the pointer loop for each predicted step.
-        for (auto limit = 8 * w; n > limit; limit *= 2) probe();
+    const bool branch_to_end = n > cutoff;
+    if (!branch_to_end) {
+        // Leave two levels for every predicted one. Load the three
+        // quarter points together to cover two levels in one wait.
+        for (auto limit = 8 * w; n > limit; limit *= 4) probe(n / 2);
+        while (n > 8 * w) {
+            const auto part = n / 4;
+            const auto lo = p + part, mid = lo + part, hi = mid + part;
+            const auto left = before(lo[-1]) ? lo : p;
+            const auto right = before(hi[-1]) ? hi : mid;
+            p = before(mid[-1]) ? right : left;
+            n -= 3 * part; // Keep the remainder even in the first three quarters.
+        }
     }
 #endif
-    if (predict) {
-        do probe(); while (n > 2 * w);
+    if (branch_to_end) {
+        // One uneven split breaks the power-of-two spacing that maps
+        // many probes to the same cache sets in large arrays.
+        for (auto half = n / 2 - n / 64; n > 2 * w; half = n / 2) probe(half);
     }
     while (n > 2 * w) halve();
 
-    // Overlapping lanes set the same bit. Count the complement for upper_bound
-    // so that a NaN key puts every element before the bound.
+    // Every split leaves at least w elements. The last two vectors fit in
+    // 64 bits even for bytes. Overlapping lanes set the same bit.
+    // Count the complement so upper_bound returns the end for a NaN key.
     const auto bits = [test](const T* at) {
         return narrow::lanes_of<T>(test(narrow::comparable<T>(narrow::load(at))));
     };
