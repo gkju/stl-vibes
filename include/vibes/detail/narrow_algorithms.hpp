@@ -661,7 +661,11 @@ template<bool Upper, bool Down, class T>
     if (branch_to_end) {
         // One uneven split breaks the power-of-two spacing that maps
         // many probes to the same cache sets in large arrays.
-        for (auto half = n / 2 - n / 64; n > 2 * w; half = n / 2) probe(half);
+        auto half = n / 2 - n / 64;
+        while (n > 2 * w) {
+            probe(half);
+            half = n / 2;
+        }
     }
     while (n > 2 * w) halve();
 
