@@ -233,9 +233,9 @@ i64 top_k(const std::vector<T>& in, std::size_t k) {
         if (queue.size() < k) queue.push(x);
         else if (queue.top() < x) { queue.pop(); queue.push(x); }
     }
-    i64 sum = 0;
+    std::uint64_t sum = 0;
     for (; !queue.empty(); queue.pop()) sum = sum * 31 + static_cast<i64>(queue.top());
-    return sum;
+    return static_cast<i64>(sum);
 }
 template<class L>
 i64 huffman(const std::vector<i64>& weights) { // The length of the coded text in bits.
@@ -258,14 +258,14 @@ i64 merge_lists(const std::vector<std::vector<int>>& in) {
     smallest_first<L, std::pair<int, int>> queue; // value, list
     std::vector<std::size_t> at(in.size());
     for (std::size_t i = 0; i < in.size(); ++i) queue.push({in[i][0], static_cast<int>(i)});
-    i64 sum = 0;
+    std::uint64_t sum = 0;
     while (!queue.empty()) {
         const auto [x, i] = queue.top();
         queue.pop();
         sum = sum * 31 + x;
         if (++at[i] < in[i].size()) queue.push({in[i][at[i]], i});
     }
-    return sum;
+    return static_cast<i64>(sum);
 }
 template<class L>
 i64 running_median(const std::vector<int>& in) {
@@ -291,21 +291,21 @@ i64 many_queues(int count, const std::vector<std::pair<int, int>>& in) {
 }
 template<class L>
 i64 short_lived(const std::vector<int>& in, std::size_t each) {
-    i64 sum = 0;
+    std::uint64_t sum = 0;
     for (std::size_t i = 0; i + each <= in.size(); i += each) {
         typename L::template queue<int> queue;
         for (std::size_t k = 0; k < each; ++k) queue.push(in[i + k]);
         for (; !queue.empty(); queue.pop()) sum = sum * 31 + queue.top();
     }
-    return sum;
+    return static_cast<i64>(sum);
 }
 template<class L>
 i64 push_all(const std::vector<int>& in, std::size_t pops) {
     typename L::template queue<int> queue;
     for (const int x : in) queue.push(x);
-    i64 sum = 0;
+    std::uint64_t sum = 0;
     for (; pops; --pops, queue.pop()) sum = sum * 31 + queue.top();
-    return sum;
+    return static_cast<i64>(sum);
 }
 template<class L>
 i64 build_from_range(const std::vector<int>& in) { return typename L::template queue<int>(in.begin(), in.end()).top(); }
