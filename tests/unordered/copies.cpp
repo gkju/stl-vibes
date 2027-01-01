@@ -183,6 +183,52 @@ void references() {
     for (int i = 0; i < 4; ++i) CHECK(&b.find(pair(x[7], i))->first == &x[i]);
 }
 
+// The segment can be reused even when the new keys have different homes.
+template<class C> void reuse_segment() {
+    C previous;
+    for (int n = 1; n <= 32; ++n) {
+        C a, b;
+        for (int i = 0; i != n; ++i) {
+            if constexpr (std::is_same_v<typename C::key_type, std::string>) {
+                a.emplace(std::to_string(i), i);
+                b.emplace(std::to_string(n + i), i);
+            } else {
+                add(a, i);
+                add(b, n + i);
+            }
+        }
+        CHECK(b.begin() != b.end());
+        if constexpr (!vibes::detail::always_move) allocations_left = 0;
+        b = a;
+        allocations_left = -1;
+        CHECK(b == a && std::equal(a.begin(), a.end(), b.begin(), b.end()));
+        inspect::check(b);
+
+        // Growing through the different one-group limits must not overrun a shorter segment.
+        previous = a;
+        CHECK(previous == a);
+        inspect::check(previous);
+    }
+}
+
+void failed_reuse() {
+    using C = vibes::fast_unordered_map<int, own>;
+    const long before = in_use;
+    for (int n : {7, 37}) for (int limit = 0; limit != n; ++limit) {
+        C a, b;
+        for (int i = 0; i != n; ++i) add(a, i), add(b, i + n);
+        allocations_left = limit;
+        try { b = a; CHECK(false); } catch (const std::bad_alloc&) {}
+        allocations_left = limit + 1; // One segment, then the same failure in a cell.
+        try { C c(a); CHECK(false); } catch (const std::bad_alloc&) {}
+        allocations_left = -1;
+        inspect::check(b);
+        b = a;
+        CHECK(a == b);
+    }
+    CHECK(in_use == before);
+}
+
 // Allocators that aren't equal, and go along with an assignment or don't.
 struct alignas(16) owner { int id; }; // In front of the memory. std::max_align_t has only 8 bytes with MSVC.
 template<class T, bool Goes>
@@ -206,9 +252,9 @@ struct numbered {
     }
     friend bool operator==(const numbered&, const numbered&) = default;
 };
-template<bool Goes> void allocators() {
+template<bool Goes, template<class, class, class, class> class Set> void allocators() {
     const long before = in_use;
-    using C = vibes::unordered_set<int, std::hash<int>, std::equal_to<int>, numbered<int, Goes>>;
+    using C = Set<int, std::hash<int>, std::equal_to<int>, numbered<int, Goes>>;
     for (int round = 0; round < 400; ++round) {
         C a(numbered<int, Goes>(1)), b(numbered<int, Goes>(static_cast<int>(below(2)) + 1));
         for (std::size_t i = below(80); i; --i) a.insert(static_cast<int>(below(200)));
@@ -230,6 +276,10 @@ int main() {
     copies<vibes::unordered_map<long long, int>>();
     copies<vibes::unordered_set<int, crowded>>();
     references();
+    reuse_segment<vibes::fast_unordered_set<int>>();
+    reuse_segment<vibes::fast_unordered_map<int, int>>();
+    reuse_segment<vibes::fast_unordered_map<std::string, int>>();
+    failed_reuse();
 #elif VIBES_TEST_PART == 1
     using str = std::string;
     copies<vibes::unordered_set<str>>();
@@ -239,8 +289,10 @@ int main() {
     copies<vibes::unordered_set<std::pair<int, int>, of_pair>>();
     copies<vibes::unordered_set<std::vector<int>, of_vector>>();
     copies<vibes::unordered_set<own, of_own>>();
-    allocators<false>();
-    allocators<true>();
+    allocators<false, vibes::unordered_set>();
+    allocators<true, vibes::unordered_set>();
+    allocators<false, vibes::fast_unordered_set>();
+    allocators<true, vibes::fast_unordered_set>();
 #endif
     std::puts("ok");
 }
