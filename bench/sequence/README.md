@@ -95,6 +95,25 @@ The large factors for filters and `lower_bound` come from branches that a predic
 - **Filters on floating point with a predicate that does not vectorise** are no faster than `std` with GCC 15.2.
 - **`set_difference`** takes the standard path when compiled for Zen 4, so the GCC 13.2 build gains nothing.
 
+## Binary searches followed by a load
+
+Timing the index alone can miss a loss in a program. Several independent searches can be in flight while one waits for a load. If the index leads to a pointer and then to another load, a slow search can delay both. [bounds.cpp](bounds.cpp) measures `ranges::lower_bound` and `ranges::upper_bound` in three settings.
+
+| Mode | Work in one call |
+| --- | --- |
+| `warm` | Search one array and add the index to a sum. The same array serves 100,000 calls. Whether it fits in cache depends on its size. |
+| `cold` | Search a different copy each time, in shuffled order. The copies have random gaps and are flushed before each timed loop. The working set limits the number of calls, so inspect the `calls` column. |
+| `follow` | Use the index to load a pointer and read through it into 64 MiB of scattered values. Change arrays after as many calls as there are elements. |
+
+```sh
+g++ -std=c++20 -O3 -march=x86-64-v3 -falign-functions=64 -falign-loops=64 -Iinclude bench/sequence/bounds.cpp -o bounds
+taskset -c 2 ./bounds mixed warm random 7 65 1000 29037 50000
+taskset -c 2 ./bounds mixed follow random 7 65 1000 29037 50000
+taskset -c 2 ./bounds u64 cold repeat 7 65 1000 4000
+```
+
+The arguments are type, mode, key order, rounds and one or more lengths. Use `u32` or `u64` for unsigned numbers or `mixed` for a signed 64-bit key in unsigned 32-bit numbers. The keys are elements drawn at random (`random`), a cycle of 512 such keys (`repeat`), one fixed key (`one`) or successive elements, starting over at the end (`rising`). The two versions alternate which runs first. A warm-up round is discarded and the sums must match. Compare the median of the per-round ratios of nanoseconds per call. Collect counters in separate runs.
+
 ## Elements written just before
 
 A program that stores a few elements one by one and calls an algorithm at once makes a wide load wait until all of those stores are done, about 5 ns. A plain loop reads each element from its own store. So most calls use vector code only from the size at which the plain loop takes about as long. Filters with their own predicate, `minmax_element` and `lower_bound` start earlier, because random values cost the plain loop more in wrong guesses than the wait costs.
