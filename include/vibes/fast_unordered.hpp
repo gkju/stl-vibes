@@ -158,14 +158,15 @@ public:
         // If a functor assignment throws the old keys might no longer be reachable.
         constexpr bool can_reuse = inside && !always_move && std::is_nothrow_copy_assignable_v<Hash>
             && std::is_nothrow_copy_assignable_v<Equal> && (!propagate || std::is_nothrow_copy_assignable_v<Allocator>);
-        const bool reuse = can_reuse && (!propagate || alloc_ == o.alloc_) && index_.fits(o.index_);
-        if (!reuse) destroy();
+        using reuse = typename index::reuse;
+        const auto how = can_reuse && (!propagate || alloc_ == o.alloc_) ? index_.space_for(o.index_) : reuse::none;
+        if (how == reuse::none) destroy();
         if constexpr (propagate) alloc_ = o.alloc_;
         hash_ = o.hash_;
         equal_ = o.equal_;
-        if (reuse) {
+        if (how != reuse::none) {
             changes_.moved();
-            index_.copy_over(o.index_);
+            index_.copy_over(o.index_, how);
         } else copy_elements(o);
         return *this;
     }

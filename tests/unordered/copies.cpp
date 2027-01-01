@@ -211,12 +211,32 @@ template<class C> void reuse_segment() {
     }
 }
 
+// A short and a full group can hold the same prefix. Assignment through
+// the stored reference would overwrite the integer in the old destination.
+void same_prefix() {
+    using C = vibes::fast_unordered_map<int, std::pair<int&, std::string>>;
+    for (bool larger : {false, true}) {
+        int x = 1, y = 2;
+        C a, b;
+        (larger ? a : b).reserve(7);
+        a.try_emplace(1, x, "one");
+        b.try_emplace(2, y, "two");
+        if constexpr (!vibes::detail::always_move) allocations_left = 0;
+        b = a;
+        allocations_left = -1;
+        CHECK(y == 2 && &b.at(1).first == &x && b.at(1).second == "one");
+        for (int i = 2; i < 10; ++i) b.try_emplace(i, y, "more");
+        inspect::check(b);
+    }
+}
+
 void failed_reuse() {
     using C = vibes::fast_unordered_map<int, own>;
     const long before = in_use;
-    for (int n : {7, 37}) for (int limit = 0; limit != n; ++limit) {
+    for (int n : {7, 37}) for (bool holes : {false, true}) for (int limit = 0; limit != n; ++limit) {
         C a, b;
-        for (int i = 0; i != n; ++i) add(a, i), add(b, i + n);
+        for (int i = 0; i != n + holes; ++i) add(a, i), add(b, i + n);
+        if (holes) a.erase(0), b.erase(n + 1);
         allocations_left = limit;
         try { b = a; CHECK(false); } catch (const std::bad_alloc&) {}
         allocations_left = limit + 1; // One segment, then the same failure in a cell.
@@ -225,6 +245,34 @@ void failed_reuse() {
         inspect::check(b);
         b = a;
         CHECK(a == b);
+    }
+    CHECK(in_use == before);
+}
+
+// Reserve enough for a directory, but leave almost all its groups empty.
+// On failure the live prefix can run across several segments and many gaps.
+void sparse_segments() {
+    if constexpr (vibes::detail::always_move) return;
+    using C = vibes::fast_unordered_map<long long, own>;
+    constexpr int n = 37;
+    const long before = in_use;
+    for (int limit : {0, 1, n / 2, n - 1, n}) {
+        C a, b;
+        a.reserve(50000);
+        b.reserve(50000);
+        for (int i = 0; i != n; ++i) add(a, i), add(b, i + n);
+        allocations_left = limit;
+        try {
+            b = a;
+            CHECK(limit == n);
+        } catch (const std::bad_alloc&) {
+            CHECK(limit < n && b.empty());
+        }
+        allocations_left = -1;
+        inspect::check(b);
+        b = a;
+        CHECK(b == a);
+        inspect::check(b);
     }
     CHECK(in_use == before);
 }
@@ -270,6 +318,25 @@ template<bool Goes, template<class, class, class, class> class Set> void allocat
     CHECK(in_use == before);
 }
 
+// Trivial copy construction alone does not permit copying the bytes.
+void move_cells() {
+    struct counted {
+        int moves = 0;
+        counted() = default;
+        counted(const counted&) = default;
+        counted(counted&& c) noexcept : moves(c.moves + 1) {}
+    };
+    static_assert(std::is_trivially_copy_constructible_v<counted>);
+    using A = numbered<std::pair<const int, counted>, false>;
+    using C = vibes::fast_unordered_map<int, counted, std::hash<int>, std::equal_to<int>, A>;
+    C a(A(1)), b(A(2));
+    a.try_emplace(1);
+    const int before = a.at(1).moves;
+    b = std::move(a);
+    CHECK(b.at(1).moves > before);
+    inspect::check(b);
+}
+
 int main() {
 #if VIBES_TEST_PART == 0
     copies<vibes::unordered_set<int>>();
@@ -279,7 +346,9 @@ int main() {
     reuse_segment<vibes::fast_unordered_set<int>>();
     reuse_segment<vibes::fast_unordered_map<int, int>>();
     reuse_segment<vibes::fast_unordered_map<std::string, int>>();
+    same_prefix();
     failed_reuse();
+    sparse_segments();
 #elif VIBES_TEST_PART == 1
     using str = std::string;
     copies<vibes::unordered_set<str>>();
@@ -293,6 +362,7 @@ int main() {
     allocators<true, vibes::unordered_set>();
     allocators<false, vibes::fast_unordered_set>();
     allocators<true, vibes::fast_unordered_set>();
+    move_cells();
 #endif
     std::puts("ok");
 }
