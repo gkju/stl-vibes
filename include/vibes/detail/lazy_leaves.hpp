@@ -203,7 +203,7 @@ struct lazy_layout {
     }
     template<bool Inclusive>
     static int rank(const leaf& l, Key q) noexcept {
-        return std::popcount(both(before_mask<Inclusive, dir>(l.keys.at, q), before_mask<Inclusive, dir>(l.keys.at + slots, q)) & alive(l));
+        return std::popcount(both(compare_node<before_q<Inclusive, dir>>(l.keys.at, q), compare_node<before_q<Inclusive, dir>>(l.keys.at + slots, q)) & alive(l));
     }
     // Reads call this as well. Nodes are never const themselves.
     static void order(const leaf& l) noexcept {

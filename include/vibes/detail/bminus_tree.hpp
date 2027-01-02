@@ -176,13 +176,7 @@ public:
     [[gnu::always_inline]] bool has_exact(const Key& k) const requires(exact && !lazy) {
         handle n = root_;
         for (int h = height_; h-- > 0;) n = inner_at(n).children[rank_number<false>(inner_at(n).keys, k)];
-        const auto& keys = at(n).keys;
-#if VIBES_NARROW == 32
-        if constexpr (pinned && sizeof(Key) == 8) {
-            return narrow::has_qword(keys.at, k, keys.count);
-        }
-#endif
-        return matching_keys(keys, k) != 0;
+        return matching_keys(at(n).keys, k) != 0;
     }
     // How many of these keys are in the tree. Up to 32 searches go down side by side, so
     // that they wait for the memory at the same time.
@@ -677,15 +671,13 @@ public:
     // Return all memory. The elements are already destroyed.
     template<class Allocator>
     void release(const Allocator& alloc) noexcept {
-        if constexpr (pinned) {
-            if (small()) {
+        if constexpr (pinned) if (small()) {
+            if (!root_) return; // Without memory it has nothing to forget either.
+            if (!few::alone(root_)) [[likely]] {
                 void* const blocks = root_;
-                if (!blocks) return; // Without memory it has nothing to forget either.
-                if (!few::alone(blocks)) [[likely]] {
-                    const int room = room_;
-                    forget(); // First, as another allocator may use the container again.
-                    return release_blocks(alloc, blocks, room);
-                }
+                const int room = room_;
+                forget(); // First, as another allocator may use the container again.
+                return release_blocks(alloc, blocks, room);
             }
         }
         release_memory(alloc);
@@ -693,16 +685,12 @@ public:
     template<class Allocator>
     VIBES_OUT_OF_LINE void release_memory(const Allocator& alloc) noexcept {
         if constexpr (pinned) {
-            if (alone()) [[unlikely]] return code_for(alloc)->release(*this, alloc, nullptr);
-            void* blocks = root_;
-            int room = room_;
-            remainder* r = small() ? nullptr : &rest();
+            if (alone()) [[unlikely]] return code_for(alloc)->release(*this, alloc);
+            remainder& r = rest();
+            void* const blocks = r.more.blocks;
+            const int room = r.more.room;
             forget();
-            if (r) {
-                blocks = r->more.blocks;
-                room = r->more.room;
-                release_rest(alloc, *r);
-            }
+            release_rest(alloc, r);
             if (blocks) release_blocks(alloc, blocks, room);
         } else {
             if (small()) few::deallocate(alloc, nodes_, room_);
@@ -725,71 +713,27 @@ public:
             set_root(rest().front = rest().leaves.take(), 0);
         }
     }
-    // Empties a restless container, which keeps its memory. Returns its elements from the last
+    // Empties a container, which keeps its memory. Returns its elements from the last
     // to the first, each with the next one as its home.
-    link* unlist_all() noexcept requires(pinned) {
+    // Those of a tree that is rewound are already destroyed.
+    link* unlist_all(bool rewind = false) noexcept requires(pinned) {
         link* all = nullptr;
-        if (size_ == 0) return all;
         if (small()) {
             for (std::size_t i = 0; i < size_; ++i) all = chain(std::exchange(list()[i], no_element()), all);
-            list()[size_] = no_element();
             size_ = 0;
-            seal();
-        } else {
-            take_apart(root_, height_, all);
+            if (root_) seal();
+        } else if (size_) {
+            take_apart(root_, height_, rewind ? nullptr : &all);
+            if (rewind) rest().more.elements.rewind();
             size_ = 0;
             height_ = 0;
             root_ = rest().front = null;
-            keep_root();
         }
         return all;
     }
     handle root() const noexcept { return root_; }
 
 private:
-    void give_inners(handle n, int h) noexcept requires(pinned) {
-        if (h > 1) for (int i = 0; i <= inner_at(n).keys.count; ++i) give_inners(inner_at(n).children[i], h - 1);
-        rest().inners.give(n);
-    }
-    static std::size_t inners_above(std::size_t leaves) noexcept {
-        std::size_t all = 0;
-        for (std::size_t n = leaves; n > 1; all += n) n = (n + capacity - 1) / capacity;
-        return all;
-    }
-    // Builds the inner nodes above leaves that name the next one in place of their parent.
-    template<class Allocator>
-    void raise(const Allocator& alloc, handle child, std::size_t count) requires(pinned) {
-        rest().inners.reserve(alloc, inners_above(count));
-        int h = 0;
-        for (; count > 1; ++h) {
-            const std::size_t parents = (count + capacity - 1) / capacity;
-            handle first = null, before = null;
-            for (std::size_t i = 0; i < parents; ++i) {
-                const handle made = rest().inners.take();
-                inner& in = inner_at(made);
-                const int last = static_cast<int>(count / parents + (i < count % parents)) - 1;
-                for (int k = 0; k <= last; ++k) {
-                    const handle next = h ? inner_at(child).children[slots - 1] : at(child).items[capacity];
-                    in.children[k] = child;
-                    set_parent(h, child, made);
-                    if (k < last) {
-                        for (int d = h; d-- > 0;) child = inner_at(child).children[inner_at(child).keys.count];
-                        in.keys.make(k, last_slot(child));
-                        in.items.make(k, last_item(child));
-                    }
-                    child = next;
-                }
-                in.keys.count = static_cast<std::uint8_t>(last);
-                in.children[slots - 1] = null;
-                (i ? inner_at(before).children[slots - 1] : first) = made;
-                before = made;
-            }
-            child = first;
-            count = parents;
-        }
-        height_ = static_cast<std::int8_t>(h);
-        set_root(child, h);
-    }
     struct remainder;
     // The small blocks, the newest first.
     template<class Allocator>
@@ -806,7 +750,7 @@ private:
         e->home = next;
         return e;
     }
-    VIBES_RARE void take_apart(handle n, int h, link*& all) noexcept requires(pinned) {
+    VIBES_RARE void take_apart(handle n, int h, link** all) noexcept requires(pinned) {
         if (h) {
             inner& in = inner_at(n);
             for (int i = 0; i <= in.keys.count; ++i) take_apart(in.children[i], h - 1, all);
@@ -814,7 +758,7 @@ private:
         }
         leaf& l = at(n);
         const int count = l.keys.count;
-        for (int i = 0; i < count; ++i) all = chain(l.items[i], all);
+        if (all) for (int i = 0; i < count; ++i) *all = chain(l.items[i], *all);
         l.wipe(0, count);
         rest().leaves.give(n);
     }
@@ -902,21 +846,6 @@ public:
         } else if constexpr (Layout::leaf_guide == guide::prefix) {
             const auto code = code_of(k);
             const auto* codes = few_slots();
-#if !defined(__clang__)
-            // Programs often add a text again that is the only one so far. Without a search, the
-            // CPU need not wait for the answer before it reads the element. Clang puts this in
-            // the way of the other sizes, and gains little from it.
-            if (n == 1) {
-                const auto only = codes[0];
-                if (only != code) {
-                    p = dir == direction::up ? only < code : only > code;
-                    return false;
-                }
-                if (same_text(std::string_view(few_key(0)), std::string_view(k))) return true;
-                p = comp(few_key(0), k);
-                return false;
-            }
-#endif
             p = rank_fresh<false, dir, few::limit>(codes, n, code);
             return find_text<true>(codes, n, p, k, code, comp, [this](int i) -> const Key& { return few_key(i); });
         } else p = rank_few<false>(k, comp);
@@ -1026,7 +955,7 @@ public:
             link **from = few::list(root_), **to = few::list(b);
             for (int i = 0; i < n; ++i) {
                 to[i] = from[i];
-                to[i]->home = few::tag(b, room);
+                to[i]->home = few::tag(b);
                 from[i] = no_element();
             }
         }
@@ -1050,7 +979,7 @@ public:
         bool (*prepare)(tree&, const Allocator&);
         void (*expect)(tree&, const Allocator&, int room, std::size_t n);
         void (*reserve)(tree&, const Allocator&);
-        void (*release)(tree&, const Allocator&, void (*end)(const Allocator&, link*)) noexcept;
+        void (*release)(tree&, const Allocator&) noexcept;
 
         static const alone_code* all() noexcept {
             static constexpr alone_code code{
@@ -1060,7 +989,7 @@ public:
                     t.expect_alone(alloc, n);
                 },
                 [](tree& t, const Allocator& alloc) { t.give_element(lone<typename few::element>::allocate(alloc)); },
-                [](tree& t, const Allocator& alloc, void (*end)(const Allocator&, link*)) noexcept { t.release_alone(alloc, end); }};
+                [](tree& t, const Allocator& alloc) noexcept { t.release_alone(alloc); }};
             return &code;
         }
     };
@@ -1134,25 +1063,22 @@ public:
             give_element(p);
         }
     }
-    // end destroys an element, if that is still to be done.
+    // The values are already destroyed.
     template<class Allocator>
-    VIBES_RARE void release_alone(const Allocator& alloc, void (*end)(const Allocator&, link*)) noexcept requires(pinned) {
-        const auto free = [&](link* e) {
-            if (end) end(alloc, e);
-            lone<typename few::element>::deallocate(alloc, e);
-        };
-        if (small()) for (std::size_t i = 0; i < size_; ++i) free(list()[i]);
+    VIBES_RARE void release_alone(const Allocator& alloc) noexcept requires(pinned) {
+        using memory = lone<typename few::element>;
+        if (small()) for (std::size_t i = 0; i < size_; ++i) memory::deallocate(alloc, list()[i]);
         else {
             cursor c;
             for (bool more = first(c); more; more = next_leaf(c))
-                for (int i = 0; i < at(c.leaf).keys.count; ++i) free(at(c.leaf).items[i]);
+                for (int i = 0; i < at(c.leaf).keys.count; ++i) memory::deallocate(alloc, at(c.leaf).items[i]);
         }
         remainder* r = small() ? nullptr : &rest();
         void* blocks = r ? r->more.blocks : root_;
         int room = r ? r->more.room : room_;
         auto* spare = r ? r->more.elements.all_free() : static_cast<free_place*>(rest_);
         forget();
-        lone<typename few::element>::deallocate_all(alloc, spare);
+        memory::deallocate_all(alloc, spare);
         if (r) release_rest(alloc, *r);
         while (blocks) {
             const auto next = few::earlier_of(blocks, room);
@@ -1161,259 +1087,95 @@ public:
             room = next.room;
         }
     }
-    // Copy a few elements, given with their keys. This has no memory yet, so the places in its
-    // block can be used one after the other. make() puts a copy at a place, and may throw.
+    // Lists copies of the elements of o, which make(place, from) puts side by side, in order. This has no elements,
+    // except for a small form whose values are destroyed, and its memory fits if it has any. After an exception
+    // none are listed, and release() has to follow.
     template<class Allocator, class Make>
-    void copy_few(const Allocator& alloc, link* const* from, const slot* keys, int n, Make make) requires(pinned) {
-        const int room = few::room_for(n);
-        void* b = few::allocate(alloc, room, room);
-        ::new (b) std::uintptr_t(0);
-        struct guard {
-            tree& t;
-            void* b;
-            int room, made = 0;
-            ~guard() { // The other places are free.
-                t.rest_ = nullptr;
-                for (int i = room; i > made; --i) t.rest_ = ::new (few::place(b, room, i - 1)) free_place{static_cast<free_place*>(t.rest_)};
-                t.root_ = b;
-                t.room_ = static_cast<std::uint8_t>(room);
-                t.size_ = static_cast<std::size_t>(made);
-                t.seal();
+    VIBES_OUT_OF_LINE void copy(const Allocator& alloc, const tree& o, Make make) requires(pinned) {
+        using element = typename few::element;
+        if (!o.small()) {
+            if (small()) {
+                plant(alloc);
+                rest().leaves.reserve(alloc, o.size_ / capacity + 1); // With glibc it takes longer to destroy if they come later.
+                rest().more.elements.reserve_all(alloc, o.size_);
             }
-        } done{*this, b, room};
-        void* home = few::tag(b, room);
-        do {
-            const int i = done.made;
-            link* e = make(few::place(b, room, i), from[i]);
-            e->home = home;
-            few::list(b)[i] = e;
-            if constexpr (few::has_keys) ::new (static_cast<void*>(few::keys(b, room) + i)) slot(keys[i]);
-        } while (++done.made < n);
-    }
-    // The same for one element. The compiler knows all places in its block.
-    template<class Allocator, class Make>
-    void copy_one(const Allocator& alloc, link* from, const slot* keys, Make make) requires(pinned) {
-        constexpr int room = few::rooms[0];
-        static_assert(room == 1);
-        struct guard {
-            const Allocator& alloc;
-            void* b;
-            ~guard() { if (b) few::block(b, room, room).deallocate(alloc); }
-        } made{alloc, few::allocate(alloc, room, room)};
-        link* e = make(few::place(made.b, room, 0), from);
-        void* b = std::exchange(made.b, nullptr);
-        ::new (b) std::uintptr_t(0);
-        e->home = few::tag(b, room);
-        few::list(b)[0] = e;
-        if constexpr (few::has_keys) ::new (static_cast<void*>(few::keys(b, room))) slot(*keys);
-        rest_ = nullptr;
-        root_ = b;
-        room_ = room;
-        size_ = 1;
-        seal();
-    }
-    // Whether a copy of o can take the memory that is there. If it is far too much, a new block is better.
-    bool can_refill(const tree& o) const noexcept {
-        if (!few::fits || !small() || !o.small() || o.size_ - 1 >= room_ || (room_ > 4 * o.size_ && room_ > few::first_room)) return false;
-        if constexpr (pinned) if (few::alone(root_)) [[unlikely]] return o.size_ <= static_cast<std::size_t>(few::earlier_of(root_, room_).made);
-        return true;
-    }
-    // Replace the elements by copies of n others, given with their keys. end() destroys the value
-    // of an element, and make() is that of copy_few(). If it throws, the copies so far are left.
-    template<class Make, class End>
-    void refill(link* const* from, const slot* keys, int n, Make make, End end) requires(pinned) {
-        if (n == 1 && size_ == 1) { // Nearly as short as in std.
-            link** const l = list();
-            void* const at = l[0];
-            end(l[0]);
-            VIBES_TRY { l[0] = make(at, from[0]); } VIBES_CATCH(...) {
-                size_ = 0;
-                seal();
-                give_element(at);
-                VIBES_THROW_AGAIN;
-            }
-            l[0]->home = few::tag(root_, room_);
-            if constexpr (few::has_keys) ::new (static_cast<void*>(few::keys(root_, room_))) slot(keys[0]);
+            auto* place = static_cast<element*>(rest().more.elements.row(o.size_));
+            set_root(copy_nodes(alloc, o, o.root_, o.height_, make, place), o.height_);
+            height_ = o.height_;
+            size_ = o.size_;
             return;
         }
-        struct guard {
-            tree& t;
-            End& end;
-            const int old;
-            int ended = 0, made = 0;
-            void* place = nullptr;
-            ~guard() {
-                if (place) t.give_element(place);
-                link** l = t.list();
-                for (int i = old; i-- > ended;) {
-                    end(l[i]);
-                    t.give_element(l[i]);
-                }
-                for (int i = made + 1; i < old; ++i) l[i] = no_element();
-                t.size_ = static_cast<std::size_t>(made);
-                t.seal();
-            }
-        } now{*this, end, static_cast<int>(size_)};
-        link** l = list();
-        slot* to = few::keys(root_, room_);
-        void* home = few::tag(root_, room_);
+        const int n = static_cast<int>(o.size_);
+        if (!root_) {
+            const int room = few::room_for(n);
+            root_ = few::allocate(alloc, room, room);
+            room_ = static_cast<std::uint8_t>(room);
+        }
+        rewind_few(n);
+        const int old = static_cast<int>(std::exchange(size_, 0));
+        auto* const places = reinterpret_cast<element*>(few::bytes(root_) + few::places_at(room_));
+        slot* const keys = few::keys(root_, room_);
+        const slot* const from_keys = o.few_keys();
+        link **to = list(), **from = o.list();
+        void* const home = few::tag(root_);
+        int i = 0;
         do {
-            const int i = now.made;
-            if (i < now.old) {
-                end(l[i]);
-                ++now.ended;
-                now.place = l[i];
-            } else now.place = take_element();
-            link* e = make(now.place, from[i]);
-            now.place = nullptr;
+            link* const e = to[i] = make(places + i, from[i]);
             e->home = home;
-            l[i] = e;
-            if constexpr (few::has_keys) ::new (static_cast<void*>(to + i)) slot(keys[i]);
-        } while (++now.made < n);
-    }
-    // Whether a copy of o, which has a tree, can take the memory of the tree that is here.
-    bool can_refill_tree(const tree& o) const noexcept requires(pinned) {
-        if (small() || o.small() || alone() || o.size_ <= few::limit) return false;
-        return rest().more.elements.places() <= 2 * o.size_; // Otherwise it gives memory back.
-    }
-    // Whether the elements lie one after the other in memory, more or less. Looks at one leaf under each child of the root.
-    bool in_a_row() const noexcept requires(pinned) {
-        if (height_ == 0) return true;
-        const inner& top = inner_at(root_);
-        int far = 0;
-        for (int i = 0; i <= top.keys.count; ++i) {
-            handle n = top.children[i];
-            for (int h = height_; --h > 0;) n = inner_at(n).children[0];
-            const auto& items = at(n).items;
-            far += reinterpret_cast<std::uintptr_t>(items[1]) - reinterpret_cast<std::uintptr_t>(items[0]) != sizeof(typename few::element);
-        }
-        return 2 * far <= top.keys.count;
-    }
-    // Replaces the elements of a tree, or adds the first ones, by copies of those in o, which has a tree too. The leaves that
-    // are here are written from the front, never before they were read, since new ones are full. If Reuse is set, an element
-    // takes the place of an old one: renew(old, from) does that, and with Assigns the old one stays if that throws.
-    // Otherwise make(place, from) puts them side by side, and no old one is destroyed. After an exception all are gone.
-    template<bool Reuse, bool Assigns, class Allocator, class Make, class Renew, class End>
-    VIBES_OUT_OF_LINE void copy_tree(const Allocator& alloc, const tree& o, Make make, Renew renew, End end) requires(pinned) {
-        const std::size_t n = o.size_;
-        std::size_t leaves = (n + capacity - 1) / capacity;
-        struct guard {
-            tree& t;
-            const Allocator& alloc;
-            End& end;
-            cursor old; // Leaves with old elements, if Reuse is set.
-            int at = 0, last = 0;
-            handle first = null, leaf = null; // The new ones.
-            int made = 0;
-            bool done = false;
-
-            link* next_old() noexcept { return at == last && !next_leaf() ? nullptr : t.at(old.leaf).items[at]; }
-            bool next_leaf() noexcept {
-                if (old.leaf == null || !t.next_leaf(old)) return false;
-                at = 0;
-                last = t.at(old.leaf).keys.count;
-                return true;
-            }
-            ~guard() { if (!done) [[unlikely]] undo(); }
-            VIBES_RARE void undo() noexcept {
-                if constexpr (Reuse) for (; link* e = next_old(); ++at) end(e);
-                for (handle l = first; l != null; l = next_of(l)) {
-                    const int count = l == leaf ? made : capacity;
-                    for (int i = 0; i < count; ++i) end(t.at(l).items[i]);
-                    if (l == leaf) break;
-                }
-                t.release_memory(alloc);
-            }
-            static handle next_of(handle l) noexcept { return static_cast<tree::leaf*>(l)->items[capacity]; }
-        } now{*this, alloc, end, {}};
-        cursor to; // The next leaf that is here.
-        first(to);
-        if constexpr (Reuse) {
-            now.old = to;
-            now.last = at(to.leaf).keys.count;
-        }
-        [[maybe_unused]] std::byte* side = Reuse ? nullptr : rest().more.elements.row(alloc, n);
-        // All nodes of a new tree come before the elements allocate. With glibc it takes longer to destroy otherwise.
-        if (size_ == 0) {
-            rest().leaves.reserve(alloc, leaves);
-            rest().inners.reserve(alloc, inners_above(leaves));
-        }
-        const auto next_target = [&] {
-            handle l = to.leaf;
-            if (l != null) next_leaf(to);
-            else {
-                rest().leaves.reserve(alloc, leaves);
-                l = rest().leaves.take();
-            }
-            --leaves;
-            return l;
-        };
-        now.first = now.leaf = next_target();
-        int p = 0;
-        cursor from;
-        o.first(from);
-        do {
-            leaf& f = const_cast<leaf&>(o.at(from.leaf)); // Not changed.
-            const int count = f.keys.count;
-            for (int i = 0; i < count;) {
-                if (p == capacity) {
-                    at(now.leaf).keys.count = capacity;
-                    const handle next = next_target();
-                    at(now.leaf).items[capacity] = static_cast<link*>(next);
-                    now.leaf = next;
-                    now.made = p = 0;
-                }
-                leaf& t = at(now.leaf);
-                const int run = std::min(count - i, capacity - p);
-                t.keys.take(p, f.keys, i, run);
-                for (const int stop = p + run; p < stop; ++p, ++i) {
-                    link* e;
-                    if constexpr (!Reuse) {
-                        e = make(side, f.items[i]);
-                        side += rest().more.elements.apart();
-                    } else if (link* const there = now.next_old()) {
-                        if constexpr (!Assigns) ++now.at;
-                        e = renew(there, f.items[i]);
-                        if constexpr (Assigns) ++now.at;
-                    } else {
-                        rest().more.elements.reserve(alloc);
-                        void* const place = take_element();
-                        e = make(place, f.items[i]);
-                    }
-                    e->home = now.leaf;
-                    t.items[p] = e;
-                    now.made = p + 1;
-                }
-            }
-        } while (o.next_leaf(from));
-        if constexpr (Reuse) for (; link* e = now.next_old(); ++now.at) {
-            end(e);
-            give_element(e);
-        }
-        leaf& t = at(now.leaf);
-        t.keys.count = static_cast<std::uint8_t>(p);
-        t.keys.pad(p);
-        t.wipe(p, capacity);
-        t.items[capacity] = nullptr;
-        for (handle l; (l = to.leaf) != null;) {
-            next_leaf(to);
-            at(l).wipe(0, capacity);
-            rest().leaves.give(l);
-        }
-        if (height_ > 0) give_inners(root_, height_);
-        height_ = 0;
-        raise(alloc, now.first, (n + capacity - 1) / capacity);
-        rest().front = now.first;
-        size_ = n;
-        now.done = true;
-    }
-    // Forget the elements, whose values are already destroyed, and keep the memory.
-    void keep_block() noexcept requires(pinned) {
-        for (std::size_t i = size_; i-- > 0;) give_element(std::exchange(list()[i], no_element()));
-        size_ = 0;
+            if constexpr (few::has_keys) std::construct_at(keys + i, from_keys[i]);
+        } while (++i < n);
+        size_ = o.size_;
+        while (++i < old) to[i] = no_element();
         seal();
     }
-    void keep_block() noexcept requires(!pinned) { size_ = 0; }
+    template<class Allocator, class Make, class Element>
+    VIBES_OUT_OF_LINE handle copy_nodes(const Allocator& alloc, const tree& o, handle n, int h, Make make, Element*& place) requires(pinned) {
+        const auto start = [&](auto& pool, const auto& from) {
+            pool.reserve(alloc, 1);
+            const handle made = pool.take();
+            // take() may move keys, but these are plain.
+            pool[made].keys.take(0, const_cast<std::remove_cvref_t<decltype(from)>&>(from).keys, 0, from.keys.count);
+            return made;
+        };
+        if (h == 0) {
+            const leaf& from = o.at(n);
+            const handle made = start(rest().leaves, from);
+            if (rest().front == null) rest().front = made;
+            leaf& to = at(made);
+            const int count = to.keys.count = from.keys.count;
+            Element* p = place;
+            for (int i = 0; i < count; ++i) {
+                link* const e = to.items[i] = make(p++, from.items[i]);
+                e->home = made;
+            }
+            place = p;
+            return made;
+        }
+        const inner& from = o.inner_at(n);
+        const handle made = start(rest().inners, from);
+        inner& to = inner_at(made);
+        to.keys.count = from.keys.count;
+        for (int i = 0;; ++i) {
+            to.children[i] = copy_nodes(alloc, o, from.children[i], h - 1, make, place);
+            set_parent(h - 1, to.children[i], made);
+            if (i == to.keys.count) return made;
+            to.items.make(i, place - 1);
+        }
+    }
+    // All places of the only block are free, except for the first ones.
+    void rewind_few(int used) noexcept requires(pinned) { few::fill(root_, room_, nullptr, 0, rest_, used); }
+    // Whether a copy of o can take the memory that is there. If it is far too much, new memory is better.
+    bool can_refill(const tree& o) const noexcept {
+        if (!small()) {
+            if constexpr (pinned) return !o.small() && !rest().more.alone && rest().more.elements.can_rewind(o.size_);
+            return false;
+        }
+        if (!few::fits || !o.small() || o.size_ - 1 >= room_ || (room_ > 4 * o.size_ && room_ > few::first_room)) return false;
+        if constexpr (pinned) return few::before(root_) == 0; // One block, with the elements in it.
+        return true;
+    }
+    // Forget the elements, whose values are already destroyed, and keep the memory.
+    void keep_block() noexcept { size_ = 0; }
     // To element p. With one more than there are, to where it would go.
     void place(cursor& c, int p) const noexcept {
         first(c);
@@ -1428,68 +1190,56 @@ public:
     template<class Allocator>
     VIBES_OUT_OF_LINE void plant(const Allocator& alloc) {
         const allocating<Allocator> now(*this);
+        const int n = static_cast<int>(size_);
+        struct guard {
+            const Allocator& alloc;
+            remainder made{};
+            bool kept = false;
+            ~guard() {
+                if (kept) return;
+                made.leaves.release(alloc);
+                made.inners.release(alloc);
+            }
+        } rest{alloc};
+        if (pinned || n) rest.made.leaves.reserve(alloc, static_cast<index>(std::max((n + capacity - 1) / capacity, 1))); // copy() brings its own.
+        if (n > capacity) rest.made.inners.reserve(alloc, 1);
         auto block = raw_block<alignof(std::max_align_t)>::allocate(alloc, sizeof(remainder));
-        auto* r = ::new (static_cast<void*>(block.start)) remainder;
-        if (pinned || size_) {
-            struct guard {
-                decltype(block)* made;
-                const Allocator& alloc;
-                ~guard() { if (made) made->deallocate(alloc); }
-            } undo{&block, alloc};
-            const int n = static_cast<int>(size_);
-            if constexpr (pinned) {
-                struct release {
-                    remainder* r;
-                    const Allocator& alloc;
-                    ~release() {
-                        if (!r) return;
-                        r->leaves.release(alloc);
-                        r->inners.release(alloc);
-                    }
-                } nodes{r, alloc};
-                r->leaves.reserve(alloc, static_cast<std::size_t>(std::max<int>((n + capacity - 1) / capacity, now.was_restless())));
-                if (n > capacity) r->inners.reserve(alloc, 1);
-                if (now.disturbed()) return;
-                nodes.r = nullptr;
-                undo.made = nullptr;
-                link** from = root_ ? list() : nullptr;
-                r->more.alone = becomes_alone(alloc);
-                r->more.blocks = std::exchange(root_, null);
-                r->more.room = std::exchange(room_, std::uint8_t{0});
-                rest_ = r;
-                height_ = 0;
-                size_ = 0;
-                cursor c;
-                for (int i = 0; i < n; ++i) {
-                    c.pos += last(c);
-                    insert(c, hang{from[i]});
-                    from[i] = no_element();
-                }
-                if (now.was_restless()) {
-                    keep_root();
-                    note_change(); // Places are different ones now, whatever happens next.
-                }
-                return;
-            } else {
-                r->leaves.reserve(alloc, 1);
-                undo.made = nullptr;
-                const handle h = r->leaves.take();
-                leaf& l = r->leaves[h];
+        if (now.disturbed()) return block.deallocate(alloc);
+        rest.kept = true;
+        auto* const r = ::new (static_cast<void*>(block.start)) remainder(rest.made);
+        if constexpr (pinned) {
+            link** from = root_ ? list() : nullptr;
+            r->more.alone = becomes_alone(alloc);
+            r->more.blocks = std::exchange(root_, null);
+            r->more.room = std::exchange(room_, std::uint8_t{0});
+            rest_ = r;
+            height_ = 0;
+            size_ = 0;
+            cursor c;
+            for (int i = 0; i < n; ++i) {
+                c.pos += last(c);
+                insert(c, hang{from[i]});
+                from[i] = no_element();
+            }
+            if (now.was_restless()) {
+                keep_root();
+                note_change(); // Places are different ones now, whatever happens next.
+            }
+        } else {
+            if (n) {
+                root_ = r->front = r->leaves.take();
+                leaf& l = r->leaves[root_];
                 if constexpr (few::with_slots) few::transfer(std::addressof(l.whole[0]), few::keys(nodes_, room_), n);
                 few::transfer(std::addressof(l.keys[0]), few::slots_of(nodes_), n);
                 if constexpr (few::with_mapped) few::transfer(std::addressof(l.mapped[0]), few::mapped(nodes_, room_), n);
                 l.keys.count = static_cast<std::uint8_t>(n);
-                r->front = root_ = h;
             }
-        }
-        if constexpr (!pinned) {
             few::deallocate(alloc, nodes_, room_);
             nodes_ = r->leaves.data();
+            room_ = 0;
+            rest_ = r;
+            height_ = 0;
         }
-        room_ = 0;
-        rest_ = r;
-        height_ = 0;
-        if (size_) set_root(root_, 0);
     }
     void erase_few(int p, int k) noexcept requires(!pinned) {
         const int n = static_cast<int>(size_);
@@ -1498,17 +1248,16 @@ public:
         few::close(few::mapped(nodes_, room_), p, n, k);
         size_ -= static_cast<std::size_t>(k);
     }
-    // Two arrays of numeric cells. Share a scalar loop for short tails.
+    // Makes a hole in two arrays. The second may hold nothing. Mostly few cells follow, and a
+    // call takes longer than moving them one by one.
     template<class A, class B>
     static void shift_pair(A* a, B* b, int p, int n) noexcept {
-        if (n - p <= 8) {
-            for (std::ptrdiff_t i = n; i > p; --i) {
-                ::new (static_cast<void*>(a + i)) A(one_by_one(a[i - 1]));
-                ::new (static_cast<void*>(b + i)) B(b[i - 1]);
-            }
-        } else {
+        if (n - p > 8) {
             shift_up_many(a, p, n);
-            shift_up_many(b, p, n);
+            if constexpr (!std::is_same_v<B, none>) shift_up_many(b, p, n);
+        } else for (std::ptrdiff_t i = n; i > p; --i) {
+            std::construct_at(a + i, one_by_one(a[i - 1]));
+            if constexpr (!std::is_same_v<B, none>) std::construct_at(b + i, b[i - 1]);
         }
     }
     void insert_few(int p, Key&& k, auto&& m) noexcept requires(!pinned) {
@@ -1517,73 +1266,45 @@ public:
         if constexpr (Layout::leaf_guide == guide::number && is_number<typename few::Mapped>) {
             auto* mapped = few::mapped(nodes_, room_);
             shift_pair(mapped, keys, p, n);
-            ::new (static_cast<void*>(keys + p)) Key(std::move(k));
-            ::new (static_cast<void*>(mapped + p)) typename few::Mapped(std::move(m));
+            std::construct_at(keys + p, std::move(k));
+            std::construct_at(mapped + p, std::move(m));
             return;
         }
         if constexpr (few::with_slots) {
             shift_up_some(few::slots_of(nodes_), p, n);
-            ::new (static_cast<void*>(few::slots_of(nodes_) + p)) typename few::slot(Layout::slot_of(k));
+            std::construct_at(few::slots_of(nodes_) + p, Layout::slot_of(k));
         }
         shift_up_some(keys, p, n);
-        ::new (static_cast<void*>(keys + p)) Key(std::move(k));
+        std::construct_at(keys + p, std::move(k));
         if constexpr (few::with_mapped) {
             auto* mapped = few::mapped(nodes_, room_);
             shift_up_some(mapped, p, n);
-            ::new (static_cast<void*>(mapped + p)) typename few::Mapped(std::move(m));
+            std::construct_at(mapped + p, std::move(m));
         }
     }
     // The same after start_few().
     void insert_first(Key&& k, auto&& m) noexcept requires(!pinned) {
         size_ = 1;
-        if constexpr (few::with_slots) ::new (static_cast<void*>(few::slots_of(nodes_))) typename few::slot(Layout::slot_of(k));
-        ::new (static_cast<void*>(few::keys(nodes_, few::first_room))) Key(std::move(k));
-        if constexpr (few::with_mapped) ::new (static_cast<void*>(few::mapped(nodes_, few::first_room))) typename few::Mapped(std::move(m));
+        if constexpr (few::with_slots) std::construct_at(few::slots_of(nodes_), Layout::slot_of(k));
+        std::construct_at(few::keys(nodes_, few::first_room), std::move(k));
+        if constexpr (few::with_mapped) std::construct_at(few::mapped(nodes_, few::first_room), std::move(m));
     }
     void insert_first(link* e) noexcept requires(pinned) {
         size_ = 1;
         list()[0] = e;
         seal();
-        if constexpr (few::has_keys) ::new (static_cast<void*>(few::keys(root_, few::first_room))) slot(Layout::slot_of(Layout::key_of(e)));
-        e->home = few::tag(root_, few::first_room);
+        if constexpr (few::has_keys) std::construct_at(few::keys(root_, few::first_room), Layout::slot_of(Layout::key_of(e)));
+        e->home = few::tag(root_);
     }
     void insert_few(int p, link* e) noexcept requires(pinned) {
         const int n = static_cast<int>(size_++);
-        // Shift a short numeric tail in one pass. The end marker has no key.
-        if constexpr (Layout::leaf_guide == guide::number) {
-            link** l = list();
-            slot* keys = few::keys(root_, room_);
-            void* home = few::tag(root_, room_);
-            seal();
-            shift_pair(l, keys, p, n);
-            l[p] = e;
-            ::new (static_cast<void*>(keys + p)) slot(Layout::key_of(e));
-            e->home = home;
-            return;
-        }
-        if constexpr (!few::has_keys) {
-            // Only pointers move, and often none, because elements go in at the end or a copy
-            // fills the list in order. So the end marker is written and not shifted.
-            link** l = list();
-            void* home = few::tag(root_, room_);
-            seal();
-            if (n - p > 8) shift_up_many(l, p, n);
-            else {
-#if defined(__clang__)
-#pragma clang loop unroll(disable)
-#elif defined(__GNUC__)
-#pragma GCC unroll 1
-#endif
-                for (std::ptrdiff_t i = n; i > p; --i) l[i] = one_by_one(l[i - 1]);
-            }
-            l[p] = e;
-            e->home = home;
-            return;
-        }
-        shift_up_some(list(), p, n + 1);
+        slot* keys = few::keys(root_, room_);
+        void* home = few::tag(root_);
+        seal();
+        shift_pair(list(), keys, p, n);
         list()[p] = e;
-        few::insert_key(few::keys(root_, room_), p, n, Layout::slot_of(Layout::key_of(e)));
-        e->home = few::tag(root_, room_);
+        if constexpr (few::has_keys) std::construct_at(keys + p, Layout::slot_of(Layout::key_of(e)));
+        e->home = home;
     }
     // After all others. Key and value are built in place. A temporary would be
     // written in parts and then read as a whole, which makes the CPU wait.
@@ -1593,13 +1314,13 @@ public:
     template<class K, class M, class Known>
     [[gnu::always_inline]] void append_at(std::size_t n, int room, K&& k, M&& m, [[maybe_unused]] Known known) {
         Key* key = few::keys(nodes_, room) + n;
-        ::new (static_cast<void*>(key)) Key(std::forward<K>(k));
+        std::construct_at(key, std::forward<K>(k));
         if constexpr (few::with_mapped) {
             struct guard {
                 Key* made;
                 ~guard() { if (made) std::destroy_at(made); }
             } undo{key};
-            ::new (static_cast<void*>(few::mapped(nodes_, room) + n)) typename few::Mapped(std::forward<M>(m));
+            std::construct_at(few::mapped(nodes_, room) + n, std::forward<M>(m));
             undo.made = nullptr;
         }
         if constexpr (few::with_slots) {
@@ -1621,42 +1342,23 @@ public:
         append_at(0, room, std::forward<K>(k), std::forward<M>(m), few::slots_of(o.nodes_));
     }
 #if defined(__clang__)
-    // Otherwise even a single erase pays for a call and a variable gap.
-    [[gnu::always_inline]]
+    [[gnu::always_inline]] // Otherwise even a single erase pays for a call and a variable gap.
 #endif
     void erase_few(int p, int k) noexcept requires(pinned) {
         const int n = static_cast<int>(size_);
         link** l = list();
-        if constexpr (Layout::leaf_guide == guide::number) {
-            if (k == 1 && n <= 9) {
-                slot* keys = few::keys(root_, room_);
-                for (std::ptrdiff_t i = p + 1; i < n; ++i) {
-                    l[i - 1] = one_by_one(l[i]);
-                    keys[i - 1] = keys[i];
-                }
-                --size_;
-                seal();
-                return;
-            }
+        slot* keys = few::keys(root_, room_);
+        const auto move = [&](auto i, auto by, link* e) {
+            l[i - by] = e;
+            if constexpr (few::has_keys) std::construct_at(keys + i - by, keys[i]);
+        };
+        if (k == 1 && n - p <= 9) for (std::ptrdiff_t i = p + 1; i < n; ++i) move(i, 1, one_by_one(l[i]));
+        else {
+            for (int i = p + k; i < n; ++i) move(i, k, l[i]);
+            for (int i = n - k + 1; i <= n; ++i) l[i] = no_element();
         }
-        if constexpr (!few::has_keys) {
-            // Mostly few pointers follow, and calling memmove() takes longer than moving them.
-            if (k == 1 && n - p <= 9) {
-#if defined(__clang__)
-#pragma clang loop unroll(disable)
-#elif defined(__GNUC__)
-#pragma GCC unroll 1
-#endif
-                for (std::ptrdiff_t i = p + 1; i < n; ++i) l[i - 1] = one_by_one(l[i]);
-                --size_;
-                seal();
-                return;
-            }
-        }
-        for (int i = p + k; i <= n; ++i) l[i - k] = l[i];
-        for (int i = n - k + 1; i < n; ++i) l[i] = no_element();
-        few::close_keys(few::keys(root_, room_), p, n, k);
         size_ -= static_cast<std::size_t>(k);
+        seal();
     }
 
     // Raw memory for elements, in both forms.
@@ -1676,13 +1378,6 @@ public:
         if (!small()) rest().more.elements.give(p);
         else rest_ = ::new (p) free_place{static_cast<free_place*>(rest_)};
     }
-    // For n elements that come in order.
-    template<class Allocator>
-    void reserve_elements(const Allocator& alloc, std::size_t n) requires(pinned) {
-        if (!rest().more.alone) [[likely]] rest().more.elements.reserve_all(alloc, n);
-        rest().leaves.reserve(alloc, (n + capacity - 1) / capacity); // Ascending input fills them.
-    }
-
     // The end of a pinned container. It refers to the tree, not the last leaf.
     auto* end_link() const noexcept requires(pinned) { return const_cast<typename Layout::end_type*>(&end_); }
 
@@ -1956,11 +1651,10 @@ private:
         in.keys.pad(count - 1);
     }
 
-    // The leaf in c is less than half full. Merge it with a neighbour under the
-    // same parent, or share evenly if both do not fit in one. c keeps following
-    // its element, but its path is no longer right.
-    VIBES_OUT_OF_LINE
-    void balance_leaf(cursor& c) noexcept {
+    // The leaf in c is less than half full. Merge it with a neighbour under the same parent, or
+    // share evenly if both do not fit in one. c keeps following its element, but its path is
+    // no longer right.
+    VIBES_RARE void balance_leaf(cursor& c) noexcept {
         inner& in = inner_at(c.node[0]);
         const int i = c.slot[0] < in.keys.count ? c.slot[0] : c.slot[0] - 1;
         const handle left = in.children[i], right = in.children[i + 1];
@@ -1968,106 +1662,75 @@ private:
             Layout::order(at(left));
             Layout::order(at(right));
         }
-        const int a = at(left).keys.count, b = at(right).keys.count;
-        if (a + b <= leaf_capacity) {
-            shift(left, a, right, 0, b);
-            rest().leaves.give(right);
-            if (c.leaf == right) {
-                c.leaf = left;
-                c.pos += a;
-            }
-            drop_child(in, i);
-            set_separator(c, 0, i, left);
-            balance_inner(c, 1);
-            return;
+        const int a = at(left).keys.count, both = a + at(right).keys.count, pos = c.leaf == left ? c.pos : a + c.pos;
+        const bool merge = both <= leaf_capacity;
+        const int want = merge ? both : both / 2; // In the left one.
+        if (a <= want) shift(left, a, right, 0, want - a);
+        else {
+            Layout::open(at(right), 0, a - want);
+            shift(right, 0, left, want, a - want);
         }
-        const int want = (a + b) / 2;
-        if (a < want) {
-            const int n = want - a;
-            shift(left, a, right, 0, n);
-            if (c.leaf == right) {
-                if (c.pos < n) {
-                    c.leaf = left;
-                    c.pos += a;
-                } else c.pos -= n;
-            }
-        } else {
-            const int n = a - want;
-            Layout::open(at(right), 0, n);
-            shift(right, 0, left, want, n);
-            if (c.leaf == right) c.pos += n;
-            else if (c.pos >= want) {
-                c.leaf = right;
-                c.pos -= want;
-            }
+        const bool first = merge || pos < want;
+        c.leaf = first ? left : right;
+        c.pos = first ? pos : pos - want;
+        if (merge) {
+            rest().leaves.give(right);
+            drop_child(in, i);
         }
         set_separator(c, 0, i, left);
-        set_separator(c, 0, i + 1, right);
+        if (merge) balance_inner(c);
+        else set_separator(c, 0, i + 1, right);
     }
 
-    // The node at level h - 1 lost a child. The same for inner nodes.
-    VIBES_OUT_OF_LINE
-    void balance_inner(const cursor& c, int h) noexcept {
-        const handle low = c.node[h - 1];
-        inner& in = inner_at(low);
-        if (h == height_) {
-            if (in.keys.count == 0) {
-                --height_;
-                set_root(in.children[0], height_);
-                rest().inners.give(low);
+    // The lowest inner node lost a child. The same for those, which may go on upwards.
+    VIBES_RARE void balance_inner(const cursor& c) noexcept {
+        for (int h = 1; h < height_; ++h) {
+            if (inner_at(c.node[h - 1]).keys.count + 1 >= half) return;
+            inner& up = inner_at(c.node[h]);
+            const int i = c.slot[h] < up.keys.count ? c.slot[h] : c.slot[h] - 1;
+            const handle left = up.children[i], right = up.children[i + 1];
+            inner &l = inner_at(left), &r = inner_at(right);
+            const int a = l.keys.count + 1, both = a + r.keys.count + 1; // Children.
+            const bool merge = both <= capacity;
+            const int want = merge ? both : both / 2, n = a < want ? want - a : a - want;
+            // The separators of the three nodes, or what stands for them. The one above turns with them.
+            const auto turn = [&](auto& x, auto& y, auto& above) {
+                if (a < want) {
+                    x.take_one(a - 1, above, i);
+                    x.take(a, y, 0, n - 1);
+                    if (merge) return;
+                    above.take_one(i, y, n - 1);
+                    y.move_down(n, both - a - 1, n);
+                } else {
+                    y.move_up(0, both - a - 1, n);
+                    y.take_one(n - 1, above, i);
+                    y.take(0, x, want, n - 1);
+                    above.take_one(i, x, want - 1);
+                }
+            };
+            turn(l.keys, r.keys, up.keys);
+            turn(l.items, r.items, up.items);
+            if (a < want) {
+                move_children(l, left, a, r, 0, n, h - 1);
+                std::memmove(r.children, r.children + n, sizeof(handle) * static_cast<std::size_t>(both - want));
+            } else {
+                std::memmove(r.children + n, r.children, sizeof(handle) * static_cast<std::size_t>(both - a));
+                move_children(r, right, 0, l, want, n, h - 1);
             }
-            return;
-        }
-        if (in.keys.count + 1 >= half) return;
-        inner& up = inner_at(c.node[h]);
-        const int i = c.slot[h] < up.keys.count ? c.slot[h] : c.slot[h] - 1;
-        const handle left = up.children[i], right = up.children[i + 1];
-        inner &l = inner_at(left), &r = inner_at(right);
-        const int a = l.keys.count + 1, b = r.keys.count + 1; // Children.
-        const slot s = up.keys[i];
-        const item e = up.items[i];
-        if (a + b <= capacity) {
-            l.keys.make(a - 1, s);
-            l.items.make(a - 1, e);
-            l.keys.take(a, r.keys, 0, b - 1);
-            l.items.take(a, r.items, 0, b - 1);
-            move_children(l, left, a, r, 0, b, h - 1);
-            l.keys.count = static_cast<std::uint8_t>(a + b - 1);
+            l.keys.count = static_cast<std::uint8_t>(want - 1);
+            l.keys.pad(want - 1);
+            if (!merge) {
+                r.keys.count = static_cast<std::uint8_t>(both - want - 1);
+                r.keys.pad(both - want - 1);
+                return;
+            }
             rest().inners.give(right);
             drop_child(up, i);
-            balance_inner(c, h + 1);
-            return;
         }
-        const int want = (a + b) / 2;
-        if (a < want) {
-            const int n = want - a;
-            l.keys.make(a - 1, s);
-            l.items.make(a - 1, e);
-            l.keys.take(a, r.keys, 0, n - 1);
-            l.items.take(a, r.items, 0, n - 1);
-            up.keys.make(i, r.keys[n - 1]);
-            up.items.make(i, r.items[n - 1]);
-            move_children(l, left, a, r, 0, n, h - 1);
-            r.keys.move_down(n, b - 1, n);
-            r.items.move_down(n, b - 1, n);
-            std::memmove(r.children, r.children + n, sizeof(handle) * static_cast<std::size_t>(b - n));
-        } else {
-            const int n = a - want;
-            r.keys.move_up(0, b - 1, n);
-            r.items.move_up(0, b - 1, n);
-            std::memmove(r.children + n, r.children, sizeof(handle) * static_cast<std::size_t>(b));
-            r.keys.make(n - 1, s);
-            r.items.make(n - 1, e);
-            r.keys.take(0, l.keys, want, n - 1);
-            r.items.take(0, l.items, want, n - 1);
-            up.keys.make(i, l.keys[want - 1]);
-            up.items.make(i, l.items[want - 1]);
-            move_children(r, right, 0, l, want, n, h - 1);
+        if (const handle top = c.node[height_ - 1]; inner_at(top).keys.count == 0) {
+            set_root(inner_at(top).children[0], --height_);
+            rest().inners.give(top);
         }
-        l.keys.count = static_cast<std::uint8_t>(want - 1);
-        l.keys.pad(want - 1);
-        r.keys.count = static_cast<std::uint8_t>(a + b - want - 1);
-        r.keys.pad(a + b - want - 1);
     }
 
     // The list ends with what the parent of a lone leaf would be.
