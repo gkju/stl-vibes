@@ -34,7 +34,7 @@ Names in the headers we build, counted in the standard that introduced them.
 | `<list>` | C++98/03 | 60 | 0 | 0 | 0 |  |
 | `<map>` | C++98/03 | 112 | 10 | 101 | 0 | tests/standard |
 | `<set>` | C++98/03 | 105 | 10 | 95 | 0 | tests/standard |
-| `<queue>` | C++98/03 | 40 | 0 | 0 | 0 |  |
+| `<queue>` | C++98/03 | 40 | 0 | 0 | 0 | tests/queue (priority_queue only) |
 | `<stack>` | C++98/03 | 23 | 0 | 0 | 0 |  |
 | `<forward_list>` | C++11 | 50 | 0 | 0 | 0 |  |
 | `<unordered_map>` | C++11 | 115 | 0 | 114 | 0 | tests/standard |

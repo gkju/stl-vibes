@@ -56,7 +56,7 @@ Marks: ☐ todo, ◐ wip, ◒ api, ☑ done, ★ tuned, – skip. They are defin
 ### `<queue>`: 31 names
 
 - Free names: ☐ `operator!=`, ☐ `operator<`, ☐ `operator<=`, ☐ `operator==`, ☐ `operator>`, ☐ `operator>=`
-- **priority_queue** (new): ☐ `(constructor)`, ☐ `const_reference`, ☐ `container_type`, ☐ `empty`, ☐ `pop`, ☐ `push`, ☐ `reference`, ☐ `size`, ☐ `size_type`, ☐ `top`, ☐ `value_type`
+- **priority_queue** (new): ◐ `(constructor)`, ◐ `const_reference`, ◐ `container_type`, ◐ `empty`, ◐ `pop`, ◐ `push`, ◐ `reference`, ◐ `size`, ◐ `size_type`, ◐ `top`, ◐ `value_type`
 - **queue** (new): ☐ `(constructor)`, ☐ `back`, ☐ `const_reference`, ☐ `container_type`, ☐ `empty`, ☐ `front`, ☐ `pop`, ☐ `push`, ☐ `reference`, ☐ `size`, ☐ `size_type`, ☐ `value_type`
 
 ### `<stack>`: 18 names

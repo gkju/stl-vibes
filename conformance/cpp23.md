@@ -83,7 +83,7 @@ A name can exist and still be wrong. These rules need tests of their own.
 
 ### `<queue>`: 2 names
 
-- **priority_queue**: ☐ `push_range`
+- **priority_queue**: ◐ `push_range`
 - **queue**: ☐ `push_range`
 
 ### `<stack>`: 1 name

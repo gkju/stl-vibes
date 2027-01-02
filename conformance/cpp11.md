@@ -71,7 +71,7 @@ A name can exist and still be wrong. These rules need tests of their own.
 ### `<queue>`: 5 names
 
 - Free names: ☐ `swap`
-- **priority_queue**: ☐ `emplace`, ☐ `swap`
+- **priority_queue**: ◐ `emplace`, ◐ `swap`
 - **queue**: ☐ `emplace`, ☐ `swap`
 
 ### `<stack>`: 3 names
