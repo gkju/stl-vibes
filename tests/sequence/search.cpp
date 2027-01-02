@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <forward_list>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <list>
 #include <numeric>
@@ -188,7 +189,30 @@ void check_strings() {
     }
 }
 
+// iterator_traits has a value_type, but the two aliases disagree for
+// indirectly_readable_traits. Classic binary searches still accept it.
+struct legacy_iterator {
+    using iterator_category = std::forward_iterator_tag;
+    using value_type = int;
+    using element_type = void;
+    using difference_type = std::ptrdiff_t;
+    using pointer = int*;
+    using reference = int&;
+
+    int* p{};
+    int& operator*() const { return *p; }
+    int* operator->() const { return p; }
+    legacy_iterator& operator++() { ++p; return *this; }
+    legacy_iterator operator++(int) { auto old = *this; ++p; return old; }
+    bool operator==(const legacy_iterator&) const = default;
+};
+
 int main() {
+    int a[]{0, 3, 3, 5};
+    legacy_iterator first{a}, last{a + 4};
+    CHECK(vibes::lower_bound(first, last, 3).p == a + 1);
+    CHECK(vibes::upper_bound(first, last, 3).p == a + 3);
+    CHECK(vibes::equal_range(first, last, 3) == std::equal_range(first, last, 3));
     check_strings();
     long_bounds<std::uint32_t>();
     long_bounds<std::uint64_t>();
