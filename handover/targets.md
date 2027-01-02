@@ -88,21 +88,38 @@ Speed is `std`'s time over ours with the types that keep all guarantees, on Zen 
 | Sorts | 9 of 30 | Assimp, GEOS, Clipper2, BamTools, GATB-Core | Nothing, unless the elements are plain numbers |
 
 - **The report on the 19 projects puts small ordered maps first,** because ordered maps are used in the most projects. That rests on the counts above. "Small" is weaker: the profiles don't contain sizes, and only vcflib was looked at by hand.
-- **This list puts sorting records first.** It rests on the timings: sorts take 0.96 to 1.05 of `std`'s time in the published projects, so nothing has been gained yet, two functions (`sort` and `stable_sort`) serve nearly all of them, and there are published methods to start from. A lot of work already went into small maps, and vcflib still didn't get faster. Sorting should be the larger gain, for fewer projects. Nobody has tried either.
-- Take small maps first if the first step of the sorting task shows that the hot sorts are short, or that comparing takes most of their time.
+- **This list puts sorting records first.** Sorts took 0.96 to 1.05 times as long as `std` in most published projects. Two functions, `sort` and `stable_sort`, cover nearly all the calls. Faster sorting could give a larger gain in fewer projects.
+- For a project where the hot sorts are short or comparing takes most of the time, try small maps first.
 
 ### 1. Sorting records
 
 Hot in **BamTools, GEOS, Clipper2, Assimp, GATB-Core and Gmsh** (27% to 5% of the run time), and 1 to 3% in bedtools, Ceres and CryptoMiniSat. In GEOS's coverage union it is 44% of the run time. We change nothing there, because `vibes::sort` only vectorises plain numbers with `<` or `>`, and hands everything else to `std::sort`.
 
-What could work, all untested guesses:
+The profiles give the cost of all sorts together. The table gives individual calls to check, with element sizes on 64-bit Linux using libstdc++ 15. Only the Clipper2 lengths were counted on the benchmark input.
+
+| Project and call | Bytes | Order | Elements per call |
+| --- | ---: | --- | --- |
+| BamTools 2.5.3, `stable_sort` of `BamAlignment` | 344 | Name, or reference ID then position with unmapped reads last | Up to 500,000 per buffer by default |
+| GEOS 184d217, `geounion::CoverageUnion::sortRings` | 8 | Ring pointers by decreasing Hilbert code at level 12. Each comparison encodes both envelopes | One per ring, e.g. 262,144 on a 512 by 512 grid of squares |
+| Clipper2 4be4655, `IntersectListSort` | 32 | Decreasing y, then increasing x | 1 to 73,615 observed, median 8,111.5 |
+| Assimp 443680b, `SpatialSort::Finalize` | 20 | Distance to a plane, a float by default | One per position added before finalising. Lengths still needed |
+| GATB-Core 1.4.2, `Repartitor::computeDistrib` | 16 | Pairs of unsigned 64-bit integers by decreasing first field | 4 raised to the minimizer size, 1,048,576 at the default of 10 |
+| Gmsh fcce4da, `GModel::pruneMeshVertexAssociations` | 8 | Stable order of vertex pointers by vertex number | Before removing duplicates. Dense numbering uses buckets instead. Check which sort is hot in Gmsh |
+
+In this GEOS version the C entry point `GEOSCoverageUnion_r` calls `coverage::CoverageUnion`. Check the C++ ring sort directly.
+
+**Clipper2 depends on the order of ties.** The counts use the [complex polygon input](https://github.com/gkju/stl-vibes/blob/repeat-real-programs/bench/programs/inputs/clipper2.cpp) and seed 1, from 1,000 to 7,000 vertices in steps of 1,000. Of 64,589,227 intersections in 4,164 sorts, 64,492,668 were in calls with more than 512 elements. The two stable sorts have different sizes. Seven calls ordered 663 to 4,662 minima pointers and 94 ordered 2 to 338 horizontal segments.
+
+On the first pair of polygons, reversing only the groups of equal coordinates after `std::sort` changed the number of paths from 2,332 to 2,324 and the area from 343,983.5 to 343,906.5 (Clang 21.1.8, libstdc++ 15, AVX2, glibc). Two block partitions also changed the result. Check the polygons even when the list is sorted and every element is present. The C++ standard leaves the order of ties open.
+
+**Approaches to test**
 
 - **Any comparator, small trivially copyable elements:** a partition without branches, as in [pdqsort](https://github.com/orlp/pdqsort) or block quicksort, small sorts with fixed networks, and pattern detection. No vector code needed, so it helps every CPU. Published gains over introsort are around 2 for random numbers, and less for dear comparators.
 - **Comparators that only look at a number:** sort pairs of key and index with the vector sort, then move the records once. A compiler can't tell us the key, but `ranges::sort` with a projection does, and the switching tool can read simple comparators such as `a.x < b.x`.
-- **`stable_sort`:** the pair of key and index makes any sort stable.
+- For **large records** such as BamTools alignments, stably sort the positions, then move the records along the permutation cycles. Include the cost of indirect comparisons and the extra space for positions.
 - **Orders by two or three numbers,** as with coordinates: a first pass by the first key, then runs of equal keys.
 
-First step: write down element size, comparator and length at the hot calls of the first six projects. **Nobody has.** At twice the speed, GEOS's coverage union would gain about 1.28×, BamTools about 1.16×.
+If all the sorting in the profile took half as long, GEOS's coverage union would gain about 1.28× and BamTools about 1.16×.
 
 ### 2. Small ordered maps
 
