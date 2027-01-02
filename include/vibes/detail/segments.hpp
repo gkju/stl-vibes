@@ -261,13 +261,16 @@ private:
 
     template<class A>
     static std::byte* allocate_segment(const A& alloc, std::size_t n, segment_head h) {
-        // The raw allocation is 16-byte aligned, so rounding up past the
-        // prefix costs at most one line, including the prefix itself.
-        constexpr std::size_t align = Line::alignment;
+        // A 16-byte-aligned allocation has room for the prefix after
+        // rounding up to the next line. Keep the old sizes and alignment
+        // for page-sized blocks to avoid repeated heap growth on copies.
+        const bool large = direct<A> && n >= 4096;
+        const std::size_t align = large ? 64 : Line::alignment;
+        const std::size_t extra = large ? 128 : align;
         void* p;
-        if constexpr (direct<A>) p = ::operator new(n + align);
-        else p = hashing::allocate(alloc, n + align, alignof(segment_prefix));
-        const auto offset = static_cast<std::uint32_t>(align - (reinterpret_cast<std::uintptr_t>(p) & (align - 1)));
+        if constexpr (direct<A>) p = ::operator new(n + extra);
+        else p = hashing::allocate(alloc, n + extra, alignof(segment_prefix));
+        const auto offset = static_cast<std::uint32_t>(extra - (reinterpret_cast<std::uintptr_t>(p) & (align - 1)));
         auto* const s = static_cast<std::byte*>(p) + offset;
         ::new (static_cast<void*>(s - sizeof(segment_prefix))) segment_prefix{h, offset};
         return s;
@@ -477,6 +480,13 @@ private:
         const std::size_t shared = span(s) * 2, first = slot(any) / shared * shared;
         for (std::size_t i = first + shared / 2; i < first + shared; ++i) dir_[i] = t;
 
+        move_half(s, t, depth, hash, away, most_away);
+    }
+    // Keep allocation out of the relocation loop. With both in one
+    // function GCC spills the occupied mask for 64-bit keys and values.
+    template<class A, class HashOf>
+    [[gnu::noinline]] void move_half(std::byte* s, std::byte* t, unsigned depth, const early_hashes<A, HashOf>& hash,
+                                    const displaced<A>& away, std::size_t most_away) noexcept {
         const std::uint32_t bit = std::uint32_t{1} << (31 - depth);
         std::size_t n = 0, seen = 0;
         each_in(s, [&](spot at, std::size_t g) {

@@ -676,6 +676,15 @@ void alignment() {
     segment_alignment<in_line>();
     segment_alignment<int, high_bits_only>();
     segment_alignment<in_line, high_bits_only>();
+    vibes::fast_unordered_map<int, in_line, high_bits_only> large;
+    for (int i = 0; i != 257; ++i) large[i] = {i};
+    auto copy = large;
+    copy.rehash(4096);
+    CHECK(large == copy);
+    for (int i = 0; i != 257; ++i)
+        CHECK(reinterpret_cast<std::uintptr_t>(&copy.at(i)) % alignof(in_line) == 0);
+    inspect::check(large);
+    inspect::check(copy);
     vibes::unordered_set<wide, wide_hash> a;
     vibes::fast_unordered_set<wide, wide_hash> b;
     vibes::fastfast_unordered_map<std::uint64_t, wide> c;
