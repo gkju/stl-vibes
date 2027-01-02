@@ -136,6 +136,10 @@ concept ordered_key = std::same_as<V, K> ||
      (std::unsigned_integral<V> || std::signed_integral<std::common_type_t<V, K>>)) ||
     (std::floating_point<V> && (std::same_as<K, float> || std::same_as<K, double> ||
                                 (std::integral<K> && sizeof(K) <= 8)));
+
+// Keep this a constraint. A legacy forward iterator need not have an iter_value_t.
+template<class I, class C, class K>
+concept bound_lanes = ordered_lanes<I, C> && ordered_key<std::iter_value_t<I>, K>;
 #endif
 
 #if VIBES_AVX512
@@ -163,6 +167,29 @@ std::size_t find_byte_of(const T* p, std::size_t n, const T* keys, std::size_t m
 inline constexpr bool has_byte_sets = false;
 #endif
 #endif
+
+template<bool Upper, class I, class T, class C>
+constexpr I bound_search(const I& first, const I& last, const T& key, C& comp) {
+#if VIBES_LANES
+    if constexpr (bound_lanes<I, C, T>) {
+        using V = std::iter_value_t<I>;
+        if (!std::is_constant_evaluated()) {
+            V same;
+            if (std::same_as<V, T> || exact_key(key, same)) {
+                if constexpr (std::same_as<V, T>) same = key;
+                return first + bound<Upper, sorting::sorts_down<C, V>>(
+                    std::to_address(first), last - first, same);
+            }
+            // An out-of-range integer lies on one side of every element.
+            // A typed comparator can narrow it back into range.
+            if constexpr (std::integral<V> && std::integral<T> && requires { typename C::is_transparent; })
+                return comp(key, V{}) ? first : last;
+        }
+    }
+#endif
+    if constexpr (Upper) return std::upper_bound(first, last, key, comp);
+    else return std::lower_bound(first, last, key, comp);
+}
 
 } // namespace vibes::detail
 
@@ -263,55 +290,25 @@ constexpr I search_n(I first, I last, Size count, const T& value, P pred) {
 
 template<class I, class T, class C = std::less<>>
 constexpr I lower_bound(I first, I last, const T& key, C comp = {}) {
-#if VIBES_LANES
-    if constexpr (detail::ordered_lanes<I, C>) {
-        using V = std::iter_value_t<I>;
-        if constexpr (detail::ordered_key<V, T>) {
-            // A key the element type cannot hold leaves the search to std.
-            V same;
-            if (!std::is_constant_evaluated() && (VIBES_AVX512 || detail::use_bound<V>(last - first)) && (std::same_as<V, T> || detail::exact_key(key, same))) {
-                if constexpr (std::same_as<V, T>) same = key;
-                return first + detail::bound<false, detail::sorting::sorts_down<C, V>>(
-                    std::to_address(first), last - first, same);
-            }
-        }
-    }
-#endif
-    return std::lower_bound(first, last, key, comp);
+    return detail::bound_search<false>(first, last, key, comp);
 }
 
 template<class I, class T, class C = std::less<>>
 constexpr I upper_bound(I first, I last, const T& key, C comp = {}) {
-#if VIBES_LANES
-    if constexpr (detail::ordered_lanes<I, C>) {
-        using V = std::iter_value_t<I>;
-        if constexpr (detail::ordered_key<V, T>) {
-            // A key the element type cannot hold leaves the search to std.
-            V same;
-            if (!std::is_constant_evaluated() && (VIBES_AVX512 || detail::use_bound<V>(last - first)) && (std::same_as<V, T> || detail::exact_key(key, same))) {
-                if constexpr (std::same_as<V, T>) same = key;
-                return first + detail::bound<true, detail::sorting::sorts_down<C, V>>(
-                    std::to_address(first), last - first, same);
-            }
-        }
-    }
-#endif
-    return std::upper_bound(first, last, key, comp);
+    return detail::bound_search<true>(first, last, key, comp);
 }
 
 template<class I, class T, class C = std::less<>>
 constexpr std::pair<I, I> equal_range(I first, I last, const T& key, C comp = {}) {
 #if VIBES_NARROW
 #if VIBES_NARROW == 32
-    if constexpr (detail::ordered_lanes<I, C>) {
+    if constexpr (detail::bound_lanes<I, C, T>) {
         using V = std::iter_value_t<I>;
-        if constexpr (detail::ordered_key<V, T>) {
-            V same;
-            if (detail::use_lanes(first, last, 8) && last - first <= detail::bounds_end<V> && (std::same_as<V, T> || detail::exact_key(key, same))) {
-                if constexpr (std::same_as<V, T>) same = key;
-                const auto [lo, hi] = detail::bounds<detail::sorting::sorts_down<C, V>>(std::to_address(first), static_cast<std::size_t>(last - first), same);
-                return {first + static_cast<std::iter_difference_t<I>>(lo), first + static_cast<std::iter_difference_t<I>>(hi)};
-            }
+        V same;
+        if (detail::use_lanes(first, last, 8) && last - first <= detail::bounds_end<V> && (std::same_as<V, T> || detail::exact_key(key, same))) {
+            if constexpr (std::same_as<V, T>) same = key;
+            const auto [lo, hi] = detail::bounds<detail::sorting::sorts_down<C, V>>(std::to_address(first), static_cast<std::size_t>(last - first), same);
+            return {first + static_cast<std::iter_difference_t<I>>(lo), first + static_cast<std::iter_difference_t<I>>(hi)};
         }
     }
 #endif
@@ -319,7 +316,7 @@ constexpr std::pair<I, I> equal_range(I first, I last, const T& key, C comp = {}
     return std::equal_range(first, last, key, comp);
 #else
 #if VIBES_AVX512
-    if constexpr (detail::ordered_lanes<I, C> && detail::ordered_key<std::iter_value_t<I>, T>) {
+    if constexpr (detail::bound_lanes<I, C, T>) {
         using V = std::iter_value_t<I>;
         V same;
         if (detail::use_lanes(first, last, detail::bounds_start) && (std::same_as<V, T> || detail::exact_key(key, same))) {

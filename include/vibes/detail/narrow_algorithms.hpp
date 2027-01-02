@@ -553,27 +553,7 @@ template<bool Down, class T>
 
 // ---- Binary search ----
 
-// Beyond this size a search waits for memory. With branches, the processor guesses and
-// starts to load what it needs next, which then beats doing without them.
-template<class T>
-constexpr bool use_bound(std::ptrdiff_t n) { return static_cast<std::size_t>(n) <= (std::size_t{1} << 18) / sizeof(T); }
-
-// How many of the vector at a are before the key, when the elements are in order. Stated
-// without equality for floats, so that a NaN key gives the answer std gives.
-template<bool Upper, bool Down, class T>
-std::size_t count_before(const T* a, T key) noexcept {
-    using order = narrow::before<T, Upper, !Down>;
-    const auto v = narrow::comparable<T>(narrow::load(a)), k = narrow::comparable<T>(narrow::splat(key));
-    std::uint32_t mask;
-    if constexpr (std::is_floating_point_v<T> && Upper) mask = ~narrow::bytes_of(Down ? narrow::below<T>(v, k) : narrow::below<T>(k, v));
-    else mask = order::inverts ? ~narrow::bytes_of(order::test(v, k)) : narrow::bytes_of(order::test(v, k));
-    return static_cast<std::size_t>(std::popcount(mask)) / sizeof(T);
-}
-
-// Up to so many elements every one is compared. So no load waits for a comparison, no branch
-// depends on the key, and a search in a few cache lines loads them all at once. Looking for both
-// bounds takes twice the comparisons, so there std's branches are ahead earlier.
-inline constexpr std::size_t bound_end = 64;
+// For short equal_range calls, compare every element with both bounds at once.
 template<class T>
 inline constexpr std::ptrdiff_t bounds_end = sizeof(T) >= 4 ? 8 * narrow::width<T> : 0;
 
@@ -586,11 +566,18 @@ reg minus(reg a, reg b) noexcept {
 }
 // Minus the sum of test(v) over all elements of 4 or 8 bytes, at least one vector.
 template<class T, class Test>
-std::size_t count_short(const T* a, std::size_t size, Test test) noexcept {
+inline std::size_t count_short(const T* a, std::size_t size, Test test) noexcept {
     constexpr std::size_t w = width<T>;
     reg total = _mm256_setzero_si256();
     std::size_t i = 0;
-    for (; size - i >= w; i += w) total = minus<T>(total, test(comparable<T>(load(a + i))));
+    // With i + w GCC compares against constants and spills less.
+    // Clang unrolls that form eight ways, hurting short cold searches.
+#if defined(__clang__)
+    for (; size - i >= w; i += w)
+#else
+    for (; i + w <= size; i += w)
+#endif
+        total = minus<T>(total, test(comparable<T>(load(a + i))));
     if (i != size) {
         // The last vector overlaps the one before. Only its new lanes count.
         alignas(32) static constexpr auto fresh = [] {
@@ -608,32 +595,113 @@ std::size_t count_short(const T* a, std::size_t size, Test test) noexcept {
 
 } // namespace narrow
 
-// Halve down to one register, then count.
+// Two overlapping registers finish a long search. Below one register,
+// scalar loads can forward from individual stores.
 template<bool Upper, bool Down, class T>
-std::size_t bound(const T* a, std::size_t size, T key) noexcept {
+inline std::size_t bound(const T* a, std::size_t n, T key) noexcept {
     constexpr std::size_t w = narrow::width<T>;
     const auto before = [key](T x) {
-        std::size_t yes = Upper ? !(Down ? x < key : key < x) : (Down ? key < x : x < key);
-#if defined(__GNUC__)
-        asm("" : "+r"(yes)); // Or it may become a branch.
-#endif
-        return yes;
+        return Upper ? !(Down ? x < key : key < x) : (Down ? key < x : x < key);
     };
-    if (sizeof(T) >= 4 && size >= (sizeof(T) == 8 ? w : 2 * w + 1) && size <= bound_end) {
-        const auto k = narrow::comparable<T>(narrow::splat(key));
-        const auto count = narrow::count_short(a, size, [k](narrow::reg v) { return Down == Upper ? narrow::below<T>(v, k) : narrow::below<T>(k, v); });
-        return Upper ? size - count : count;
-    }
-    std::size_t lo = 0, n = size;
-    for (const std::size_t enough = size < w ? 1 : w; n > enough;) {
-        const std::size_t half = n / 2;
-        lo += half & (std::size_t{0} - before(a[lo + half - 1]));
+    const T* p = a;
+    const auto halve = [&] {
+        const auto half = n / 2;
+        const T* mid = p + half;
+        // Both addresses are ready before the load. A conditional move
+        // puts the next load closer than masking and adding an offset.
+#if defined(__clang__)
+        p = __builtin_unpredictable(before(mid[-1])) ? mid : p;
+#else
+        p = before(mid[-1]) ? mid : p;
+#endif
         n -= half;
+    };
+#if !defined(__clang__)
+    // At -O2 GCC broadcasts the key even here if the count comes first.
+    // Halving three elements makes it branch on the value.
+    if (n < w) {
+        if (n < 2) return n && before(*p);
+        while (n > 3) halve();
+        // At two elements the last load repeats p[1].
+        return (p - a) + before(p[0]) + before(p[1]) + (n - 2) * before(p[n - 1]);
     }
-    if (size < w) return n ? lo + before(a[lo]) : 0;
-    // Everything ahead of lo is before the key, so it may be counted again.
-    const std::size_t from = std::min(lo, size - w);
-    return from + count_before<Upper, Down>(a + from, key);
+#endif
+
+    const auto k = narrow::comparable<T>(narrow::splat(key));
+    const auto test = [k](narrow::reg v) {
+        return Down == Upper ? narrow::below<T>(v, k) : narrow::below<T>(k, v);
+    };
+
+    // Let all the loads start together, even on a cold array. Testing this
+    // before n < w keeps Clang from unrolling the count four ways.
+    if (sizeof(T) >= 4 && n > 2 * w && n <= 64) {
+        const auto count = narrow::count_short(a, n, test);
+        return Upper ? n - count : count;
+    }
+
+    // A predicted branch can start a distant load early.
+    const auto probe = [&](std::size_t half) {
+        const T* mid = p + half;
+        if (before(mid[-1])) {
+            p = mid;
+            n -= half;
+        } else n = half;
+    };
+    constexpr auto cutoff = (std::size_t{1} << 18) / sizeof(T);
+#if defined(__clang__)
+    if (n < w) {
+        if (!n) return 0;
+        while (n > 2) halve();
+        // Both loads are in range even at n == 1. Count the duplicate once.
+        const auto last = n - 1;
+        return (p - a) + before(*p) + last * before(p[last]);
+    }
+    // Clang turns an integer probe into several conditional moves. The
+    // halving loop needs only one. Peeling the first floating-point probe
+    // makes Clang move the search out of the caller.
+    if (std::floating_point<T> && n > cutoff) {
+        auto half = n / 2 - n / 64;
+        while (n > 2 * w) {
+            probe(half);
+            half = n / 2;
+        }
+    }
+#else
+    if (n <= cutoff) {
+        // Cover two levels with three independent loads. Only branch
+        // on the last quarter. It also gets the remainder of n / 4.
+        while (n > 8 * w) {
+            const auto part = n / 4;
+            const auto lo = p + part, mid = lo + part, hi = mid + part;
+            if (before(hi[-1])) {
+                p = hi;
+                n -= 3 * part;
+            } else {
+                const auto left = before(lo[-1]) ? lo : p;
+                p = before(mid[-1]) ? mid : left;
+                n = part;
+            }
+        }
+    } else {
+        // Spread the probes across cache sets. On GCC, leaving just
+        // the halves in the loop helps repeated searches.
+        probe(n / 2 - n / 64);
+        while (n > 2 * w) probe(n / 2);
+    }
+#endif
+    while (n > 2 * w) halve();
+
+    // Every split leaves at least w elements. The last two vectors fit in
+    // 64 bits even for bytes. Overlapping lanes set the same bit.
+    // Count the complement so upper_bound returns the end for a NaN key.
+    const auto bits = [test](const T* at) {
+        return narrow::lanes_of<T>(test(narrow::comparable<T>(narrow::load(at))));
+    };
+    const auto shift = n - w;
+    std::uint64_t mask = bits(p);
+    if (shift) mask |= std::uint64_t{bits(p + shift)} << shift;
+    const auto count = std::popcount(mask);
+    return (p - a) + (Upper ? n - count : count);
 }
 
 // Both bounds, in ranges of at least one vector and up to 65535 elements.

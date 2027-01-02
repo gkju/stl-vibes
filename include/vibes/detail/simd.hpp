@@ -115,8 +115,6 @@ inline constexpr std::ptrdiff_t extremes_start = 24;
 template<class T>
 inline constexpr std::ptrdiff_t both_extremes_start = 8;
 inline constexpr std::ptrdiff_t bounds_start = 4; // equal_range
-template<class T>
-constexpr bool use_bound(std::ptrdiff_t) { return true; } // For the other binary searches.
 // The filters, by whether they work in place or copy, and what they ask of the elements:
 // a known comparison, any predicate, or whether they equal the one ahead.
 enum class filter { known, known_copy, any, any_copy, unique, unique_copy };

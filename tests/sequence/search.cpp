@@ -5,6 +5,9 @@
 #include <array>
 #include <cstdint>
 #include <forward_list>
+#include <functional>
+#include <iterator>
+#include <limits>
 #include <list>
 #include <numeric>
 #include <random>
@@ -94,19 +97,78 @@ void equal_runs(Compare comp) {
     std::mt19937 rng(77);
     for (int trial = 0; trial < 3000; ++trial) {
         std::vector<T> v;
-        const std::size_t n = rng() % (trial % 4 ? 90 : 1500);
+        // Include a range just over 256 KiB for each element type.
+        const std::size_t n = trial == 0 ? (1 << 18) / sizeof(T) + 1 : rng() % (trial % 4 ? 90 : 1500);
         for (int x = 1; v.size() < n; ++x) v.insert(v.end(), rng() % (trial % 3 ? 9 : 400), static_cast<T>(x % 120));
         if (std::floating_point<T> && trial % 5 == 0) v.insert(v.end(), rng() % 40, T(0)), v.insert(v.end(), rng() % 40, -T(0));
         std::sort(v.begin(), v.end(), comp);
         for (int i = 0; i < 12; ++i) {
             const T key = v.empty() || i < 2 ? static_cast<T>(i * 121) : v[rng() % v.size()];
-            CHECK(vibes::equal_range(v.begin(), v.end(), key, comp) == std::equal_range(v.begin(), v.end(), key, comp));
+            const auto expected = std::equal_range(v.begin(), v.end(), key, comp);
+            CHECK(vibes::lower_bound(v.begin(), v.end(), key, comp) == expected.first);
+            CHECK(vibes::upper_bound(v.begin(), v.end(), key, comp) == expected.second);
+            CHECK(vibes::equal_range(v.begin(), v.end(), key, comp) == expected);
             CHECK(vibes::equal_range(v.begin(), v.end(), static_cast<int>(key), comp) == std::equal_range(v.begin(), v.end(), static_cast<int>(key), comp));
         }
         if constexpr (std::floating_point<T>) {
             const T nan = std::numeric_limits<T>::quiet_NaN();
+            CHECK(vibes::lower_bound(v.begin(), v.end(), nan, comp) == v.begin());
+            CHECK(vibes::upper_bound(v.begin(), v.end(), nan, comp) == v.end());
             CHECK(vibes::equal_range(v.begin(), v.end(), nan, comp) == std::equal_range(v.begin(), v.end(), nan, comp));
+
+            // A run of NaNs in place of equal values preserves both partitions.
+            if (!v.empty()) {
+                const T key = v[v.size() / 2];
+                const auto [lo, hi] = std::equal_range(v.begin(), v.end(), key, comp);
+                std::fill(lo, hi, nan);
+                CHECK(vibes::lower_bound(v.begin(), v.end(), key, comp) == lo);
+                CHECK(vibes::upper_bound(v.begin(), v.end(), key, comp) == hi);
+            }
         }
+    }
+}
+
+// Every possible split, including a partial last vector and lengths on
+// either side of the change in strategy at 256 KiB.
+template<class T>
+void long_bounds() {
+    constexpr int limit = (1 << 18) / sizeof(T);
+    for (int n : {65, 127, 128, 129, 1001, limit - 1, limit, limit + 1, limit + 2, 2 * limit - 3}) {
+        std::vector<T> v(n);
+        std::iota(v.begin(), v.end(), std::numeric_limits<T>::max() - n);
+        CHECK(vibes::ranges::upper_bound(v, T{0}) == v.begin());
+        CHECK(vibes::ranges::lower_bound(v, std::numeric_limits<T>::max()) == v.end());
+        for (int i = 0; i < n; ++i) {
+            const auto key = v[i];
+            CHECK(vibes::ranges::lower_bound(v, key) == v.begin() + i);
+            CHECK(vibes::ranges::upper_bound(v, key) == v.begin() + i + 1);
+        }
+
+        // Only the partition at the key matters. Each side can be unsorted.
+        const int split = n / 3;
+        for (int i = 0; i < n; ++i) v[i] = (i < split ? 0 : 3) + i % 2;
+        CHECK(vibes::ranges::lower_bound(v, T{2}) == v.begin() + split);
+        CHECK(vibes::ranges::upper_bound(v, T{2}) == v.begin() + split);
+    }
+}
+
+void mixed_bounds() {
+    for (int n : {65, 4097, 32767, 65535, 65536, 65537}) {
+        std::vector<std::uint32_t> v(n);
+        for (int i = 0; i < n; ++i) v[i] = 0x7fff'ffffu + i / 7;
+        const auto check = [&](auto comp) {
+            for (auto key : std::array<std::int64_t, 5>{-1, 0x7fff'ffff, 0x8000'0000, v[n / 2], 0x1'0000'0000}) {
+                CHECK(vibes::ranges::lower_bound(v, key, comp) == std::ranges::lower_bound(v, key, comp));
+                CHECK(vibes::ranges::upper_bound(v, key, comp) == std::ranges::upper_bound(v, key, comp));
+            }
+        };
+        check(std::ranges::less{});
+        check(std::less<>{});
+        check(std::less<std::uint32_t>{});
+        std::reverse(v.begin(), v.end());
+        check(std::ranges::greater{});
+        check(std::greater<>{});
+        check(std::greater<std::uint32_t>{});
     }
 }
 
@@ -127,8 +189,34 @@ void check_strings() {
     }
 }
 
+// iterator_traits has a value_type, but the two aliases disagree for
+// indirectly_readable_traits. Classic binary searches still accept it.
+struct legacy_iterator {
+    using iterator_category = std::forward_iterator_tag;
+    using value_type = int;
+    using element_type = void;
+    using difference_type = std::ptrdiff_t;
+    using pointer = int*;
+    using reference = int&;
+
+    int* p{};
+    int& operator*() const { return *p; }
+    int* operator->() const { return p; }
+    legacy_iterator& operator++() { ++p; return *this; }
+    legacy_iterator operator++(int) { auto old = *this; ++p; return old; }
+    bool operator==(const legacy_iterator&) const = default;
+};
+
 int main() {
+    int a[]{0, 3, 3, 5};
+    legacy_iterator first{a}, last{a + 4};
+    CHECK(vibes::lower_bound(first, last, 3).p == a + 1);
+    CHECK(vibes::upper_bound(first, last, 3).p == a + 3);
+    CHECK(vibes::equal_range(first, last, 3) == std::equal_range(first, last, 3));
     check_strings();
+    long_bounds<std::uint32_t>();
+    long_bounds<std::uint64_t>();
+    mixed_bounds();
     equal_runs<std::uint8_t>(std::less<>{});
     equal_runs<std::int16_t>(std::greater<>{});
     equal_runs<std::uint32_t>(std::less<>{});

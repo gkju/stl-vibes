@@ -41,11 +41,21 @@ What the word "faster" never covers here: energy, compile time, code size (see [
 
 Raw recordings were removed from the repository to keep it small. They are in its history, at commit [51b3846](https://github.com/gkju/stl-vibes/tree/51b3846dc2fb62a2a790eceafc8dd12c90e2800a465f426d669ffce9d523623c/bench).
 
+## AVX2 bounds in mold
+
+On a Ryzen 9 5950X under WSL2, GCC 15.2, `-O3 -march=x86-64-v3`, mold 2.40.4 linked itself on one thread with debug information. With our search and containers it went from 0.972× to 1.051× the speed of `std` (median of 16 paired rounds). The old build lost all 16. The new one won all 16 with byte-identical output.
+
+All 20.7 million calls to `upper_bound` were below the old cutoff at 256 KiB. In 99.7% of calls the array was the same as in the previous one. Returning the index alone made our old loop look faster than `std`. Using it to fetch a pointer and read the fragment made it slower. Choosing between ready addresses and probing the quarter points together shortened the wait.
+
+[The trace, counters and timings](bounds.md) also show losses. Of 8,568 cases per compiler, 598 on GCC and 151 on Clang repeatedly lost to `std`. Against the old code the counts were 13 and four. Nine repeatedly lost to `std` where the old median had tied or won. All nine used fixed or rising keys with cold probes timed individually. A predictable branch can start a load several levels ahead. [Time both throughput and latency](../bench/sequence/README.md#binary-searches-followed-by-a-load).
+
+Check the callers too. With Clang 21.1.8 on the same machine and flags, `ranges::binary_search` on 64 unsigned 64-bit numbers with one fixed key took 8.79 ns. With 64-byte loop and function alignment the old code took 6.87 ns and `std` 5.77. With default alignment the old code took 8.25 ns and `std` 5.88 (four link orders, seven rounds each). The compiler added an address calculation to the count loop in `lower_bound`. At 64 elements this loop runs 16 times.
+
 ## Traps that gave us wrong results
 
 **Inputs**
 - **Keys from a formula,** such as `i * constant % n`, are evenly spaced. The branch predictor learns `std`'s binary search and `std` looks up to twice as fast. Use a random generator or splitmix. `bench/ordered/tiny.cpp` and `small.cpp` still have such keys.
-- **The same inputs again and again** are learned too, up to several thousand. Time repeating and fresh inputs in separate rows. Real programs have both.
+- **The same inputs again and again** are learned too, up to several thousand. Even flushing the arrays leaves the branch predictor trained. On a 5950X with GCC 15.2, `-O3 -march=x86-64-v3`, search 670 copies of 50,000 unsigned 32-bit numbers for random signed 64-bit keys with `std::ranges::upper_bound`. Flush each copy between passes. From the first to the eighth pass the time fell from 349 to 106 ns per call (five runs), missed branches from 8.82 to 1.98 (three separate runs). [Shuffling the queries](../bench/sequence/README.md#binary-searches-followed-by-a-load) before each pass gave 348 and 338 ns, 8.80 and 7.56 misses. Time deliberate repetitions separately.
 - **Elements written just before the call** make wide loads wait about 5 ns. Every benchmark of short calls needs a row for that.
 - **Exact powers of two** as sizes or distances make cache lines collide. Sorts of few different keys depend on which keys they are, so take many arrays.
 - **One size only** lets the predictor learn it. Mixed sizes can turn a gain into a loss.
@@ -61,6 +71,8 @@ Raw recordings were removed from the repository to keep it small. They are in it
 **Machine**
 - **glibc cleans up late.** Memory freed by one container makes the next one slow. Call `free(malloc(65536))` before each timing, or use one process for each version. Below its trim threshold it also returns the top of the heap to Linux again and again.
 - **The first round pays for fresh memory.** With one or two rounds of `bench/levels`, `set<int>` of 4 elements seemed to grow at 0.65 of `std`'s speed. With three it is 1.7 times as fast.
+- **Warm up whole programs too.** The first mold link in a batch could take an extra 0.5 to 1 s in the kernel, more than the change under test. Discard two warm-ups per batch and run every version in each position.
+- **Check how cold you made the array.** On the 5950X, reading 96 MiB before a batch still gave two copies of the same search code 56 and 69 ns per call (Clang 21, AVX2, one key, 7,000 shuffled arrays of 24 unsigned 64-bit numbers, a fence after each call, seven rounds). Flush the lines explicitly for short arrays and run a duplicate as a control.
 - **Several programs at once** flatter us: by 1.2% on average with six, and one program by far more. Up to three were fine if `std` alone took the same time.
 - **Two core groups:** the 9950X3D has 96 and 32 MB of L3. Which one a virtual machine gets can only be found by timing random reads.
 - **The clock drifts** by up to 30% in the cloud. Run versions in turns and take the median of ratios. The minimum rewards one lucky moment.
@@ -72,6 +84,7 @@ So that nobody tries them again without a new reason. Level B or C unless noted.
 
 | Idea | Why not |
 | --- | --- |
+| Remember a recent array address to choose between branches and conditional moves | Loses on several warm arrays in rotation. On the 5950X, GCC 15.2, AVX2, random `upper_bound` in 1,024 shuffled arrays of 128 unsigned 32-bit numbers, 17.48 ns vs 11.86 before the change |
 | Masking unused places of a node instead of filling them with the largest key | GCC lookups up to 30% slower |
 | Joining the two compare results of a node with KUNPCK | 20 to 37% slower |
 | A static top over the leaves, separate code for each height, leaves of 128 keys and more | No gain, or lookups 30 to 100% slower in the cache |
