@@ -570,7 +570,14 @@ std::size_t count_short(const T* a, std::size_t size, Test test) noexcept {
     constexpr std::size_t w = width<T>;
     reg total = _mm256_setzero_si256();
     std::size_t i = 0;
-    for (; size - i >= w; i += w) total = minus<T>(total, test(comparable<T>(load(a + i))));
+    // With i + w GCC compares against constants and spills less.
+    // Clang unrolls that form eight ways, hurting short cold searches.
+#if defined(__clang__)
+    for (; size - i >= w; i += w)
+#else
+    for (; i + w <= size; i += w)
+#endif
+        total = minus<T>(total, test(comparable<T>(load(a + i))));
     if (i != size) {
         // The last vector overlaps the one before. Only its new lanes count.
         alignas(32) static constexpr auto fresh = [] {
