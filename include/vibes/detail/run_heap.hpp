@@ -447,7 +447,9 @@ class run_heap {
             if (!(c <= limit_)) return false;
         }
         if (front_ < few) return insert_few(c);
-        if (Tuning::prepends && c <= first()) {
+        // The unused lanes at the front compare equal to a zero key. Vector
+        // insertion would keep their padding in place of the new payload.
+        if (Tuning::prepends ? c <= first() : std::same_as<C, keyed> && c <= C{}) {
             ++front_;
             L::set(front_end()[-1 - static_cast<std::ptrdiff_t>((front_ - 1) / w)], (0 - std::size_t(front_)) % w, c);
             return true;
