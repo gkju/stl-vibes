@@ -89,7 +89,8 @@ template<finish End, class T, class K, class Search>
 
 template<class T, class K = T>
 void measure(size_t n, int rounds, const char* type, std::string_view mode, const char* order) {
-    const auto in = make<T, K>(n, mode, order);
+    auto in = make<T, K>(n, mode, order);
+    std::mt19937_64 random(n + 1);
     auto time = [&](auto& search) {
         if (flushed(mode)) {
             for (size_t i = 0; i < in.values.size(); i += 64 / sizeof(T)) _mm_clflush(&in.values[i]);
@@ -106,6 +107,10 @@ void measure(size_t n, int rounds, const char* type, std::string_view mode, cons
     };
     auto row = [&](const char* op, auto& host, auto& ours) {
         for (int r = 0; r <= rounds; ++r) {
+            // A few hundred cold copies fit at large sizes. A branch
+            // predictor can learn that many random keys across rounds.
+            if (flushed(mode) && std::string_view(order) == "random")
+                std::shuffle(in.queries.begin(), in.queries.end(), random);
             auto a = r % 2 ? time(host) : time(ours);
             auto b = r % 2 ? time(ours) : time(host);
             if (a.first != b.first) std::abort();
