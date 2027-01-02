@@ -123,8 +123,9 @@ void drains() {
             s.erase(it);
             if (--expected % 512 == 0) check_tree(s);
         }
-        s.insert(5);
-        CHECK(*s.begin() == 5 && s.size() == 1);
+        const auto [it, inserted] = s.insert(5);
+        CHECK(inserted && s.size() == 1);
+        CHECK(it == s.begin() && it != s.end() && *it == 5);
     }
 }
 

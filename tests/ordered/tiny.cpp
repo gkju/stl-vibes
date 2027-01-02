@@ -116,8 +116,10 @@ void sizes() {
             CHECK(s.contains(k) == (m.count(k) != 0));
             const auto lo = m.lower_bound(k), hi = m.upper_bound(k);
             const auto same_place = [&](auto found, auto model) {
-                if constexpr (requires { s.end(); }) CHECK(model == m.end() ? found == s.end() : *found == *model);
-                else CHECK(model == m.end() ? !found : *found == *model);
+                const bool hit = model != m.end();
+                if constexpr (requires { s.end(); }) CHECK((found != s.end()) == hit);
+                else CHECK(static_cast<bool>(found) == hit);
+                if (hit) CHECK(*found == *model);
             };
             same_place(s.find(k), m.find(k));
             same_place(s.lower_bound(k), lo);
