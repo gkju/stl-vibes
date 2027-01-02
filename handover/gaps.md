@@ -25,10 +25,10 @@ What was never profiled or looked at closely, which containers are bloated, and 
 | Searches (`lower_bound`, `find`, `mismatch`) | Yes, AVX-512 | Few | Yes | Outside the cache 1.15 to 1.35 times `std` (M). `mismatch` and `equal` of 8-byte numbers there 3 to 10 ns behind, cause unknown (M) |
 | Filters, `partition` | Yes, AVX-512 | Few | Yes | 8 to 24 elements up to 2.7 ns behind on inputs that the CPU has seen (M) |
 | `numeric`, `rotate`, shifts, `replace`, `reverse` | No | No | Yes | Unknown. Compilers do well on many of them |
-| **All AVX2 and SSE4.2 code** | `contains` of 64-bit keys in `set` and `map` (PR 131) | The same | Zen 5 and a Xeon, never a processor without AVX-512 | **Probably the most** (G). `find`, bounds and the `fast*` types still look at 8 of 31 places at once with 64-bit keys (R) |
+| **All AVX2 and SSE4.2 code** | `contains` of 64-bit keys in `set` and `map` (PR 131), [AVX2 bounds in mold](results.md#avx2-bounds-in-mold) | The same | Zen 5 and a Xeon, also Zen 3 for the bounds | On cold arrays with predictable keys, GCC can start loads early in `std` (M). In trees, `find`, bounds and the `fast*` types still look at 8 of 31 places at once with 64-bit keys (R) |
 | Switching tool, checker | – | – | – | Large projects take long. Not profiled |
 
-Never looked at for speed at all: `-O2` builds, GCC before 14, MSVC, ARM, any Intel laptop, programs with many threads, latency of single slow operations (except growing), and behaviour after hours of random changes (fragmented heaps).
+GCC before 14, MSVC, ARM, Intel laptops, programs with many threads and behaviour after hours of random changes (fragmented heaps) have no measurements here. Of `-O2` builds only AVX2 binary searches were timed. The measurements of single slow operations cover container growth and cold binary searches.
 
 ## Code size
 

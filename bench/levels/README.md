@@ -24,7 +24,7 @@ With AVX2:
 | `copy_if`, `remove_copy_if`, `remove_copy` | Any predicate, from 24 elements of 4 bytes and 1000 of 8. The known predicates and `remove_copy` from 16 of 4 bytes |
 | `unique_copy` | Elements of 4 bytes, from 16 |
 | `partition` | Any predicate, from 16 elements of 4 bytes and 64 of 8 |
-| `lower_bound`, `upper_bound`, `binary_search` | Integers and floating point, up to 256 KB. Larger ranges go to `std`, whose guesses load memory early |
+| `lower_bound`, `upper_bound`, `binary_search` | Integers and floating point. Larger ranges also use the vector finish. See [warm and cold searches](../sequence/README.md#binary-searches-followed-by-a-load) |
 | `equal_range` | 8 to 64 elements of 4 bytes, 8 to 32 of 8 bytes |
 | `sort`, `nth_element` | Integers and floating point of 4 and 8 bytes |
 

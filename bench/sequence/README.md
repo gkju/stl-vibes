@@ -122,7 +122,7 @@ The cold copies together take about 128 MiB at most, with at least one full arra
 
 A program that stores a few elements one by one and calls an algorithm at once makes a wide load wait until all of those stores are done, about 5 ns. A plain loop reads each element from its own store. So most calls use vector code only from the size at which the plain loop takes about as long. Filters with their own predicate, `minmax_element` and `lower_bound` start earlier, because random values cost the plain loop more in wrong guesses than the wait costs.
 
-**The sizes were read from a Ryzen 9950X3D (Zen 5) and a cloud Xeon (Ice Lake).** Nobody has measured them on laptop processors. They change the speed only, never an answer. [written.cpp](written.cpp) measures them again:
+**The sizes were read from a Ryzen 9950X3D (Zen 5) and a cloud Xeon (Ice Lake).** The AVX2 binary searches were also measured on a Ryzen 9 5950X (Zen 3). Nobody has measured them on laptop processors. They change the speed only, never an answer. [written.cpp](written.cpp) measures them again:
 
 ```sh
 g++ -std=c++20 -O3 -march=native -falign-loops=64 -Iinclude -o written bench/sequence/written.cpp
@@ -134,6 +134,8 @@ flock /tmp/stl-vibes-bench.lock taskset -c 8 ./written ,unique,remove_none, 8,12
 3. Take the size from which the four together gain and the first two lose little.
 
 Without aligned loops single rows move by several nanoseconds with the place of a loop alone.
+
+The AVX2 bounds start using vectors at 32 bytes. Watch that size with repeated inputs. On the 5950X, GCC 15.2, `-O3 -march=x86-64-v3`, 64-byte function and loop alignment, `lower_bound` on four unsigned 64-bit numbers took 8.54 ns with the stores against 3.42 ns for `std` and 9.86 ns at `df64cbc`. This was a build of `written.cpp` with just the two bounds, 512 arrays repeated 30 times, best of eight (`again`). [Results with and without dependent reads](../../handover/bounds.md).
 
 ## Reproduce
 

@@ -41,11 +41,11 @@ Chosen by fixed rules, not by how much they would gain ([rules and scripts](http
 
 **Established software from solvers, geometry, build tools and science.** 22 were picked and 19 profiled. The study was ended early. PCL, Qbs and SFCGAL were never profiled. "STL" counts sets, maps, sorts, heaps and searches with all they call. `vector` and `string` don't count. The [full report](https://github.com/gkju/stl-vibes/blob/5808310a38a8f22a1dabf930e72b011d042234fc1054bc7967845c5bb9c783b1/bench/blind/FIELDS-REPORT.md) has the intervals, the hot calls and the commands. All profiles are beside it in `fields-hot.csv`.
 
-Speed is `std`'s time over ours with the types that keep all guarantees, on Zen 5 / with `x86-64-v3`. "We change" is the STL time in calls that the switching tool replaced at 654f349. What to try is untested everywhere.
+Speed is `std`'s time over ours with the types that keep all guarantees, on Zen 5 / with `x86-64-v3`. "We change" is the STL time in calls that the switching tool replaced at 654f349. The speed column keeps the original measurements.
 
 | Project | STL | We change | Where | Speed | To do |
 | --- | --: | --: | --- | --- | --- |
-| mold 2.40.4 | 33% | 0.1% | One `std::ranges::upper_bound` of a signed 64-bit key in unsigned 32-bit numbers | 1.01 / 1.00 | **Cheapest next step:** with PR 122 our search and the tool take that call. Switch again and time it |
+| mold 2.40.4 | 33% | 0.1% | One `std::ranges::upper_bound` of a signed 64-bit key in unsigned 32-bit numbers | 1.01 / 1.00 | PR 122 made the call eligible. [Retested with AVX2 on Zen 3](results.md#avx2-bounds-in-mold). Check Zen 5 and AVX-512 |
 | CVC4 1.8 | 30% | – | Hash tables 28%, in many places. `NodeManager::poolLookup` 4%, with pointers as keys | Isn't valid C++20 | Try cvc5 |
 | BamTools 2.5.3 | 30% | 3% | One `std::stable_sort` of whole records, 27% | 0.99 / 0.99 | [Sorting records](#1-sorting-records) |
 | Binaryen 120 | 26% | 26% | `IString::interned`, a hash set of texts: 9%, and 26% in one input. Maps from names and pointers | 1.08 to 1.12, 1.02 to 1.04 without one input | The `fast*` types (157 containers, build not finished) |
