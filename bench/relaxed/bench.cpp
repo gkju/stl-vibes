@@ -177,7 +177,7 @@ void operations() {
         if constexpr (has_iterators<S>) {
             const auto walk = [&] {
                 return timed([&] {
-                    long sum = 0;
+                    u64 sum = 0;
                     for (S& x : s) for (auto it = x.begin(); it != x.end(); ++it) sum += *it;
                     return sum;
                 });
@@ -187,7 +187,7 @@ void operations() {
         }
         if constexpr (requires(S x) { x.for_each([](long) {}); }) row("for_each" + end, all, [&] {
             return timed([&] {
-                long sum = 0;
+                u64 sum = 0;
                 for (S& x : s) x.for_each([&](long k) { sum += k; });
                 return sum;
             });
@@ -196,7 +196,7 @@ void operations() {
             row("walk_erase" + end, all, [&] {
                 fill();
                 return timed([&] {
-                    long sum = 0;
+                    u64 sum = 0;
                     for (S& x : s) for (auto it = x.begin(); it != x.end();) {
                         if (*it & 4) it = x.erase(it);
                         else sum += *it++;
@@ -208,14 +208,14 @@ void operations() {
         }
         if constexpr (has_order<S>) {
             const auto range = [&](S& x, long from) {
-                long sum = 0;
+                u64 sum = 0;
                 auto it = x.lower_bound(from);
                 for (int i = 0; i < 10 && it != x.end(); ++i, ++it) sum += *it;
                 return sum;
             };
             row("range10" + end, all, [&] {
                 return timed([&] {
-                    long sum = 0;
+                    u64 sum = 0;
                     for (S& x : s) for (const long k : out) sum += range(x, k);
                     return sum;
                 });
@@ -223,7 +223,7 @@ void operations() {
             row("change_range10" + end, all, [&] { // The worst for leaves that wait to be sorted.
                 fill();
                 return timed([&] {
-                    long sum = 0;
+                    u64 sum = 0;
                     for (S& x : s) for (std::size_t i = 0; i < n; ++i) {
                         x.insert(out[i]);
                         x.erase(in[i]);
