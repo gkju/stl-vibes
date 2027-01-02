@@ -216,7 +216,7 @@ class tag_groups {
 public:
     static constexpr std::size_t width = 15;
     static constexpr int shift = 4;
-    static constexpr std::size_t alignment = std::max<std::size_t>(64, alignof(Cell));
+    static constexpr std::size_t alignment = std::max<std::size_t>(alignof(tags), alignof(Cell));
 
 private:
     tags* tags_ = reinterpret_cast<tags*>(no_groups<alignment>());
@@ -544,6 +544,12 @@ class table : public Groups {
     std::size_t size_ = 0;
     std::size_t limit_ = 0; // Grow or rebuild when size_ would exceed this.
 
+    // A standard allocation already has enough alignment for the
+    // tags. Going through allocate would also store an unused origin.
+    template<class A>
+    static constexpr bool direct = std::is_same_v<A, std::allocator<typename A::value_type>> &&
+        Groups::alignment <= __STDCPP_DEFAULT_NEW_ALIGNMENT__;
+
     friend struct inspect;
 
 public:
@@ -603,7 +609,9 @@ public:
     template<class A>
     void allocate_unset(const A& alloc, std::size_t cells) {
         const std::size_t groups = groups_of(cells);
-        this->attach(hashing::allocate(alloc, Groups::bytes(groups, cells), Groups::alignment), groups);
+        const std::size_t n = Groups::bytes(groups, cells);
+        if constexpr (direct<A>) this->attach(::operator new(n), groups);
+        else this->attach(hashing::allocate(alloc, n, Groups::alignment), groups);
         mask_ = groups - 1;
         size_ = 0;
         cells_and_state_ = std::uint64_t{cells} << 2 | state();
@@ -611,7 +619,10 @@ public:
     }
     template<class A>
     void release(const A& alloc) noexcept {
-        if (allocated()) hashing::deallocate(alloc, this->base());
+        if (allocated()) {
+            if constexpr (direct<A>) ::operator delete(this->base());
+            else hashing::deallocate(alloc, this->base());
+        }
         *this = table();
     }
     // Not as a whole, because Clang would copy that in pieces that overlap. When the table is moved on, the CPU

@@ -18,6 +18,7 @@ struct inspect {
     // the probe sequence has recorded that it overflowed.
     template<class Index, class HashAt>
     static void check_index(const Index& in, HashAt hash_at) {
+        CHECK(reinterpret_cast<std::uintptr_t>(in.base()) % Index::alignment == 0);
         std::size_t n = 0;
         in.for_each([&](std::size_t pos) {
             ++n;
