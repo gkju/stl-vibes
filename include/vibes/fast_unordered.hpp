@@ -154,11 +154,20 @@ public:
 
     flat_table& operator=(const flat_table& o) {
         if (this == std::addressof(o)) return *this;
-        destroy();
-        if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) alloc_ = o.alloc_;
+        constexpr bool propagate = alloc_traits::propagate_on_container_copy_assignment::value;
+        // If a functor assignment throws the old keys might no longer be reachable.
+        constexpr bool can_reuse = inside && !always_move && std::is_nothrow_copy_assignable_v<Hash>
+            && std::is_nothrow_copy_assignable_v<Equal> && (!propagate || std::is_nothrow_copy_assignable_v<Allocator>);
+        using reuse = typename index::reuse;
+        const auto how = can_reuse && (!propagate || alloc_ == o.alloc_) ? index_.space_for(o.index_) : reuse::none;
+        if (how == reuse::none) destroy();
+        if constexpr (propagate) alloc_ = o.alloc_;
         hash_ = o.hash_;
         equal_ = o.equal_;
-        copy_elements(o);
+        if (how != reuse::none) {
+            changes_.moved();
+            index_.copy_over(o.index_, how);
+        } else copy_elements(o);
         return *this;
     }
     flat_table& operator=(flat_table&& o) noexcept(alloc_traits::is_always_equal::value && std::is_nothrow_move_assignable_v<Hash> &&
@@ -582,7 +591,7 @@ private:
         if constexpr (!inside) store_.release(alloc_);
         changes_.moved();
     }
-    // Into a table without memory. Every element keeps its place, so nothing is hashed.
+    // Into an empty table. Every element keeps its place, so nothing is hashed.
     template<bool Move = false>
     void copy_elements(const flat_table& o) {
         if (o.empty()) return;

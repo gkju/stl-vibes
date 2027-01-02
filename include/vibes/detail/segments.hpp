@@ -4,6 +4,7 @@
 #include "hash_table.hpp"
 
 #include <limits>
+#include <memory>
 #include <stdexcept>
 
 // The hash table under the fast unordered containers.
@@ -258,6 +259,15 @@ private:
     template<class A>
     static void drop(const A& alloc, std::byte* s) noexcept { hashing::deallocate(alloc, s - 64); }
     template<class A>
+    [[gnu::noinline]] void release_directory(const A& alloc, std::byte** dir, std::size_t slots) const noexcept {
+        for (std::size_t i = 0; i < slots;) {
+            auto* const s = dir[i];
+            i += span(s);
+            drop(alloc, s);
+        }
+        hashing::deallocate(alloc, dir);
+    }
+    template<class A>
     static std::byte** create_directory(const A& alloc, unsigned depth) {
         return static_cast<std::byte**>(hashing::allocate(alloc, sizeof(std::byte*) << depth, alignof(std::byte*)));
     }
@@ -502,8 +512,8 @@ public:
 
     template<class A>
     void release(const A& alloc) noexcept {
-        if (allocated()) each_segment([&](std::byte* s) { drop(alloc, s); });
-        if (dir_) hashing::deallocate(alloc, dir_);
+        if (dir_) [[unlikely]] release_directory(alloc, dir_, std::size_t{1} << depth_);
+        else if (allocated()) drop(alloc, one_);
         *this = segments();
     }
     void forget_all() noexcept { // Every cell is free again. The memory stays.
@@ -514,56 +524,54 @@ public:
         });
         size_ = 0;
     }
-    // Into an empty table without memory. Every cell keeps its place. If Move, what is in the cells of o is
-    // moved, and still has to be destroyed.
+    enum class reuse { none, prefix, whole };
+
+    reuse space_for(const segments& o) const noexcept {
+        if (!o.size_ || mask_ != o.mask_ || depth_ != o.depth_) return reuse::none;
+        if (!depth_) {
+            if (mask_) return reuse::whole;
+            // A lone group may be short. Equal occupied prefixes fit even
+            // when the groups have different amounts of room left.
+            const unsigned used = Line::used(one_);
+            if (used == Line::used(o.one_) && std::has_single_bit(used + 1))
+                return reuse::prefix;
+            return head(one_).limit == head(o.one_).limit ? reuse::whole : reuse::none;
+        }
+        // Each segment must cover the same run of directory slots.
+        for (std::size_t i = 0; i < std::size_t{1} << depth_; i += span(dir_[i]))
+            if (head(dir_[i]).depth != head(o.dir_[i]).depth) return reuse::none;
+        return reuse::whole;
+    }
+    void copy_over(const segments& o, reuse how) {
+        if (how == reuse::prefix) {
+            if constexpr (copies_bytes) std::memcpy(one_, o.one_, bytes(1, size_));
+            else copy_prefix(o);
+            return;
+        }
+        each_pair(o, [&](std::byte* to, std::byte* from) {
+            if constexpr (cell_bytes && !std::is_trivially_destructible_v<cell>)
+                each_in(to, [](spot at, std::size_t) { std::destroy_at(cell_at(at)); });
+            head(to).size = head(from).size;
+            copy_lines(to, from, bytes(mask_ + 1, head(from).limit));
+        });
+        copy_cells<false>(o);
+    }
+    // Into an empty table without memory. A moved cell in o must still be destroyed.
     template<bool Move, class A>
     void copy_all(const A& alloc, const segments& o) {
         if (!o.size_) return;
-        segments fresh;
-        const owner<A> guard{fresh, alloc};
         const std::size_t groups = o.mask_ + 1;
         if (!o.depth_) {
-            fresh.one_ = copy_segment(alloc, o.one_, groups);
-        } else {
-            lender<A> l{alloc};
-            l.dir = create_directory(alloc, o.depth_);
-            std::size_t i = 0;
-            VIBES_TRY {
-                while (i < std::size_t{1} << o.depth_) {
-                    std::byte* const s = copy_segment(alloc, o.dir_[i], groups);
-                    for (std::size_t n = o.span(s); n; --n) l.dir[i++] = s;
-                }
-            } VIBES_CATCH(...) {
-                for (std::size_t j = 0; j < i;) {
-                    std::byte* const s = l.dir[j];
-                    j += o.span(s);
-                    drop(alloc, s);
-                }
-                VIBES_THROW_AGAIN;
-            }
-            fresh.dir_ = std::exchange(l.dir, nullptr);
-            fresh.one_ = fresh.dir_[0];
+            one_ = copy_segment(alloc, o.one_, groups);
+        } else copy_directory(alloc, o, groups);
+        mask_ = o.mask_;
+        set_depth(o.depth_);
+        VIBES_TRY {
+            copy_cells<Move>(o);
+        } VIBES_CATCH(...) {
+            release(alloc);
+            VIBES_THROW_AGAIN;
         }
-        fresh.mask_ = o.mask_;
-        fresh.set_depth(o.depth_);
-        if constexpr (!copies_bytes) {
-            // The lines are there already, but no cell is in use yet.
-            std::size_t done = 0;
-            VIBES_TRY {
-                o.for_each_pair(fresh, [&](spot from, spot to) {
-                    ::new (static_cast<void*>(cell_at(to))) cell(static_cast<std::conditional_t<Move, cell&&, const cell&>>(*cell_at(from)));
-                    Line::copy(to.g, to.i, from.g, from.i);
-                    Line::use(to.g, to.i);
-                    ++done;
-                });
-            } VIBES_CATCH(...) {
-                fresh.size_ = done;
-                fresh.for_each([](spot at) { cell_at(at)->~cell(); });
-                VIBES_THROW_AGAIN;
-            }
-        }
-        fresh.size_ = o.size_;
-        std::swap(*this, fresh);
     }
 
     // The directory can have 2^31 slots, as only 32 bits of a hash are for it. Nobody may ask for more than half of that.
@@ -788,33 +796,84 @@ private:
         if (depth >= fair + 5 || depth >= 31) return rebuild(alloc, twice, limit_of(twice), depth_for(size_, limit_of(twice)), hash_of);
         split(alloc, h, hash_of);
     }
-    template<class A>
-    static std::byte* copy_segment(const A& alloc, const std::byte* s, std::size_t groups) {
-        const segment_head& from = reinterpret_cast<const segment_head*>(s)[-1];
-        const std::size_t n = bytes(groups, from.limit);
-        std::byte* const to = static_cast<std::byte*>(hashing::allocate(alloc, 64 + n, 64)) + 64;
-        ::new (static_cast<void*>(&head(to))) segment_head(from);
-        if constexpr (copies_bytes) std::memcpy(to, s, n);
-        else for (std::size_t g = 0; g < groups; ++g) {
-            std::memcpy(to + g * stride, s + g * stride, std::size_t{64});
-            for (unsigned i = 0; i < width; ++i) Line::unuse(to + g * stride, i);
+    template<class F>
+    void each_pair(const segments& o, F f) {
+        if (!depth_) f(one_, o.one_);
+        else for (std::size_t i = 0; i < std::size_t{1} << depth_; i += span(dir_[i])) f(dir_[i], o.dir_[i]);
+    }
+    // Keep the destination limit. Reconstruct even assignable cells
+    // so that a reference member binds to the same object as in the source.
+    [[gnu::noinline]] void copy_prefix(const segments& o) {
+        const auto n = size_;
+        cell* const to = cell_at({one_, 0});
+        const cell* const from = cell_at({o.one_, 0});
+        std::memcpy(one_, o.one_, std::size_t{64});
+        std::destroy_n(to, n);
+        VIBES_TRY {
+            std::uninitialized_copy_n(from, n, to);
+        } VIBES_CATCH(...) {
+            forget_all();
+            VIBES_THROW_AGAIN;
         }
+    }
+    static void copy_lines(std::byte* to, const std::byte* s, std::size_t n) noexcept {
+        if constexpr (copies_bytes) std::memcpy(to, s, n);
+        else for (std::size_t at = 0; at < n; at += stride)
+            std::memcpy(to + at, s + at, std::size_t{64});
+    }
+    template<class A>
+    [[gnu::noinline]] void copy_directory(const A& alloc, const segments& o, std::size_t groups) {
+        auto** const dir = create_directory(alloc, o.depth_);
+        std::size_t i = 0;
+        VIBES_TRY {
+            while (i < std::size_t{1} << o.depth_) {
+                std::byte* const s = copy_segment(alloc, o.dir_[i], groups);
+                for (std::size_t n = o.span(s); n; --n) dir[i++] = s;
+            }
+        } VIBES_CATCH(...) {
+            o.release_directory(alloc, dir, i);
+            VIBES_THROW_AGAIN;
+        }
+        dir_ = dir;
+        one_ = dir_[0];
+    }
+    template<class A>
+    static std::byte* copy_segment(const A& alloc, std::byte* s, std::size_t groups) {
+        const std::size_t n = bytes(groups, head(s).limit);
+        std::byte* const to = static_cast<std::byte*>(hashing::allocate(alloc, 64 + n, 64)) + 64;
+        ::new (static_cast<void*>(&head(to))) segment_head(head(s));
+        copy_lines(to, s, n);
         return to;
     }
-    // Two tables of the same shape, side by side.
-    template<class F>
-    void for_each_pair(const segments& o, F f) const {
-        for (std::size_t i = 0; i < std::size_t{1} << depth_;) {
-            std::byte *const s = segment_in(i), *const t = o.segment_in(i);
-            i += span(s);
-            for (std::size_t g = 0; g <= mask_; ++g)
-                for (unsigned m = Line::used(s + g * stride); m; m &= m - 1) {
-                    const auto c = static_cast<unsigned>(std::countr_zero(m));
-                    f(spot{s + g * stride, c}, spot{t + g * stride, c});
-                }
+    template<bool Move>
+    void copy_cells(const segments& o) {
+        if constexpr (!copies_bytes) {
+            // The lines already have the final marks. Only a prefix of this traversal
+            // has live cells if a constructor throws.
+            std::size_t done = 0;
+            VIBES_TRY {
+                each_pair(o, [&](std::byte* to, std::byte* from) {
+                    o.each_in(from, [&](spot at, std::size_t g) {
+                        cell* const dst = cell_at({to + g * stride, at.i});
+                        using source = std::conditional_t<Move, cell&&, const cell&>;
+                        ::new (static_cast<void*>(dst)) cell(static_cast<source>(*cell_at(at)));
+                        ++done;
+                    });
+                });
+            } VIBES_CATCH(...) {
+                size_ = done;
+                for_each([&](spot to) {
+                    std::destroy_at(cell_at(to));
+                    return --done != 0;
+                });
+                forget_all();
+                VIBES_THROW_AGAIN;
+            }
         }
+        size_ = o.size_;
     }
-    static constexpr bool copies_bytes = std::is_trivially_copy_constructible_v<std::conditional_t<cell_bytes != 0, cell, char>>;
+    static constexpr bool copies_bytes = cell_bytes == 0 ||
+        (std::is_trivially_copyable_v<cell> && std::is_trivially_copy_constructible_v<cell>);
 };
 
 // ------------------------------------------------- elements by number
