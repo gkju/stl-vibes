@@ -333,6 +333,16 @@ protected:
     };
     template<class Q>
     place_and_hash look(const Q& q) const {
+#if VIBES_NARROW == 32 && !VIBES_HASH_AVX512
+        if constexpr (keeps_keys) {
+            const std::uint64_t h = hash_with(hash_, q);
+            return {index_.find_key(h, q), h};
+        }
+#endif
+        return before_change(q);
+    }
+    template<class Q>
+    place_and_hash before_change(const Q& q) const {
         if (by_key(q, size() <= VIBES_MOST_WITHOUT_HASH)) return {search_by_key(q), 0};
         const std::uint64_t h = hash_with(hash_, q);
         return {search(q, h), h};
@@ -548,7 +558,7 @@ private:
     }
     template<class Q>
     size_type erase_found(const Q& q) {
-        const auto [at, h] = look(q);
+        const auto [at, h] = before_change(q);
         if (!at) return 0;
         erase_at(at, h);
         return 1;
@@ -961,6 +971,11 @@ private:
     lazy_iterator(const lazy_iterator<Table, C>& o, int) : table_(o.table_), pos_(o.pos_), changes_(o.changes_), at_(o.at_), key_(o.key_) {}
     template<class At>
     lazy_iterator(const Table* t, std::size_t pos, const At& at) : table_(t), pos_(pos), changes_(t->changes_.n), key_(t->key_at(at)) {
+#if defined(__GNUC__)
+        // This constructor takes the slot of an existing element. A
+        // comparison with end() need not compute its position.
+        if (pos == npos) __builtin_unreachable();
+#endif
         if constexpr (std::is_same_v<At, typename Table::seen_spot>) at_ = at;
     }
     using landed = typename Table::landed;

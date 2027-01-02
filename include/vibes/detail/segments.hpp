@@ -103,6 +103,23 @@ struct line_of_keys : line_marks<56 / sizeof(Key)> {
         return m & line_of_keys::used(g);
 #endif
     }
+    // A vector load after a narrow store to the same line can stall.
+    // Keep match for updates. The two 64-bit key comparisons overlap
+    // by one key so the second load stops just before the counters.
+    static unsigned read(std::byte* g, const Key& k) noexcept {
+#if VIBES_NARROW == 32 && !VIBES_HASH_AVX512
+        if constexpr (sizeof(Key) == 8) {
+            constexpr unsigned lanes = narrow::width<Key>;
+            constexpr unsigned second = line_of_keys::width - lanes;
+            const auto m = narrow::match_cells<lanes>(keys(g), k)
+                         | narrow::match_cells<lanes>(keys(g) + second, k) << second;
+            return m & line_of_keys::used(g);
+        }
+        return narrow::match_cells<64 / sizeof(Key)>(keys(g), k) & static_cast<unsigned>(line_of_keys::marks(g));
+#else
+        return match(g, 0, k);
+#endif
+    }
     static void set(std::byte* g, unsigned i, std::uint64_t, const Key& k) noexcept { ::new (static_cast<void*>(keys(g) + i)) Key(k); }
     static void copy(std::byte* to, unsigned j, std::byte* from, unsigned i) noexcept { ::new (static_cast<void*>(keys(to) + j)) Key(keys(from)[i]); }
 };
@@ -618,6 +635,15 @@ public:
         return {one_, i};
     }
 
+    template<class Key>
+    spot find_key(std::uint64_t h, const Key& k) const noexcept requires (Line::has_keys) {
+        std::byte* const at = segment(h) + home(h, mask_) * stride;
+        const unsigned m = Line::read(at, k);
+        if (m) return {at, static_cast<unsigned>(std::countr_zero(m))};
+        if (!Line::passed(at, h)) [[likely]] return {};
+        return find_further<Key>(h, k, [](spot) { return true; });
+    }
+
     // Whether a whole key is here. Whether the group was passed is easy to
     // guess, and whether it has the key is not, so only the former is a branch.
     template<class Key>
@@ -626,7 +652,7 @@ public:
         std::size_t g = home(h, mask_);
         for (std::size_t step = 0;;) {
             std::byte* const at = s + g * stride;
-            const unsigned m = Line::match(at, h, k);
+            const unsigned m = Line::read(at, k);
             if (!Line::passed(at, h)) [[likely]] return m != 0;
             if (m) return true;
             if (++step > mask_) return false;

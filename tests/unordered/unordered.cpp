@@ -1604,6 +1604,26 @@ template<class K, class H, class E> using fastfast_set = vibes::fastfast_unorder
     impossible_sizes<vibes::fastfast_unordered_map<int, std::array<char, 300>>>();
 }
 
+// The last eight bytes contain live bits and overflow counts. A query
+// that matches these bytes must never name a key beyond the end of the line.
+template<class K>
+void masks_in_key_lines() {
+    using line = vibes::detail::hashing::line_of_keys<K, void>;
+    alignas(64) std::byte g[64]{};
+    for (unsigned i = 0; i < line::width; ++i) line::set(g, i, 0, static_cast<K>(i + 1));
+    for (unsigned live = 0; live <= line::all; ++live) {
+        const auto marks = 0xa5a55a5affff0000ULL | live;
+        line::marks(g) = marks;
+        const auto check = [&](K key, unsigned mask) {
+            CHECK(line::match(g, 0, key) == mask);
+            CHECK(line::read(g, key) == mask);
+        };
+        for (unsigned i = 0; i < line::width; ++i) check(static_cast<K>(i + 1), live & (1u << i));
+        check(static_cast<K>(marks), 0);
+        check(static_cast<K>(marks >> 32), 0);
+    }
+}
+
 // Many keys with one hash among keys with all kinds. The table must make room
 // for both.
 template<std::size_t Bytes>
@@ -1645,6 +1665,8 @@ int main() {
 #if VIBES_TEST_PART == 0
     basics();
     clumps();
+    masks_in_key_lines<std::uint32_t>();
+    masks_in_key_lines<std::uint64_t>();
 #elif VIBES_TEST_PART == 1
     replay_all<int>();
     replay_all<std::uint64_t>();
