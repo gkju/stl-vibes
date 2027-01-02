@@ -187,26 +187,28 @@ inline constexpr bool has_key<Key, true, std::pair<A, B>> = std::is_same_v<std::
 template<class S, int N>
 inline constexpr bool moves_as_vectors = N == slots - 1 && std::is_trivially_copyable_v<S> && (sizeof(S) == 4 || sizeof(S) == 8);
 
+template<class S>
+__m512i load_lanes(const S* a, std::uint32_t m) noexcept {
+    if constexpr (sizeof(S) == 4) return _mm512_maskz_loadu_epi32(static_cast<__mmask16>(m), a);
+    else return _mm512_maskz_loadu_epi64(static_cast<__mmask8>(m), a);
+}
 // Store the lanes of v that m names. All but the end of the node is written as
 // whole vectors, so that a search right after can read them as such.
 template<class S>
 void store_lanes(S* a, std::uint32_t m, __m512i v, bool whole) noexcept {
     if constexpr (sizeof(S) == 4) {
-        const auto lanes = static_cast<__mmask16>(m);
-        if (whole) _mm512_storeu_si512(a, _mm512_mask_mov_epi32(_mm512_loadu_si512(a), lanes, v));
-        else _mm512_mask_storeu_epi32(a, lanes, v);
+        if (whole) _mm512_storeu_si512(a, _mm512_mask_mov_epi32(_mm512_loadu_si512(a), static_cast<__mmask16>(m), v));
+        else _mm512_mask_storeu_epi32(a, static_cast<__mmask16>(m), v);
     } else {
-        const auto lanes = static_cast<__mmask8>(m);
-        if (whole) _mm512_storeu_si512(a, _mm512_mask_mov_epi64(_mm512_loadu_si512(a), lanes, v));
-        else _mm512_mask_storeu_epi64(a, lanes, v);
+        if (whole) _mm512_storeu_si512(a, _mm512_mask_mov_epi64(_mm512_loadu_si512(a), static_cast<__mmask8>(m), v));
+        else _mm512_mask_storeu_epi64(a, static_cast<__mmask8>(m), v);
     }
 }
 // [p, 30) to [p + 1, 31).
 template<class S>
 void open_cell(S* a, int p) noexcept {
     constexpr int lanes = 64 / sizeof(S);
-    constexpr std::uint32_t all = 0x7fffffff;
-    const std::uint32_t to = all & ~std::uint32_t{1} << p;
+    const std::uint32_t to = 0x7fffffff & ~std::uint32_t{1} << p;
     for (int i = slots - lanes; i > 0; i -= lanes) store_lanes(a + i, to >> i, _mm512_loadu_si512(a + i - 1), i + lanes < slots);
     const __m512i first = _mm512_loadu_si512(a);
     store_lanes(a, to, lanes == 16 ? _mm512_alignr_epi32(first, first, 15) : _mm512_alignr_epi64(first, first, 7), true);
@@ -219,8 +221,7 @@ void close_cell(S* a, int p) noexcept {
     const std::uint32_t to = all & ~std::uint32_t{0} << p;
     int i = 0;
     for (; i + lanes < slots; i += lanes) store_lanes(a + i, to >> i, _mm512_loadu_si512(a + i + 1), true);
-    if constexpr (sizeof(S) == 4) store_lanes(a + i, to >> i, _mm512_maskz_loadu_epi32(static_cast<__mmask16>(all >> i), a + i + 1), false);
-    else store_lanes(a + i, to >> i, _mm512_maskz_loadu_epi64(static_cast<__mmask8>(all >> i), a + i + 1), false);
+    store_lanes(a + i, to >> i, load_lanes(a + i + 1, all >> i), false);
 }
 #elif VIBES_NARROW
 // With vectors of 16 bytes, cells of 8 bytes would take 16 of them. memmove is faster.
@@ -254,20 +255,15 @@ void shift_up_many(S* a, int from, int last) noexcept {
         constexpr int lanes = 64 / sizeof(S);
         const std::uint64_t moved = ((std::uint64_t{1} << (last - from)) - 1) << from;
         for (int i = (last - 1) / lanes * lanes; i + lanes > from && i >= 0; i -= lanes) {
-            if constexpr (sizeof(S) == 4) {
-                const auto m = static_cast<__mmask16>(moved >> i);
-                _mm512_mask_storeu_epi32(a + i + 1, m, _mm512_maskz_loadu_epi32(m, a + i));
-            } else {
-                const auto m = static_cast<__mmask8>(moved >> i);
-                _mm512_mask_storeu_epi64(a + i + 1, m, _mm512_maskz_loadu_epi64(m, a + i));
-            }
+            const auto m = static_cast<std::uint32_t>(moved >> i);
+            store_lanes(a + i + 1, m, load_lanes(a + i, m), false);
         }
         return;
     }
 #endif
     if constexpr (std::is_trivially_copyable_v<S>) std::memmove(static_cast<void*>(a + from + 1), static_cast<const void*>(a + from), static_cast<std::size_t>(last - from) * sizeof(S));
     else for (int i = last; i > from; --i) {
-        ::new (static_cast<void*>(a + i)) S(std::move(a[i - 1]));
+        std::construct_at(a + i, std::move(a[i - 1]));
         std::destroy_at(a + i - 1);
     }
 }
@@ -291,7 +287,7 @@ struct cells {
     S& operator[](int i) noexcept { return at[i]; }
     const S& operator[](int i) const noexcept { return at[i]; }
     template<class... Args>
-    void make(int i, Args&&... args) { ::new (static_cast<void*>(at + i)) S(std::forward<Args>(args)...); }
+    void make(int i, Args&&... args) { std::construct_at(at + i, std::forward<Args>(args)...); }
     void destroy(int i) noexcept { std::destroy_at(at + i); }
 
     void move_up(int from, int last, int d) noexcept {
@@ -328,7 +324,7 @@ struct cells {
 private:
     static std::size_t bytes(int n) noexcept { return static_cast<std::size_t>(n) * sizeof(S); }
     static void relocate(S* to, S* from) noexcept {
-        ::new (static_cast<void*>(to)) S(std::move(*from));
+        std::construct_at(to, std::move(*from));
         std::destroy_at(from);
     }
 };
@@ -366,47 +362,39 @@ struct guides : cells<S> {
 
 // ------------------------------------------------------- search in one node
 
-#if VIBES_BMINUS_AVX512
-// One bit for each cell that comes before q, or also equals it.
 template<bool Inclusive, direction D, class K>
-std::uint32_t before_mask(const K* a, K q) noexcept {
-    constexpr bool up = D == direction::up;
-    if constexpr (std::is_same_v<K, float>) {
-        constexpr int op = up ? (Inclusive ? _CMP_LE_OQ : _CMP_LT_OQ) : (Inclusive ? _CMP_GE_OQ : _CMP_GT_OQ);
-        const __m512 x = _mm512_set1_ps(q);
-        return _mm512_cmp_ps_mask(_mm512_loadu_ps(a), x, op) | static_cast<std::uint32_t>(_mm512_cmp_ps_mask(_mm512_loadu_ps(a + 16), x, op)) << 16;
-    } else if constexpr (std::is_same_v<K, double>) {
-        constexpr int op = up ? (Inclusive ? _CMP_LE_OQ : _CMP_LT_OQ) : (Inclusive ? _CMP_GE_OQ : _CMP_GT_OQ);
-        const __m512d x = _mm512_set1_pd(q);
-        std::uint32_t mask = 0;
-        for (int i = 0; i < slots; i += 8) mask |= static_cast<std::uint32_t>(_mm512_cmp_pd_mask(_mm512_loadu_pd(a + i), x, op)) << i;
-        return mask;
-    } else {
-        constexpr auto op = up ? (Inclusive ? _MM_CMPINT_LE : _MM_CMPINT_LT) : (Inclusive ? _MM_CMPINT_NLT : _MM_CMPINT_NLE);
-        if constexpr (sizeof(K) == 1) {
-            const __m512i v = _mm512_castsi256_si512(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(a)));
-            const __m512i x = _mm512_set1_epi8(static_cast<char>(q));
-            if constexpr (std::is_signed_v<K>) return static_cast<std::uint32_t>(_mm512_cmp_epi8_mask(v, x, op));
-            else return static_cast<std::uint32_t>(_mm512_cmp_epu8_mask(v, x, op));
-        } else if constexpr (sizeof(K) == 2) {
-            const __m512i v = _mm512_loadu_si512(a), x = _mm512_set1_epi16(static_cast<short>(q));
-            if constexpr (std::is_signed_v<K>) return _mm512_cmp_epi16_mask(v, x, op);
-            else return _mm512_cmp_epu16_mask(v, x, op);
-        } else if constexpr (sizeof(K) == 4) {
-            const __m512i v = _mm512_loadu_si512(a), w = _mm512_loadu_si512(a + 16), x = _mm512_set1_epi32(static_cast<int>(q));
-            if constexpr (std::is_signed_v<K>) return _mm512_cmp_epi32_mask(v, x, op) | static_cast<std::uint32_t>(_mm512_cmp_epi32_mask(w, x, op)) << 16;
-            else return _mm512_cmp_epu32_mask(v, x, op) | static_cast<std::uint32_t>(_mm512_cmp_epu32_mask(w, x, op)) << 16;
-        } else {
-            const __m512i x = _mm512_set1_epi64(std::bit_cast<long long>(q));
-            std::uint32_t mask = 0;
-            for (int i = 0; i < slots; i += 8) {
-                const __m512i v = _mm512_loadu_si512(a + i);
-                if constexpr (std::is_signed_v<K>) mask |= static_cast<std::uint32_t>(_mm512_cmp_epi64_mask(v, x, op)) << i;
-                else mask |= static_cast<std::uint32_t>(_mm512_cmp_epu64_mask(v, x, op)) << i;
-            }
-            return mask;
-        }
+bool comes_before(K cell, K q) noexcept {
+    const auto less = [](K x, K y) { return D == direction::up ? std::less<K>()(x, y) : std::less<K>()(y, x); };
+    return Inclusive ? !less(q, cell) : less(cell, q);
+}
+#if VIBES_BMINUS_AVX512
+// How cells are compared with q, named as for integers.
+template<bool Inclusive, direction D>
+inline constexpr int before_q = D == direction::up ? (Inclusive ? _MM_CMPINT_LE : _MM_CMPINT_LT) : (Inclusive ? _MM_CMPINT_NLT : _MM_CMPINT_NLE);
+// One bit for each cell in the next 64 bytes that compares with q as Op says. Reads only those that live names.
+template<int Op, class K>
+[[gnu::always_inline]] inline std::uint64_t compare_lanes(const K* a, K q, std::uint64_t live) noexcept {
+    constexpr int real = Op == _MM_CMPINT_EQ ? _CMP_EQ_OQ : Op < 4 ? Op + _CMP_LT_OQ - _MM_CMPINT_LT : Op + _CMP_GE_OQ - _MM_CMPINT_NLT;
+#define VIBES_COMPARE(bits, mask) { \
+        const auto m = static_cast<mask>(live); \
+        const __m512i v = _mm512_maskz_loadu_epi##bits(m, a), x = _mm512_set1_epi##bits(std::bit_cast<std::int##bits##_t>(q)); \
+        return std::is_signed_v<K> ? _mm512_mask_cmp_epi##bits##_mask(m, v, x, Op) : _mm512_mask_cmp_epu##bits##_mask(m, v, x, Op); \
     }
+    if constexpr (std::is_same_v<K, float>) return _mm512_mask_cmp_ps_mask(static_cast<__mmask16>(live), _mm512_maskz_loadu_ps(static_cast<__mmask16>(live), a), _mm512_set1_ps(q), real);
+    else if constexpr (std::is_same_v<K, double>) return _mm512_mask_cmp_pd_mask(static_cast<__mmask8>(live), _mm512_maskz_loadu_pd(static_cast<__mmask8>(live), a), _mm512_set1_pd(q), real);
+    else if constexpr (sizeof(K) == 1) VIBES_COMPARE(8, __mmask64)
+    else if constexpr (sizeof(K) == 2) VIBES_COMPARE(16, __mmask32)
+    else if constexpr (sizeof(K) == 4) VIBES_COMPARE(32, __mmask16)
+    else VIBES_COMPARE(64, __mmask8)
+#undef VIBES_COMPARE
+}
+// The same for all cells of a node.
+template<int Op, class K>
+std::uint32_t compare_node(const K* a, K q) noexcept {
+    constexpr int lanes = std::min<int>(64 / sizeof(K), slots);
+    std::uint32_t mask = 0;
+    for (int i = 0; i < slots; i += lanes) mask |= static_cast<std::uint32_t>(compare_lanes<Op>(a + i, q, ~std::uint64_t{0} >> (64 - lanes))) << i;
+    return mask;
 }
 #endif
 
@@ -416,7 +404,7 @@ template<bool Inclusive, direction D, class K>
 int rank_number(const guides<K, true, D>& g, K q) noexcept {
 #if VIBES_BMINUS_AVX512
     static_assert(sizeof(g) == slots * sizeof(K)); // The search reads the count's cell too.
-    const int n = std::popcount(before_mask<Inclusive, D>(g.at, q) & 0x7fffffffu);
+    const int n = std::popcount(compare_node<before_q<Inclusive, D>>(g.at, q) & 0x7fffffffu);
 #else
 #if VIBES_NARROW
     // With two keys in a vector, the loop below is as good, and better if the CPU can learn
@@ -427,9 +415,8 @@ int rank_number(const guides<K, true, D>& g, K q) noexcept {
         return Inclusive ? std::min<int>(n, g.count) : n;
     }
 #endif
-    const auto before = [](K x, K y) { return D == direction::up ? std::less<K>()(x, y) : std::less<K>()(y, x); };
     int n = 0;
-    for (int step : {16, 8, 4, 2, 1}) if (Inclusive ? !before(q, g.at[n + step - 1]) : before(g.at[n + step - 1], q)) n += step;
+    for (int step : {16, 8, 4, 2, 1}) if (comes_before<Inclusive, D>(g.at[n + step - 1], q)) n += step;
 #endif
     if constexpr (Inclusive) return std::min<int>(n, g.count);
     return n;
@@ -441,7 +428,6 @@ int rank_number(const guides<K, true, D>& g, K q) noexcept {
 template<bool Inclusive, direction D, int Most = 64, class K>
 [[gnu::always_inline]] inline int rank_some(const K* a, int n, K q) noexcept {
 #if VIBES_BMINUS_AVX512
-    constexpr bool up = D == direction::up;
     constexpr int lanes = 64 / sizeof(K);
     const std::uint64_t live = (std::uint64_t{1} << n) - 1;
     int before = 0;
@@ -449,32 +435,7 @@ template<bool Inclusive, direction D, int Most = 64, class K>
 #pragma GCC unroll 8
     for (int i = 0; i < Most; i += lanes) {
         if (n <= i) break;
-        std::uint64_t mask;
-        const std::uint64_t m = live >> i;
-        if constexpr (std::is_floating_point_v<K>) {
-            constexpr int op = up ? (Inclusive ? _CMP_LE_OQ : _CMP_LT_OQ) : (Inclusive ? _CMP_GE_OQ : _CMP_GT_OQ);
-            if constexpr (sizeof(K) == 4) mask = _mm512_mask_cmp_ps_mask(static_cast<__mmask16>(m), _mm512_maskz_loadu_ps(static_cast<__mmask16>(m), a + i), _mm512_set1_ps(q), op);
-            else mask = _mm512_mask_cmp_pd_mask(static_cast<__mmask8>(m), _mm512_maskz_loadu_pd(static_cast<__mmask8>(m), a + i), _mm512_set1_pd(q), op);
-        } else {
-            constexpr auto op = up ? (Inclusive ? _MM_CMPINT_LE : _MM_CMPINT_LT) : (Inclusive ? _MM_CMPINT_NLT : _MM_CMPINT_NLE);
-            constexpr bool with_sign = std::is_signed_v<K>;
-            if constexpr (sizeof(K) == 1) {
-                const __m512i v = _mm512_maskz_loadu_epi8(m, a), x = _mm512_set1_epi8(static_cast<char>(q));
-                mask = with_sign ? _mm512_mask_cmp_epi8_mask(m, v, x, op) : _mm512_mask_cmp_epu8_mask(m, v, x, op);
-            } else if constexpr (sizeof(K) == 2) {
-                const auto k = static_cast<__mmask32>(m);
-                const __m512i v = _mm512_maskz_loadu_epi16(k, a + i), x = _mm512_set1_epi16(static_cast<short>(q));
-                mask = with_sign ? _mm512_mask_cmp_epi16_mask(k, v, x, op) : _mm512_mask_cmp_epu16_mask(k, v, x, op);
-            } else if constexpr (sizeof(K) == 4) {
-                const auto k = static_cast<__mmask16>(m);
-                const __m512i v = _mm512_maskz_loadu_epi32(k, a + i), x = _mm512_set1_epi32(static_cast<int>(q));
-                mask = with_sign ? _mm512_mask_cmp_epi32_mask(k, v, x, op) : _mm512_mask_cmp_epu32_mask(k, v, x, op);
-            } else {
-                const auto k = static_cast<__mmask8>(m);
-                const __m512i v = _mm512_maskz_loadu_epi64(k, a + i), x = _mm512_set1_epi64(std::bit_cast<long long>(q));
-                mask = with_sign ? _mm512_mask_cmp_epi64_mask(k, v, x, op) : _mm512_mask_cmp_epu64_mask(k, v, x, op);
-            }
-        }
+        const std::uint64_t mask = compare_lanes<before_q<Inclusive, D>>(a + i, q, live >> i);
         // Keep a 16-lane result in a full register through popcnt.
         if constexpr (sizeof(K) == 4) before += std::popcount(one_by_one(static_cast<unsigned>(mask)));
         else before += std::popcount(mask);
@@ -484,9 +445,8 @@ template<bool Inclusive, direction D, int Most = 64, class K>
 #if VIBES_NARROW
     if constexpr (sizeof(K) >= 4) return narrow::rank_first<Inclusive, D == direction::up, Most>(a, n, q);
 #endif
-    const auto less = [](K x, K y) { return D == direction::up ? std::less<K>()(x, y) : std::less<K>()(y, x); };
     int before = 0;
-    for (int i = 0; i < n; ++i) before += Inclusive ? !less(q, a[i]) : less(a[i], q);
+    for (int i = 0; i < n; ++i) before += comes_before<Inclusive, D>(a[i], q);
     return before;
 #endif
 }
@@ -496,12 +456,8 @@ template<bool Inclusive, direction D, int Most = 64, class K>
 template<bool Inclusive, direction D, int Most = 64, class K>
 int rank_fresh(const K* a, int n, K q) noexcept {
     if (n > 8 || !(std::is_integral_v<K> || std::is_pointer_v<K>)) return rank_some<Inclusive, D, Most>(a, n, q);
-    const auto before = [](K x, K y) { return D == direction::up ? std::less<K>()(x, y) : std::less<K>()(y, x); };
     int r = 0;
-    for (int i = 0; i < n; ++i) {
-        const K k = one_by_one(a[i]);
-        r += Inclusive ? !before(q, k) : before(k, q);
-    }
+    for (int i = 0; i < n; ++i) r += comes_before<Inclusive, D>(one_by_one(a[i]), q);
     return r;
 }
 
@@ -511,14 +467,6 @@ template<int Most = 64, class K>
 #if VIBES_BMINUS_AVX512
     if constexpr (is_number<K>) {
         constexpr int lanes = 64 / sizeof(K);
-        const auto equal = [&](int i, std::uint64_t m) -> std::uint64_t {
-            if constexpr (std::is_same_v<K, float>) return _mm512_mask_cmp_ps_mask(static_cast<__mmask16>(m), _mm512_maskz_loadu_ps(static_cast<__mmask16>(m), a + i), _mm512_set1_ps(q), _CMP_EQ_OQ);
-            else if constexpr (std::is_same_v<K, double>) return _mm512_mask_cmp_pd_mask(static_cast<__mmask8>(m), _mm512_maskz_loadu_pd(static_cast<__mmask8>(m), a + i), _mm512_set1_pd(q), _CMP_EQ_OQ);
-            else if constexpr (sizeof(K) == 1) return _mm512_mask_cmpeq_epi8_mask(m, _mm512_maskz_loadu_epi8(m, a), _mm512_set1_epi8(static_cast<char>(q)));
-            else if constexpr (sizeof(K) == 2) return _mm512_mask_cmpeq_epi16_mask(static_cast<__mmask32>(m), _mm512_maskz_loadu_epi16(static_cast<__mmask32>(m), a + i), _mm512_set1_epi16(static_cast<short>(q)));
-            else if constexpr (sizeof(K) == 4) return _mm512_mask_cmpeq_epi32_mask(static_cast<__mmask16>(m), _mm512_maskz_loadu_epi32(static_cast<__mmask16>(m), a + i), _mm512_set1_epi32(static_cast<int>(q)));
-            else return _mm512_mask_cmpeq_epi64_mask(static_cast<__mmask8>(m), _mm512_maskz_loadu_epi64(static_cast<__mmask8>(m), a + i), _mm512_set1_epi64(std::bit_cast<long long>(q)));
-        };
         // A few narrow keys are compared one by one. If the CPU guesses wrong whether the key is
         // there, it notices earlier than after a comparison of vectors.
         if constexpr (sizeof(K) < 4) if (n <= 8) {
@@ -526,11 +474,11 @@ template<int Most = 64, class K>
             return 64;
         }
         const std::uint64_t live = (std::uint64_t{1} << n) - 1;
-        std::uint64_t mask = equal(0, live);
+        std::uint64_t mask = compare_lanes<_MM_CMPINT_EQ>(a, q, live);
 #pragma GCC unroll 8
         for (int i = lanes; i < Most; i += lanes) {
             if (n <= i) break;
-            mask |= equal(i, live >> i) << i;
+            mask |= compare_lanes<_MM_CMPINT_EQ>(a + i, q, live >> i) << i;
         }
         return std::countr_zero(mask);
     }
@@ -547,22 +495,25 @@ template<int Most = 64, class K>
 template<direction D>
 int rank_prefix(const guides<std::uint64_t, true, D>& g, std::uint64_t q) noexcept {
 #if VIBES_BMINUS_AVX512
-    constexpr auto op = D == direction::up ? _MM_CMPINT_LT : _MM_CMPINT_NLE;
-    if (g.count <= 8) return std::popcount(static_cast<unsigned>(_mm512_cmp_epu64_mask(_mm512_loadu_si512(g.at), _mm512_set1_epi64(std::bit_cast<long long>(q)), op)));
+    if (g.count <= 8) return std::popcount(compare_lanes<before_q<false, D>>(g.at, q, 0xff));
 #endif
     return rank_number<false>(g, q);
 }
 
 // The same through a comparator, over positions [lo, hi) of a node.
 template<bool Inclusive, class Q, class Compare, class At>
+[[gnu::always_inline]] inline auto before_at(const Q& q, const Compare& comp, At at) {
+    return [&q, &comp, at](int i) -> bool {
+        if constexpr (Inclusive) return !comp(q, at(i));
+        else return comp(at(i), q);
+    };
+}
+template<bool Inclusive, class Q, class Compare, class At>
 int rank_compare(int lo, int hi, const Q& q, const Compare& comp, At at) {
-    int n = hi - lo;
-    while (n > 0) {
+    const auto before = before_at<Inclusive>(q, comp, at);
+    for (int n = hi - lo; n > 0;) {
         const int middle = n / 2;
-        bool before;
-        if constexpr (Inclusive) before = !comp(q, at(lo + middle));
-        else before = comp(at(lo + middle), q);
-        if (before) { lo += middle + 1; n -= middle + 1; }
+        if (before(lo + middle)) { lo += middle + 1; n -= middle + 1; }
         else n = middle;
     }
     return lo;
@@ -579,49 +530,38 @@ int rank_compare_few(int lo, int hi, const Q& q, const Compare& comp, At at) {
 #else
     constexpr bool halve = WholeText;
 #endif
+    const auto before = before_at<Inclusive>(q, comp, at);
     if (hi - lo <= (halve ? 6 : 4)) {
         // Comparing whole texts can take a call each, so compare the middle one of 5 or 6 first.
         // Among 4, more wrong guesses with random keys cost more than that saves.
         if constexpr (halve) if (hi - lo > 4) {
             const int middle = lo + (hi - lo - 1) / 2;
-            if (Inclusive ? !comp(q, at(middle)) : comp(at(middle), q)) lo = middle + 1;
+            if (before(middle)) lo = middle + 1;
             else hi = middle;
         }
-        while (lo < hi && (Inclusive ? !comp(q, at(lo)) : comp(at(lo), q))) ++lo;
+        while (lo < hi && before(lo)) ++lo;
         return lo;
     }
-    int n = hi - lo + 1; // Possible answers.
-    while (n > 1) {
+    for (int n = hi - lo + 1; n > 1;) { // n possible answers.
         const int middle = n / 2;
-        bool before;
-        if constexpr (Inclusive) before = !comp(q, at(lo + middle - 1));
-        else before = comp(at(lo + middle - 1), q);
-        lo += middle & -static_cast<int>(before);
+        lo += middle & -static_cast<int>(before(lo + middle - 1));
         n -= middle;
     }
     return lo;
 }
 
-#if VIBES_BMINUS_AVX512
+#if VIBES_BMINUS_AVX512 || VIBES_NARROW
 // One bit for each of the first n of 32 readable cells that equals x. The cells
 // after them can hold old values, padding that is also a real key, or a count.
 template<class T>
 std::uint32_t matching_cells(const T* a, int n, T x) noexcept {
-    std::uint32_t mask = 0;
-    if constexpr (sizeof(T) == 4) {
-        const __m512i v = _mm512_set1_epi32(std::bit_cast<int>(x));
-        mask = _mm512_cmpeq_epi32_mask(_mm512_loadu_si512(a), v) | static_cast<std::uint32_t>(_mm512_cmpeq_epi32_mask(_mm512_loadu_si512(a + 16), v)) << 16;
-    } else {
-        const __m512i v = _mm512_set1_epi64(std::bit_cast<long long>(x));
-        for (int i = 0; i < slots; i += 8) mask |= static_cast<std::uint32_t>(_mm512_cmpeq_epi64_mask(_mm512_loadu_si512(a + i), v)) << i;
-    }
+#if VIBES_NARROW
+    const std::uint32_t mask = narrow::match_cells<slots>(a, x);
+#else
+    const std::uint32_t mask = compare_node<_MM_CMPINT_EQ>(a, x);
+#endif
     return mask & ((std::uint32_t{1} << n) - 1);
 }
-#elif VIBES_NARROW
-template<class T>
-std::uint32_t matching_cells(const T* a, int n, T x) noexcept { return narrow::match_cells<slots>(a, x) & ((std::uint32_t{1} << n) - 1); }
-#endif
-#if VIBES_BMINUS_AVX512 || VIBES_NARROW
 // The same for the keys of a node, which are in order.
 template<class K, direction D>
 std::uint32_t matching_keys(const guides<K, true, D>& g, K q) noexcept {
@@ -769,25 +709,16 @@ class fixed_blocks {
 
 public:
     std::size_t left() const noexcept { return left_; }
-    std::size_t total() const noexcept { return total_; }
-    static constexpr std::size_t apart() noexcept { return stride; }
-    // Room for n things side by side, when none of the old ones is needed any more.
-    template<class A>
-    std::byte* row(const A& alloc, std::size_t n) {
-        const bool one = newest_.start && !std::launder(reinterpret_cast<raw_block<align>*>(newest_.aligned()))->start;
-        if (one && total_ >= n) {
-            bump_ = newest_.aligned() + header;
-            left_ = total_;
-        } else {
-            release(alloc);
-            grow(alloc, n);
-        }
+    void* take(std::size_t n = 1) noexcept {
         left_ -= n;
         return std::exchange(bump_, bump_ + n * stride);
     }
-    void* take() noexcept {
-        --left_;
-        return std::exchange(bump_, bump_ + stride);
+    bool can_rewind(std::size_t n) const noexcept {
+        return n <= total_ && total_ / 4 <= n && !std::launder(reinterpret_cast<raw_block<align>*>(newest_.aligned()))->start;
+    }
+    void rewind() noexcept {
+        bump_ = newest_.aligned() + header;
+        left_ = total_;
     }
     // The caller has taken everything from the block before.
     template<class A>
@@ -883,18 +814,17 @@ class element_pool {
     free_slot* free_ = nullptr;
 
 public:
-    // After this succeeds, one call to take() cannot fail. A new pool can also
-    // ask for n places in one block.
+    // Places for n elements side by side, in a new pool.
     template<class A>
     void reserve_all(const A& alloc, std::size_t n) { blocks_.grow(alloc, n); }
-    // Places for n elements side by side. All that there were are gone.
-    template<class A>
-    std::byte* row(const A& alloc, std::size_t n) {
+    void* row(std::size_t n) noexcept { return blocks_.take(n); }
+    // Whether n places are there side by side, and not far too many, if all are given back.
+    bool can_rewind(std::size_t n) const noexcept { return blocks_.can_rewind(n); }
+    void rewind() noexcept {
+        blocks_.rewind();
         free_ = nullptr;
-        return blocks_.row(alloc, n);
     }
-    static constexpr std::size_t apart() noexcept { return decltype(blocks_)::apart(); }
-    std::size_t places() const noexcept { return blocks_.total(); }
+    // After this succeeds, one call to take() cannot fail.
     template<class A>
     void reserve(const A& alloc) { if (used_up()) [[unlikely]] blocks_.grow(alloc, 1); }
     bool used_up() const noexcept { return !free_ && !blocks_.left(); }
@@ -966,34 +896,15 @@ struct few_layout {
     static memory alone_block(void* b, int room) noexcept {
         return {static_cast<typename memory::unit*>(b), round(earlier_at(room) + sizeof(earlier), align) / align};
     }
-    // What elements remember as their home: the block, and in the low bits that it is
-    // one, with the length of its list as far as a search needs it.
-    static void* tag(void* b, int room) noexcept { return bytes(b) + 2 + (room < 8 ? 0 : room == 8 ? 1 : room == 16 ? 4 : 5); }
+    // What elements remember as their home: the block, marked as one.
+    static void* tag(void* b) noexcept { return bytes(b) + 2; }
     static bool tagged(void* home) noexcept { return reinterpret_cast<std::uintptr_t>(home) & 2; }
     // Where a block lists x, which is there. Its home is given.
     static link** find(void* home, const link* x) noexcept {
-        const auto low = reinterpret_cast<std::uintptr_t>(home) & 7;
-        link** l = list(bytes(home) - low);
-#if VIBES_BMINUS_AVX512
-        if (low != 2) {
-            if (low == 3) return l + std::countr_zero(eight_cells(l, x));
-            const unsigned two = eight_cells(l, x) | eight_cells(l + 8, x) << 8;
-            if (low == 6 || two) return l + std::countr_zero(two);
-            l += 16; // The list has 32 or 48 cells.
-            while (true) {
-                if (const unsigned m = eight_cells(l, x) | eight_cells(l + 8, x) << 8) return l + std::countr_zero(m);
-                l += 16;
-            }
-        }
-#endif
+        link** l = list(bytes(home) - 2);
         while (*l != x) ++l;
         return l;
     }
-#if VIBES_BMINUS_AVX512
-    static unsigned eight_cells(link* const* l, const link* x) noexcept {
-        return _mm512_cmpeq_epi64_mask(_mm512_loadu_si512(l), _mm512_set1_epi64(reinterpret_cast<long long>(x)));
-    }
-#endif
 
     static memory block(void* b, int room, int places) noexcept {
         return {static_cast<typename memory::unit*>(b), round(places_at(room) + sizeof(element) * static_cast<std::size_t>(places), align) / align};
@@ -1003,32 +914,20 @@ struct few_layout {
         return memory::allocate(alloc, places_at(room) + sizeof(element) * static_cast<std::size_t>(places)).aligned();
     }
     // Make b a block that follows old. free_places becomes the list of its places.
-    static void fill(void* b, int room, void* old, int old_room, void*& free_places) noexcept {
-        const int places = room - old_room;
+    static void fill(void* b, int room, void* old, int old_room, void*& free_places, int used = 0) noexcept {
         ::new (b) std::uintptr_t(old ? reinterpret_cast<std::uintptr_t>(old) | static_cast<std::uintptr_t>(code_of_room(old_room)) : 0);
-        std::byte* place = bytes(b) + places_at(room);
-        free_places = place;
-        for (int i = 1; i < places; ++i, place += sizeof(element)) ::new (static_cast<void*>(place)) free_place{reinterpret_cast<free_place*>(place + sizeof(element))};
-        ::new (static_cast<void*>(place)) free_place{nullptr};
+        std::byte* const places = bytes(b) + places_at(room);
+        free_place* next = nullptr;
+        for (int i = room - old_room; i-- > used;) next = ::new (static_cast<void*>(places + static_cast<std::size_t>(i) * sizeof(element))) free_place{next};
+        free_places = next;
     }
     static void fill_alone(void* b, int room, void* old, int old_room, const void* code) noexcept {
         ::new (b) std::uintptr_t(reinterpret_cast<std::uintptr_t>(code) | mark);
         ::new (static_cast<void*>(&earlier_of(b, room))) earlier{old, old_room, old ? earlier_of(old, old_room).made : 0};
     }
 
-    static void* place(void* b, int room, int i) noexcept { return bytes(b) + places_at(room) + sizeof(element) * static_cast<std::size_t>(i); }
-
     static void copy_keys(slot* to, const slot* from, int n) noexcept {
         if constexpr (has_keys) std::uninitialized_copy_n(from, n, to);
-    }
-    static void insert_key(slot* keys, int p, int n, const slot& k) noexcept {
-        if constexpr (has_keys) {
-            shift_up_some(keys, p, n);
-            ::new (static_cast<void*>(keys + p)) slot(k);
-        }
-    }
-    static void close_keys(slot* keys, int p, int n, int k) noexcept {
-        if constexpr (has_keys) for (int i = p + k; i < n; ++i) ::new (static_cast<void*>(keys + i - k)) slot(keys[i]);
     }
 };
 
@@ -1085,7 +984,7 @@ struct row_layout {
         if constexpr (std::is_same_v<S, none>) return;
         else if constexpr (plain<S>) std::uninitialized_copy_n(from, n, to);
         else for (int i = 0; i < n; ++i) {
-            ::new (static_cast<void*>(to + i)) S(std::move(from[i]));
+            std::construct_at(to + i, std::move(from[i]));
             std::destroy_at(from + i);
         }
     }

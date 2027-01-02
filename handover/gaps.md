@@ -47,7 +47,17 @@ GCC before 14, MSVC, ARM, Intel laptops, programs with many threads and behaviou
 - **Whole programs grew** by 4% (mold), 11% (Ceres), 24% (Binaryen), 44% (BamTools) and 108% (vcflib). Only Binaryen may have got faster, though that alone doesn't prove the size is why.
 - **SymEngine's `expand7` is probably slowed by it.** The program runs at 0.97 to 0.98 of `std` over 8 link orders, with 1.2 to 1.6 million misses of the instruction cache against 0.8. Its hot functions have 70 KB against 43. It contains 27 kinds of trees.
 
-Where the bytes are for `vibes::map<int, int>` with GCC (R, `nm -SC --size-sort`): `balance_leaf` 5.2 KB, `operator[]` inlined 4.9, copying a tree 4.0, `balance_inner` 3.7, `erase` inlined 2.5, bulk building 2.5, `add_child` 2.4, `split` 2.1, copying a small one 1.5.
+**`set` and `map` got smaller after this table.** They share more code between copying, assigning and inserting. The same program with newer compilers:
+
+| | `int`, GCC 15.2 | `int`, Clang 21.1 | `std::string`, GCC 15.2 | `std::string`, Clang 21.1 |
+| --- | --: | --: | --: | --: |
+| `std::map` | 3,000 | 2,100 | 5,300 | 4,400 |
+| `vibes::map` before | 46,500 | 38,100 | 59,400 | 48,400 |
+| `vibes::map` now | **31,800** | **27,700** | **45,200** | **42,300** |
+
+The price, on a cloud Xeon (rough): trees of plain numbers take about 1.7 times as long to assign as before and 1.4 times as long to copy, which is still two to nine times as fast as `std`. Assigning a map with one element that has its own copy constructor takes about 1.8 times as long as `std`, 1.6 before.
+
+Where the bytes are now for `vibes::map<int, int>` with GCC (R, `nm -SC --size-sort`): `operator[]` inlined 5.4 KB, appending in order 3.9, `erase` inlined 2.8, `add_child` 2.5, turning a small map into a tree 2.2, `split` 1.9, copying a tree 1.6, copying a small one 1.4, `balance_inner` 1.0, `balance_leaf` 0.6.
 
 What to try:
 
