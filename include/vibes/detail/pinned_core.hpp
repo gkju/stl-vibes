@@ -1160,14 +1160,22 @@ protected:
     void append(const pinned_core& o) {
         expect(o.size());
         const watch w(*this);
-        auto find = anywhere();
         cursor c;
         bool known = false;
         for (auto it = o.begin(); it != o.end(); ++it) {
-            if (reserve_element() || !known) back(c);
+            const bool planted = reserve_element();
+            if (planted || !known) back(c);
+            if (std_allocator<Allocator> && planted) settle(); // Nothing else can have changed.
             auto& v = static_cast<element*>(it.item_)->value;
             listing_guard made{this, create(static_cast<std::conditional_t<Move, value_type&&, const value_type&>>(v))};
-            known = hold_place(c, find, layout::key_of(made.e)) && put(c, std::exchange(made.e, nullptr));
+            if constexpr (calm()) { // Without the comparator, as in std.
+                if (!tree_.small()) tree_.prepare(alloc_, c);
+                known = true;
+            } else {
+                auto find = anywhere();
+                known = hold_place(c, find, layout::key_of(made.e));
+            }
+            if (known) known = put(c, std::exchange(made.e, nullptr));
             ++c.pos;
         }
     }
@@ -1216,14 +1224,15 @@ protected:
                 alloc_ = o.alloc_;
             }
             comp_ = o.comp_;
+            link* old = nullptr; // The elements of a small form, without values.
             if (!calm() || !tree_.small()) {
                 end_all();
-                tree_.unlist_all(true);
+                old = tree_.unlist_all(true);
             }
             if constexpr (calm()) remake(o);
             else {
-                if (tree_.small()) tree_.rewind_few(0);
-                else tree_.keep_root();
+                while (old) tree_.give_element(std::exchange(old, static_cast<link*>(old->home)));
+                tree_.keep_root();
                 append_fast(o);
             }
             return true;
