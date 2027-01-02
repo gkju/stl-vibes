@@ -114,6 +114,15 @@ void equal_runs(Compare comp) {
             CHECK(vibes::lower_bound(v.begin(), v.end(), nan, comp) == v.begin());
             CHECK(vibes::upper_bound(v.begin(), v.end(), nan, comp) == v.end());
             CHECK(vibes::equal_range(v.begin(), v.end(), nan, comp) == std::equal_range(v.begin(), v.end(), nan, comp));
+
+            // A run of NaNs in place of equal values preserves both partitions.
+            if (!v.empty()) {
+                const T key = v[v.size() / 2];
+                const auto [lo, hi] = std::equal_range(v.begin(), v.end(), key, comp);
+                std::fill(lo, hi, nan);
+                CHECK(vibes::lower_bound(v.begin(), v.end(), key, comp) == lo);
+                CHECK(vibes::upper_bound(v.begin(), v.end(), key, comp) == hi);
+            }
         }
     }
 }
