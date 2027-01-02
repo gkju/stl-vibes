@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detail/guides.hpp"
 #include "detail/queue_store.hpp"
 
 #include <concepts>
@@ -159,13 +160,13 @@ public:
     vector_queue(I first, I last, const Compare& comp, const Container& c, const A& a) : vector_queue(comp, c, a) { append(std::move(first), std::move(last)); }
 
 #ifdef __cpp_lib_containers_ranges
-    template<std::ranges::input_range R>
+    template<elements_of<T> R>
     vector_queue(std::from_range_t, R&& range, const Compare& = Compare()) : vector_queue() { push_range(std::forward<R>(range)); }
-    template<std::ranges::input_range R, allocator_for<Container> A>
+    template<elements_of<T> R, allocator_for<Container> A>
     vector_queue(std::from_range_t, R&& range, const Compare&, const A& a) : vector_queue(std::from_range, std::forward<R>(range), a) {}
-    template<std::ranges::input_range R, allocator_for<Container> A>
+    template<elements_of<T> R, allocator_for<Container> A>
     vector_queue(std::from_range_t, R&& range, const A& a) : vector_queue(a) { push_range(std::forward<R>(range)); }
-    template<std::ranges::input_range R>
+    template<elements_of<T> R>
     void push_range(R&& range) { append(std::ranges::begin(range), std::ranges::end(range)); }
 #endif
 
@@ -205,11 +206,8 @@ template<class T, class Compare> requires(!std::same_as<T, bool> && !std::is_voi
 struct pick_queue<T, std::vector<T>, Compare> { using type = vector_queue<T, std::vector<T>, Compare>; };
 #endif
 
-template<class A>
-concept allocates = requires(A& a) { typename A::value_type; a.allocate(std::size_t{1}); };
-
 // The container that deduction picks for elements T and an allocator of any type.
-template<class T, allocates A>
+template<class T, guides::allocator A>
 using vector_with = std::vector<T, typename std::allocator_traits<A>::template rebind_alloc<T>>;
 
 } // namespace detail::queue
@@ -230,25 +228,24 @@ public:
     friend void swap(priority_queue& a, priority_queue& b) noexcept(noexcept(a.swap(b))) { a.swap(b); }
 };
 
-template<class Compare, class Container> requires(!detail::queue::allocates<Compare> && !detail::queue::allocates<Container>)
+template<detail::guides::not_allocator Compare, detail::guides::not_allocator Container>
 priority_queue(Compare, Container) -> priority_queue<typename Container::value_type, Container, Compare>;
-template<std::input_iterator I, class Compare = std::less<std::iter_value_t<I>>, class Container = std::vector<std::iter_value_t<I>>>
-    requires(!detail::queue::allocates<Compare> && !detail::queue::allocates<Container>)
+template<std::input_iterator I, detail::guides::not_allocator Compare = std::less<std::iter_value_t<I>>, detail::guides::not_allocator Container = std::vector<std::iter_value_t<I>>>
 priority_queue(I, I, Compare = Compare(), Container = Container()) -> priority_queue<std::iter_value_t<I>, Container, Compare>;
-template<class Compare, class Container, class A> requires(!detail::queue::allocates<Compare> && std::uses_allocator_v<Container, A>)
+template<detail::guides::not_allocator Compare, class Container, class A> requires std::uses_allocator_v<Container, A>
 priority_queue(Compare, Container, A) -> priority_queue<typename Container::value_type, Container, Compare>;
-template<std::input_iterator I, detail::queue::allocates A>
+template<std::input_iterator I, detail::guides::allocator A>
 priority_queue(I, I, A) -> priority_queue<std::iter_value_t<I>, detail::queue::vector_with<std::iter_value_t<I>, A>>;
-template<std::input_iterator I, class Compare, detail::queue::allocates A> requires(!detail::queue::allocates<Compare>)
+template<std::input_iterator I, detail::guides::not_allocator Compare, detail::guides::allocator A>
 priority_queue(I, I, Compare, A) -> priority_queue<std::iter_value_t<I>, detail::queue::vector_with<std::iter_value_t<I>, A>, Compare>;
-template<std::input_iterator I, class Compare, class Container, class A> requires(!detail::queue::allocates<Compare> && std::uses_allocator_v<Container, A>)
+template<std::input_iterator I, detail::guides::not_allocator Compare, class Container, class A> requires std::uses_allocator_v<Container, A>
 priority_queue(I, I, Compare, Container, A) -> priority_queue<typename Container::value_type, Container, Compare>;
 #ifdef __cpp_lib_containers_ranges
-template<std::ranges::input_range R, class Compare = std::less<std::ranges::range_value_t<R>>> requires(!detail::queue::allocates<Compare>)
+template<std::ranges::input_range R, detail::guides::not_allocator Compare = std::less<std::ranges::range_value_t<R>>>
 priority_queue(std::from_range_t, R&&, Compare = Compare()) -> priority_queue<std::ranges::range_value_t<R>, std::vector<std::ranges::range_value_t<R>>, Compare>;
-template<std::ranges::input_range R, class Compare, detail::queue::allocates A> requires(!detail::queue::allocates<Compare>)
+template<std::ranges::input_range R, detail::guides::not_allocator Compare, detail::guides::allocator A>
 priority_queue(std::from_range_t, R&&, Compare, A) -> priority_queue<std::ranges::range_value_t<R>, detail::queue::vector_with<std::ranges::range_value_t<R>, A>, Compare>;
-template<std::ranges::input_range R, detail::queue::allocates A>
+template<std::ranges::input_range R, detail::guides::allocator A>
 priority_queue(std::from_range_t, R&&, A) -> priority_queue<std::ranges::range_value_t<R>, detail::queue::vector_with<std::ranges::range_value_t<R>, A>>;
 #endif
 
