@@ -224,8 +224,69 @@ template<bool Goes> void allocators() {
     CHECK(in_use == before);
 }
 
+// The space after the first eight values holds keys until the index takes over.
+template<class C> void promote_numbers(int n) {
+    C a;
+    if (!vibes::detail::nodes::always) allocations_left = 1;
+    for (int i = 0; i != 8; ++i) add(a, i);
+    allocations_left = -1;
+    const auto* saved = std::addressof(*a.find(6));
+    if (!vibes::detail::nodes::always) {
+        allocations_left = 0;
+        try { add(a, 8); CHECK(false); } catch (const std::bad_alloc&) {}
+        allocations_left = -1;
+        CHECK(a.size() == 8 && !a.contains(8) && a.contains(6));
+        allocations_left = 1;
+    }
+    for (int i = 8; i != n; ++i) add(a, i);
+    allocations_left = -1;
+    CHECK(std::addressof(*a.find(6)) == saved);
+    for (int i = 0; i != n; ++i) CHECK(a.contains(i));
+    inspect::check(a);
+    for (int i = n; i != 0; --i) CHECK(a.erase(i - 1) == 1);
+    for (int i = 0; i != n; ++i) add(a, i);
+    same(a, C(a));
+}
+
+// A failed ninth emplace can leave an empty second block. The next insert may
+// land there even after a hole has opened in the first one.
+void small_numbers() {
+    using map = vibes::unordered_map<int, int>;
+    map a;
+    const auto put = [&](int k) { return a.emplace(std::piecewise_construct, std::forward_as_tuple(k), std::forward_as_tuple(k + 1)); };
+    if (!vibes::detail::nodes::always) allocations_left = 1;
+    for (int i = 0; i != 8; ++i) CHECK(put(i).second);
+    allocations_left = -1;
+    const auto saved = a.find(7);
+    CHECK(a.size() == 8 && a.bucket_count() == 8 && saved->second == 8);
+    CHECK(!put(2).second);
+    CHECK(a.erase(0) && !a.contains(0) && a.find(0) == a.end());
+    CHECK(put(-1).second && a.contains(-1) && a.at(-1) == 0);
+    map b = a;
+    same(a, b);
+    b.erase(-1);
+    b.emplace(9, 10);
+    b = a;
+    same(a, b);
+    CHECK(put(0).second && a.bucket_count() > 8 && a.find(7) == saved);
+    for (int k = -1; k < 8; ++k) CHECK(a.at(k) == k + 1);
+    inspect::check(a);
+
+    struct collision { std::size_t operator()(int) const { return 7; } };
+    vibes::unordered_map<int, int, collision> c;
+    for (int i = 0; i != 10; ++i) {
+        c.emplace(std::piecewise_construct, std::forward_as_tuple(i), std::forward_as_tuple(i));
+        const auto copy = c;
+        same(c, copy);
+    }
+}
+
 int main() {
 #if VIBES_TEST_PART == 0
+    promote_numbers<vibes::unordered_set<int>>(15);
+    promote_numbers<vibes::unordered_map<int, int>>(12);
+    small_numbers();
+    copies<vibes::unordered_map<int, int>>();
     copies<vibes::unordered_set<int>>();
     copies<vibes::unordered_map<long long, int>>();
     copies<vibes::unordered_set<int, crowded>>();

@@ -504,6 +504,17 @@ protected:
         ::new (static_cast<void*>(at.key + i)) Key(k);
         at.marks = marks | (marks + 1);
     }
+    // In a single group we can place consecutive keys and set their marks once.
+    template<class Each>
+    std::size_t fill_group(Each each) noexcept {
+        std::size_t n = 0;
+        each([&](const Key& k, Cell value) {
+            ::new (static_cast<void*>(groups_[0].key + n)) Key(k);
+            *cell_in(0, n++) = value;
+        });
+        groups_[0].marks = (word{1} << n) - 1;
+        return n;
+    }
     // A group as in another table, with to(cell) for each cell.
     template<class To>
     void copy_group(std::size_t g, const key_groups& o, To to) noexcept {
@@ -599,7 +610,7 @@ public:
         allocate_unset(alloc, cells);
         this->empty_groups(groups());
     }
-    // The groups hold nothing sensible until copy_places() fills them.
+    // Before any lookup, fill the lone group or copy all groups from another table.
     template<class A>
     void allocate_unset(const A& alloc, std::size_t cells) {
         const std::size_t groups = groups_of(cells);
