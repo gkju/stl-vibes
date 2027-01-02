@@ -14,6 +14,7 @@
 - **Up to 16 keys** (32 for 16-bit keys) are loaded in small pieces. If they were just copied into place, one wide load would wait for the copy to reach the cache.
 - **Longer inputs** use one vector, or a matrix with 2, 4 or 8 rows. From 9 to 16 vectors, two halves are sorted and merged.
 - **Ordered input** is found on the way. The sort stops if the keys are already ascending, and reverses them if they are descending.
+- **Nearly ordered input**, such as a sorted array with new keys at its end or a few out of place, doesn't go through quicksort. One pass takes out the keys that break the order, and those are sorted and merged in again ([mend.hpp](../../include/vibes/detail/mend.hpp)). If too many had to go, it stops and quicksort takes over. This is newer than the timings below.
 - **Nothing outside the keys is touched**, not even by a masked load or store. Those took up to 215 ns next to a page that was never used.
 
 [short.cpp](short.cpp) times it against `std::sort` for eight key types, with `-std=c++20 -O3 -march=native -mprefer-vector-width=512`. Each array gets new keys, so the branch predictor cannot learn them.

@@ -49,7 +49,7 @@ void check_sorted(const T* before, const T* after, std::size_t n, C comp) {
     CHECK(a == b);
 }
 
-constexpr int patterns = 13;
+constexpr int patterns = 19;
 
 template<class T>
 void fill(T* a, std::size_t n, int pattern, std::mt19937_64& rng) {
@@ -77,7 +77,21 @@ void fill(T* a, std::size_t n, int pattern, std::mt19937_64& rng) {
                 const T special[] = {T(0), -T(0), lim::infinity(), -lim::infinity(), lim::denorm_min(), lim::min(), T(1)};
                 a[i] = special[rng() % 7];
             } else a[i] = static_cast<T>(lim::max() - static_cast<T>(rng() % 3));
+            break;
+        default: a[i] = any();
         }
+    }
+    if (pattern < 13 || !n) return;
+    // In order, except for some. Long ones take out more keys than fit on the stack.
+    std::sort(a, a + n);
+    const auto disturb = [&](std::size_t count) { while (count--) a[rng() % n] = any(); };
+    switch (pattern) {
+    case 13: disturb(n / 100 + 1); break;
+    case 14: disturb(n / 20 + 1); break;
+    case 15: for (std::size_t i = n - n / 20; i < n; ++i) a[i] = any(); break;
+    case 16: for (std::size_t i = n - n / 8; i < n; ++i) a[i] = any(); break; // Too many, and that shows late.
+    case 17: disturb(n / 100 + 1); std::reverse(a, a + n); break;
+    case 18: std::rotate(a + n / 3, a + n / 3 + n / 30, a + n / 2); break;
     }
 }
 

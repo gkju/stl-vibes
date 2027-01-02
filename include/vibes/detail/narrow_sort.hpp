@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mend.hpp"
 #include "narrow_algorithms.hpp"
 
 #include <algorithm>
@@ -392,22 +393,25 @@ void quicksort(typename O::key* keys, std::size_t n, int depth, random_places& r
     sort_base<O>(keys, n);
 }
 
-// Whether the keys come in long runs that rise or fall, as far as a few looks can tell.
-// Scalar code then guesses nearly all of its branches right, and moves little, which is
-// hard to beat. At least three vectors of keys.
-template<class T>
-bool has_runs(const T* keys, std::size_t n) noexcept {
-    constexpr std::size_t w = width<T>, most = 64 / w;
-    constexpr std::uint32_t pairs = (1u << (w - 1)) - 1;
-    const std::size_t last = n - 1 - w, looks = n < 512 ? most / 2 : most;
-    int turns = 0;
-    for (std::size_t i = 0; i < looks; ++i) {
-        const T* p = keys + last * i / (looks - 1);
-        const std::uint32_t falls = lanes_of<T>(below<T>(comparable<T>(load(p + 1)), comparable<T>(load(p))));
-        turns += std::popcount((falls ^ falls >> 1) & pairs);
+template<class O>
+struct key_lanes {
+    using T = typename O::key;
+    static reg load(const T* p) noexcept { return narrow::load(p); }
+    static void store(T* p, reg v) noexcept { narrow::store(p, v); }
+    static std::uint32_t after(reg v, T x) noexcept { return after_pivot<O>(x)(nullptr, v); }
+    // Of the keys at p, those that belong before the one ahead of them.
+    static std::uint32_t falls(const T* p) noexcept {
+        const reg x = comparable<T>(narrow::load(p)), ahead = comparable<T>(narrow::load(p - 1));
+        return lanes_of<T>(O::before(T{1}, T{0}) ? below<T>(ahead, x) : below<T>(x, ahead));
     }
-    // Two of three neighbouring pairs turn if the order is random.
-    return turns <= static_cast<int>(looks * (w - 1) / 4);
+};
+template<class O>
+void vector_sort(typename O::key* keys, std::size_t n);
+// For keys that are mostly in order. Returns whether they are sorted now.
+template<class O>
+bool sort_nearly(typename O::key* keys, std::size_t n) {
+    using mender = detail::mender<O, key_lanes<O>>;
+    return mender::mostly_rise(keys, n) && mender::mend(keys, n, vector_sort<O>);
 }
 
 template<class O>
@@ -417,8 +421,7 @@ template<class O>
     const std::size_t rises = first_descent<down>(keys, n - 1);
     if (rises == n - 1) return;
     if (rises < 2 && first_descent<!down>(keys, n - 1) == n - 1) return std::reverse(keys, keys + n);
-    if constexpr (sizeof(typename O::key) == 8)
-        if (has_runs(keys, n)) return std::sort(keys, keys + n, typename O::by{});
+    if (sort_nearly<O>(keys, n)) return;
     random_places random;
     quicksort<O>(keys, n, 2 * static_cast<int>(std::bit_width(n)) + 4, random);
 }
@@ -438,7 +441,8 @@ template<class O>
 void select_nth(typename O::key* keys, std::size_t n, std::size_t nth) {
     using T = typename O::key;
     if (n < 6 * width<T>) return sort_short<O>(keys, n);
-    if (has_runs(keys, n)) return std::nth_element(keys, keys + nth, keys + n, typename O::by{});
+    // With more keys a few partitions are faster than putting all of them in order.
+    if (n < 8 * base_size<T> && sort_nearly<O>(keys, n)) return;
     random_places random;
     int depth = 2 * static_cast<int>(std::bit_width(n)) + 4;
     while (n > base_size<T>) {
