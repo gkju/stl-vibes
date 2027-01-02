@@ -331,6 +331,7 @@ protected:
     }
     // Erasing such elements is long already. Any more code, and GCC stops inlining searches nearby.
     [[gnu::noinline]] void unmark_in_a_call(std::size_t pos) noexcept { set_tag(pos >> shift, pos & width, 0); }
+    void refresh(std::size_t i, std::uint64_t h) noexcept { tags_[0].tag[i] = probe(h).tag; }
     // Fills an empty lone group with what each(put) passes to put(hash, cell). Writes all tags at once, since reading
     // 16 bytes just after writing some of them one by one makes the CPU wait.
     template<class Each>
@@ -510,17 +511,7 @@ protected:
         ::new (static_cast<void*>(at.key + i)) Key(k);
         at.marks = marks | (marks + 1);
     }
-    // In a single group we can place consecutive keys and set their marks once.
-    template<class Each>
-    std::size_t fill_group(Each each) noexcept {
-        std::size_t n = 0;
-        each([&](const Key& k, Cell value) {
-            ::new (static_cast<void*>(groups_[0].key + n)) Key(k);
-            *cell_in(0, n++) = value;
-        });
-        groups_[0].marks = (word{1} << n) - 1;
-        return n;
-    }
+    void refresh(std::size_t i, const Key& k) noexcept { groups_[0].key[i] = k; }
     // A group as in another table, with to(cell) for each cell.
     template<class To>
     void copy_group(std::size_t g, const key_groups& o, To to) noexcept {
@@ -658,6 +649,15 @@ public:
     void count_one() noexcept { ++size_; }
     template<class Each>
     void fill(Each each) noexcept { size_ = this->fill_group(each); }
+    // In one group only the keys or tags change. The cells still point to live elements.
+    template<class KeyOf>
+    void refresh_group(KeyOf key) noexcept {
+        const auto update = [&](std::size_t i) { this->refresh(i, key(*this->cell(i))); };
+        const unsigned m = this->used(0);
+        if (m & (m + 1)) {
+            for (auto mask = m; mask; mask &= mask - 1) update(static_cast<std::size_t>(std::countr_zero(mask)));
+        } else for (std::size_t i = 0; i != size_; ++i) update(i);
+    }
     void uncount_one() noexcept { --size_; }
     // Tables with equal keys count all elements, but have a cell only for the first of each key.
     void count_as(std::size_t n) noexcept { size_ = n; }

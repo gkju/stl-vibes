@@ -245,12 +245,11 @@ public:
         release_blocks(alloc);
     }
 
-    // The same, but keeps the oldest block, which is filled next.
+    // Keep b for the next insertion, if the elements share blocks.
     template<class A>
-    void release_but_one(const A& alloc) noexcept {
-        block* const b = first_;
+    void release_but_one(const A& alloc, block* b) noexcept {
         if (!b || alone()) return release(alloc);
-        first_ = b->next;
+        unlink(b);
         if (open_ == b) open_ = b->open_next; // release() only looks at whether the first one is empty.
         release(alloc);
         b->live = 0;
@@ -280,6 +279,15 @@ public:
         b->next = b->prev = b->open_next = b->open_prev = nullptr;
         first_ = last_ = b;
         open_ = live == b->full ? nullptr : b;
+    }
+    template<class A>
+    void discard_unused(const A& alloc) noexcept {
+        if (spare_) deallocate(alloc, std::exchange(spare_, nullptr));
+        if (open_ && !open_->live) {
+            block* b = open_;
+            close(b);
+            deallocate(alloc, b);
+        }
     }
     // For a larger copy: takes out all blocks that have elements and frees the others.
     template<class A>
@@ -1711,6 +1719,9 @@ private:
 
     void copy_elements(const stable_table& o) {
         if constexpr (!busy()) if (copy_as_it_is(o) || copy_blocks(o)) return;
+        copy_in_order(o);
+    }
+    void copy_in_order(const stable_table& o) {
         take_elements(o, [](const value_type& v) -> const value_type& { return v; });
     }
     static std::size_t width(const block* b) noexcept { return static_cast<std::size_t>(std::bit_width(b->live)); }
@@ -1721,7 +1732,15 @@ private:
         if (o.size() > arena_.most_in_block() || nodes::wanted_code<nodes_kind>() || arena_.alone() || o.arena_.alone()) return false;
         const block* const first = o.arena_.first();
         if (!first) return false;
-        if (size() == o.size() && index_.cells() <= 8 * size() + 64 && refill(o)) return true;
+        if (size() == o.size() && index_.cells() <= 8 * size() + 64) {
+            if constexpr (plain_copies()) {
+                if (!index_.allocated() && !first->next && first->live == arena_.first()->live) {
+                    replace_block(arena_.first(), o.arena_.first());
+                    return true;
+                }
+            }
+            if (refill(o)) return true;
+        }
         std::size_t places = width(first);
         for (const block* b = first->next; b; b = b->next) if ((places += width(b)) > arena_.most_in_block()) return false;
         if (places > 2 * o.size() + 4) return false;
@@ -1848,16 +1867,48 @@ private:
             else for (std::size_t i = 0; i != n; ++i) copy(i);
         }
     }
+    std::size_t slots_in_use() const noexcept {
+        std::size_t slots = 0;
+        for (auto* b = arena_.first(); b; b = b->next)
+            slots += static_cast<std::size_t>(std::popcount(b->full));
+        return slots;
+    }
+    [[gnu::noinline]] block* smallest_block() const noexcept {
+        block* fit = nullptr;
+        for (auto* b = arena_.first(); b; b = b->next)
+            if ((b->full >> (size() - 1)) && (!fit || b->full < fit->full)) fit = b;
+        return fit;
+    }
+    // Erasing most entries and shrinking the index can leave a
+    // handful of elements spread over many nearly empty blocks.
+    [[gnu::noinline]] bool pack_in(const stable_table& o, block* keep) {
+        destroy_values();
+        arena_.release_but_one(alloc_, keep);
+        index_.forget_all();
+        VIBES_TRY { copy_in_order(o); }
+        VIBES_CATCH(...) {
+            destroy_rest();
+            VIBES_THROW_AGAIN;
+        }
+        return true;
+    }
     // Fill the slots in iteration order. When the blocks differ the index
     // needs rebuilding, so the hashes must be saved or known to the library.
     bool refill(const stable_table& o) {
+        if (arena_.first()->next) {
+            const std::size_t slots = slots_in_use();
+            if constexpr (only_keys || saves_hash) {
+                if (slots > size() * 2 + 8)
+                    if (block* keep = smallest_block()) return pack_in(o, keep);
+            }
+            if (slots > size() * 4 + 32) return false;
+        }
         const bool same = matching_blocks(o);
         if (!same && !only_keys && !saves_hash) return false;
+        arena_.discard_unused(alloc_);
         VIBES_TRY {
-            if (same) {
-                block* to = arena_.first();
-                for (block* b = o.arena_.first(); b; b = b->next, to = to->next) replace_block(to, b);
-            } else {
+            if (same) replace_matching(o);
+            else {
                 auto to = begin();
                 o.for_each([&](place_of from) { replace(to.get(), *from.get()); ++to; });
             }
@@ -1866,11 +1917,9 @@ private:
             VIBES_THROW_AGAIN;
         }
         if (index_.allocated() && (keeps_keys || saves_hash) && index_.groups() == 1) {
-            index_.fill([&](auto put) {
-                for_each([&](place_of e) {
-                    if constexpr (keeps_keys) put(types::key_of(e->value), e);
-                    else put(hash_of(e.get()), e);
-                });
+            index_.refresh_group([&](place_of e) {
+                if constexpr (keeps_keys) return types::key_of(e->value);
+                else return hash_of(e.get());
             });
         } else if (same || !index_.allocated()) copy_index(o);
         else {
@@ -1903,6 +1952,14 @@ private:
             return at_[i];
         }
     };
+    // In a larger table the index needs a translation for each block.
+    void replace_matching(const stable_table& o, ways* to_new = nullptr) {
+        block* to = arena_.first();
+        for (block* b = o.arena_.first(); b; b = b->next, to = to->next) {
+            replace_block(to, b);
+            if (to_new) (*to_new)[b] = {b, place_of::between(b->at(0), to->at(0), 0)};
+        }
+    }
     // The same for more elements. Each block of the copy takes as many of the other table's as fit.
     [[gnu::noinline]] bool copy_blocks(const stable_table& o) {
         if (nodes::wanted_code<nodes_kind>() || arena_.alone() || o.arena_.alone()) return false;
@@ -1914,6 +1971,16 @@ private:
         for (const block* b = o.arena_.first(); b; b = b->next) ++blocks, places += width(b);
         if (places > o.size() + o.size() / 4) return false;
         ways to_new(blocks); // If that throws, nothing has changed yet.
+        if (size() == o.size() && matching_blocks(o) && slots_in_use() <= size() * 4 + 32) {
+            arena_.discard_unused(alloc_);
+            VIBES_TRY { replace_matching(o, &to_new); }
+            VIBES_CATCH(...) {
+                destroy_rest();
+                VIBES_THROW_AGAIN;
+            }
+            index_.copy_places(o.index_, [&](place_of e) { return e.moved(to_new[block::of(e)].way); });
+            return true;
+        }
         if constexpr (!assigns()) destroy_values();
         struct rest { // Blocks that were here and aren't used again yet.
             stable_table& t;
@@ -2047,7 +2114,7 @@ private:
     // Before a copy of o. Keeps memory that it can use, unless it is far too much.
     void empty_out(const stable_table& o) noexcept {
         destroy_values();
-        arena_.release_but_one(alloc_);
+        arena_.release_but_one(alloc_, arena_.first());
         if (!o.index_.allocated() || index_.cells() > 8 * o.size() + 64) index_.release(alloc_);
         else index_.forget_all();
     }

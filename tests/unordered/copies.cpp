@@ -196,6 +196,17 @@ template<class C> void reuse_blocks() {
         }
         else add(c, i);
     };
+    for (int n : {65, 66, 96, 128, 160}) {
+        C a, b;
+        for (int i = 0; i != n; ++i) put(a, i), put(b, i + 200);
+        allocations_left = 0;
+        b = a;
+        b = a;
+        allocations_left = -1;
+        same(a, b);
+        put(b, 1000);
+        inspect::check(b);
+    }
     for (int n = 1; n <= 32; ++n) for (int extra : {0, 3, 10}) {
         C a, b;
         for (int i = 0; i != n + extra; ++i) put(a, i), put(b, i + 100);
@@ -220,18 +231,50 @@ template<class C> void reuse_blocks() {
     }
 }
 
+// Shrinking the index can leave just one value per element block.
+void sparse_assignment() {
+    if constexpr (vibes::detail::nodes::always) return;
+    vibes::unordered_map<int, std::string> a, b;
+    constexpr int n = 32;
+    for (int i = 0; i != n; ++i) a.emplace(i, "a");
+    const auto filled = in_use;
+    for (int i = 0; i != n * 64; ++i) b.emplace(i, "b");
+    for (int i = 0; i != n * 64; ++i) if (i % 64) b.erase(i);
+    b.rehash(0);
+    allocations_left = 0;
+    b = a;
+    allocations_left = -1;
+    CHECK(in_use <= filled + 2); // The index and a single block.
+    same(a, b);
+    b.emplace(100, "c");
+    inspect::check(b);
+}
+
 // Exercise a throwing construction in each block, including its first slot.
 void failed_assignment() {
     using C = vibes::unordered_map<int, std::string>;
     const long before = in_use;
-    constexpr int n = 32;
-    for (int extra : {0, 3}) for (int limit = 0; limit != n; ++limit) {
+    for (int n : {32, 101}) for (int extra : {0, 3}) for (int limit = 0; limit != n; ++limit) {
         C a, b;
         for (int i = 0; i != n + extra; ++i) {
             a.emplace(i, std::string(80, 'a'));
             b.emplace(n + i, std::string(80, 'b'));
         }
         for (int i = 0; i != extra; ++i) a.erase(i), b.erase(n + 7 + i);
+        allocations_left = limit;
+        try { b = a; CHECK(false); } catch (const std::bad_alloc&) {}
+        allocations_left = -1;
+        inspect::check(b);
+        b = a;
+        same(a, b);
+    }
+    constexpr int n = 32;
+    for (int limit = 0; limit != n; ++limit) {
+        C a, b;
+        for (int i = 0; i != n; ++i) a.emplace(i, std::string(110, 'a'));
+        for (int i = 0; i != n * 64; ++i) b.emplace(i, "b");
+        for (int i = 0; i != n * 64; ++i) if (i % 64) b.erase(i);
+        b.rehash(0);
         allocations_left = limit;
         try { b = a; CHECK(false); } catch (const std::bad_alloc&) {}
         allocations_left = -1;
@@ -297,6 +340,7 @@ int main() {
     using str = std::string;
     reuse_blocks<vibes::unordered_map<str, int>>();
     reuse_blocks<vibes::unordered_set<str>>();
+    sparse_assignment();
     failed_assignment();
     copies<vibes::unordered_set<str>>();
     copies<vibes::unordered_map<str, str>>();
