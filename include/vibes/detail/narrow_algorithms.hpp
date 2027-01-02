@@ -666,9 +666,11 @@ template<bool Upper, bool Down, class T>
     }
 #endif
     if (branch_to_end) {
-        // One uneven split breaks the power-of-two spacing that maps
-        // many probes to the same cache sets in large arrays.
-        auto half = n / 2 - n / 64;
+        // Uneven splits spread probes across cache sets. A second one
+        // helps repeated searches on large integer arrays.
+        const auto split = [&] { return n / 2 - n / 64; };
+        if constexpr (std::integral<T>) probe(split());
+        auto half = split();
         while (n > 2 * w) {
             probe(half);
             half = n / 2;
