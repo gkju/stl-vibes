@@ -37,6 +37,7 @@ struct with_lanes {
 };
 
 struct one_register : tuning { static constexpr std::size_t registers = 1; };
+struct two_registers : tuning { static constexpr std::size_t registers = 2; };
 struct four_registers : tuning { static constexpr std::size_t registers = 4; };
 struct few_1 : tuning { static constexpr std::size_t few = 1; };
 struct few_4 : tuning { static constexpr std::size_t few = 4; };
@@ -50,11 +51,11 @@ struct always_far : tuning { static constexpr std::size_t far = 0; };
 struct far_away : tuning { static constexpr std::size_t far = 1 << 20; };
 
 template<class... L> struct list {};
-using contenders = list<with_std, with<tuning>, with<one_register>, with<four_registers>, with<few_1>, with<few_4>, with<few_8>,
+using contenders = list<with_std, with<tuning>, with<one_register>, with<two_registers>, with<four_registers>, with<few_1>, with<few_4>, with<few_8>,
                         with<gap>, with<call>, with<prepend>, with<aligned>, with<never_far>, with<always_far>, with<far_away>,
-                        with_lanes<tuning, ours::minimum_lanes>, with_lanes<four_registers, ours::avx2_lanes>, with_lanes<tuning, ours::plain_lanes>>;
-constexpr const char* names[] = {"std", "library", "1 reg", "4 regs", "few 1", "few 4", "few 8", "!gap", "!inline", "!prepend", "aligned",
-                                 "no pref", "all pref", "far pref", "minimum", "AVX2", "plain"};
+                        with_lanes<four_registers, ours::avx2_lanes>, with_lanes<tuning, ours::plain_lanes>>;
+constexpr const char* names[] = {"std", "library", "1 reg", "2 regs", "4 regs", "few 1", "few 4", "few 8", "!gap", "!inline", "!prepend", "aligned",
+                                 "no pref", "all pref", "far pref", "AVX2", "plain"};
 constexpr std::size_t count = std::size(names);
 
 const char* only = "";

@@ -122,6 +122,8 @@ Time as a multiple of the library's, GCC / Clang, geometric mean. Above 1 is slo
 
 This table is from before the library took over the exchange by minimum and maximum, so `minimum` is the library itself today. On a Ryzen 9 9950X3D that change took the Dijkstra programs from 2.30 to 2.54 times the speed of `std` with GCC 15.2, and from 2.40 to 2.59 with Clang 21. No other value of `struct tuning` was more than 1.4% better there.
 
+The benchmark now compares nodes of one, two and four registers. The default is two on AVX-512 and four on AVX2. On Zen 3 with AVX2, the geometric mean time with two registers was 0.943 of the default on GCC 15.2 and 1.010 on Clang 21.1.8. Of 36 workloads, two registers lost to `std` in 5 on GCC and 3 on Clang, and took over 5% longer than the default in 6 and 5 respectively. Repeating the default as `4 regs` gave 1.021 and 0.997. Each time is the best of 11 rounds with `-O3 -march=x86-64-v3` and the zero-key fix from #144.
+
 The choices that differ by 2% or less here may well turn out differently on another processor. Run it there before changing `struct tuning` in [run_heap.hpp](../../include/vibes/detail/run_heap.hpp).
 
 ### Without AVX-512

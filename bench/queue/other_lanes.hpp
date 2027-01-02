@@ -1,8 +1,8 @@
 #pragma once
 
 // The priority queue with other instructions, to measure what AVX-512 gives. The design is the same,
-// with as many codes in a node. The AVX2 version is in detail/queue_avx2.hpp. plain_lanes has ordinary loops, which the compiler may vectorise, and merges without
-// branches.
+// with as many codes in a node. The AVX2 version is in detail/queue_avx2.hpp. plain_lanes uses ordinary
+// loops, which the compiler may vectorise, and merges without branches.
 
 #include <vibes/priority_queue.hpp>
 #include <vibes/detail/queue_avx2.hpp>
@@ -14,43 +14,6 @@
 #include <cstdint>
 
 namespace vibes::detail::queue {
-
-// ---- AVX-512, with another way to exchange codes of more than 64 bits ----
-
-// The high halves are exchanged by minimum and maximum, and the low halves follow where the
-// high ones changed. Fewer steps depend on each other, but some processors have only one
-// unit for 64-bit minimums.
-template<class C> struct minimum_lanes : lanes<C> {};
-#if VIBES_SORT_AVX512
-template<class C> requires std::derived_from<C, wide>
-struct minimum_lanes<C> : wide_lanes<C> {
-    using reg = typename wide_lanes<C>::reg;
-    static constexpr bool whole = std::same_as<C, wide>;
-    static void exchange(reg& a, reg& b) {
-        const auto first = _mm512_min_epu64(a.high, b.high), last = _mm512_max_epu64(a.high, b.high);
-        const auto moved = _mm512_cmpneq_epi64_mask(first, a.high);
-        auto low_a = _mm512_mask_blend_epi64(moved, a.low, b.low), low_b = _mm512_mask_blend_epi64(moved, b.low, a.low);
-        if constexpr (whole) {
-            const auto same = _mm512_cmpeq_epi64_mask(a.high, b.high);
-            low_a = _mm512_mask_min_epu64(low_a, same, a.low, b.low);
-            low_b = _mm512_mask_max_epu64(low_b, same, a.low, b.low);
-        }
-        a = {first, low_a};
-        b = {last, low_b};
-    }
-    template<std::size_t X, std::size_t High> static reg exchange_lanes(reg v) {
-        constexpr __mmask8 upper = High == 1 ? 0xaa : High == 2 ? 0xcc : 0xf0;
-        const reg other{sorting::swap_lanes<std::uint64_t, X>(v.high), sorting::swap_lanes<std::uint64_t, X>(v.low)};
-        const auto high = _mm512_mask_max_epu64(_mm512_min_epu64(v.high, other.high), upper, v.high, other.high);
-        auto low = _mm512_mask_blend_epi64(_mm512_cmpneq_epi64_mask(high, v.high), v.low, other.low);
-        if constexpr (whole) {
-            const auto best = _mm512_mask_max_epu64(_mm512_min_epu64(v.low, other.low), upper, v.low, other.low);
-            low = _mm512_mask_blend_epi64(_mm512_cmpeq_epi64_mask(v.high, other.high), low, best);
-        }
-        return {high, low};
-    }
-};
-#endif
 
 // ---- Plain loops ----
 
