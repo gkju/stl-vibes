@@ -47,9 +47,7 @@ On a Ryzen 9 5950X under WSL2, GCC 15.2, `-O3 -march=x86-64-v3`, mold 2.40.4 lin
 
 All 20.7 million calls to `upper_bound` were below the old cutoff at 256 KiB. In 99.7% of calls the array was the same as in the previous one. Returning the index alone made our old loop look faster than `std`. Using it to fetch a pointer and read the fragment made it slower. Choosing between ready addresses and probing the quarter points together shortened the wait.
 
-[The trace, counters and timings](bounds.md) also show losses. Of 8,568 cases per compiler, 598 on GCC and 151 on Clang repeatedly lost to `std`. Against the old code the counts were 13 and four. Nine repeatedly lost to `std` where the old median had tied or won. All nine used fixed or rising keys with cold probes timed individually. A predictable branch can start a load several levels ahead. [Time both throughput and latency](../bench/sequence/README.md#binary-searches-followed-by-a-load).
-
-Check the callers too. With Clang 21.1.8 on the same machine and flags, `ranges::binary_search` on 64 unsigned 64-bit numbers with one fixed key took 8.79 ns. With 64-byte loop and function alignment the old code took 6.87 ns and `std` 5.77. With default alignment the old code took 8.25 ns and `std` 5.88 (four link orders, seven rounds each). The compiler added an address calculation to the count loop in `lower_bound`. At 64 elements this loop runs 16 times.
+These numbers are from PR 164. A [simpler search](bounds.md#the-simpler-search) without its branches gives mold 1.04× and is faster on random keys outside the cache. It loses to `std` when GCC can guess the whole path, as with one key again and again. [Time both throughput and latency](../bench/sequence/README.md#binary-searches-followed-by-a-load).
 
 ## Traps that gave us wrong results
 

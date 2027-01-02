@@ -2,7 +2,7 @@
 
 Our old `upper_bound` beat `std` at finding the index. It lost when mold used that index to load a pointer and read through it. Shortening the chain of dependent loads let the fragment read start earlier.
 
-Ryzen 9 5950X under WSL2, CPU 2, GCC 15.2 and Clang 21.1.8 with libstdc++, `-O3 -march=x86-64-v3`. Old uses the search at `df64cbc`.
+Ryzen 9 5950X under WSL2, CPU 2, GCC 15.2 and Clang 21.1.8 with libstdc++, `-O3 -march=x86-64-v3`. Old uses the search at `df64cbc`, new the one of PR 164. Since then a [simpler search](#the-simpler-search) has replaced it.
 
 ## Whole links
 
@@ -45,34 +45,33 @@ Adding the fragment raised the old loop's L2 misses from 0.17 to 1.88 per call o
 
 GCC inlined `std` in `apply_reloc_nonalloc`. Our old `bound` averaged 12 dependent probes, each with `setae`, zero extension, negation, AND and addition before the next load. With a one-vector finish, the first five million indices took 25.90 ns each inlined with masking, 13.90 with conditional moves, 13.82 without size and key checks and 14.18 in a separate call with both checks.
 
-GCC now inlines the search in `get_fragment`. One branch takes the high quarter 25.45% of the time. Otherwise two independent comparisons and two `cmovae` instructions select among three ready pointers. Clang halves with one conditional move per step. Both finish with overlapping vectors.
+## The simpler search
 
-## Gains and losses outside mold
+PR 164 had branches for GCC, chosen on mold and on repeated keys, and a switch at 256 KiB. On random keys in large arrays they made it little faster than `std`. Now both compilers run the same loop. It halves with one conditional move per step and prefetches the possible middles two steps ahead. Above 32 KiB the first step is uneven, because in a power of two all middles fall into the same cache sets. Two overlapping vectors finish. The separate count for 17 to 64 elements is gone, the loop is about as fast.
 
-On GCC, `std` often wins with a fixed key in a warm array, keys at or below the first element and predictable keys in cold arrays. The new code beat `std` in all 172 random cases on flushed copies. Timing cold searches individually exposed regressions against the old search too.
+mold links at 1.04× `std` with it and at 1.06× with PR 164 (GCC, 8 rounds, same output).
 
-With one key in 33,554,437 unsigned 64-bit numbers, GCC `upper_bound` on flushed probes took 346 ns against 227 for the old search and 222 for `std` (default alignment, three orders and seeds, five rounds each). Cycling through 256 keys in 25 million 64-bit numbers took 63.5 ns against 58.5 for the old search over three seeds. Cycling through 512 won.
+Speed over `std`, geometric means over unsigned 32- and 64-bit `lower_bound`. "Alone" sums up independent searches. In "next", the result chooses the next query. Cold means a random one of many arrays of 12 to 100,000 elements, 256 or 512 MiB in all. Medians of three rounds with new random keys.
 
-GCC `-O2` handles short scalar cases before vector setup. At default alignment across seven link orders and seeds, nine rounds each, GCC matched or beat the old median in all 440 short cases. Clang lost 46. Against `std` they lost 125 and 67. The text size of the GCC `arch-x86-64.cc` object grew 268 bytes at `-O2` and 336 at `-O3`.
+| | GCC PR 164 | GCC now | Clang PR 164 | Clang now |
+| --- | ---: | ---: | ---: | ---: |
+| Random keys, L1, alone | 6.59 | 6.56 | 2.49 | 2.01 |
+| L2, alone | 2.08 | 3.90 | 2.18 | 1.72 |
+| L3, alone | 1.23 | 2.72 | 1.30 | 2.05 |
+| RAM, alone | 1.15 | 1.79 | 1.21 | 2.25 |
+| RAM, next | 1.02 | 1.34 | 0.91 | 1.94 |
+| Cold, alone | 1.42 | 1.39 | 1.77 | 2.11 |
+| Cold, next | 0.85 | 0.94 | 1.04 | 1.38 |
+| One key, L2, alone | 1.30 | 0.67 | 1.68 | 1.18 |
+| One key, RAM, alone | 1.83 | 0.36 | 1.98 | 1.19 |
+| One key, cold, alone | 0.92 | 0.71 | 1.65 | 1.89 |
 
-Conditional moves alone lost on cold arrays. Remembering recent addresses lost on several warm arrays in rotation. Above 256 KiB GCC takes one uneven split before the loop to spread probes across cache sets. A second split gave no further gain over 117 cases with cycling keys.
+What loses:
 
-[Both bounds](../bench/sequence/README.md#binary-searches-followed-by-a-load), random ranks, one key, a cycle of 512 and rising ranks up to 33,554,437 elements. Flushed copies have random gaps and few samples at large sizes. Fences limit overlap. Flushed probes include a clock and fence per call. Alignment is 64 bytes except in the last three rows (default, 16, 32).
+- **One key again and again, with GCC.** `std` guesses the whole path. Conditional moves can't, and a branch that could costs random keys more.
+- **Cold arrays of up to 64 elements, with GCC, if the next search needs the result.** `std` guesses and goes on, ours waits for the one cache miss: 102 against 72 ns with 12 elements of 64 bits. From 200 elements on, ours is at most 10% behind, and ahead from 4,096.
+- **Arrays in the L1 and L2 cache with Clang**, against PR 164 only. Clang no longer inlines the search, and prefetching costs about 1 ns per step there.
 
-Speed is the geometric mean across cases of the median paired ratio, baseline time over ours, five to nine rounds. Parentheses give all losses / losses where both baseline copies saved over 5% of the new time and over 0.25 ns in at least three quarters of rounds.
+On six other types, both bounds and both orders with random keys, at `-O2` and `-O3` and sizes not used before, 2 of 416 cases fell more than 5% behind `std`, both with at most 15 elements.
 
-| Searches | Cases | GCC vs std | GCC vs old | Clang vs std | Clang vs old |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Reused array | 1,264 | 2.03 (30/11) | 1.83 (1/0) | 1.90 (19/2) | 1.75 (0/0) |
-| Reused, 64-bit key in 32-bit array | 512 | 2.09 (33/8) | 1.85 (0/0) | 1.89 (1/0) | 1.63 (12/0) |
-| Varying lengths | 320 | 1.97 (8/6) | 1.36 (0/0) | 1.54 (36/6) | 1.40 (18/0) |
-| Flushed copies | 688 | 1.04 (264/229) | 1.85 (0/0) | 1.99 (0/0) | 1.47 (3/0) |
-| Flushed copies with fences | 152 | 0.86 (78/49) | 1.23 (25/0) | 1.14 (34/0) | 1.02 (28/1) |
-| Flushed probes | 304 | 0.80 (197/136) | 1.30 (27/13) | 1.03 (117/10) | 1.02 (75/2) |
-| Boundary ranks | 288 | 1.27 (103/48) | 2.16 (0/0) | 1.80 (7/2) | 1.75 (0/0) |
-| Signed 32 and 64 | 768 | 2.26 (22/5) | 1.87 (3/0) | 1.99 (8/0) | 1.71 (0/0) |
-| Unsigned 8 and signed 16 | 768 | 2.49 (17/2) | 2.02 (0/0) | 2.33 (0/0) | 1.80 (0/0) |
-| Float and double | 768 | 2.03 (45/15) | 1.71 (0/0) | 1.80 (156/95) | 1.54 (0/0) |
-| Duplicate runs and mixed keys | 912 | 1.89 (50/13) | 1.81 (2/0) | 1.85 (22/3) | 1.70 (4/0) |
-| Same inputs at `-O2` | 912 | 1.53 (166/61) | 1.53 (51/0) | 1.63 (65/32) | 1.52 (64/1) |
-| Descending at `-O3` | 912 | 1.86 (45/15) | 1.81 (3/0) | 1.89 (19/1) | 1.69 (1/0) |
+Tried and dropped: prefetching one step ahead (faster in the cache, 0.9× `std` in cold arrays if the next search needs the result), quarter steps with and without prefetching, and a branch in large arrays.

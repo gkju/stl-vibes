@@ -604,8 +604,7 @@ inline std::size_t bound(const T* a, std::size_t n, T key) noexcept {
         return Upper ? !(Down ? x < key : key < x) : (Down ? key < x : x < key);
     };
     const T* p = a;
-    const auto halve = [&] {
-        const auto half = n / 2;
+    const auto halve = [&](std::size_t half) {
         const T* mid = p + half;
         // Both addresses are ready before the load. A conditional move
         // puts the next load closer than masking and adding an offset.
@@ -616,80 +615,41 @@ inline std::size_t bound(const T* a, std::size_t n, T key) noexcept {
 #endif
         n -= half;
     };
-#if !defined(__clang__)
-    // At -O2 GCC broadcasts the key even here if the count comes first.
-    // Halving three elements makes it branch on the value.
     if (n < w) {
         if (n < 2) return n && before(*p);
-        while (n > 3) halve();
+        // GCC branches on the value when it halves three elements.
+        while (n > 3) halve(n / 2);
         // At two elements the last load repeats p[1].
         return (p - a) + before(p[0]) + before(p[1]) + (n - 2) * before(p[n - 1]);
     }
-#endif
 
     const auto k = narrow::comparable<T>(narrow::splat(key));
     const auto test = [k](narrow::reg v) {
         return Down == Upper ? narrow::below<T>(v, k) : narrow::below<T>(k, v);
     };
 
-    // Let all the loads start together, even on a cold array. Testing this
-    // before n < w keeps Clang from unrolling the count four ways.
-    if (sizeof(T) >= 4 && n > 2 * w && n <= 64) {
-        const auto count = narrow::count_short(a, n, test);
-        return Upper ? n - count : count;
-    }
-
-    // A predicted branch can start a distant load early.
-    const auto probe = [&](std::size_t half) {
-        const T* mid = p + half;
-        if (before(mid[-1])) {
-            p = mid;
-            n -= half;
-        } else n = half;
-    };
-    constexpr auto cutoff = (std::size_t{1} << 18) / sizeof(T);
-#if defined(__clang__)
-    if (n < w) {
-        if (!n) return 0;
-        while (n > 2) halve();
-        // Both loads are in range even at n == 1. Count the duplicate once.
-        const auto last = n - 1;
-        return (p - a) + before(*p) + last * before(p[last]);
-    }
-    // Clang turns an integer probe into several conditional moves. The
-    // halving loop needs only one. Peeling the first floating-point probe
-    // makes Clang move the search out of the caller.
-    if (std::floating_point<T> && n > cutoff) {
-        auto half = n / 2 - n / 64;
-        while (n > 2 * w) {
-            probe(half);
-            half = n / 2;
-        }
-    }
-#else
-    if (n <= cutoff) {
-        // Cover two levels with three independent loads. Only branch
-        // on the last quarter. It also gets the remainder of n / 4.
-        while (n > 8 * w) {
-            const auto part = n / 4;
-            const auto lo = p + part, mid = lo + part, hi = mid + part;
-            if (before(hi[-1])) {
-                p = hi;
-                n -= 3 * part;
-            } else {
-                const auto left = before(lo[-1]) ? lo : p;
-                p = before(mid[-1]) ? mid : left;
-                n = part;
+    // Conditional moves never guess, so the next loads have to be asked for.
+    // Fetch both middles two steps ahead, on either side of this one.
+    constexpr auto line = 64 / sizeof(T);
+    if (n > 4 * line) {
+        const auto fetch = [](const T* at) { _mm_prefetch(reinterpret_cast<const char*>(at), _MM_HINT_T0); };
+        // In a power of two all the middles would share a cache set. Beyond
+        // 32 KiB an uneven first step spreads them. Below, it only costs steps.
+        auto half = n / 2;
+        if (n > (32 << 10) / sizeof(T)) half -= n / 64;
+        fetch(p + (n - half) / 2 - 1);
+        fetch(p + half + (n - half) / 2 - 1);
+        do {
+            const auto next = (n - half) / 4;
+            for (const T* at : {p, p + half}) {
+                fetch(at + next - 1);
+                fetch(at + 3 * next - 1);
             }
-        }
-    } else {
-        // Spread the probes across cache sets. On GCC, leaving just
-        // the halves in the loop helps repeated searches.
-        probe(n / 2 - n / 64);
-        while (n > 2 * w) probe(n / 2);
+            halve(half);
+            half = n / 2;
+        } while (n > 4 * line);
     }
-#endif
-    while (n > 2 * w) halve();
+    while (n > 2 * w) halve(n / 2);
 
     // Every split leaves at least w elements. The last two vectors fit in
     // 64 bits even for bytes. Overlapping lanes set the same bit.
