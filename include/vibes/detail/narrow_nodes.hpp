@@ -124,14 +124,17 @@ template<int Most, class T>
 [[gnu::always_inline]] inline std::uint64_t match_first(const T* a, int n, T q) noexcept {
     constexpr int w = width<T>;
     const reg v = splat(q);
+#if VIBES_NARROW == 32
+    if (n <= w) return lanes_of<T>(equal<T>(load_first(a, n), v)) & ((std::uint64_t{1} << n) - 1);
+    // End the last full load at n. Repeated comparisons in the overlap set the same bits.
+    const auto at = [&](int i) { return std::uint64_t{lanes_of<T>(equal<T>(load(a + i), v))} << i; };
+    auto mask = at(0) | at(n - w);
+#pragma GCC unroll 8
+    for (int i = w; i < Most - w && i < n - w; i += w) mask |= at(i);
+    return mask;
+#else
     std::uint64_t mask = 0;
     int i = 0;
-#if VIBES_NARROW == 32
-#pragma GCC unroll 8
-    for (; i < Most - w && n - i > w; i += w) mask |= std::uint64_t{lanes_of<T>(equal<T>(load(a + i), v))} << i;
-    mask |= std::uint64_t{lanes_of<T>(equal<T>(load_first(a + i, n - i), v))} << i;
-    return mask & ((std::uint64_t{1} << n) - 1); // Lanes after n read as zero, which may be q.
-#else
     for (; n - i >= w; i += w) mask |= std::uint64_t{lanes_of<T>(equal<T>(load(a + i), v))} << i;
     for (; i < n; ++i) mask |= std::uint64_t{a[i] == q} << i;
     return mask;
