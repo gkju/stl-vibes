@@ -386,7 +386,6 @@ struct play {
         depth = ending = 0;
         erasing = assigning = frozen = false;
         kept.clear();
-        addresses.clear();
         for (int i = 0; i < steps; ++i) {
             budget = i % 64 ? 12 : 120;
             hooks = {on_make, on_end};
@@ -398,6 +397,9 @@ struct play {
                 inspect::check(container);
             }
         }
+        addresses.clear();
+        model = nullptr;
+        s = nullptr;
     }
     static void all(std::uint64_t seed) {
         nested = throws = duplicates = 0;
@@ -456,6 +458,7 @@ struct chain {
                 bottom = {};
                 m.emplace(-1000, 0);
                 inspect::check(m);
+                all = nullptr;
             }
         }
     }
@@ -512,6 +515,7 @@ struct table {
         hooks.make = add;
         const vibes::unordered_map<int, busy<8>> copy(m);
         hooks = {};
+        to = nullptr;
         inspect::check(copy);
         inspect::check(m);
         CHECK(copy.size() >= old && m.size() >= old && extra < 700);
