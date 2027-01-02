@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <random>
@@ -197,7 +198,8 @@ void algorithms(const std::string& type) {
         std::vector<T> in(n * many), other, work, out(2 * n * many + 64), sought(16 * many); // Sixteen keys and one place for each array.
         std::vector<std::size_t> place(many);
         // Few enough values that some repeat.
-        const auto value = [&]() -> T { return static_cast<T>(sizeof(T) == 1 ? rng() % 100 + 1 : rng() % 1000000 + 1); };
+        std::uint64_t maximum = sizeof(T) == 1 ? 100 : 1000000;
+        const auto value = [&]() -> T { return static_cast<T>(rng() % maximum + 1); };
         const T middle = static_cast<T>(sizeof(T) == 1 ? 50 : 500000), none = static_cast<T>(sizeof(T) == 1 ? 120 : 2000000);
         const auto test = [&](const std::string& what, auto std_run, auto our_run, bool sorted = false, bool twins = false) {
             const auto wrap = [&](auto& run) { return [&](bool prepare) {
@@ -250,6 +252,9 @@ void algorithms(const std::string& type) {
         BOTH("unique", keep(lib::unique(at(work, i), at(work, i + n))))
 #undef SORTED
 #define SORTED
+        // The sums below accumulate in T. Keep each signed prefix representable.
+        if constexpr (std::is_integral_v<T> && std::is_signed_v<T>)
+            maximum = std::min<std::uint64_t>(maximum, std::numeric_limits<T>::max() / n);
         if constexpr (std::is_integral_v<T>) BOTH("accumulate", keep(lib::accumulate(at(in, i), at(in, i + n), T{})))
         if constexpr (std::is_integral_v<T>) BOTH("partial_sum", keep(lib::partial_sum(at(in, i), at(in, i + n), at(out, i))))
     }
