@@ -454,6 +454,26 @@ void by_a_part() {
     for (int i = 0; i < 1000; ++i) q.push({i * 7919 % 1000, std::make_unique<int>(i * 7919 % 1000)});
     auto moved = std::move(q);
     for (int i = 999; i >= 0; --i, moved.pop()) CHECK(moved.top().key == i && *moved.top().value == i);
+    using queue = decltype(q);
+    auto values = [] {
+        std::vector<only_moves> v;
+        for (int i : {2, 0, 1}) v.push_back({i, std::make_unique<int>(i)});
+        return v;
+    };
+    auto check = [](queue a, int n) {
+        CHECK(a.size() == static_cast<std::size_t>(n));
+        for (int i = n - 1; i >= 0; --i, a.pop())
+            CHECK(a.top().key == i && a.top().value && *a.top().value == i);
+    };
+    by<&only_moves::key> order;
+    std::allocator<only_moves> alloc;
+    check(queue(order, values()), 3);
+    check(queue(order, values(), alloc), 3);
+    auto extra = only_moves{3, std::make_unique<int>(3)};
+    auto first = std::make_move_iterator(&extra);
+    check(queue(first, first + 1, order, values()), 4);
+    extra.value = std::make_unique<int>(3);
+    check(queue(first, first + 1, order, values(), alloc), 4);
     // Elements of the queue itself, also when it has to grow.
     vibes::priority_queue<large, std::vector<large>, by<&large::key>> own;
     own.push(maker<large>::make(0));
