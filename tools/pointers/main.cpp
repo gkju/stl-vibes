@@ -61,6 +61,7 @@ struct printer {
         case family::ordered_map: return "vibes::fastmap";
         case family::unordered_set: return "vibes::fast_unordered_set";
         case family::unordered_map: return "vibes::fast_unordered_map";
+        case family::priority_queue: return "";
         }
         return "";
     }

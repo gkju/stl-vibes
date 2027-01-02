@@ -43,7 +43,7 @@ struct place {
     auto operator<=>(const place&) const = default;
 };
 
-enum class family { ordered_set, ordered_map, unordered_set, unordered_map };
+enum class family { ordered_set, ordered_map, unordered_set, unordered_map, priority_queue };
 struct place_info {
     sym name = 0, type = 0, loc = 0;
     sym canon = 0;          // The container's type, spelled in one way.

@@ -230,9 +230,12 @@ public:
         share(changing);
         for (const auto& [p, how, at] : a_.std_only) for (const sym k : containers(p.key)) at_place(k, [&](report& r) { r.std_only.emplace(how, at); });
         for (auto& [k, r] : out_) {
+            const auto& info = a_.places.at(k);
+            if (info.kind == family::priority_queue)
+                r.std_only.emplace(a_.text("vibes::priority_queue can be slower on small queues and requires an explicit choice"), info.loc);
             if (!changing.contains(k)) r.maybe.clear();
-            if (a_.places.at(k).constant) r.maybe.clear(), r.doubts.clear();
-            const bool copies = !r.copies.empty() && copies_keys(a_.places.at(k));
+            if (info.constant) r.maybe.clear(), r.doubts.clear();
+            const bool copies = !r.copies.empty() && copies_keys(info);
             r.answer = !r.proof.empty() || !r.std_only.empty() ? verdict::stable : !r.maybe.empty() || !r.doubts.empty() || copies ? verdict::unsure : verdict::movable;
         }
         return std::move(out_);

@@ -280,6 +280,7 @@ private:
     std::string spell(QualType t) { return t.getCanonicalType().getUnqualifiedType().getAsString(f_.policy); }
     sym key(const CXXRecordDecl* r) {
         if (const auto kind = f_.container(r)) {
+            if (*kind == family::priority_queue) return f_.text("q " + spell(type_arg(r, 0)));
             const bool hashed = *kind == family::unordered_map || *kind == family::unordered_set, map = *kind == family::ordered_map || *kind == family::unordered_map;
             return f_.text((hashed ? "h " : "t ") + spell(type_arg(r, 0)) + (map ? ", " + spell(type_arg(r, 1)) : ""));
         }
@@ -341,7 +342,7 @@ private:
         const QualType k = type_arg(r, 0);
         const auto* args = template_args(r);
         const auto kind = f_.container(r);
-        const unsigned order = *kind == family::ordered_map || *kind == family::unordered_map ? 2 : 1;
+        const unsigned order = *kind == family::ordered_set || *kind == family::unordered_set ? 1 : 2;
         const QualType by = args->size() > order ? type_arg(r, order) : QualType();
         const auto* b = record(by);
         const bool plain = k->isIntegerType() || k->isPointerType() || k->isEnumeralType();

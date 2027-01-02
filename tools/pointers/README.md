@@ -36,6 +36,8 @@ main.cpp:6:5: note: used again here
 
 The output has the form of compiler messages, so editors can jump to each line. `--json` prints it for scripts, `--all` prints every place instead of three per container, and `--strict` returns 1 unless every container can use a `fast` type, for use in CI.
 
+The checker also lists `std::priority_queue`. It leaves it in `std` even with `--pick`. The vector queue can lose to `std` on small inputs and omits the protected members `c` and `comp`.
+
 ## Switching
 
 ```sh

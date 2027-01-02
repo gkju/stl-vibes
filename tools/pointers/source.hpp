@@ -123,6 +123,7 @@ struct file {
         else if (in(n, {"map", "multimap"})) f = family::ordered_map;
         else if (in(n, {"unordered_set", "unordered_multiset"})) f = family::unordered_set;
         else if (in(n, {"unordered_map", "unordered_multimap"})) f = family::unordered_map;
+        else if (n == "priority_queue") f = family::priority_queue;
         if (f && !r->isInStdNamespace() && !llvm::is_contained(opts.also, r->getQualifiedNameAsString())) f = {};
         return families[r] = f;
     }
