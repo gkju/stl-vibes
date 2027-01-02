@@ -652,16 +652,19 @@ template<bool Upper, bool Down, class T>
 #else
     const bool branch_to_end = n > cutoff;
     if (!branch_to_end) {
-        // Leave two levels for every predicted one. Load the three
-        // quarter points together to cover two levels in one wait.
-        for (auto limit = 8 * w; n > limit; limit *= 4) probe(n / 2);
+        // Cover two levels with three independent loads. Only branch
+        // on the last quarter. It also gets the remainder of n / 4.
         while (n > 8 * w) {
             const auto part = n / 4;
             const auto lo = p + part, mid = lo + part, hi = mid + part;
-            const auto left = before(lo[-1]) ? lo : p;
-            const auto right = before(hi[-1]) ? hi : mid;
-            p = before(mid[-1]) ? right : left;
-            n -= 3 * part; // Keep the remainder even in the first three quarters.
+            if (before(hi[-1])) {
+                p = hi;
+                n -= 3 * part;
+            } else {
+                const auto left = before(lo[-1]) ? lo : p;
+                p = before(mid[-1]) ? mid : left;
+                n = part;
+            }
         }
     }
 #endif
