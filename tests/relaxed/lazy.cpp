@@ -7,7 +7,9 @@
 
 #include <map>
 #include <random>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 #ifdef __linux__
 #include <sys/mman.h>
@@ -167,6 +169,49 @@ void ranges() {
     }
 }
 
+// These iterators keep the object and the key. After a swap or a move the
+// answer comes from the current contents of that object.
+void old_iterators() {
+    using set = vibes::lazyset<int>;
+    set sets[2];
+    std::set<int> model[2];
+    std::vector<std::pair<set::iterator, int>> old[2];
+    engine r(53);
+    for (int round = 0; round < 80; ++round) {
+        const unsigned a = r() % 2, b = 1 - a;
+        for (int j = 0; j < 200; ++j) {
+            const int key = static_cast<int>(r() % 2000);
+            if (r() % 3) {
+                auto it = sets[a].insert(key).first;
+                model[a].insert(key);
+                if (r() % 5 == 0) old[a].emplace_back(it, key);
+            } else CHECK(sets[a].erase(key) == model[a].erase(key));
+        }
+        switch (r() % 6) {
+        case 0:
+            sets[a].swap(sets[b]);
+            model[a].swap(model[b]);
+            break;
+        case 1:
+            sets[a] = std::move(sets[b]);
+            model[a] = std::move(model[b]);
+            model[b].clear();
+            break;
+        case 2:
+            sets[a].clear();
+            model[a].clear();
+            break;
+        }
+        for (int i = 0; i < 2; ++i) {
+            for (const auto& [it, key] : old[i]) {
+                const auto p = model[i].lower_bound(key);
+                CHECK((it == sets[i].end()) == (p == model[i].end()));
+                if (p != model[i].end()) CHECK(*it == *p && it == sets[i].find(*p));
+            }
+        }
+    }
+}
+
 // The result of erase() only looks for the next element when it is used.
 void put_back() {
     vibes::lazyset<int> s;
@@ -239,6 +284,7 @@ int main() {
     if (in_part(0)) {
         ranges();
         put_back();
+        old_iterators();
 #ifdef __linux__
         only_read();
 #endif
