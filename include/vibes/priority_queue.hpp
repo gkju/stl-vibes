@@ -117,9 +117,9 @@ public:
     using const_reference = typename Container::const_reference;
 
     vector_queue() = default;
-    vector_queue(const vector_queue& o) : heap_(o.heap_) {
-        if constexpr (store::owns) store_.copy(o.store_, heap_);
-        else store_ = o.store_;
+    vector_queue(const vector_queue&) requires (!store::owns) = default;
+    vector_queue(const vector_queue& o) requires store::owns : heap_(o.heap_) {
+        store_.copy(o.store_, heap_);
     }
     vector_queue(vector_queue&& o) noexcept { swap(o); }
     vector_queue& operator=(const vector_queue& o) {
