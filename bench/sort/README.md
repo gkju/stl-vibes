@@ -1,5 +1,7 @@
 # Sorting benchmarks
 
+[Sorting small records](records.md) measures a custom comparator and checks the payload that travels with each key. The timings below are for numbers.
+
 **The aim is an easy, all-inclusive package that improves on the STL**, not a contest with state-of-the-art specialised libraries. Those may be as fast or faster. This page compares with `std::sort` and EASTL, and has no timings of the authors' own vqsort. In the CSV files, `vqsort` stands for `vibes::sort`.
 
 `vibes::sort` is a vectorised quicksort, `vibes::samplesort` splits into up to 256 buckets at once, and `vibes::parallel_sort` does that on several threads. `vibes::heap_sort` is a part of what `vibes::sort` falls back to when its pivots are bad. All timings are from a Ryzen 9 9950X3D under WSL2, with GCC 15.2.0 and Clang 21.1.8.
