@@ -1087,46 +1087,77 @@ public:
             room = next.room;
         }
     }
-    // Lists copies of the elements of o, which make(place, from) puts side by side, in order. This has no elements,
-    // except for a small form whose values are destroyed, and its memory fits if it has any. After an exception
-    // none are listed, and release() has to follow.
+    // Lists copies of the elements of o, a tree, which make(place, from) puts side by side, in order. This has no elements,
+    // and its memory fits if it has any. After an exception none are listed, and release() has to follow.
     template<class Allocator, class Make>
     VIBES_OUT_OF_LINE void copy(const Allocator& alloc, const tree& o, Make make) requires(pinned) {
-        using element = typename few::element;
-        if (!o.small()) {
-            if (small()) {
-                plant(alloc);
-                rest().leaves.reserve(alloc, o.size_ / capacity + 1); // With glibc it takes longer to destroy if they come later.
-                rest().more.elements.reserve_all(alloc, o.size_);
-            }
-            auto* place = static_cast<element*>(rest().more.elements.row(o.size_));
-            set_root(copy_nodes(alloc, o, o.root_, o.height_, make, place), o.height_);
-            height_ = o.height_;
-            size_ = o.size_;
-            return;
+        if (small()) {
+            plant(alloc);
+            rest().leaves.reserve(alloc, o.size_ / capacity + 1); // With glibc it takes longer to destroy if they come later.
+            rest().more.elements.reserve_all(alloc, o.size_);
         }
-        const int n = static_cast<int>(o.size_);
+        auto* place = static_cast<typename few::element*>(rest().more.elements.row(o.size_));
+        set_root(copy_nodes(alloc, o, o.root_, o.height_, make, place), o.height_);
+        height_ = o.height_;
+        size_ = o.size_;
+    }
+    // The same for the small form, which may have elements and room for the copies. end() destroys a value right before
+    // the next one is made, so its memory is used again. After an exception the copies so far are left.
+    template<class Allocator, class Make, class End>
+    VIBES_OUT_OF_LINE void copy_few(const Allocator& alloc, const tree& o, Make make, End end) requires(pinned) {
+        const int n = static_cast<int>(o.size_), old = static_cast<int>(size_);
+        typename few::element* fresh = nullptr; // The places of a new block, in order.
         if (!root_) {
             const int room = few::room_for(n);
             root_ = few::allocate(alloc, room, room);
             room_ = static_cast<std::uint8_t>(room);
+            fresh = reinterpret_cast<typename few::element*>(few::bytes(root_) + few::places_at(room));
+            rewind_few(n);
         }
-        rewind_few(n);
-        const int old = static_cast<int>(std::exchange(size_, 0));
-        auto* const places = reinterpret_cast<element*>(few::bytes(root_) + few::places_at(room_));
         slot* const keys = few::keys(root_, room_);
         const slot* const from_keys = o.few_keys();
-        link **to = list(), **from = o.list();
+        link **const to = list(), **const from = o.list();
         void* const home = few::tag(root_);
+        const auto keep = [&](int kept, int i) { // And drop the old ones from i on.
+            for (; i < old; ++i) {
+                end(to[i]);
+                give_element(to[i]);
+            }
+            for (i = kept + 1; i < old; ++i) to[i] = no_element();
+            size_ = static_cast<std::size_t>(kept);
+            seal();
+        };
         int i = 0;
+        if (n == 1 && old == 1) { // Nearly as short as in std.
+            void* const place = to[0];
+            size_ = 0;
+            end(to[0]);
+            VIBES_TRY { to[0] = make(place, from[0]); } VIBES_CATCH(...) {
+                give_element(place);
+                seal();
+                VIBES_THROW_AGAIN;
+            }
+            to[0]->home = home;
+            if constexpr (few::has_keys) std::construct_at(keys, *from_keys);
+            size_ = 1;
+            return;
+        }
         do {
-            link* const e = to[i] = make(places + i, from[i]);
+            void* place;
+            if (i < old) end(static_cast<link*>(place = to[i]));
+            else place = fresh ? fresh + i : take_element();
+            link* e;
+            VIBES_TRY { e = make(place, from[i]); } VIBES_CATCH(...) {
+                give_element(place);
+                for (int k = i; fresh && ++k < n;) give_element(fresh + k);
+                keep(i, i + 1);
+                VIBES_THROW_AGAIN;
+            }
             e->home = home;
+            to[i] = e;
             if constexpr (few::has_keys) std::construct_at(keys + i, from_keys[i]);
         } while (++i < n);
-        size_ = o.size_;
-        while (++i < old) to[i] = no_element();
-        seal();
+        keep(n, n);
     }
     template<class Allocator, class Make, class Element>
     VIBES_OUT_OF_LINE handle copy_nodes(const Allocator& alloc, const tree& o, handle n, int h, Make make, Element*& place) requires(pinned) {

@@ -1178,7 +1178,7 @@ protected:
         else if (tree_.becomes_alone(alloc_)) [[unlikely]] append<false>(o);
         else remake(o);
     }
-    // The same if that runs no code of the program.
+    // The same if that runs no code of the program. A small form may have elements.
     void remake(const pinned_core& o) {
         if (o.empty()) return;
         struct guard {
@@ -1189,12 +1189,18 @@ protected:
                 while (next != first) owner->end_value(--next);
                 owner->tree_.release(owner->alloc_);
             }
-        } now{this};
+        } now{nullptr};
+        const auto make = [&](void* place, const link* e) {
+            auto* made = ::new (place) element;
+            alloc_traits::construct(alloc_, std::addressof(made->value), static_cast<const element*>(e)->value);
+            return made;
+        };
+        if (o.tree_.small()) return tree_.copy_few(alloc_, o.tree_, make, [&](link* e) { end_value(e); });
+        now.owner = this;
         tree_.copy(alloc_, o.tree_, [&](void* place, const link* e) {
             constexpr bool undo = !std::is_trivially_destructible_v<value_type>;
-            auto* made = ::new (place) element;
-            if (undo && !now.first) now.first = now.next = made;
-            alloc_traits::construct(alloc_, std::addressof(made->value), static_cast<const element*>(e)->value);
+            if (undo && !now.first) now.first = now.next = static_cast<element*>(place);
+            auto* made = make(place, e);
             if (undo) now.next = made + 1;
             return made;
         });
@@ -1210,8 +1216,10 @@ protected:
                 alloc_ = o.alloc_;
             }
             comp_ = o.comp_;
-            end_all();
-            if (!calm() || !tree_.small()) tree_.unlist_all(true);
+            if (!calm() || !tree_.small()) {
+                end_all();
+                tree_.unlist_all(true);
+            }
             if constexpr (calm()) remake(o);
             else {
                 if (tree_.small()) tree_.rewind_few(0);
