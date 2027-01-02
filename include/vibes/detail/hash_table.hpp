@@ -122,9 +122,10 @@ std::uint64_t hash_with(const Hash& hash, const Q& q) noexcept(noexcept(hash(q))
 template<class T>
 concept transparent = requires { typename T::is_transparent; };
 
-// Keys that key_groups may compare bit by bit.
+// Enums can overload operator== or specialise std::equal_to. Compare
+// those through the predicate even when they fit in a key group.
 template<class Key, class Hash, class Equal>
-inline constexpr bool plain_key = (std::is_integral_v<Key> || std::is_enum_v<Key> || std::is_pointer_v<Key>) &&
+inline constexpr bool plain_key = (std::is_integral_v<Key> || std::is_pointer_v<Key>) &&
     (sizeof(Key) == 4 || sizeof(Key) == 8) &&
     (std::is_same_v<Equal, std::equal_to<Key>> || (std::is_same_v<Equal, std::equal_to<>> && !transparent<Hash>));
 

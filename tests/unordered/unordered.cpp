@@ -67,6 +67,11 @@ struct text_hash {
     std::size_t operator()(std::string_view s) const noexcept { return std::hash<std::string_view>()(s); }
 };
 enum class colour : std::uint32_t {};
+enum class code : std::uint32_t {};
+struct low_byte {
+    constexpr std::size_t operator()(code k) const noexcept { return static_cast<unsigned>(k) & 255; }
+};
+constexpr bool operator==(code a, code b) noexcept { return low_byte{}(a) == low_byte{}(b); }
 struct pair_key {
     int a, b;
     friend bool operator==(const pair_key&, const pair_key&) = default;
@@ -1506,6 +1511,21 @@ template<class K, class H, class E> using stable_set = vibes::unordered_set<K, H
 template<class K, class H, class E> using fast_set = vibes::fast_unordered_set<K, H, E>;
 template<class K, class H, class E> using fastfast_set = vibes::fastfast_unordered_set<K, H, E>;
 
+template<class C>
+void equivalent_codes() {
+    C s;
+    for (unsigned i = 0; i < 80; ++i) {
+        s.insert(code{i});
+        CHECK(s.contains(code{i + 256}));
+    }
+    s.rehash(256);
+    for (unsigned i = 0; i < 80; ++i) {
+        CHECK(s.count(code{i + 256}) == 1);
+        CHECK(s.erase(code{i + 256}) == 1);
+    }
+    CHECK(s.empty());
+}
+
 [[maybe_unused]] void basics() {
     interface();
     stability<vibes::unordered_set<std::uint64_t>>();
@@ -1644,6 +1664,10 @@ void clump(Make make) {
 int main() {
 #if VIBES_TEST_PART == 0
     basics();
+    equivalent_codes<vibes::unordered_set<code, low_byte>>();
+    equivalent_codes<vibes::unordered_multiset<code, low_byte>>();
+    equivalent_codes<vibes::fast_unordered_set<code, low_byte>>();
+    equivalent_codes<vibes::fastfast_unordered_set<code, low_byte>>();
     clumps();
 #elif VIBES_TEST_PART == 1
     replay_all<int>();
