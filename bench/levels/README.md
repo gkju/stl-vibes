@@ -86,7 +86,7 @@ A `std` that branches is slow on random values. Against a loop without branches 
 With v3:
 
 - **Very short ranges.** With about five elements `find`, `find_if`, `mismatch` and `min_element` pay up to 1.5 ns for the question which code to use (0.7 to 0.9). `find` for a byte that is there gives 0.7 to 0.9 with v2 too, where it is `std::find`.
-- **Keys that are already sorted or nearly so.** Up to about 50 elements of 8 bytes `sort` takes 0.5 to 0.9 of `std`'s speed, at most some 40 ns. `nth_element` of up to about 1,000 elements of 8 bytes loses on such keys too, by up to about 3 times, because it no longer hands them to `std`. In return it gains on sorted pieces.
+- **Keys that are already sorted or nearly so.** Up to about 50 elements of 8 bytes `sort` takes 0.5 to 0.9 of `std`'s speed, at most some 40 ns.
 
 On the Zen 5, with v3:
 

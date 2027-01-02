@@ -15,7 +15,7 @@
 #include <random>
 #include <vector>
 
-enum class pattern { random, few, equal, sorted, reversed, nearly_sorted, rise_and_fall };
+enum class pattern { random, few, equal, sorted, reversed, nearly_sorted, close_to_sorted, rise_and_fall };
 
 template<class T>
 std::vector<T> values(pattern p, std::size_t n, std::mt19937_64& rng) {
@@ -31,6 +31,7 @@ std::vector<T> values(pattern p, std::size_t n, std::mt19937_64& rng) {
     if (p == pattern::reversed) std::reverse(v.begin(), v.end());
     if (p == pattern::rise_and_fall) std::reverse(v.begin() + static_cast<std::ptrdiff_t>(n / 2), v.end());
     if (p == pattern::nearly_sorted && n) for (std::size_t i = 0; i <= n / 50; ++i) std::swap(v[rng() % n], v[rng() % n]);
+    if (p == pattern::close_to_sorted) for (std::size_t i = 0; i + 4 <= n; i += 4) std::shuffle(v.data() + i, v.data() + i + 4, rng);
     return v;
 }
 
@@ -80,13 +81,15 @@ void orders(const std::vector<T>& v, Compare comp, std::mt19937_64& rng) {
     vibes::sort(w.begin(), w.end(), comp);
     CHECK(w == want && same_bits(all_bits(w), all_bits(v)));
     if (v.empty()) return;
-    w = v;
-    const auto nth = w.begin() + static_cast<std::ptrdiff_t>(rng() % v.size());
-    vibes::nth_element(w.begin(), nth, w.end(), comp);
-    CHECK(*nth == want[static_cast<std::size_t>(nth - w.begin())]);
-    CHECK(std::none_of(w.begin(), nth, [&](T x) { return comp(*nth, x); }));
-    CHECK(std::none_of(nth, w.end(), [&](T x) { return comp(x, *nth); }));
-    CHECK(same_bits(all_bits(w), all_bits(v)));
+    for (const std::size_t at : {std::size_t{0}, rng() % v.size(), v.size() / 2, v.size() - 1}) {
+        w = v;
+        const auto nth = w.begin() + static_cast<std::ptrdiff_t>(at);
+        vibes::nth_element(w.begin(), nth, w.end(), comp);
+        CHECK(*nth == want[at]);
+        CHECK(std::none_of(w.begin(), nth, [&](T x) { return comp(*nth, x); }));
+        CHECK(std::none_of(nth, w.end(), [&](T x) { return comp(x, *nth); }));
+        CHECK(same_bits(all_bits(w), all_bits(v)));
+    }
     CHECK(vibes::min_element(v.begin(), v.end(), comp) == std::min_element(v.begin(), v.end(), comp));
     CHECK(vibes::max_element(v.begin(), v.end(), comp) == std::max_element(v.begin(), v.end(), comp));
     CHECK(vibes::minmax_element(v.begin(), v.end(), comp) == std::minmax_element(v.begin(), v.end(), comp));
@@ -98,7 +101,7 @@ void all() {
     std::mt19937_64 rng(11);
     auto sizes = test_sizes<T>();
     for (int n : {1026, 1027, 1028, 1029, 1030, 20011}) sizes.push_back(n); // Some filters start at 1000. Every remainder.
-    for (const auto p : {pattern::random, pattern::few, pattern::equal, pattern::sorted, pattern::reversed, pattern::nearly_sorted, pattern::rise_and_fall})
+    for (const auto p : {pattern::random, pattern::few, pattern::equal, pattern::sorted, pattern::reversed, pattern::nearly_sorted, pattern::close_to_sorted, pattern::rise_and_fall})
         for (const int n : sizes) {
             const auto v = values<T>(p, static_cast<std::size_t>(n), rng);
             const T key = v.empty() ? T(1) : v[rng() % v.size()];
