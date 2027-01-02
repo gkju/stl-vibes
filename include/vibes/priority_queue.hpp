@@ -179,7 +179,13 @@ public:
 #endif // VIBES_VECTOR_QUEUE
 
 template<class T, class Container, class Compare>
-struct pick_queue { using type = std::priority_queue<T, Container, Compare>; };
+struct pick_queue {
+#ifdef VIBES_DROP_IN_PRIORITY_QUEUE
+    using type = std::__standard_priority_queue<T, Container, Compare>;
+#else
+    using type = std::priority_queue<T, Container, Compare>;
+#endif
+};
 #if VIBES_VECTOR_QUEUE
 template<class T, class Compare> requires(!std::same_as<T, bool> && !std::is_void_v<store<T, Compare>>) // vector<bool> is special.
 struct pick_queue<T, std::vector<T>, Compare> { using type = vector_queue<T, std::vector<T>, Compare>; };
