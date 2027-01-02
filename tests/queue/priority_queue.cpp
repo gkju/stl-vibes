@@ -350,6 +350,10 @@ void deduction() {
     vibes::priority_queue g(std::less<int>{}, v, std::allocator<int>{});
     static_assert(std::same_as<decltype(g), vibes::priority_queue<int>>);
     CHECK(a.top() == 3 && b.top() == 3 && c.top() == 1 && d.top() == 1 && e.top() == 3 && f.top() == 3 && g.top() == 3);
+    CHECK(vibes::priority_queue(v.begin(), v.end(), {}).top() == 3);
+    CHECK(vibes::priority_queue(v.begin(), v.end(), {}, {}).top() == 3);
+    struct throws { operator std::allocator<int>() const { throw 1; } };
+    try { vibes::priority_queue<int> q(v.begin(), v.end(), throws{}); CHECK(false); } catch (int) {}
     std::istringstream words("5 9 7");
     vibes::priority_queue h{std::istream_iterator<int>(words), std::istream_iterator<int>()};
     CHECK(h.size() == 3 && h.top() == 9);
