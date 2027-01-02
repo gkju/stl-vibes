@@ -566,7 +566,7 @@ reg minus(reg a, reg b) noexcept {
 }
 // Minus the sum of test(v) over all elements of 4 or 8 bytes, at least one vector.
 template<class T, class Test>
-std::size_t count_short(const T* a, std::size_t size, Test test) noexcept {
+inline std::size_t count_short(const T* a, std::size_t size, Test test) noexcept {
     constexpr std::size_t w = width<T>;
     reg total = _mm256_setzero_si256();
     std::size_t i = 0;
@@ -598,23 +598,11 @@ std::size_t count_short(const T* a, std::size_t size, Test test) noexcept {
 // Two overlapping registers finish a long search. Below one register,
 // scalar loads can forward from individual stores.
 template<bool Upper, bool Down, class T>
-[[gnu::always_inline]] inline std::size_t bound(const T* a, std::size_t n, T key) noexcept {
+inline std::size_t bound(const T* a, std::size_t n, T key) noexcept {
     constexpr std::size_t w = narrow::width<T>;
     const auto before = [key](T x) {
         return Upper ? !(Down ? x < key : key < x) : (Down ? key < x : x < key);
     };
-    const auto k = narrow::comparable<T>(narrow::splat(key));
-    const auto test = [k](narrow::reg v) {
-        return Down == Upper ? narrow::below<T>(v, k) : narrow::below<T>(k, v);
-    };
-
-    // Let all the loads start together, even on a cold array. Testing this
-    // before n < w keeps Clang from unrolling the count four ways.
-    if (sizeof(T) >= 4 && n > 2 * w && n <= 64) {
-        const auto count = narrow::count_short(a, n, test);
-        return Upper ? n - count : count;
-    }
-
     const T* p = a;
     const auto halve = [&] {
         const auto half = n / 2;
@@ -628,12 +616,27 @@ template<bool Upper, bool Down, class T>
 #endif
         n -= half;
     };
+#if !defined(__clang__)
+    // At -O2 GCC broadcasts the key even here if the count comes first.
+    // Halving three elements makes it branch on the value.
     if (n < w) {
-        if (!n) return 0;
-        while (n > 2) halve();
-        // Both loads are in range even at n == 1. Count the duplicate once.
-        const auto last = n - 1;
-        return (p - a) + before(*p) + last * before(p[last]);
+        if (n < 2) return n && before(*p);
+        while (n > 3) halve();
+        // At two elements the last load repeats p[1].
+        return (p - a) + before(p[0]) + before(p[1]) + (n - 2) * before(p[n - 1]);
+    }
+#endif
+
+    const auto k = narrow::comparable<T>(narrow::splat(key));
+    const auto test = [k](narrow::reg v) {
+        return Down == Upper ? narrow::below<T>(v, k) : narrow::below<T>(k, v);
+    };
+
+    // Let all the loads start together, even on a cold array. Testing this
+    // before n < w keeps Clang from unrolling the count four ways.
+    if (sizeof(T) >= 4 && n > 2 * w && n <= 64) {
+        const auto count = narrow::count_short(a, n, test);
+        return Upper ? n - count : count;
     }
 
     // A predicted branch can start a distant load early.
@@ -646,12 +649,25 @@ template<bool Upper, bool Down, class T>
     };
     constexpr auto cutoff = (std::size_t{1} << 18) / sizeof(T);
 #if defined(__clang__)
-    // For integers Clang turns probe into several conditional moves.
-    // The pointer loop below needs only one.
-    const bool branch_to_end = std::floating_point<T> && n > cutoff;
+    if (n < w) {
+        if (!n) return 0;
+        while (n > 2) halve();
+        // Both loads are in range even at n == 1. Count the duplicate once.
+        const auto last = n - 1;
+        return (p - a) + before(*p) + last * before(p[last]);
+    }
+    // Clang turns an integer probe into several conditional moves. The
+    // halving loop needs only one. Peeling the first floating-point probe
+    // makes Clang move the search out of the caller.
+    if (std::floating_point<T> && n > cutoff) {
+        auto half = n / 2 - n / 64;
+        while (n > 2 * w) {
+            probe(half);
+            half = n / 2;
+        }
+    }
 #else
-    const bool branch_to_end = n > cutoff;
-    if (!branch_to_end) {
+    if (n <= cutoff) {
         // Cover two levels with three independent loads. Only branch
         // on the last quarter. It also gets the remainder of n / 4.
         while (n > 8 * w) {
@@ -666,19 +682,13 @@ template<bool Upper, bool Down, class T>
                 n = part;
             }
         }
+    } else {
+        // Spread the probes across cache sets. On GCC, leaving just
+        // the halves in the loop helps repeated searches.
+        probe(n / 2 - n / 64);
+        while (n > 2 * w) probe(n / 2);
     }
 #endif
-    if (branch_to_end) {
-        // Uneven splits spread probes across cache sets. A second one
-        // helps repeated searches on large integer arrays.
-        const auto split = [&] { return n / 2 - n / 64; };
-        if constexpr (std::integral<T>) probe(split());
-        auto half = split();
-        while (n > 2 * w) {
-            probe(half);
-            half = n / 2;
-        }
-    }
     while (n > 2 * w) halve();
 
     // Every split leaves at least w elements. The last two vectors fit in
