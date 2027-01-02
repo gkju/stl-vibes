@@ -134,7 +134,7 @@ void time_fill(const char* name, int n, order how) {
         ++i;
     }
     time(name, [&]<class L>(L) {
-        i64 sum = 0;
+        std::uint64_t sum = 0;
         for (std::size_t at = 0; at + n <= in.size(); at += n) {
             smallest_first<L, T> queue;
             for (int i = 0; i < n; ++i) queue.push(in[at + i]);
@@ -142,7 +142,7 @@ void time_fill(const char* name, int n, order how) {
                 if constexpr (std::same_as<T, int>) sum = sum * 31 + queue.top(); else sum = sum * 31 + static_cast<i64>(queue.top().first);
             }
         }
-        return sum;
+        return static_cast<i64>(sum);
     });
 }
 
