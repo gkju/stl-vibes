@@ -497,6 +497,14 @@ struct fragile {
     ~fragile() { --alive; }
     bool operator==(const fragile& o) const { return key == o.key; }
 };
+void failing_construction() {
+    constexpr auto positive = [](const fragile& x) { return x.key >= 0 ? x.key : throw x.key; };
+    using queue = vibes::priority_queue<fragile, std::vector<fragile>, vibes::by<positive>>;
+    const std::forward_list<fragile> in{{2, 0}, {1, 1}, {-1, 2}};
+    const int before = alive;
+    try { queue q(in.begin(), in.end()); CHECK(false); } catch (int) {}
+    CHECK(alive == before);
+}
 struct text_and_key { int key; std::string text; };
 void failing_moves() {
     vibes::priority_queue<text_and_key, std::vector<text_and_key>, vibes::by<&text_and_key::key>> q;
@@ -664,6 +672,7 @@ int main() {
 #if VIBES_VECTOR_QUEUE // std::priority_queue may lose an element when a copy fails.
     zero_key();
     failing_calls<fragile, vibes::by<&fragile::key>>([] { return fragile(static_cast<int>(below(1000)), static_cast<int>(rng())); });
+    failing_construction();
     failing_moves();
     failing_calls<int, std::less<>>([] { return static_cast<int>(rng()); });
     failing_calls<std::pair<double, int>, std::greater<>>([] { return maker<std::pair<double, int>>::make(0); });

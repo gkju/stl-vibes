@@ -129,10 +129,12 @@ public:
     // The comparison has no state, and the allocator is always std::allocator.
     explicit vector_queue(const Compare&) {}
     vector_queue(const Compare&, const Container& c) { take(c); }
+    // A range can throw after some pushes. Delegate so the destructor drops
+    // the elements already in the heap.
     template<std::input_iterator I>
-    vector_queue(I first, I last, const Compare& = Compare()) { take(std::move(first), std::move(last)); }
+    vector_queue(I first, I last, const Compare& = Compare()) : vector_queue() { take(std::move(first), std::move(last)); }
     template<std::input_iterator I>
-    vector_queue(I first, I last, const Compare&, const Container& c) { take(c); append(std::move(first), std::move(last)); }
+    vector_queue(I first, I last, const Compare&, const Container& c) : vector_queue() { take(c); append(std::move(first), std::move(last)); }
 
     explicit vector_queue(const allocator&) {}
     vector_queue(const Compare&, const allocator&) {}
@@ -140,17 +142,17 @@ public:
     vector_queue(const vector_queue& o, const allocator&) : vector_queue(o) {}
     vector_queue(vector_queue&& o, const allocator&) noexcept : vector_queue(std::move(o)) {}
     template<std::input_iterator I>
-    vector_queue(I first, I last, const allocator&) { take(std::move(first), std::move(last)); }
+    vector_queue(I first, I last, const allocator&) : vector_queue() { take(std::move(first), std::move(last)); }
     template<std::input_iterator I>
-    vector_queue(I first, I last, const Compare&, const allocator&) { take(std::move(first), std::move(last)); }
+    vector_queue(I first, I last, const Compare&, const allocator&) : vector_queue() { take(std::move(first), std::move(last)); }
     template<std::input_iterator I>
-    vector_queue(I first, I last, const Compare&, const Container& c, const allocator&) { take(c); append(std::move(first), std::move(last)); }
+    vector_queue(I first, I last, const Compare&, const Container& c, const allocator&) : vector_queue() { take(c); append(std::move(first), std::move(last)); }
 
 #ifdef __cpp_lib_containers_ranges
     template<std::ranges::input_range R>
-    vector_queue(std::from_range_t, R&& range, const Compare& = Compare(), const allocator& = allocator()) { push_range(std::forward<R>(range)); }
+    vector_queue(std::from_range_t, R&& range, const Compare& = Compare(), const allocator& = allocator()) : vector_queue() { push_range(std::forward<R>(range)); }
     template<std::ranges::input_range R>
-    vector_queue(std::from_range_t, R&& range, const allocator&) { push_range(std::forward<R>(range)); }
+    vector_queue(std::from_range_t, R&& range, const allocator&) : vector_queue() { push_range(std::forward<R>(range)); }
     template<std::ranges::input_range R>
     void push_range(R&& range) { append(std::ranges::begin(range), std::ranges::end(range)); }
 #endif
