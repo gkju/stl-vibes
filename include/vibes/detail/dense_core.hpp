@@ -32,7 +32,7 @@ private:
     static constexpr std::size_t sparsest = is_map ? 4 : 64;
     static constexpr std::size_t least = is_map ? 16 : 512;
 
-    bit_tree here_;
+    bit_tree_with_memory here_;
     Mapped* values_ = nullptr;
     bits low_ = 0;
     std::size_t inside_ = 0;
@@ -172,7 +172,7 @@ public:
     void steal(dense_core& o) noexcept {
         drop_window();
         rest_ = std::move(o.rest_);
-        here_ = std::exchange(o.here_, bit_tree());
+        here_ = std::exchange(o.here_, bit_tree_with_memory());
         values_ = std::exchange(o.values_, nullptr);
         low_ = std::exchange(o.low_, bits{0});
         inside_ = std::exchange(o.inside_, 0);

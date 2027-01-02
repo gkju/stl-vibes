@@ -14,7 +14,7 @@
 // - A bucket holds up to 15 keys in order. If more belong to it, it holds the
 //   smallest, spilled is set, and the others are in rest_. A spilled bucket is
 //   never empty.
-// - occupied_ has a bit for each bucket that is not empty.
+// - extra::occupied has a bit for each bucket that is not empty.
 //
 // Growing makes new buckets in one pass over all keys. The same happens, with the
 // distribution fitted again to the present keys, when too many keys have spilled.
@@ -163,20 +163,30 @@ private:
     struct bucket : key_bucket<bits> { [[no_unique_address]] values mapped; };
     using block = bminus::raw_block<64>;
 
-    bucket* buckets_ = nullptr;
-    [[no_unique_address]] mapper places_;
-    std::size_t count_ = 0;       // Buckets, or 0 if every key is in rest_.
-    std::size_t inside_ = 0;      // Keys in buckets.
-    std::size_t limit_ = 0;       // Grow before inside_ gets past this.
-    std::size_t spills_ = 0;      // Insertions into rest_ since the buckets were made.
-    std::size_t patience_ = 0;    // Make them again after so many.
-    std::size_t above_ = 0, below_ = 0; // How many of the spills went to the last and the first bucket.
-    unsigned failures_ = 0;       // How often in a row that did not help.
+    // What only slow paths need, in the same block right before the buckets. A single
+    // bucket goes without it: it has no neighbours, and is made again before it spills.
+    struct alignas(64) extra {
+        bit_tree occupied;
+        std::size_t spills = 0;   // Insertions into rest_ since the buckets were made.
+        std::size_t patience = 0; // Make them again after so many.
+        std::size_t above = 0, below = 0; // How many of the spills went to the last and the first bucket.
+    };
+
+    // What a lookup or an insertion reads comes first.
+    bucket* buckets_ = nullptr;   // Null if every key is in rest_.
+    std::uint32_t count_ = 0;     // Of the buckets.
+    std::uint8_t failures_ = 0;   // How often in a row making buckets again did not help.
     bool fitted_ = false;         // To the keys, and no longer the given distribution.
-    block block_;
-    bit_tree occupied_;
+    std::uint8_t lead_ = 0;       // Where the buckets or their extra begin in the block, in units.
+    std::size_t inside_ = 0;      // Keys in buckets.
+    std::ptrdiff_t limit_ = 0;    // Grow before inside_ gets past this. If buckets did not help, minus
+                                  // the insertions until they are tried again.
+    [[no_unique_address]] mapper places_;
     rest rest_;
     [[no_unique_address]] Allocator alloc_;
+
+    // Only with more than one bucket.
+    extra& more() const noexcept { return reinterpret_cast<extra*>(buckets_)[-1]; }
 
 public:
     bucket_core() = default;
@@ -193,14 +203,14 @@ public:
     // -------------------------------------------------------- searching
 
     bool contains(bits k) const {
-        if (!count_) [[unlikely]] return rest_.contains(k);
+        if (!buckets_) [[unlikely]] return rest_.contains(k);
         const bucket& b = buckets_[places_.place(k)];
         const bool here = b.match(k) != 0;
         if (b.spilled) [[unlikely]] return here || (k > b.keys[b.count - 1] && rest_.contains(k));
         return here;
     }
     spot find(bits k) const {
-        if (!count_) [[unlikely]] return anywhere(rest_.find(k));
+        if (!buckets_) [[unlikely]] return anywhere(rest_.find(k));
         const std::size_t i = places_.place(k);
         const bucket& b = buckets_[i];
         if (const std::uint32_t m = b.match(k)) return {i, std::countr_zero(m)};
@@ -209,7 +219,7 @@ public:
     }
     template<bool Inclusive>
     spot bound(bits k) const {
-        if (!count_) [[unlikely]] return anywhere(rest_.template bound<Inclusive>(k));
+        if (!buckets_) [[unlikely]] return anywhere(rest_.template bound<Inclusive>(k));
         const std::size_t i = places_.place(k);
         const bucket& b = buckets_[i];
         const int r = b.template rank<Inclusive>(k);
@@ -219,7 +229,7 @@ public:
     }
     spot first() const { return count_ ? first_from(0) : anywhere(rest_.first()); }
     spot next(spot s) const {
-        if (!count_) [[unlikely]] return anywhere(rest_.next({s.leaf, s.pos}));
+        if (!buckets_) [[unlikely]] return anywhere(rest_.next({s.leaf, s.pos}));
         const bucket& b = buckets_[s.where];
         if (s.leaf == bminus::nowhere) {
             if (s.pos + 1 < b.count) [[likely]] return {s.where, s.pos + 1};
@@ -229,7 +239,7 @@ public:
     }
     // The last key before k, and the last of all.
     spot before(bits k) const {
-        if (!count_) [[unlikely]] return anywhere(rest_.before(k));
+        if (!buckets_) [[unlikely]] return anywhere(rest_.before(k));
         const std::size_t i = places_.place(k);
         const bucket& b = buckets_[i];
         if (b.spilled) if (const spot s = in_rest(i, rest_.before(k)); !s.at_end()) return s;
@@ -292,7 +302,7 @@ public:
             p = 0;
             ++i;
             if (i > last) break;
-            if (!buckets_[i].count) [[unlikely]] i = occupied_.next(i);
+            if (!buckets_[i].count) [[unlikely]] i = next_used(i);
         }
         hand_over();
     }
@@ -305,7 +315,10 @@ public:
     // Insert k unless it is there.
     template<class... Args>
     std::pair<spot, bool> add(bits k, Args&&... args) {
-        if (inside_ < limit_) [[likely]] { // So there are buckets.
+        if (static_cast<std::ptrdiff_t>(inside_) < limit_) [[likely]] { // So there are buckets.
+#if defined(__GNUC__) && !defined(__clang__)
+            if (!buckets_) __builtin_unreachable(); // Or GCC 15 warns about writing to a null pointer.
+#endif
             const std::size_t i = places_.place(k);
             bucket& b = buckets_[i];
             const int r = b.template rank<false>(k);
@@ -319,7 +332,7 @@ public:
         return add_slowly(k, std::forward<Args>(args)...);
     }
     bool remove(bits k) {
-        if (!count_) [[unlikely]] return rest_.erase(k);
+        if (!buckets_) [[unlikely]] return rest_.erase(k);
         const std::size_t i = places_.place(k);
         bucket& b = buckets_[i];
         const std::uint32_t m = b.match(k);
@@ -334,54 +347,34 @@ public:
 
     void clear() noexcept {
         if constexpr (!std::is_trivially_destructible_v<Mapped>)
-            for (std::size_t i = occupied_.next(0); i != bit_tree::none; i = occupied_.next(i + 1))
+            for (std::size_t i = next_used(0); i != bit_tree::none; i = next_used(i + 1))
                 for (int p = 0; p < buckets_[i].count; ++p) buckets_[i].mapped.destroy(p);
         rest_.clear();
         drop_buckets();
     }
     // This container is empty. If this throws, clear() has to follow.
     void copy(const bucket_core& o) {
-        if constexpr (all_plain) {
-            if (o.count_ == 1) { // Lengths that the compiler knows need no loops or calls.
-                get_block(1);
-                std::memcpy(static_cast<void*>(buckets_), o.buckets_, sizeof(bucket));
-                if (o.occupied_.test(0)) occupied_.set(0);
-            } else if (o.count_) {
-                get_block(o.count_);
-                std::memcpy(static_cast<void*>(buckets_), o.buckets_, o.count_ * sizeof(bucket));
-                occupied_.set_as(o.occupied_);
-                places_.copy(alloc_, o.places_);
-            }
-            count_ = o.count_;
-            inside_ = o.inside_;
-        } else if (o.count_) {
-            make_buckets(o.count_);
-            places_.copy(alloc_, o.places_);
-            copy_elements(o);
-        }
         if (!o.rest_.empty()) rest_ = o.rest_;
+        if (o.count_) copy_buckets(o);
         copy_counts(o);
     }
     // Become a copy in the memory that is there, if both have one bucket. Returns whether it did.
     // The allocators are equal. If this throws, clear() has to follow.
     bool refill(const bucket_core& o) {
-        if (count_ != 1 || o.count_ != 1) return false;
+        if (count_ != 1 || o.count_ != 1) return false; // With one bucket all keys are in it.
         if constexpr (all_plain) {
             *static_cast<key_bucket<bits>*>(buckets_) = *o.buckets_;
             if constexpr (is_map) { // Often half of the values are all. The compiler knows both lengths, so there is no call.
                 if (o.buckets_->count <= 8) std::memcpy(static_cast<void*>(buckets_->mapped.at), o.buckets_->mapped.at, sizeof(Mapped) * 8);
                 else std::memcpy(static_cast<void*>(buckets_->mapped.at), o.buckets_->mapped.at, sizeof(Mapped) * room);
             }
-            occupied_.set_first(o.occupied_);
             inside_ = o.inside_;
         } else {
             if constexpr (!std::is_trivially_destructible_v<Mapped>) for (int p = 0; p < buckets_->count; ++p) buckets_->mapped.destroy(p);
             buckets_->count = buckets_->spilled = 0;
-            occupied_.reset(0);
             inside_ = 0;
             copy_elements(o);
         }
-        if (!o.rest_.empty() || !rest_.empty()) rest_ = o.rest_;
         copy_counts(o);
         return true;
     }
@@ -389,19 +382,16 @@ public:
     void steal(bucket_core& o) noexcept {
         drop_buckets();
         rest_ = std::move(o.rest_);
-        buckets_ = std::exchange(o.buckets_, nullptr);
-        places_ = std::exchange(o.places_, mapper());
-        count_ = std::exchange(o.count_, 0);
-        inside_ = std::exchange(o.inside_, 0);
+        if (o.count_) {
+            buckets_ = std::exchange(o.buckets_, nullptr);
+            places_ = std::exchange(o.places_, mapper());
+            count_ = std::exchange(o.count_, 0u);
+            inside_ = std::exchange(o.inside_, 0);
+            lead_ = o.lead_;
+        }
         limit_ = std::exchange(o.limit_, 0);
-        spills_ = std::exchange(o.spills_, 0);
-        patience_ = std::exchange(o.patience_, 0);
-        above_ = std::exchange(o.above_, 0);
-        below_ = std::exchange(o.below_, 0);
-        failures_ = std::exchange(o.failures_, 0u);
+        failures_ = std::exchange(o.failures_, std::uint8_t{0});
         fitted_ = std::exchange(o.fitted_, false);
-        block_ = std::exchange(o.block_, block());
-        occupied_ = std::exchange(o.occupied_, bit_tree());
     }
     void set_allocator(const Allocator& alloc) { // This container is empty.
         drop_buckets();
@@ -418,7 +408,7 @@ public:
         bits last = 0;
         for (std::size_t i = 0; i < count_; ++i) {
             const bucket& b = buckets_[i];
-            if (b.count > room || occupied_.test(i) != (b.count != 0) || (b.spilled && !b.count)) return false;
+            if (b.count > room || (count_ > 1 && more().occupied.test(i) != (b.count != 0)) || (b.spilled && !b.count)) return false;
             for (int p = 0; p < b.count; ++p) {
                 if (places_.place(b.keys[p]) != i || (any && b.keys[p] <= last)) return false;
                 last = b.keys[p];
@@ -431,11 +421,65 @@ public:
                 last = k;
             }
         }
-        if (!count_) return inside_ == 0 && limit_ == 0;
-        return c.leaf == bminus::nowhere && inside == inside_ && outside == rest_.size() && inside_ <= std::max<std::size_t>(limit_, room);
+        if (!count_) return inside_ == 0 && limit_ <= 0 && !buckets_;
+        return c.leaf == bminus::nowhere && inside == inside_ && outside == rest_.size() && inside_ <= static_cast<std::size_t>(limit_);
     }
 
 private:
+    void copy_buckets(const bucket_core& o) {
+        if constexpr (all_plain) {
+            if (o.count_ == 1) { // Lengths that the compiler knows need no loops or calls.
+                get_one();
+                std::memcpy(static_cast<void*>(buckets_), o.buckets_, sizeof(bucket));
+            } else {
+                get_block(o.count_);
+                std::memcpy(static_cast<void*>(buckets_), o.buckets_, o.count_ * sizeof(bucket));
+                more().occupied.set_as(o.more().occupied);
+            }
+            count_ = o.count_;
+            inside_ = o.inside_;
+        } else {
+            make_buckets(o.count_);
+            copy_elements(o);
+        }
+        if (count_ == 1) return;
+        places_.copy(alloc_, o.places_);
+        extra &to = more(), &from = o.more();
+        to.spills = from.spills;
+        to.patience = from.patience;
+        to.above = from.above;
+        to.below = from.below;
+    }
+    // Into buckets that are empty.
+    void copy_elements(const bucket_core& o) {
+        for (std::size_t i = o.next_used(0); i != bit_tree::none; i = o.next_used(i + 1)) {
+            const bucket& from = o.buckets_[i];
+            bucket& to = buckets_[i];
+            for (int p = 0; p < from.count; ++p) {
+                to.mapped.make(p, from.mapped[p]);
+                to.keys[p] = from.keys[p];
+                ++inside_;
+                if (!to.count++) mark(i); // So that an exception leaves something to destroy.
+            }
+            to.spilled = from.spilled;
+        }
+    }
+    void copy_counts(const bucket_core& o) noexcept {
+        limit_ = o.limit_;
+        failures_ = o.failures_;
+        fitted_ = o.fitted_;
+    }
+    // The first bucket from i on, and the last before i, that has keys. i may be count_.
+    std::size_t next_used(std::size_t i) const noexcept {
+        if (count_ > 1) [[likely]] return more().occupied.next(i);
+        return i < count_ && buckets_->count ? 0 : bit_tree::none;
+    }
+    std::size_t last_used(std::size_t i) const noexcept {
+        if (count_ > 1) [[likely]] return more().occupied.previous(i);
+        return i && count_ && buckets_->count ? 0 : bit_tree::none;
+    }
+    // Not inlined, because most buckets that get a key have some, and add() should stay short.
+    [[gnu::noinline]] void mark(std::size_t i) noexcept { if (count_ > 1) more().occupied.set(i); }
     template<class F, class V>
     static bool call(F& f, bits k, V value) {
         const auto go = [&]() -> decltype(auto) {
@@ -459,17 +503,20 @@ private:
         return {i, p.pos, p.leaf};
     }
     spot first_from(std::size_t i) const {
-        i = occupied_.next(i);
+#if !defined(__clang__) // Whoever wants the place reads that bucket next. Clang makes slower loops over maps from it.
+        if (i < count_ && buckets_[i].count) [[likely]] return {i, 0};
+#endif
+        i = next_used(i);
         return i == bit_tree::none ? spot{} : spot{i, 0};
     }
     spot last_before(std::size_t i) const {
-        i = occupied_.previous(i);
+        i = last_used(i);
         if (i == bit_tree::none) return {};
         const bucket& b = buckets_[i];
         if (b.spilled) {
             // The last key of rest_ that belongs here is followed by one that does not.
             auto p = rest_.last();
-            const std::size_t after = occupied_.next(i + 1);
+            const std::size_t after = next_used(i + 1);
             if (after != bit_tree::none) p = rest_.before(buckets_[after].keys[0]);
             if (const spot s = in_rest(i, p); !s.at_end()) return s;
         }
@@ -483,7 +530,7 @@ private:
         b.mapped.make(r, std::move(m));
         b.insert(r, k);
         ++inside_;
-        if (n == 0) occupied_.set(i);
+        if (n == 0) mark(i);
     }
     void drop(std::size_t i, int r) noexcept {
         bucket& b = buckets_[i];
@@ -499,19 +546,25 @@ private:
 
     template<class... Args>
     [[gnu::noinline]] std::pair<spot, bool> add_slowly(bits k, Args&&... args) {
-        if (!patience_ && rest_.empty()) { // The first key. Many containers never get past one bucket, so be quick.
-            Mapped m(std::forward<Args>(args)...);
-            make_buckets(1);
-            limit_ = room;
-            patience_ = 32;
-            put(0, 0, k, std::move(m));
-            return {spot{0, 0}, true};
+        if (!count_) {
+            if (limit_ < 0) {
+                const auto [p, added] = rest_.insert(k, std::forward<Args>(args)...);
+                limit_ += added;
+                return {anywhere(p), added};
+            }
+            if (rest_.empty()) { // The first key. Many containers never get past one bucket, so be quick.
+                Mapped m(std::forward<Args>(args)...);
+                make_one();
+                limit_ = room;
+                put(0, 0, k, std::move(m));
+                return {spot{0, 0}, true};
+            }
         }
-        const bool full = inside_ >= limit_ && count_;
-        if (full || spills_ >= patience_ || moving()) {
+        const bool full = count_ && static_cast<std::ptrdiff_t>(inside_) >= limit_;
+        if (!count_ || full || (count_ > 1 && more().spills >= more().patience) || moving()) {
             if (const spot s = find(k); !s.at_end()) return {s, false};
             Mapped m(std::forward<Args>(args)...); // First, because args may refer to a value in here.
-            rebuild(size() + 1, !full && (count_ || !rest_.empty()));
+            rebuild(size() + 1, !full);
             return add_here(k, std::move(m));
         }
         return add_here(k, std::forward<Args>(args)...);
@@ -520,7 +573,6 @@ private:
     std::pair<spot, bool> add_here(bits k, Args&&... args) {
         if (!count_) {
             const auto [p, added] = rest_.insert(k, std::forward<Args>(args)...);
-            spills_ += added;
             return {anywhere(p), added};
         }
         const std::size_t i = places_.place(k);
@@ -546,15 +598,17 @@ private:
         return {spot{i, r}, true};
     }
     void count_spill(std::size_t i, bool added) noexcept {
-        spills_ += added;
-        above_ += added && i + 1 == count_;
-        below_ += added && i == 0;
+        extra& e = more();
+        e.spills += added;
+        e.above += added && i + 1 == count_;
+        e.below += added && i == 0;
     }
     // Whether new keys keep coming past one end of the buckets, as with keys that ascend.
     // Then it pays to make new ones early, with room for more on that side.
     bool moving() const noexcept {
-        const std::size_t most = std::max(above_, below_);
-        return count_ > 1 && !failures_ && most >= 16 + size() / 16 && most > spills_ - spills_ / 4;
+        if (count_ <= 1 || failures_) return false;
+        const std::size_t most = std::max(more().above, more().below);
+        return most >= 16 + size() / 16 && most > more().spills - more().spills / 4;
     }
     // Bucket i lost k, its last key. What it has in rest_ comes after k.
     [[gnu::noinline]] void refill(std::size_t i, bits k) {
@@ -572,58 +626,59 @@ private:
             }
             if (b.count < room / 2) b.spilled = 0;
         }
-        if (!b.count) occupied_.reset(i);
+        if (!b.count && count_ > 1) more().occupied.reset(i);
     }
 
-    // Into buckets that are empty.
-    void copy_elements(const bucket_core& o) {
-        for (std::size_t i = o.occupied_.next(0); i != bit_tree::none; i = o.occupied_.next(i + 1)) {
-            const bucket& from = o.buckets_[i];
-            bucket& to = buckets_[i];
-            for (int p = 0; p < from.count; ++p) {
-                to.mapped.make(p, from.mapped[p]);
-                to.keys[p] = from.keys[p];
-                ++inside_;
-                if (!to.count++) occupied_.set(i); // So that an exception leaves something to destroy.
-            }
-            to.spilled = from.spilled;
-        }
-    }
-    void copy_counts(const bucket_core& o) noexcept {
-        limit_ = o.limit_;
-        spills_ = o.spills_;
-        patience_ = o.patience_;
-        above_ = o.above_;
-        below_ = o.below_;
-        failures_ = o.failures_;
-        fitted_ = o.fitted_;
+    static std::size_t bytes_for(std::size_t count) noexcept {
+        return count == 1 ? sizeof(bucket) : sizeof(extra) + count * sizeof(bucket) + bit_tree::bytes_for(count);
     }
     void drop_buckets() noexcept {
-        occupied_.release(alloc_);
-        block_.deallocate(alloc_);
-        places_.release(alloc_);
-        buckets_ = nullptr;
-        places_ = mapper();
-        count_ = inside_ = limit_ = spills_ = patience_ = above_ = below_ = 0;
+        if (count_) {
+            using unit = typename block::unit;
+            block b;
+            b.start = reinterpret_cast<unit*>(count_ == 1 ? static_cast<void*>(buckets_) : &more()) - lead_;
+            b.units = block::units_for(bytes_for(count_));
+            b.deallocate(alloc_);
+            places_.release(alloc_);
+            buckets_ = nullptr;
+            places_ = mapper();
+            count_ = 0;
+        }
+        inside_ = 0; // Also without buckets, so that GCC sees that add() won't use any.
+        limit_ = 0;
         failures_ = 0;
         fitted_ = false;
     }
     // count empty buckets, in a container that has none.
     [[gnu::always_inline]] void make_buckets(std::size_t count) {
+        if (count == 1) return make_one();
         get_block(count);
         for (std::size_t i = 0; i < count; ++i) {
             ::new (static_cast<void*>(buckets_ + i)) bucket;
             buckets_[i].count = buckets_[i].spilled = 0;
         }
-        count_ = count;
+        count_ = static_cast<std::uint32_t>(count);
+    }
+    [[gnu::always_inline]] void make_one() {
+        get_one();
+        ::new (static_cast<void*>(buckets_)) bucket;
+        buckets_->count = buckets_->spilled = 0;
+        count_ = 1;
     }
     // The same without making the buckets, and without count_.
+    [[gnu::always_inline]] std::byte* get(std::size_t bytes) {
+        const block b = block::allocate(alloc_, bytes);
+        std::byte* const at = b.aligned();
+        lead_ = static_cast<std::uint8_t>(reinterpret_cast<typename block::unit*>(at) - b.start);
+        return at;
+    }
+    [[gnu::always_inline]] void get_one() { buckets_ = reinterpret_cast<bucket*>(get(sizeof(bucket))); }
     [[gnu::always_inline]] void get_block(std::size_t count) {
         if (count > std::numeric_limits<std::uint32_t>::max()) ::vibes::detail::fail<std::length_error>("vibes: too many elements");
-        const std::size_t size = count * sizeof(bucket);
-        block_ = block::allocate(alloc_, size + bit_tree::bytes_for(count));
-        buckets_ = reinterpret_cast<bucket*>(block_.aligned());
-        occupied_.use(block_.aligned() + size, count);
+        std::byte* const at = get(bytes_for(count));
+        extra* const e = ::new (static_cast<void*>(at)) extra;
+        buckets_ = reinterpret_cast<bucket*>(e + 1);
+        e->occupied.use(reinterpret_cast<std::byte*>(buckets_ + count), count);
     }
 
     // Room for n keys, at 4.5 keys in a bucket. With refit, the given distribution is
@@ -633,15 +688,18 @@ private:
         if (refit) fitted_ = true;
         std::size_t count = n <= room ? 1 : (n * 2 + 8) / 9;
         if (!fitted_ && n > room) count = std::max(count, places::expected / 6);
-        const int side = !refit || !moving() ? 0 : above_ > below_ ? 1 : -1;
+        const int side = !refit || !moving() ? 0 : more().above > more().below ? 1 : -1;
         if (refit) {
             const std::size_t over = overflow(count, side);
-            failures_ = over > before / 4 ? std::min(failures_ + 1, 20u) : 0;
+            failures_ = static_cast<std::uint8_t>(over > before / 4 ? std::min(failures_ + 1, 20) : 0);
             if (over > before / 4) count = 0; // Not worth reading a bucket first.
         }
         if (count || count_) rebuild_as(count, side);
-        patience_ = std::max<std::size_t>(32, size() / 2) << std::min(2 * failures_, 20u);
-        spills_ = above_ = below_ = 0;
+        const std::size_t patience = std::max<std::size_t>(32, size() / 2) << std::min(2 * failures_, 20);
+        if (count_ > 1) {
+            more().patience = patience;
+            more().spills = more().above = more().below = 0;
+        } else if (!count_) limit_ = -static_cast<std::ptrdiff_t>(patience);
     }
     // How many of the present keys would not fit in count buckets.
     std::size_t overflow(std::size_t count, int side) const {
@@ -676,7 +734,8 @@ private:
             if (count) {
                 const std::size_t to = next.places_.place(k);
                 bucket& b = next.buckets_[to];
-                if (to != i) next.occupied_.set(i = to);
+                if constexpr (all_plain) i = to; // The bits follow at the end.
+                else if (to != i) next.mark(i = to);
                 if (b.count < room) {
                     b.keys[b.count] = k;
                     if constexpr (is_map) b.mapped.make(b.count, std::move(value...));
@@ -692,7 +751,8 @@ private:
             give_back(*this, next);
             VIBES_THROW_AGAIN;
         }
-        next.limit_ = count <= 1 ? count * room : count * 17 / 2;
+        if constexpr (all_plain) if (count > 1) next.more().occupied.set_each([&](std::size_t b) { return next.buckets_[b].count != 0; });
+        if (count) next.limit_ = static_cast<std::ptrdiff_t>(count == 1 ? std::size_t{room} : count * 17 / 2);
         next.failures_ = failures_;
         next.fitted_ = fitted_;
         clear();

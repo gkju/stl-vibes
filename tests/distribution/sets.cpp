@@ -232,6 +232,65 @@ void settles() {
     CHECK(allocated / calls < 1000);
 }
 
+// Around the size at which a second bucket comes, with memory that has to go back in the size it came.
+std::map<void*, std::size_t> sizes_given;
+template<class T>
+struct matching : std::allocator<T> {
+    template<class U> struct rebind { using other = matching<U>; };
+    matching() = default;
+    template<class U> matching(const matching<U>&) {}
+    T* allocate(std::size_t n) {
+        T* const p = std::allocator<T>::allocate(n);
+        sizes_given[p] = n * sizeof(T);
+        return p;
+    }
+    void deallocate(T* p, std::size_t n) {
+        const auto it = sizes_given.find(p);
+        CHECK(it != sizes_given.end() && it->second == n * sizeof(T));
+        sizes_given.erase(it);
+        std::allocator<T>::deallocate(p, n);
+    }
+};
+struct plain_text { // Copied as bytes.
+    int n = 0;
+    char c = 0;
+    plain_text() = default;
+    plain_text(int count, char with) : n(count), c(with) {}
+    friend bool operator==(const plain_text&, const plain_text&) = default;
+};
+template<class Mapped, class Dist>
+void small_ones() {
+    using Map = vibes::distmap<int, Mapped, Dist, std::less<int>, matching<std::pair<const int, Mapped>>>;
+    const auto filled = [](int first, int n) {
+        Map m;
+        for (int i = 0; i < n; ++i) m.try_emplace((first + i * 7) % 101, 100, 'x');
+        CHECK(m.inspect().valid() && m.size() == static_cast<std::size_t>(n));
+        return m;
+    };
+    for (const int n : {0, 1, 2, 14, 15, 16, 17, 40, 90}) for (const int m : {0, 1, 2, 14, 15, 16, 17, 40, 90}) {
+        const Map from = filled(3, n);
+        Map to = filled(50, m);
+        to = from;
+        CHECK(to == from && to.inspect().valid());
+        for (int i = 0; i < 101; ++i) {
+            CHECK(to.contains(i) == from.contains(i));
+            to.try_emplace(i, 5, 'y');
+        }
+        CHECK(to.size() == 101 && to.inspect().valid());
+        for (int i = 100; i >= m; --i) CHECK(to.erase(i) == 1);
+        CHECK(to.inspect().valid());
+        Map third(std::move(to));
+        CHECK(to.empty() && to.inspect().valid() && third.size() == static_cast<std::size_t>(m) && third.inspect().valid());
+        to = std::move(third);
+        third = from;
+        swap(third, to);
+        CHECK(to == from && to.inspect().valid() && third.inspect().valid());
+        to.reserve(static_cast<std::size_t>(n + m));
+        CHECK(to == from && to.inspect().valid());
+    }
+    CHECK(sizes_given.empty());
+}
+
 template<class K, class Dist>
 void every_shape() {
     for (int i = 0; i < shapes; ++i) {
@@ -246,6 +305,14 @@ void every_shape() {
 int main() {
     namespace dist = vibes::dist;
     settles<std::conditional_t<VIBES_TEST_PART == 3, dist::dense<>, std::conditional_t<VIBES_TEST_PART == 2, dist::quantiles<>, dist::uniform<>>>>();
+#if VIBES_TEST_PART != 3
+    using mostly = std::conditional_t<VIBES_TEST_PART == 1, dist::uniform<0, 100, 50>, std::conditional_t<VIBES_TEST_PART == 2, dist::quantiles<>, dist::uniform<>>>;
+    small_ones<std::string, mostly>();
+    small_ones<plain_text, mostly>();
+#if defined(__x86_64__)
+    static_assert(sizeof(vibes::distset<int, mostly>) <= 128 && sizeof(vibes::distmap<std::uint64_t, std::uint64_t, mostly>) <= 128);
+#endif
+#endif
 #if VIBES_TEST_PART == 0
     every_shape<std::uint32_t, dist::uniform<>>();
     every_shape<int, dist::uniform<0, 100000, 1000>>();
