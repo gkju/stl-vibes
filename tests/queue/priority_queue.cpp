@@ -43,8 +43,9 @@ struct maker<T> {
         using lim = std::numeric_limits<T>;
         if (kind == 0) return static_cast<T>(rng());
         if (kind == 1) return static_cast<T>(below(5));
-        const T edge[] = {lim::min(), lim::max(), T(0), T(1), static_cast<T>(lim::max() - 1), static_cast<T>(lim::min() + 1)};
-        return edge[below(6)];
+        const T edge[] = {lim::min(), lim::max(), T(0), T(1), static_cast<T>(lim::max() - 1), static_cast<T>(lim::min() + 1),
+                          static_cast<T>(lim::max() / 2), static_cast<T>(lim::max() / 2 + 1)};
+        return edge[below(8)];
     }
 };
 template<class T> requires std::floating_point<T>
