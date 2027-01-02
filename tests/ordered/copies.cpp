@@ -248,6 +248,38 @@ void long_texts() {
     }
 }
 
+// Each string copy needs its own buffer. Every failure should leave
+// just the successfully copied prefix and enough space for another try.
+void pinned_slots() {
+    const auto before = in_use;
+    for (int n : {1, 2, 3, 5, 8, 15, 21, 32, 47, 48}) {
+        for (int extra : {-1, 0, 1}) {
+            if (n + extra < 1 || n + extra > 48) continue;
+            for (int at = 0; at < n; ++at) {
+                vibes::map<int, std::string> a, b;
+                for (int i = 0; i != n; ++i) a.emplace(i, std::string(100, char('a' + i % 20)));
+                for (int i = n + extra; i; --i) b.emplace(i + 100, std::string(80, 'z'));
+                allocations_left = at;
+                try { b = a; CHECK(false); } catch (const std::bad_alloc&) {}
+                allocations_left = -1;
+                check_tree(b);
+                auto next = a.begin();
+                for (const auto& v : b) {
+                    CHECK(next != a.end() && *next == v);
+                    ++next;
+                }
+                b = a;
+                CHECK(b == a);
+                check_tree(b);
+                b.erase(b.begin());
+                b.emplace(-1, "new");
+                check_tree(b);
+            }
+        }
+    }
+    CHECK(in_use == before);
+}
+
 int main() {
     const int rounds = sanitized ? 120 : 400;
 #if VIBES_TEST_PART == 0
@@ -268,6 +300,7 @@ int main() {
     long_texts<vibes::multiset<std::string>>();
 #else
     sets<std::pair<int, int>>(rounds);
+    pinned_slots();
     maps<int, std::string>(rounds);
     maps<std::string, int>(rounds);
     maps<int, int>(rounds);

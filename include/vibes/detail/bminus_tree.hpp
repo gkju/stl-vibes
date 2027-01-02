@@ -1218,24 +1218,10 @@ public:
         if constexpr (pinned) if (few::alone(root_)) [[unlikely]] return o.size_ <= static_cast<std::size_t>(few::earlier_of(root_, room_).made);
         return true;
     }
-    // Replace the elements by copies of n others, given with their keys. end() destroys the value
-    // of an element, and make() is that of copy_few(). If it throws, the copies so far are left.
+    // make() constructs a value in an existing link. If it throws,
+    // the copies so far are left, with the old tail returned to the free list.
     template<class Make, class End>
     void refill(link* const* from, const slot* keys, int n, Make make, End end) requires(pinned) {
-        if (n == 1 && size_ == 1) { // Nearly as short as in std.
-            link** const l = list();
-            void* const at = l[0];
-            end(l[0]);
-            VIBES_TRY { l[0] = make(at, from[0]); } VIBES_CATCH(...) {
-                size_ = 0;
-                seal();
-                give_element(at);
-                VIBES_THROW_AGAIN;
-            }
-            l[0]->home = few::tag(root_, room_);
-            if constexpr (few::has_keys) ::new (static_cast<void*>(few::keys(root_, room_))) slot(keys[0]);
-            return;
-        }
         struct guard {
             tree& t;
             End& end;
@@ -1253,18 +1239,42 @@ public:
                 t.size_ = static_cast<std::size_t>(made);
                 t.seal();
             }
-        } now{*this, end, static_cast<int>(size_)};
-        link** l = list();
-        slot* to = few::keys(root_, room_);
+        };
+        link** const l = list();
+        slot* const to = few::keys(root_, room_);
+        const auto old = static_cast<int>(size_);
+        // The list and the element links are still right when the sizes agree.
+        if (old == n) {
+            int i = 0;
+            VIBES_TRY {
+                do {
+                    end(l[i]);
+                    make(l[i], from[i]);
+                    if constexpr (few::has_keys) ::new (static_cast<void*>(to + i)) slot(keys[i]);
+                } while (++i < n);
+            } VIBES_CATCH(...) {
+                guard undo{*this, end, old, i + 1, i, l[i]};
+                VIBES_THROW_AGAIN;
+            }
+            return;
+        }
+        refill_other(from, keys, n, make, end, guard{*this, end, old});
+    }
+    template<class Make, class End, class Guard>
+    VIBES_OUT_OF_LINE void refill_other(link* const* from, const slot* keys, int n, Make make, End end, Guard&& now) requires(pinned) {
+        const auto old = now.old;
+        link** const l = list();
+        slot* const to = few::keys(root_, room_);
         void* home = few::tag(root_, room_);
         do {
             const int i = now.made;
-            if (i < now.old) {
+            if (i < old) {
                 end(l[i]);
                 ++now.ended;
                 now.place = l[i];
             } else now.place = take_element();
-            link* e = make(now.place, from[i]);
+            auto* const e = ::new (now.place) typename few::element;
+            make(e, from[i]);
             now.place = nullptr;
             e->home = home;
             l[i] = e;

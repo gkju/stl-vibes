@@ -369,10 +369,7 @@ public:
 
     pinned_core& operator=(const pinned_core& o) {
         if (this == std::addressof(o) || refill(o)) return *this;
-        clear();
-        if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) alloc_ = o.alloc_;
-        comp_ = o.comp_;
-        append_copy(o);
+        assign_other(o);
         return *this;
     }
     pinned_core& operator=(pinned_core&& o) noexcept((alloc_traits::is_always_equal::value || alloc_traits::propagate_on_container_move_assignment::value) &&
@@ -1258,6 +1255,12 @@ protected:
             else for (auto it = o.begin(); it != o.end(); ++it) add(it.item_);
         } else append_many(o, value);
     }
+    VIBES_OUT_OF_LINE void assign_other(const pinned_core& o) {
+        clear();
+        if constexpr (alloc_traits::propagate_on_container_copy_assignment::value) alloc_ = o.alloc_;
+        comp_ = o.comp_;
+        append_copy(o);
+    }
     // Become a copy of o in the memory that is there, as std does, if that fits.
     bool refill(const pinned_core& o) {
         if constexpr (!few::fits || !std::is_nothrow_copy_assignable_v<Compare>) return false;
@@ -1274,10 +1277,8 @@ protected:
             const auto end = [&](link* e) { alloc_traits::destroy(alloc_, std::addressof(static_cast<element*>(e)->value)); };
             comp_ = o.comp_;
             if constexpr (calm()) {
-                tree_.refill(o.tree_.list(), o.tree_.few_keys(), static_cast<int>(o.size()), [&](void* place, link* e) -> link* {
-                    auto* made = ::new (place) element;
-                    alloc_traits::construct(alloc_, std::addressof(made->value), std::as_const(static_cast<element*>(e)->value));
-                    return made;
+                tree_.refill(o.tree_.list(), o.tree_.few_keys(), static_cast<int>(o.size()), [&](link* at, link* e) {
+                    alloc_traits::construct(alloc_, std::addressof(static_cast<element*>(at)->value), std::as_const(static_cast<element*>(e)->value));
                 }, end);
             } else {
                 for (size_type i = 0, n = size(); i < n; ++i) end(tree_.list()[i]);
