@@ -67,6 +67,10 @@ struct text_hash {
     std::size_t operator()(std::string_view s) const noexcept { return std::hash<std::string_view>()(s); }
 };
 enum class colour : std::uint32_t {};
+enum class shade : std::uint32_t {};
+[[maybe_unused]] constexpr bool operator==(shade a, shade b) noexcept {
+    return (static_cast<unsigned>(a) & 255) == (static_cast<unsigned>(b) & 255);
+}
 struct pair_key {
     int a, b;
     friend bool operator==(const pair_key&, const pair_key&) = default;
@@ -1667,6 +1671,12 @@ int main() {
     clumps();
     masks_in_key_lines<std::uint32_t>();
     masks_in_key_lines<std::uint64_t>();
+    // A lookup must agree with insertion even for a non-bitwise operator==.
+    using line = vibes::detail::hashing::line_of_keys<shade, void>;
+    alignas(64) std::byte group[64]{};
+    for (unsigned i = 0; i < line::width; ++i) line::set(group, i, 0, shade{i});
+    line::use(group, 3);
+    CHECK(line::read(group, shade{259}) == line::match(group, 0, shade{259}));
 #elif VIBES_TEST_PART == 1
     replay_all<int>();
     replay_all<std::uint64_t>();

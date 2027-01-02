@@ -108,6 +108,8 @@ struct line_of_keys : line_marks<56 / sizeof(Key)> {
     // by one key so the second load stops just before the counters.
     static unsigned read(std::byte* g, const Key& k) noexcept {
 #if VIBES_NARROW == 32 && !VIBES_HASH_AVX512
+        // Updates compare enums with operator==, which can be overloaded.
+        if constexpr (std::is_enum_v<Key>) return match(g, 0, k);
         if constexpr (sizeof(Key) == 8) {
             constexpr unsigned lanes = narrow::width<Key>;
             constexpr unsigned second = line_of_keys::width - lanes;
