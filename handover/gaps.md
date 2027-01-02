@@ -55,7 +55,7 @@ GCC before 14, MSVC, ARM, Intel laptops, programs with many threads and behaviou
 | `vibes::map` before | 46,500 | 38,100 | 59,400 | 48,400 |
 | `vibes::map` now | **33,300** | **27,700** | **45,300** | **42,800** |
 
-The price, on a cloud Xeon (rough): trees of plain numbers are assigned in about 1.5 times the time as before and copied in about 1.2 times, still two to eight times as fast as `std`. Assigning a map with one string takes about 1.3 times as long as `std`.
+The price, on a cloud Xeon (rough): trees of plain numbers take about 1.7 times as long to assign as before and 1.4 times as long to copy, which is still two to nine times as fast as `std`. Assigning a map with one string takes about 1.3 times as long as `std`.
 
 Where the bytes are now for `vibes::map<int, int>` with GCC (R, `nm -SC --size-sort`): `operator[]` inlined 5.4 KB, appending in order 3.9, `erase` inlined 2.8, `add_child` 2.5, turning a small map into a tree 2.2, `split` 1.9, copying a tree 1.6, copying a small one 1.4, `balance_inner` 1.0, `balance_leaf` 0.6.
 
