@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mend.hpp"
 #include "narrow_algorithms.hpp"
 
 #include <algorithm>
@@ -61,6 +62,11 @@ struct after_pivot {
         return lanes_of<T>(down ? below<T>(v, value) : below<T>(value, v));
     }
     bool operator()(const T* x) const noexcept { return O::before(pivot, *x); }
+    // Those that belong strictly before it.
+    std::uint32_t ahead(reg v) const noexcept {
+        v = comparable<T>(v);
+        return lanes_of<T>(down ? below<T>(value, v) : below<T>(v, value));
+    }
 };
 
 // Move the elements for which right() says yes behind all others and return how many stay
@@ -392,22 +398,25 @@ void quicksort(typename O::key* keys, std::size_t n, int depth, random_places& r
     sort_base<O>(keys, n);
 }
 
-// Whether the keys come in long runs that rise or fall, as far as a few looks can tell.
-// Scalar code then guesses nearly all of its branches right, and moves little, which is
-// hard to beat. At least three vectors of keys.
-template<class T>
-bool has_runs(const T* keys, std::size_t n) noexcept {
-    constexpr std::size_t w = width<T>, most = 64 / w;
-    constexpr std::uint32_t pairs = (1u << (w - 1)) - 1;
-    const std::size_t last = n - 1 - w, looks = n < 512 ? most / 2 : most;
-    int turns = 0;
-    for (std::size_t i = 0; i < looks; ++i) {
-        const T* p = keys + last * i / (looks - 1);
-        const std::uint32_t falls = lanes_of<T>(below<T>(comparable<T>(load(p + 1)), comparable<T>(load(p))));
-        turns += std::popcount((falls ^ falls >> 1) & pairs);
+template<class O>
+struct key_lanes {
+    using T = typename O::key;
+    static reg load(const T* p) noexcept { return narrow::load(p); }
+    static void store(T* p, reg v) noexcept { narrow::store(p, v); }
+    static std::uint32_t after(reg v, T x) noexcept { return after_pivot<O>(x)(nullptr, v); }
+    // Of the keys at p, those that belong before the one ahead of them.
+    static std::uint32_t falls(const T* p) noexcept {
+        const reg x = comparable<T>(narrow::load(p)), ahead = comparable<T>(narrow::load(p - 1));
+        return lanes_of<T>(O::before(T{1}, T{0}) ? below<T>(ahead, x) : below<T>(x, ahead));
     }
-    // Two of three neighbouring pairs turn if the order is random.
-    return turns <= static_cast<int>(looks * (w - 1) / 4);
+};
+template<class O>
+void vector_sort(typename O::key* keys, std::size_t n);
+// For keys that are mostly in order. Returns whether they are sorted now.
+template<class O>
+bool sort_nearly(typename O::key* keys, std::size_t n) {
+    using mender = detail::mender<O, key_lanes<O>>;
+    return mender::mostly_rise(keys, n) && mender::mend(keys, n, vector_sort<O>);
 }
 
 template<class O>
@@ -417,8 +426,7 @@ template<class O>
     const std::size_t rises = first_descent<down>(keys, n - 1);
     if (rises == n - 1) return;
     if (rises < 2 && first_descent<!down>(keys, n - 1) == n - 1) return std::reverse(keys, keys + n);
-    if constexpr (sizeof(typename O::key) == 8)
-        if (has_runs(keys, n)) return std::sort(keys, keys + n, typename O::by{});
+    if (sort_nearly<O>(keys, n)) return;
     random_places random;
     quicksort<O>(keys, n, 2 * static_cast<int>(std::bit_width(n)) + 4, random);
 }
@@ -434,11 +442,88 @@ void vector_sort(typename O::key* keys, std::size_t n) {
     else sort_long<O>(keys, n);
 }
 
+// For keys that are mostly in order: the key at nth is close to the right one, and few keys
+// are on the wrong side of it. Finding those takes no stores, and only they move. A look at
+// some places tells whether they are few. Returns whether nth is in its place, and else what
+// is left to do in keys, n and nth.
+template<class O>
+[[gnu::noinline]] bool select_nearly(typename O::key*& keys, std::size_t& n, std::size_t& nth) {
+    using T = typename O::key;
+    constexpr std::size_t w = width<T>;
+    std::size_t moves = 8 + n / 16;
+    for (int round = 0; round < 6; ++round) {
+        // It may be one that is out of place, so take the middle one of three.
+        if (nth && nth + 1 < n) {
+            T &a = keys[nth - 1], &x = keys[nth], &c = keys[nth + 1];
+            if (O::before(x, a)) std::swap(a, x);
+            if (O::before(c, x)) std::swap(c, x);
+            if (O::before(x, a)) std::swap(a, x);
+        }
+        const T pivot = keys[nth];
+        const auto is_late = after_pivot<O>(pivot);
+        if (!round) {
+            constexpr std::size_t looks = 4;
+            const std::size_t behind = n - nth - 1;
+            std::size_t seen = 0, wrong = 0;
+            for (std::size_t i = 0; i < looks; ++i) {
+                if (nth >= w) seen += w, wrong += static_cast<std::size_t>(std::popcount(is_late(nullptr, load(keys + (nth - w) * i / (looks - 1)))));
+                if (behind >= w) seen += w, wrong += static_cast<std::size_t>(std::popcount(is_late.ahead(load(keys + nth + 1 + (behind - w) * i / (looks - 1)))));
+            }
+            if (wrong >= seen - seen / 8) {
+                std::reverse(keys, keys + n);
+                continue;
+            }
+            if (wrong > seen / 8) return false;
+        }
+        // The next key from i on that belongs behind the pivot, and the last one before j that belongs ahead of it.
+        const auto late = [&](std::size_t i) {
+            for (; nth - i >= w; i += w)
+                if (const auto m = is_late(nullptr, load(keys + i))) return i + static_cast<std::size_t>(std::countr_zero(m));
+            while (i < nth && !O::before(pivot, keys[i])) ++i;
+            return i;
+        };
+        const auto early = [&](std::size_t j) {
+            for (; j - nth > w; j -= w)
+                if (const auto m = is_late.ahead(load(keys + j - w))) return j - w + static_cast<std::size_t>(std::bit_width(m));
+            while (j > nth + 1 && !O::before(keys[j - 1], pivot)) --j;
+            return j;
+        };
+        std::size_t i = late(0), j = early(n);
+        for (; i < nth && j > nth + 1; i = late(i + 1), j = early(j - 1)) {
+            if (!moves--) return false;
+            std::swap(keys[i], keys[j - 1]);
+        }
+        if (i == nth && j == nth + 1) return true;
+        // One side has some left. They go next to the pivot, and it moves to their other end.
+        std::size_t edge = nth;
+        if (i < nth) {
+            for (; i < edge; i = late(i + 1)) {
+                if (!moves--) return false;
+                while (i < edge && O::before(pivot, keys[edge - 1])) --edge;
+                if (i < edge) std::swap(keys[i], keys[--edge]);
+            }
+            std::swap(keys[edge], keys[nth]);
+            keys += edge + 1;
+            n -= edge + 1;
+            nth -= edge + 1;
+        } else {
+            for (; j > edge + 1; j = early(j - 1)) {
+                if (!moves--) return false;
+                while (j > edge + 1 && O::before(keys[edge + 1], pivot)) ++edge;
+                if (j > edge + 1) std::swap(keys[j - 1], keys[++edge]);
+            }
+            std::swap(keys[edge], keys[nth]);
+            n = edge;
+        }
+    }
+    return false;
+}
+
 template<class O>
 void select_nth(typename O::key* keys, std::size_t n, std::size_t nth) {
     using T = typename O::key;
     if (n < 6 * width<T>) return sort_short<O>(keys, n);
-    if (has_runs(keys, n)) return std::nth_element(keys, keys + nth, keys + n, typename O::by{});
+    if (select_nearly<O>(keys, n, nth)) return;
     random_places random;
     int depth = 2 * static_cast<int>(std::bit_width(n)) + 4;
     while (n > base_size<T>) {

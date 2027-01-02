@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mend.hpp"
 #include "vector_heap.hpp"
 
 #include <algorithm>
@@ -349,10 +350,25 @@ void quicksort(typename O::key* keys, std::size_t n, int depth, typename O::key*
     }
 }
 
+template<class O>
+struct key_lanes {
+    using T = typename O::key;
+    static __m512i load(const T* p) { return _mm512_loadu_si512(p); }
+    static void store(T* p, __m512i v) { _mm512_storeu_si512(p, v); }
+    static std::uint32_t after(__m512i v, T x) { return static_cast<std::uint32_t>(O::after(v, splat(x))); }
+    // Of the keys at p, those that belong before the one ahead of them.
+    static std::uint32_t falls(const T* p) { return static_cast<std::uint32_t>(O::after(load(p - 1), load(p))); }
+};
+
+template<class O, class Fallback = careful_fallback<>>
+VIBES_SORT_INLINE void vector_sort(typename O::key* keys, std::size_t n);
+
 template<class O, class Fallback = careful_fallback<>>
 VIBES_SORT_APART void sort_long(typename O::key* keys, std::size_t n) {
     using T = typename O::key;
     if (finish_ordered<O>(keys, n)) return;
+    using mender = detail::mender<O, key_lanes<O>>;
+    if (mender::mostly_rise(keys, n) && mender::mend(keys, n, [](T* some, std::size_t few) { vector_sort<O, Fallback>(some, few); })) return;
     alignas(64) T buffer[buffer_size<T>];
     random_bits random;
     quicksort<O, Fallback>(keys, n, 2 * static_cast<int>(std::bit_width(n) - 1) + 4, buffer, random);
@@ -360,7 +376,7 @@ VIBES_SORT_APART void sort_long(typename O::key* keys, std::size_t n) {
 
 // Compiled into the caller, so that sorting a fixed number of keys, as in
 // sort(a, a + 3), comes down to the comparators.
-template<class O, class Fallback = careful_fallback<>>
+template<class O, class Fallback>
 VIBES_SORT_INLINE void vector_sort(typename O::key* keys, std::size_t n) {
 #if defined(__GNUC__)
     if (__builtin_constant_p(n)) {
